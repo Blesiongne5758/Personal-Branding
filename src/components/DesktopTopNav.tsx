@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAtelier } from '../context/AtelierContext';
+import { useAuth } from '../context/AuthContext';
 import { ScreenId } from '../types/atelier';
 import { AtelierImage } from './AtelierImage';
 
@@ -15,13 +16,23 @@ const LINKS: DesktopNavLink[] = [
   { id: 'preloved', label: 'Preloved' },
   { id: 'jastip', label: 'Jastip' },
   { id: 'mytrip', label: 'My Trip' },
+  { id: '3d-showroom', label: 'Atelier 3D' },
   { id: 'komentar', label: 'Komentar' },
   { id: 'hiburan', label: 'Hiburan' },
 ];
 
 export function DesktopTopNav() {
-  const { screen, navigate, cartCount, isAdminAuthed, adminProfile, aiSettings } = useAtelier();
+  const { screen, navigate, cartCount, isAdminAuthed, adminProfile, aiSettings, showToast } =
+    useAtelier();
+  const { user, signingIn, signInWithGoogle, logout } = useAuth();
   const isHome = screen === 'home';
+
+  const handleGoogleSignIn = async () => {
+    const signedUser = await signInWithGoogle();
+    if (signedUser) {
+      showToast(`Selamat datang, ${signedUser.displayName || signedUser.email || 'Member'}`);
+    }
+  };
 
   return (
     <header
@@ -31,7 +42,7 @@ export function DesktopTopNav() {
           : 'bg-light-surface/95 text-light-on-surface border-light-outline-variant/40'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-3 lg:gap-8">
+      <div className="max-w-7xl mx-auto px-4 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-3 lg:gap-6">
         {/* Zone 1: Brand Title */}
         <button
           type="button"
@@ -44,7 +55,7 @@ export function DesktopTopNav() {
         </button>
 
         {/* Zone 2: Single-line Navigation Links */}
-        <nav aria-label="Navigasi Desktop" className="flex items-center gap-2.5 md:gap-3.5 lg:gap-6">
+        <nav aria-label="Navigasi Desktop" className="flex items-center gap-2 md:gap-3 lg:gap-5">
           {LINKS.map((link) => {
             const active = screen === link.id;
             return (
@@ -68,8 +79,8 @@ export function DesktopTopNav() {
           })}
         </nav>
 
-        {/* Zone 3: Actions (My AI + Cart + Admin Profile) */}
-        <div className="flex items-center gap-2 lg:gap-2.5 shrink-0">
+        {/* Zone 3: Actions (My AI + Google Account + Cart + Admin Profile) */}
+        <div className="flex items-center gap-1.5 lg:gap-2.5 shrink-0">
           {aiSettings.enabled && (
             <button
               type="button"
@@ -87,6 +98,54 @@ export function DesktopTopNav() {
                 auto_awesome
               </span>
               <span>My AI</span>
+            </button>
+          )}
+
+          {user ? (
+            <button
+              type="button"
+              onClick={() => void logout()}
+              title={`Masuk sebagai ${user.displayName || user.email} — klik untuk keluar`}
+              className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full font-body text-[11px] whitespace-nowrap shrink-0 border transition-colors ${
+                isHome
+                  ? 'bg-on-glass-surface/15 text-on-glass-surface border-on-glass-surface/30 hover:bg-on-glass-surface/25'
+                  : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant/70 hover:border-light-primary'
+              }`}
+            >
+              {user.photoURL ? (
+                <img
+                  src={user.photoURL}
+                  alt={user.displayName || 'Akun Google'}
+                  className="w-5 h-5 rounded-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  account_circle
+                </span>
+              )}
+              <span className="hidden xl:inline max-w-[92px] truncate">
+                {user.displayName?.split(' ')[0] || 'Akun'}
+              </span>
+              <span className="material-symbols-outlined text-[13px] opacity-80" aria-hidden="true">
+                logout
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={signingIn}
+              onClick={() => void handleGoogleSignIn()}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-body text-[11px] whitespace-nowrap shrink-0 border transition-colors disabled:opacity-60 ${
+                isHome
+                  ? 'bg-on-glass-surface/15 text-on-glass-surface border-on-glass-surface/30 hover:bg-on-glass-surface/25'
+                  : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant/70 hover:border-light-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                login
+              </span>
+              <span>{signingIn ? '...' : 'Masuk'}</span>
             </button>
           )}
 

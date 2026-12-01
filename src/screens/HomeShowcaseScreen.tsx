@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
+import { useAuth } from '../context/AuthContext';
 import { IMAGES } from '../data/initialData';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
@@ -130,7 +131,9 @@ export function HomeShowcaseScreen() {
     resetDemoData,
     adminProfile,
     aiSettings,
+    showToast,
   } = useAtelier();
+  const { user, signInWithGoogle, logout } = useAuth();
   const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
   const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
@@ -317,6 +320,28 @@ export function HomeShowcaseScreen() {
           <button
             type="button"
             onClick={() => {
+              setProfileOpen(false);
+              if (user) {
+                void logout();
+                showToast('Berhasil keluar dari akun Google');
+              } else {
+                void signInWithGoogle().then((u) => {
+                  if (u) showToast(`Masuk sebagai ${u.displayName || u.email}`);
+                });
+              }
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream">
+              {user ? 'logout' : 'login'}
+            </span>
+            <span className="truncate">
+              {user ? `Keluar (${user.displayName?.split(' ')[0] || 'Google'})` : 'Masuk dengan Google'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               resetDemoData();
               setProfileOpen(false);
             }}
@@ -440,6 +465,19 @@ export function HomeShowcaseScreen() {
               calendar_month
             </span>
             <span>Halaman Booking</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('3d-showroom');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              view_in_ar
+            </span>
+            <span>Atelier 3D Showroom</span>
           </button>
           {aiSettings.enabled && (
             <button
@@ -817,6 +855,19 @@ export function HomeShowcaseScreen() {
                 forum
               </span>
               <span>Komentar Showcase</span>
+            </button>
+            <span aria-hidden="true" className="text-on-glass-surface/40">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('3d-showroom')}
+              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                view_in_ar
+              </span>
+              <span>Atelier 3D</span>
             </button>
             {aiSettings.enabled && (
               <>

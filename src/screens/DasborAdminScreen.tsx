@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { GoogleMapsView } from '../components/GoogleMapsView';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import {
@@ -1334,7 +1335,7 @@ export function DasborAdminScreen() {
                     map
                   </span>
                   <h2 className="font-body text-title-md text-light-on-surface truncate">
-                    Peta Open-Source Tujuan
+                    Peta Interaktif Lokasi Tujuan
                   </h2>
                 </div>
                 <button
@@ -1342,15 +1343,15 @@ export function DasborAdminScreen() {
                   onClick={() => setActiveTab('integrations')}
                   className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90"
                 >
-                  Atur Map API
+                  Atur Integrasi
                 </button>
               </div>
 
-              <OpenSourceMap
+              <GoogleMapsView
                 trips={trips}
                 pickPinCoords={newPinCoords}
                 onPickLocation={(lat, lng) => setNewPinCoords({ lat, lng })}
-                heightClass="h-44"
+                heightClass="h-52"
               />
 
               <p className="font-body text-label-sm text-light-on-surface-variant tabular-nums">
@@ -2443,6 +2444,7 @@ export function DasborAdminScreen() {
                     <option value="LOW">Low — Respons Cepat</option>
                     <option value="MEDIUM">Medium — Seimbang (Rekomendasi)</option>
                     <option value="HIGH">High — Analisis Mendalam</option>
+                    <option value="XHIGH">XHigh — Penalaran Maksimal</option>
                   </select>
                 </div>
               )}

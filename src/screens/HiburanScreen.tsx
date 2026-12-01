@@ -195,9 +195,22 @@ export function HiburanScreen() {
             </div>
           </div>
 
-          <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
-            {mode === 'games' ? 'Game 4 Fun' : movieApiSettings.defaultQuality}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => navigate('3d-showroom')}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-glass-surface text-champagne-cream font-body text-label-sm hover:opacity-90 transition-opacity"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                view_in_ar
+              </span>
+              <span className="hidden sm:inline">Atelier </span>
+              <span>3D</span>
+            </button>
+            <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
+              {mode === 'games' ? 'Game 4 Fun' : movieApiSettings.defaultQuality}
+            </span>
+          </div>
         </div>
       </header>
 

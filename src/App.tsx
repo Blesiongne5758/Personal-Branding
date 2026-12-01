@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { DesktopTopNav } from './components/DesktopTopNav';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
+import { AuthProvider } from './context/AuthContext';
+import { Atelier3DScreen } from './screens/Atelier3DScreen';
 import { DaftarPemesanScreen } from './screens/DaftarPemesanScreen';
 import { DasborAdminScreen } from './screens/DasborAdminScreen';
 import { DetailProdukScreen } from './screens/DetailProdukScreen';
@@ -19,11 +21,20 @@ import { PrelovedScreen } from './screens/PrelovedScreen';
 
 function AtelierStage() {
   const { screen, navigate, isAdminAuthed, toastMessage, aiSettings } = useAtelier();
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   const showDesktopTopNav = screen !== 'admin' && screen !== 'login-admin';
   const showFloatingAi =
     aiSettings.enabled &&
     aiSettings.showFloatingLauncher &&
     screen !== 'ai-assistant' &&
+    screen !== '3d-showroom' &&
     screen !== 'admin' &&
     screen !== 'login-admin';
 
@@ -53,6 +64,8 @@ function AtelierStage() {
         return <KolomKomentarScreen />;
       case 'hiburan':
         return <HiburanScreen />;
+      case '3d-showroom':
+        return <Atelier3DScreen />;
       case 'ai-assistant':
         return <MyAiAssistantScreen />;
       case 'login-admin':
@@ -66,6 +79,23 @@ function AtelierStage() {
 
   return (
     <div className="min-h-screen w-full bg-light-surface">
+      {gmpQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       <div className="relative w-full min-h-screen flex flex-col overflow-x-clip">
         {showDesktopTopNav && <DesktopTopNav />}
         <div className="flex-1 w-full">{renderScreen()}</div>
@@ -108,8 +138,10 @@ function AtelierStage() {
 
 export default function App() {
   return (
-    <AtelierProvider>
-      <AtelierStage />
-    </AtelierProvider>
+    <AuthProvider>
+      <AtelierProvider>
+        <AtelierStage />
+      </AtelierProvider>
+    </AuthProvider>
   );
 }

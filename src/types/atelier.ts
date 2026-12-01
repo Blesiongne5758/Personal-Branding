@@ -11,6 +11,7 @@ export type ScreenId =
   | 'mytrip'
   | 'komentar'
   | 'hiburan'
+  | '3d-showroom'
   | 'ai-assistant'
   | 'login-admin'
   | 'admin';
@@ -244,7 +245,7 @@ export type AiAssistantModel = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
 
 export type AiAssistantTone = 'ramah-butik' | 'profesional' | 'playful-kawaii' | 'ringkas';
 
-export type AiAssistantThinking = 'LOW' | 'MEDIUM' | 'HIGH';
+export type AiAssistantThinking = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
 
 export interface AiAssistantSettings {
   enabled: boolean;

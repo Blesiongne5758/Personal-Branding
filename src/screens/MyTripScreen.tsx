@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
+import { GoogleMapsView } from '../components/GoogleMapsView';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
-import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 
@@ -72,16 +72,16 @@ export function MyTripScreen() {
             </span>
           </div>
 
-          <OpenSourceMap
+          <GoogleMapsView
             trips={trips}
             selectedTripKey={activeFilter}
             onSelectTrip={(key) => setActiveFilter(key)}
             showRoutes
-            heightClass="h-48 md:h-72 lg:h-80"
+            heightClass="h-56 md:h-72 lg:h-80"
           />
 
           <p className="font-body text-label-sm text-on-glass-surface/85">
-            Ketuk pin tujuan pada peta open-source untuk melihat jadwal perjalanan dan daftar titik belanja Jastip.
+            Ketuk pin tujuan pada peta interaktif untuk melihat jadwal perjalanan dan daftar titik belanja Jastip.
           </p>
         </section>
 
