@@ -1,0 +1,463 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bunawan Atelier — Pemesanan Jastip</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6f893084954586f3===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'champagne-cream': '#F5DFBB',
+        'on-champagne-cream': '#241A00',
+        'royal-glow': '#FF84AE',
+        'glass-surface': '#5A1134',
+        'on-glass-surface': '#FFFFFF',
+        'light-primary': '#981652',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B8336A',
+        'light-on-primary-container': '#FFDFE6',
+        'light-secondary': '#735C00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FED65B',
+        'light-on-secondary-container': '#745C00',
+        'light-tertiary': '#5B34B0',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#744FCA',
+        'light-on-tertiary-container': '#EDE2FF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFF8F8',
+        'light-on-background': '#24181C',
+        'light-surface': '#FFF8F8',
+        'light-surface-dim': '#EBD5D9',
+        'light-surface-bright': '#FFF8F8',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FFF0F2',
+        'light-surface-container': '#FFE8ED',
+        'light-surface-container-high': '#F9E3E7',
+        'light-surface-container-highest': '#F3DDE1',
+        'light-on-surface': '#24181C',
+        'light-surface-variant': '#FADBE2',
+        'light-on-surface-variant': '#574147',
+        'light-outline': '#8A7177',
+        'light-outline-variant': '#DDBFC6',
+        'light-inverse-surface': '#3A2D30',
+        'light-inverse-on-surface': '#FFECEF',
+        'light-inverse-primary': '#FFB1C7',
+        'dark-primary': '#FFB1C7',
+        'dark-on-primary': '#650032',
+        'dark-primary-container': '#B8336A',
+        'dark-on-primary-container': '#FFDFE6',
+        'dark-secondary': '#E9C349',
+        'dark-on-secondary': '#3C2F00',
+        'dark-secondary-container': '#AF8D11',
+        'dark-on-secondary-container': '#281E00',
+        'dark-tertiary': '#D0BCFF',
+        'dark-on-tertiary': '#3B0191',
+        'dark-tertiary-container': '#744FCA',
+        'dark-on-tertiary-container': '#EDE2FF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#1B1013',
+        'dark-on-background': '#F3DDE1',
+        'dark-surface': '#1B1013',
+        'dark-surface-dim': '#1B1013',
+        'dark-surface-bright': '#443639',
+        'dark-surface-container-lowest': '#160B0E',
+        'dark-surface-container-low': '#24181C',
+        'dark-surface-container': '#281C20',
+        'dark-surface-container-high': '#34272A',
+        'dark-surface-container-highest': '#3F3135',
+        'dark-on-surface': '#F3DDE1',
+        'dark-surface-variant': '#574147',
+        'dark-on-surface-variant': '#DDBFC6',
+        'dark-outline': '#A58A90',
+        'dark-outline-variant': '#574147',
+        'dark-inverse-surface': '#F3DDE1',
+        'dark-inverse-on-surface': '#3A2D30',
+        'dark-inverse-primary': '#AC2961',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '15px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'bubble-pop': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'bubble-pop': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'bubble-pop': 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&amp;family=Poppins:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface min-h-screen flex justify-center">
+  <div class="w-full max-w-[390px] min-h-screen bg-light-surface flex flex-col">
+    <!-- Contextual Header -->
+    <header class="sticky top-0 z-30 bg-light-surface/95 backdrop-blur-md border-b border-light-outline-variant/40 px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <a href="../home-showcase/HomeShowcase.html" aria-label="Kembali ke Home Showcase" class="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+        </a>
+        <div class="min-w-0">
+          <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-primary">Jasa Titip Resmi</p>
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface truncate">Pemesanan Jastip</h1>
+        </div>
+      </div>
+
+      <span id="trip-badge" class="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">Tokyo • 12 Des</span>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-4 pt-3 pb-28 flex flex-col gap-4">
+      <!-- Active Trip Banner -->
+      <section aria-label="Jadwal Trip Jastip" class="rounded-xl bg-glass-surface text-on-glass-surface p-3.5 flex items-center gap-3 shadow-md">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg" alt="Jastip Little Pony &amp; Koleksi" class="w-20 h-20 rounded-lg object-cover border-2 border-champagne-cream shrink-0" data-stitch-original-src="fd47bdd748b40467===../../images/prod_pony.jpg">
+        <div class="min-w-0 flex-1 flex flex-col gap-1">
+          <span class="inline-flex w-fit px-2 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">Open Pre-Order</span>
+          <h2 id="trip-title" data-design-text-token="title-md" class="font-body text-title-md text-on-glass-surface">Jastip Jepang (Tokyo)</h2>
+          <p id="trip-eta" class="font-body text-label-sm text-on-glass-surface/85">Estimasi tiba: 18 Des • Fee Rp 45.000/item</p>
+        </div>
+      </section>
+
+      <!-- Country / Trip Selector -->
+      <section class="flex flex-col gap-2">
+        <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Pilih Negara Tujuan</h2>
+        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <button type="button" data-trip="tokyo" class="trip-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-sm">Jepang (Tokyo)</button>
+          <button type="button" data-trip="seoul" class="trip-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg">Korea (Seoul)</button>
+          <button type="button" data-trip="paris" class="trip-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg">Prancis (Paris)</button>
+        </div>
+      </section>
+
+      <!-- My Destination & Interactive Map -->
+      <section aria-label="My Destination Map" class="rounded-xl bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">travel_explore</span>
+            <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface truncate">My Destination</h2>
+          </div>
+          <a href="../my-trip/MyTrip.html" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:bg-light-primary hover:text-light-on-primary transition-colors duration-state-change">
+            <span>Jadwal My Trip</span>
+            <span class="material-symbols-outlined text-[13px]" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+
+        <!-- Interactive Map Canvas -->
+        <div class="relative w-full h-44 rounded-lg overflow-hidden border border-light-outline-variant/60 bg-light-surface-container-lowest">
+          <svg viewBox="0 0 360 176" class="w-full h-full block" aria-hidden="true">
+            <defs>
+              <pattern id="map-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#F0D5DF" stroke-width="0.7"></path>
+              </pattern>
+            </defs>
+            <rect width="360" height="176" fill="#FFF8FA"></rect>
+            <rect width="360" height="176" fill="url(#map-grid)"></rect>
+            <!-- Stylized Continents -->
+            <path d="M22,38 Q58,24 98,34 Q124,48 110,74 Q84,84 52,72 Q26,64 22,38 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+            <path d="M126,28 Q175,18 228,30 Q268,42 294,68 Q272,96 232,92 Q188,88 152,72 Q122,56 126,28 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+            <path d="M262,102 Q298,96 322,118 Q316,148 282,150 Q254,140 262,102 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+            <!-- Route Arcs -->
+            <path d="M68,52 Q165,14 252,66" fill="none" stroke="#B8336A" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.65"></path>
+            <path d="M252,66 Q272,56 292,58" fill="none" stroke="#B8336A" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.65"></path>
+          </svg>
+
+          <!-- Pin: Paris -->
+          <button type="button" data-pin="paris" onclick="selectTrip(&#39;paris&#39;)" style="left: 19%; top: 30%;" class="map-pin absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 group">
+            <span class="pin-dot w-7 h-7 rounded-full bg-light-surface-container-lowest text-light-primary border-2 border-light-primary shadow-md flex items-center justify-center transition-transform">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">location_on</span>
+            </span>
+            <span class="pin-label px-1.5 py-0.5 rounded bg-light-surface-container-lowest/95 text-light-on-surface border border-light-outline-variant/70 font-body text-label-sm shadow-sm">Paris</span>
+          </button>
+
+          <!-- Pin: Seoul -->
+          <button type="button" data-pin="seoul" onclick="selectTrip(&#39;seoul&#39;)" style="left: 69%; top: 39%;" class="map-pin absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 group">
+            <span class="pin-dot w-7 h-7 rounded-full bg-light-surface-container-lowest text-light-primary border-2 border-light-primary shadow-md flex items-center justify-center transition-transform">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">location_on</span>
+            </span>
+            <span class="pin-label px-1.5 py-0.5 rounded bg-light-surface-container-lowest/95 text-light-on-surface border border-light-outline-variant/70 font-body text-label-sm shadow-sm">Seoul</span>
+          </button>
+
+          <!-- Pin: Tokyo (Default Active) -->
+          <button type="button" data-pin="tokyo" onclick="selectTrip(&#39;tokyo&#39;)" style="left: 82%; top: 33%;" class="map-pin absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 group">
+            <span class="pin-dot w-8 h-8 rounded-full bg-light-primary text-light-on-primary border-2 border-champagne-cream shadow-md flex items-center justify-center scale-110 transition-transform">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">location_on</span>
+            </span>
+            <span class="pin-label px-1.5 py-0.5 rounded bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm">Tokyo</span>
+          </button>
+        </div>
+
+        <!-- Selected Destination Info Card -->
+        <div class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5 flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <p id="map-spot-title" class="font-body text-label-lg text-light-on-surface truncate">Shibuya Loft &amp; Ginza, Tokyo</p>
+            <p id="map-spot-meta" class="font-body text-label-sm text-light-on-surface-variant truncate">Titik Kumpul Belanja • Tutup PO 12 Des</p>
+          </div>
+          <span id="map-spot-status" class="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shrink-0">Aktif</span>
+        </div>
+      </section>
+
+      <!-- Popular Jastip Quick Picks -->
+      <section class="flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Titipan Populer</h2>
+          <span class="font-body text-label-sm text-light-on-surface-variant">Ketuk untuk isi otomatis</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <button type="button" onclick="pickItem(&#39;Pegasus Tiara Collectible&#39;, 495000, &#39;Limited Japan&#39;)" class="text-left rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-2 flex items-center gap-2 hover:border-light-primary">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg" alt="Pegasus Tiara" class="w-11 h-11 rounded-md object-cover shrink-0" data-stitch-original-src="fd47bdd748b40467===../../images/prod_pony.jpg">
+            <div class="min-w-0">
+              <p class="font-body text-label-sm text-light-on-surface truncate">Pegasus Tiara</p>
+              <p class="font-body text-label-sm text-light-primary tabular-nums">Rp 495.000</p>
+            </div>
+          </button>
+          <button type="button" onclick="pickItem(&#39;Aurelia Velvet Lip Set&#39;, 325000, &#39;Shade #04 Lavender&#39;)" class="text-left rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-2 flex items-center gap-2 hover:border-light-primary">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBnJ7sADBBll6rNkWSTTTw42J3clzL4xNVXG5QMLzMjq_x5JXVqW6rU5Ze79w4d0_WQxtLzXlaOvUpYx3zA29q1SWqqmU5lCt3vREBvrpyfjb7wlLo7cUzF-ofU04D51f2CDXkdRr133JsRipc3mTarVPnu8QR987iX8-oyf7CtQlVhG3oeQHHpO5bGNtXV4G2tU0hp8RCrd_dqXrkI47JQfi_hqTznq08og1p-UQ6aWeVdfFk" alt="Velvet Lip Set" class="w-11 h-11 rounded-md object-cover shrink-0" data-stitch-original-src="6e56da128f12ff9a===../../images/prod_beauty.jpg">
+            <div class="min-w-0">
+              <p class="font-body text-label-sm text-light-on-surface truncate">Velvet Lip Set</p>
+              <p class="font-body text-label-sm text-light-primary tabular-nums">Rp 325.000</p>
+            </div>
+          </button>
+        </div>
+      </section>
+
+      <!-- Custom Jastip Request Form -->
+      <section class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex flex-col gap-2.5">
+        <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Detail Barang Titipan</h2>
+
+        <div class="flex flex-col gap-1">
+          <label for="jastip-name" class="font-body text-label-sm text-light-on-surface-variant">Nama Barang</label>
+          <input id="jastip-name" type="text" value="Pegasus Tiara Collectible" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="flex flex-col gap-1">
+            <label for="jastip-variant" class="font-body text-label-sm text-light-on-surface-variant">Varian / Ukuran</label>
+            <input id="jastip-variant" type="text" value="Limited Japan" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+          </div>
+          <div class="flex flex-col gap-1">
+            <label for="jastip-price" class="font-body text-label-sm text-light-on-surface-variant">Estimasi Harga (Rp)</label>
+            <input id="jastip-price" type="number" value="495000" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-light-primary">
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-1">
+          <label for="jastip-store" class="font-body text-label-sm text-light-on-surface-variant">Toko / Link Referensi</label>
+          <input id="jastip-store" type="text" placeholder="Contoh: Shibuya Loft / Kiddyland Tokyo" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+        </div>
+
+        <div class="flex items-center justify-between gap-2 pt-1">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">add_photo_alternate</span>
+            <span id="jastip-ref-label" class="font-body text-label-sm text-light-on-surface-variant truncate">Foto referensi (opsional)</span>
+          </div>
+          <label for="jastip-ref-upload" class="cursor-pointer px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
+            Upload Foto
+          </label>
+          <input id="jastip-ref-upload" type="file" accept="image/*" class="hidden">
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-light-outline-variant/40">
+          <span class="font-body text-label-lg text-light-on-surface">Jumlah Titipan</span>
+          <div class="inline-flex items-center gap-2 bg-light-surface-container-lowest border border-light-outline-variant rounded-full px-2 py-0.5">
+            <button id="j-minus" type="button" aria-label="Kurangi" class="w-6 h-6 rounded-full bg-light-surface-container-high flex items-center justify-center">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">remove</span>
+            </button>
+            <span id="j-qty" class="w-5 text-center font-body text-label-lg tabular-nums">1</span>
+            <button id="j-plus" type="button" aria-label="Tambah" class="w-6 h-6 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
+              <span class="material-symbols-outlined text-[14px]" aria-hidden="true">add</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Sticky Bottom Summary & CTA -->
+    <footer class="fixed bottom-0 w-full max-w-[390px] z-30 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 px-4 py-3 flex items-center justify-between gap-3">
+      <div>
+        <p class="font-body text-label-sm text-light-on-surface-variant">Estimasi + Fee Jastip</p>
+        <p id="jastip-total" class="font-body text-headline-md text-light-primary tabular-nums">Rp 540.000</p>
+      </div>
+      <a href="../data-pemesan/InfoDataPemesan.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change">
+        <span data-design-text-token="label-lg">Lanjut Pemesan</span>
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_forward</span>
+      </a>
+    </footer>
+  </div>
+
+  <script>
+    const trips = {
+      tokyo: {
+        badge: 'Tokyo • 12 Des',
+        title: 'Jastip Jepang (Tokyo)',
+        eta: 'Estimasi tiba: 18 Des • Fee Rp 45.000/item',
+        spot: 'Shibuya Loft & Ginza, Tokyo',
+        meta: 'Titik Kumpul Belanja • Tutup PO 12 Des',
+        status: 'Aktif',
+        storePlaceholder: 'Contoh: Shibuya Loft / Kiddyland Tokyo',
+        fee: 45000
+      },
+      seoul: {
+        badge: 'Seoul • 20 Des',
+        title: 'Jastip Korea (Seoul)',
+        eta: 'Estimasi tiba: 26 Des • Fee Rp 40.000/item',
+        spot: 'Myeongdong & Hongdae, Seoul',
+        meta: 'Titik Kumpul Belanja • Tutup PO 20 Des',
+        status: 'Aktif',
+        storePlaceholder: 'Contoh: Olive Young Myeongdong / Gentle Monster',
+        fee: 40000
+      },
+      paris: {
+        badge: 'Paris • 05 Jan',
+        title: 'Jastip Prancis (Paris)',
+        eta: 'Estimasi tiba: 14 Jan • Fee Rp 75.000/item',
+        spot: 'Champs-Élysées & Le Marais, Paris',
+        meta: 'Titik Kumpul Belanja • Tutup PO 05 Jan',
+        status: 'Segera',
+        storePlaceholder: 'Contoh: Galeries Lafayette / Sephora Champs-Élysées',
+        fee: 75000
+      }
+    };
+
+    let activeTrip = 'tokyo';
+    let qty = 1;
+
+    function recalc() {
+      const price = Number(document.getElementById('jastip-price').value) || 0;
+      const fee = trips[activeTrip].fee;
+      const total = (price + fee) * qty;
+      document.getElementById('jastip-total').textContent = 'Rp ' + total.toLocaleString('id-ID');
+    }
+
+    window.selectTrip = function(tripKey) {
+      if (!trips[tripKey]) return;
+      activeTrip = tripKey;
+
+      document.querySelectorAll('.trip-btn').forEach(b => {
+        const isAct = b.getAttribute('data-trip') === activeTrip;
+        b.className = isAct
+          ? 'trip-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-sm'
+          : 'trip-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg';
+      });
+
+      document.querySelectorAll('.map-pin').forEach(pin => {
+        const isAct = pin.getAttribute('data-pin') === activeTrip;
+        const dot = pin.querySelector('.pin-dot');
+        const label = pin.querySelector('.pin-label');
+        if (dot) {
+          dot.className = isAct
+            ? 'pin-dot w-8 h-8 rounded-full bg-light-primary text-light-on-primary border-2 border-champagne-cream shadow-md flex items-center justify-center scale-110 transition-transform'
+            : 'pin-dot w-7 h-7 rounded-full bg-light-surface-container-lowest text-light-primary border-2 border-light-primary shadow-md flex items-center justify-center transition-transform';
+        }
+        if (label) {
+          label.className = isAct
+            ? 'pin-label px-1.5 py-0.5 rounded bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm'
+            : 'pin-label px-1.5 py-0.5 rounded bg-light-surface-container-lowest/95 text-light-on-surface border border-light-outline-variant/70 font-body text-label-sm shadow-sm';
+        }
+      });
+
+      const t = trips[activeTrip];
+      document.getElementById('trip-badge').textContent = t.badge;
+      document.getElementById('trip-title').textContent = t.title;
+      document.getElementById('trip-eta').textContent = t.eta;
+      document.getElementById('map-spot-title').textContent = t.spot;
+      document.getElementById('map-spot-meta').textContent = t.meta;
+      document.getElementById('map-spot-status').textContent = t.status;
+      document.getElementById('jastip-store').placeholder = t.storePlaceholder;
+      recalc();
+    };
+
+    document.querySelectorAll('.trip-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        window.selectTrip(btn.getAttribute('data-trip'));
+      });
+    });
+
+    window.pickItem = function(name, price, variant) {
+      document.getElementById('jastip-name').value = name;
+      document.getElementById('jastip-price').value = price;
+      document.getElementById('jastip-variant').value = variant;
+      recalc();
+    };
+
+    document.getElementById('j-minus').addEventListener('click', () => {
+      if (qty > 1) { qty -= 1; document.getElementById('j-qty').textContent = String(qty); recalc(); }
+    });
+    document.getElementById('j-plus').addEventListener('click', () => {
+      qty += 1; document.getElementById('j-qty').textContent = String(qty); recalc();
+    });
+    document.getElementById('jastip-price').addEventListener('input', recalc);
+
+    document.getElementById('jastip-ref-upload').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) document.getElementById('jastip-ref-label').textContent = f.name;
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const initialTrip = params.get('trip');
+    if (initialTrip && trips[initialTrip]) {
+      window.selectTrip(initialTrip);
+    } else {
+      recalc();
+    }
+  </script>
+
+
+</body></html>

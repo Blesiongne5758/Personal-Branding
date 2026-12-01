@@ -1,0 +1,155 @@
+import React, { useState } from 'react';
+import { AtelierImage } from '../components/AtelierImage';
+import { useAtelier } from '../context/AtelierContext';
+
+export function LoginAdminScreen() {
+  const { navigate, setIsAdminAuthed, showToast, adminProfile, verifyAdminLogin } = useAtelier();
+  const [username, setUsername] = useState(adminProfile.email);
+  const [password, setPassword] = useState(
+    adminProfile.isDefaultPassword ? 'aurelia2026' : ''
+  );
+  const [showPass, setShowPass] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const res = verifyAdminLogin(username, password);
+    if (!res.ok) {
+      setErrorMsg(res.error || 'Email atau kata sandi admin wajib diisi dengan benar.');
+      return;
+    }
+    setErrorMsg(null);
+    setIsAdminAuthed(true);
+    showToast(`Selamat datang, ${adminProfile.displayName}`);
+    navigate('admin');
+  };
+
+  return (
+    <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+      {/* Contextual Header */}
+      <header className="sticky top-0 z-30 bg-light-surface/95 backdrop-blur-md border-b border-light-outline-variant/40">
+        <div className="max-w-4xl mx-auto px-4 md:px-6 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              aria-label="Kembali ke Home Showcase"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary">Akses Internal</p>
+              <h1 className="font-headline text-headline-md text-light-on-surface truncate">
+                Login Admin
+              </h1>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              verified_user
+            </span>
+            <span>Terproteksi</span>
+          </span>
+        </div>
+      </header>
+
+      {/* Main Centered Login Stage */}
+      <main className="flex-1 w-full max-w-4xl mx-auto px-4 md:px-6 py-6 md:py-12 flex items-center justify-center">
+        <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 items-stretch">
+          {/* Brand Security Banner */}
+          <section className="rounded-xl bg-glass-surface text-on-glass-surface p-6 md:p-8 flex flex-col items-center justify-center text-center gap-3 shadow-md">
+            <AtelierImage
+              src={adminProfile.avatarUrl}
+              alt={adminProfile.displayName}
+              className="w-16 h-16 md:w-20 md:h-20 rounded-full object-cover border-2 border-champagne-cream shadow-md"
+            />
+            <h2 className="font-headline text-headline-md md:text-headline-lg text-on-glass-surface">
+              Bunawan Atelier Admin
+            </h2>
+            <p className="font-body text-body-md text-on-glass-surface/85 text-pretty max-w-xs">
+              Masuk untuk mengelola pesanan, validasi pembayaran, produk, jastip, hiburan, dan profil admin.
+            </p>
+            <div className="pt-2 border-t border-on-glass-surface/15 w-full max-w-xs">
+              <p className="font-body text-label-sm text-champagne-cream">
+                {adminProfile.displayName} · {adminProfile.role}
+              </p>
+            </div>
+          </section>
+
+          {/* Login Form Card */}
+          <form
+            onSubmit={handleSubmit}
+            aria-label="Formulir Login Admin"
+            className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-5 md:p-6 shadow-sm flex flex-col justify-center gap-4"
+          >
+            <div className="flex flex-col gap-1">
+              <label htmlFor="admin-user" className="font-body text-label-lg text-light-on-surface">
+                Username / Email Admin
+              </label>
+              <input
+                id="admin-user"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={adminProfile.email}
+                className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <label htmlFor="admin-pass" className="font-body text-label-lg text-light-on-surface">
+                Kata Sandi
+              </label>
+              <div className="relative flex items-center">
+                <input
+                  id="admin-pass"
+                  type={showPass ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Masukkan kata sandi"
+                  className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant pl-3 pr-10 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  aria-label={showPass ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  className="absolute right-2.5 text-light-on-surface-variant hover:text-light-primary flex items-center justify-center"
+                >
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    {showPass ? 'visibility_off' : 'visibility'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {errorMsg && (
+              <p className="rounded-md bg-light-error-container text-light-on-error-container px-3 py-2 font-body text-label-sm">
+                {errorMsg}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change flex items-center justify-center gap-1.5"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                login
+              </span>
+              <span>Masuk ke Dasbor Admin</span>
+            </button>
+
+            <p className="text-center font-body text-label-sm text-light-on-surface-variant">
+              {adminProfile.isDefaultPassword
+                ? 'Akses khusus pengelola toko Bunawan Atelier'
+                : 'Gunakan kata sandi terbaru yang telah Anda atur di Profil Admin'}
+            </p>
+          </form>
+        </div>
+      </main>
+    </div>
+  );
+}

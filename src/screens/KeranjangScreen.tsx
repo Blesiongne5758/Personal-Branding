@@ -1,0 +1,235 @@
+import React, { useState } from 'react';
+import { AtelierImage } from '../components/AtelierImage';
+import { useAtelier } from '../context/AtelierContext';
+import { formatRp } from '../data/initialData';
+
+export function KeranjangScreen() {
+  const {
+    cart,
+    cartCount,
+    cartSubtotal,
+    promoCode,
+    promoDiscount,
+    shippingFee,
+    cartTotal,
+    updateCartQty,
+    removeFromCart,
+    applyPromoCode,
+    setCheckoutContext,
+    navigate,
+    goBack,
+  } = useAtelier();
+
+  const [promoInput, setPromoInput] = useState(promoCode || 'AURELIA10');
+
+  const handleCheckout = () => {
+    setCheckoutContext(null);
+    navigate('checkout');
+  };
+
+  return (
+    <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+      {/* Contextual Header */}
+      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => goBack('etalase')}
+              aria-label="Kembali ke Etalase"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary">Bunawan Atelier</p>
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+                Keranjang Belanja
+              </h1>
+            </div>
+          </div>
+
+          <span className="px-2.5 py-1 rounded-full bg-light-surface-container-high font-body text-label-sm text-light-on-surface tabular-nums">
+            {cartCount} Item
+          </span>
+        </div>
+      </header>
+
+      {/* Cart Content */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 flex flex-col gap-3">
+        {cart.length === 0 ? (
+          <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-6 text-center flex flex-col items-center gap-3 mt-4">
+            <span className="material-symbols-outlined text-[40px] text-light-primary">
+              shopping_bag
+            </span>
+            <div>
+              <h2 className="font-body text-title-md text-light-on-surface">
+                Keranjang Belanja Kosong
+              </h2>
+              <p className="font-body text-label-sm text-light-on-surface-variant mt-1">
+                Yuk jelajahi koleksi cantik dari etalase atau preloved kami.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('etalase', { cat: 'aksesori-kepala' })}
+              className="px-5 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg"
+            >
+              Mulai Belanja
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+            <section aria-label="Daftar Belanja" className="md:col-span-7 flex flex-col gap-3">
+              {cart.map((item) => (
+                <article
+                  key={item.id}
+                  className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5 flex items-center gap-3 shadow-sm"
+                >
+                  <AtelierImage
+                    src={item.img}
+                    alt={item.name}
+                    className="w-20 h-20 rounded-md object-cover shrink-0 bg-light-surface-container-low"
+                  />
+                  <div className="flex-1 min-w-0 flex flex-col gap-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="font-body text-title-md text-light-on-surface leading-snug truncate">
+                        {item.name}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => removeFromCart(item.id)}
+                        aria-label={`Hapus ${item.name}`}
+                        className="text-light-on-surface-variant hover:text-light-error shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          delete
+                        </span>
+                      </button>
+                    </div>
+                    <p className="font-body text-label-sm text-light-on-surface-variant">
+                      {item.variant}
+                    </p>
+                    <div className="flex items-center justify-between gap-2 mt-1">
+                      <span className="font-body text-label-lg text-light-primary tabular-nums">
+                        {formatRp(item.price)}
+                      </span>
+                      <div className="inline-flex items-center gap-1.5 bg-light-surface-container-low rounded-full px-1.5 py-0.5 border border-light-outline-variant/60">
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.id, -1)}
+                          aria-label="Kurangi"
+                          className="w-6 h-6 rounded-full bg-light-surface-container-lowest flex items-center justify-center text-light-on-surface"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            remove
+                          </span>
+                        </button>
+                        <span className="w-5 text-center font-body text-label-lg tabular-nums">
+                          {item.qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateCartQty(item.id, 1)}
+                          aria-label="Tambah"
+                          className="w-6 h-6 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            add
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              ))}
+            </section>
+
+            <div className="md:col-span-5 flex flex-col gap-3 md:sticky md:top-20">
+            {/* Promo Code */}
+            <section className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center gap-2">
+              <span
+                className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
+                aria-hidden="true"
+              >
+                confirmation_number
+              </span>
+              <input
+                type="text"
+                value={promoInput}
+                onChange={(e) => setPromoInput(e.target.value)}
+                placeholder="Kode promo (coba AURELIA10)..."
+                className="flex-1 min-w-0 bg-transparent border-none p-0 font-mono text-mono-sm text-light-on-surface focus:outline-none focus:ring-0"
+              />
+              <button
+                type="button"
+                onClick={() => applyPromoCode(promoInput)}
+                className="px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90"
+              >
+                Pakai
+              </button>
+            </section>
+
+            {/* Order Summary */}
+            <section className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 md:p-5 flex flex-col gap-2.5">
+              <h2 className="font-body text-title-md text-light-on-surface">Ringkasan Belanja</h2>
+              <div className="flex items-center justify-between font-body text-body-md text-light-on-surface-variant">
+                <span>Subtotal Produk</span>
+                <span className="tabular-nums">{formatRp(cartSubtotal)}</span>
+              </div>
+              {promoDiscount > 0 && (
+                <div className="flex items-center justify-between font-body text-body-md text-light-primary">
+                  <span>Diskon Promo ({promoCode})</span>
+                  <span className="tabular-nums">- {formatRp(promoDiscount)}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between font-body text-body-md text-light-on-surface-variant">
+                <span>Estimasi Ongkir</span>
+                <span className="tabular-nums">{formatRp(shippingFee)}</span>
+              </div>
+              <div className="border-t border-light-outline-variant/50 pt-2.5 flex items-center justify-between font-body text-title-md text-light-on-surface">
+                <span>Total Bayar</span>
+                <span className="text-light-primary tabular-nums">{formatRp(cartTotal)}</span>
+              </div>
+              <button
+                type="button"
+                onClick={handleCheckout}
+                className="hidden md:inline-flex mt-2 w-full items-center justify-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change"
+              >
+                <span>Isi Data Pemesan</span>
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  arrow_forward
+                </span>
+              </button>
+            </section>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Sticky Checkout Bar (Mobile Only) */}
+      {cart.length > 0 && (
+        <footer className="md:hidden fixed bottom-0 w-full z-30 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 px-4 py-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="font-body text-label-sm text-light-on-surface-variant">Total Tagihan</p>
+            <p className="font-body text-headline-md text-light-primary tabular-nums">
+              {formatRp(cartTotal)}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleCheckout}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change"
+          >
+            <span>Isi Data Pemesan</span>
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              arrow_forward
+            </span>
+          </button>
+        </footer>
+      )}
+    </div>
+  );
+}

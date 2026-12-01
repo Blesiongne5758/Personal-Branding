@@ -1,0 +1,827 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bunawan Atelier — Dasbor Admin</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6f893084954586f3===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'champagne-cream': '#F5DFBB',
+        'on-champagne-cream': '#241A00',
+        'royal-glow': '#FF84AE',
+        'glass-surface': '#5A1134',
+        'on-glass-surface': '#FFFFFF',
+        'light-primary': '#981652',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B8336A',
+        'light-on-primary-container': '#FFDFE6',
+        'light-secondary': '#735C00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FED65B',
+        'light-on-secondary-container': '#745C00',
+        'light-tertiary': '#5B34B0',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#744FCA',
+        'light-on-tertiary-container': '#EDE2FF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFF8F8',
+        'light-on-background': '#24181C',
+        'light-surface': '#FFF8F8',
+        'light-surface-dim': '#EBD5D9',
+        'light-surface-bright': '#FFF8F8',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FFF0F2',
+        'light-surface-container': '#FFE8ED',
+        'light-surface-container-high': '#F9E3E7',
+        'light-surface-container-highest': '#F3DDE1',
+        'light-on-surface': '#24181C',
+        'light-surface-variant': '#FADBE2',
+        'light-on-surface-variant': '#574147',
+        'light-outline': '#8A7177',
+        'light-outline-variant': '#DDBFC6',
+        'light-inverse-surface': '#3A2D30',
+        'light-inverse-on-surface': '#FFECEF',
+        'light-inverse-primary': '#FFB1C7',
+        'dark-primary': '#FFB1C7',
+        'dark-on-primary': '#650032',
+        'dark-primary-container': '#B8336A',
+        'dark-on-primary-container': '#FFDFE6',
+        'dark-secondary': '#E9C349',
+        'dark-on-secondary': '#3C2F00',
+        'dark-secondary-container': '#AF8D11',
+        'dark-on-secondary-container': '#281E00',
+        'dark-tertiary': '#D0BCFF',
+        'dark-on-tertiary': '#3B0191',
+        'dark-tertiary-container': '#744FCA',
+        'dark-on-tertiary-container': '#EDE2FF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#1B1013',
+        'dark-on-background': '#F3DDE1',
+        'dark-surface': '#1B1013',
+        'dark-surface-dim': '#1B1013',
+        'dark-surface-bright': '#443639',
+        'dark-surface-container-lowest': '#160B0E',
+        'dark-surface-container-low': '#24181C',
+        'dark-surface-container': '#281C20',
+        'dark-surface-container-high': '#34272A',
+        'dark-surface-container-highest': '#3F3135',
+        'dark-on-surface': '#F3DDE1',
+        'dark-surface-variant': '#574147',
+        'dark-on-surface-variant': '#DDBFC6',
+        'dark-outline': '#A58A90',
+        'dark-outline-variant': '#574147',
+        'dark-inverse-surface': '#F3DDE1',
+        'dark-inverse-on-surface': '#3A2D30',
+        'dark-inverse-primary': '#AC2961',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '15px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'bubble-pop': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'bubble-pop': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'bubble-pop': 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&amp;family=Poppins:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface min-h-screen flex justify-center">
+  <div class="w-full max-w-[390px] min-h-screen bg-light-surface flex flex-col">
+    <!-- Admin Header -->
+    <header class="sticky top-0 z-30 bg-glass-surface text-on-glass-surface px-4 py-3 flex items-center justify-between gap-2 shadow-md">
+      <div class="flex items-center gap-2 min-w-0">
+        <a href="../home-showcase/HomeShowcase.html" aria-label="Kembali ke Home Showcase" class="w-9 h-9 rounded-full bg-on-glass-surface/15 flex items-center justify-center text-on-glass-surface shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+        </a>
+        <div class="min-w-0">
+          <p data-design-text-token="label-sm" class="font-body text-label-sm text-champagne-cream">Panel Internal</p>
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-on-glass-surface truncate">Dasbor Admin</h1>
+        </div>
+      </div>
+
+      <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
+        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">lock</span>
+        <span>Admin</span>
+      </span>
+    </header>
+
+    <!-- Admin Content -->
+    <main class="flex-1 px-4 pt-3 pb-8 flex flex-col gap-3">
+      <!-- Summary Metrics -->
+      <section aria-label="Ringkasan Admin" class="grid grid-cols-3 gap-2">
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-2.5">
+          <p class="font-body text-label-sm text-light-on-surface-variant">Booking</p>
+          <p id="booking-count" class="font-body text-headline-md text-light-tertiary tabular-nums mt-0.5">2</p>
+        </div>
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-2.5">
+          <p class="font-body text-label-sm text-light-on-surface-variant">Lunas</p>
+          <p id="lunas-count" class="font-body text-headline-md text-light-primary tabular-nums mt-0.5">2</p>
+        </div>
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-2.5">
+          <p class="font-body text-label-sm text-light-on-surface-variant">Produk</p>
+          <p id="product-count" class="font-body text-headline-md text-light-on-surface tabular-nums mt-0.5">4</p>
+        </div>
+      </section>
+
+      <!-- Admin Section Tabs (6 Tabs, horizontal scroll-safe) -->
+      <nav aria-label="Menu Dasbor Admin" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-full bg-light-surface-container-high">
+        <button type="button" data-tab="orders" class="admin-tab shrink-0 py-1.5 px-3 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm text-center shadow-sm">Pesanan</button>
+        <button type="button" data-tab="products" class="admin-tab shrink-0 py-1.5 px-3 rounded-full text-light-on-surface-variant font-body text-label-sm text-center">Produk</button>
+        <button type="button" data-tab="preloved" class="admin-tab shrink-0 py-1.5 px-3 rounded-full text-light-on-surface-variant font-body text-label-sm text-center">Preloved</button>
+        <button type="button" data-tab="jastip" class="admin-tab shrink-0 py-1.5 px-3 rounded-full text-light-on-surface-variant font-body text-label-sm text-center">Jastip</button>
+        <button type="button" data-tab="movies" class="admin-tab shrink-0 py-1.5 px-3 rounded-full text-light-on-surface-variant font-body text-label-sm text-center">Film</button>
+        <button type="button" data-tab="payment" class="admin-tab shrink-0 py-1.5 px-3 rounded-full text-light-on-surface-variant font-body text-label-sm text-center">QRIS/Rek</button>
+      </nav>
+
+      <!-- TAB 1: Pesanan & Validasi Pembayaran -->
+      <section id="tab-orders" class="flex flex-col gap-3">
+        <div id="admin-filters" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"></div>
+        <div id="admin-orders-list" class="flex flex-col gap-3"></div>
+      </section>
+
+      <!-- TAB 2: Manajemen Produk & Pengaturan Hot Categories -->
+      <section id="tab-products" class="hidden flex flex-col gap-3">
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Pengaturan Hot Categories</h2>
+            <span class="font-body text-label-sm text-light-primary">Tampil di Etalase</span>
+          </div>
+          <div id="admin-hotcat-toggles" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+          <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Tambah Produk Baru</h2>
+          <div class="flex flex-col gap-2">
+            <input id="new-prod-name" type="text" placeholder="Nama produk (mis. Bando Mutiara Lavender)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            <div class="grid grid-cols-2 gap-2">
+              <select id="new-prod-cat" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+                <option value="Aksesoris Lainnya">Aksesoris Lainnya</option>
+                <option value="Pakaian">Pakaian</option>
+                <option value="Tas">Tas</option>
+                <option value="Sepatu">Sepatu</option>
+                <option value="Kecantikan">Kecantikan</option>
+                <option value="Food &amp; Cake">Food &amp; Cake</option>
+                <option value="Jastip Pony">Jastip Pony</option>
+              </select>
+              <input id="new-prod-price" type="number" placeholder="Harga (Rp)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-light-primary">
+            </div>
+            <div class="grid grid-cols-2 gap-2 items-center">
+              <input id="new-prod-stock" type="number" placeholder="Stok (mis. 10)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-light-primary">
+              <label for="new-prod-img" class="cursor-pointer py-1.5 px-3 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm text-center truncate">
+                <span id="new-prod-img-label">Upload Foto</span>
+                <input id="new-prod-img" type="file" accept="image/*" class="hidden">
+              </label>
+            </div>
+            <button id="add-prod-btn" type="button" class="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+              + Tambah ke Etalase
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-1">
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Atur Produk Aktif</h3>
+          <span class="font-body text-label-sm text-light-on-surface-variant">Stok &amp; Status</span>
+        </div>
+        <div id="admin-products-list" class="flex flex-col gap-2.5"></div>
+      </section>
+
+      <!-- TAB 3: Manajemen Produk Preloved -->
+      <section id="tab-preloved" class="hidden flex flex-col gap-3">
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+          <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Tambah Produk Preloved</h2>
+          <div class="flex flex-col gap-2">
+            <input id="new-pre-name" type="text" placeholder="Nama barang preloved (mis. Tas Quilted)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            <div class="grid grid-cols-2 gap-2">
+              <select id="new-pre-cat" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+                <option value="Tas">Tas</option>
+                <option value="Pakaian">Pakaian</option>
+                <option value="Sepatu">Sepatu</option>
+                <option value="Aksesoris">Aksesoris</option>
+              </select>
+              <select id="new-pre-cond" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+                <option value="Like New 98%">Like New 98%</option>
+                <option value="Mulus 95%">Mulus 95%</option>
+                <option value="Good 90%">Good 90%</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2 items-center">
+              <input id="new-pre-price" type="number" placeholder="Harga Preloved (Rp)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-light-primary">
+              <label for="new-pre-img" class="cursor-pointer py-1.5 px-3 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm text-center truncate">
+                <span id="new-pre-img-label">Upload Foto</span>
+                <input id="new-pre-img" type="file" accept="image/*" class="hidden">
+              </label>
+            </div>
+            <button id="add-pre-btn" type="button" class="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+              + Tambah ke Preloved
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-1">
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Daftar Barang Preloved</h3>
+          <span class="font-body text-label-sm text-light-on-surface-variant">Tersedia / Terjual</span>
+        </div>
+        <div id="admin-preloved-list" class="flex flex-col gap-2.5"></div>
+      </section>
+
+      <!-- TAB 4: Manajemen Pengaturan Jasa Titip -->
+      <section id="tab-jastip" class="hidden flex flex-col gap-3">
+        <!-- Admin Destination Map -->
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">map</span>
+              <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface truncate">Peta Titik Lokasi Tujuan</h2>
+            </div>
+            <span class="font-body text-label-sm text-light-primary shrink-0">Ketuk peta atur pin</span>
+          </div>
+
+          <div id="admin-map-canvas" class="relative w-full h-40 rounded-lg overflow-hidden border border-light-outline-variant/60 bg-light-surface-container-lowest cursor-crosshair">
+            <svg viewBox="0 0 360 160" class="w-full h-full block pointer-events-none" aria-hidden="true">
+              <defs>
+                <pattern id="admin-map-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                  <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#F0D5DF" stroke-width="0.7"></path>
+                </pattern>
+              </defs>
+              <rect width="360" height="160" fill="#FFF8FA"></rect>
+              <rect width="360" height="160" fill="url(#admin-map-grid)"></rect>
+              <path d="M22,34 Q58,20 98,30 Q124,44 110,68 Q84,78 52,66 Q26,58 22,34 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+              <path d="M126,24 Q175,16 228,26 Q268,38 294,62 Q272,88 232,84 Q188,80 152,66 Q122,50 126,24 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+              <path d="M262,92 Q298,88 322,108 Q316,136 282,138 Q254,128 262,92 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+            </svg>
+            <div id="admin-map-pins" class="absolute inset-0 pointer-events-none"></div>
+          </div>
+
+          <p id="admin-map-coords-hint" class="font-body text-label-sm text-light-on-surface-variant">Koordinat pin baru: X 52% • Y 68% (ketuk area peta untuk memindah)</p>
+        </div>
+
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+          <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Tambah Jadwal &amp; Lokasi Tujuan</h2>
+          <div class="flex flex-col gap-2">
+            <input id="new-jastip-dest" type="text" placeholder="Negara / Kota (mis. Singapura)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            <input id="new-jastip-spot" type="text" placeholder="Area / Titik Belanja (mis. Orchard Road)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            <div class="grid grid-cols-2 gap-2">
+              <input id="new-jastip-po" type="text" placeholder="Tutup PO (mis. 28 Des)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+              <input id="new-jastip-eta" type="text" placeholder="Tiba (mis. 03 Jan)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            </div>
+            <input id="new-jastip-fee" type="number" placeholder="Fee Jasa Titip / Item (Rp)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:ring-light-primary">
+            <button id="add-jastip-btn" type="button" class="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+              + Simpan Trip &amp; Pin Peta
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-1">
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Pengaturan Trip &amp; Lokasi Jastip</h3>
+          <span class="font-body text-label-sm text-light-on-surface-variant">Open / Tutup PO</span>
+        </div>
+        <div id="admin-jastip-list" class="flex flex-col gap-2.5"></div>
+      </section>
+
+      <!-- TAB 5: Pengaturan QRIS & No. Rekening -->
+      <section id="tab-payment" class="hidden flex flex-col gap-3">
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Pengaturan QRIS &amp; Rekening</h2>
+            <span id="pay-saved-badge" class="hidden px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">Tersimpan</span>
+          </div>
+
+          <div class="flex items-center gap-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5">
+            <div class="w-16 h-16 rounded-md bg-light-surface-container-high flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-[36px] text-light-primary" aria-hidden="true">qr_code_2</span>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="font-body text-label-lg text-light-on-surface">Gambar QRIS Toko</p>
+              <p id="admin-qris-name" class="font-body text-label-sm text-light-on-surface-variant truncate">qris_aurelia_2026.png</p>
+            </div>
+            <label for="admin-qris-upload" class="cursor-pointer px-3 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
+              Upload QRIS
+            </label>
+            <input id="admin-qris-upload" type="file" accept="image/*" class="hidden">
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div class="flex flex-col gap-1">
+              <label for="admin-bank-name" class="font-body text-label-sm text-light-on-surface-variant">Nama Bank</label>
+              <input id="admin-bank-name" type="text" value="BCA" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            </div>
+            <div class="flex flex-col gap-1">
+              <label for="admin-rek-no" class="font-body text-label-sm text-light-on-surface-variant">No. Rekening</label>
+              <input id="admin-rek-no" type="text" value="5280-4419-88" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-mono-sm text-light-on-surface tabular-nums focus:border-light-primary focus:ring-light-primary">
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1">
+            <label for="admin-rek-holder" class="font-body text-label-sm text-light-on-surface-variant">Atas Nama Rekening</label>
+            <input id="admin-rek-holder" type="text" value="Bunawan Atelier" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+          </div>
+
+          <button id="save-pay-btn" type="button" class="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+            Simpan QRIS &amp; No. Rekening
+          </button>
+        </div>
+      </section>
+
+      <!-- TAB 6: Manajemen Hiburan & Streaming Film -->
+      <section id="tab-movies" class="hidden flex flex-col gap-3">
+        <div class="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+          <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Tambah Film / Video Streaming</h2>
+          <div class="flex flex-col gap-2">
+            <input id="new-movie-title" type="text" placeholder="Judul film (mis. The Enchanted Atelier)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            <div class="grid grid-cols-2 gap-2">
+              <select id="new-movie-genre" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+                <option value="Fantasi">Fantasi</option>
+                <option value="Animasi">Animasi</option>
+                <option value="Romantis">Romantis</option>
+                <option value="Dokumenter">Dokumenter</option>
+              </select>
+              <input id="new-movie-duration" type="text" placeholder="Durasi (mis. 1j 45m)" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            </div>
+            <div class="grid grid-cols-2 gap-2 items-center">
+              <input id="new-movie-stream" type="text" placeholder="URL Video / Stream" class="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+              <label for="new-movie-poster" class="cursor-pointer py-1.5 px-3 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm text-center truncate">
+                <span id="new-movie-poster-label">Upload Poster</span>
+                <input id="new-movie-poster" type="file" accept="image/*" class="hidden">
+              </label>
+            </div>
+            <button id="add-movie-btn" type="button" class="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change">
+              + Tambah ke Hiburan
+            </button>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between px-1">
+          <h3 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">Daftar Film &amp; Tayangan</h3>
+          <span class="font-body text-label-sm text-light-on-surface-variant">Unggulan / Tayang</span>
+        </div>
+        <div id="admin-movies-list" class="flex flex-col gap-2.5"></div>
+      </section>
+    </main>
+  </div>
+
+  <script data-stitch-original-script="d22a2ff9308c6e15===../../images/prod_sunhat.jpg|||6bd1769deebf64da===../../images/prod_dress.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||9a3671d1b8a2cca6===../../images/prod_bag.jpg|||6bd1769deebf64da===../../images/prod_dress.jpg|||616df964f4db15e4===../../images/prod_heels.jpg|||1c6a25a58b53dbef===../../images/hero_fantasy_scene.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||6bd1769deebf64da===../../images/prod_dress.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||d22a2ff9308c6e15===../../images/prod_sunhat.jpg|||9a3671d1b8a2cca6===../../images/prod_bag.jpg|||1c6a25a58b53dbef===../../images/hero_fantasy_scene.jpg">
+    const adminOrders = [
+      {
+        id: 'ORD-2026-014',
+        status: 'Booking',
+        name: 'Nadia Putri Maharani',
+        wa: '0812-8490-3321',
+        email: 'nadia.putri@mail.id',
+        address: 'Jl. Kemang Raya No. 48, Jakarta Selatan (12730)',
+        payment: 'QRIS',
+        proof: 'bukti_qris_nadia.jpg',
+        total: 'Rp 954.000',
+        items: ['Topi Pantai Floral Lavender (1x)', '3-Tier Royal Berry Cake (1x)']
+      },
+      {
+        id: 'ORD-2026-013',
+        status: 'Booking',
+        name: 'Clarissa Wijaya',
+        wa: '0818-7721-9044',
+        email: 'clarissa.w@mail.id',
+        address: 'Jl. Dago Pakar Barat No. 12, Bandung (40198)',
+        payment: 'Transfer Bank BCA',
+        proof: 'bukti_bca_clarissa.jpg',
+        total: 'Rp 1.304.000',
+        items: ['Pegasus Tiara Collectible (2x)', 'Anting Amethyst Royal (1x)']
+      },
+      {
+        id: 'ORD-2026-012',
+        status: 'Lunas',
+        name: 'Salsabila Azzahra',
+        wa: '0856-9102-4418',
+        email: 'salsa.azzahra@mail.id',
+        address: 'Cluster Emerald Blok B4, Tangerang Selatan (15310)',
+        payment: 'Transfer Bank BCA',
+        proof: 'bukti_bca_salsa.jpg',
+        total: 'Rp 1.604.000',
+        items: ['Gaun Chiffon Lavender (1x)', 'Tas Quilted Champagne (1x)']
+      },
+      {
+        id: 'ORD-2026-011',
+        status: 'Lunas',
+        name: 'Bella Kartika',
+        wa: '0813-4409-1182',
+        email: 'bella.kartika@mail.id',
+        address: 'Jl. Darmo Permai Selatan No. 7, Surabaya (60226)',
+        payment: 'QRIS',
+        proof: 'bukti_qris_bella.jpg',
+        total: 'Rp 395.000',
+        items: ['Lavender Macaron Box (2x)']
+      }
+    ];
+
+    const adminProducts = [
+      { id: 1, name: 'Topi Pantai Floral Lavender', cat: 'Aksesoris Lainnya', price: 349000, stock: 12, active: true, showcase: true, img: 'https://lh3.googleusercontent.com/aida/ALJJyrARoaYavAFGsXm7eyqN4ksnpzhcTa8HQznR1wEVnK-__4pfPRkcj9nvyXWE8tDH0X28sl8bOZwMOH_zXK0-HZtSH65EKfao3Xl6SWt7hPHOuj_79TGidpPVjlWVhmgnP_CeBEMRokphXsiByr7X8VLXJkENPnM_w10cAAqC7IGCYBAjRnF7VLve6UKoY6d1k2A3uyVNX8DEfBBTu3Owgk_Xuzb94bVXF4MX_atoWow8xyvGt3_8' },
+      { id: 2, name: 'Gaun Chiffon Lavender', cat: 'Pakaian', price: 689000, stock: 7, active: true, showcase: false, img: 'https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U' },
+      { id: 3, name: '3-Tier Royal Berry Cake', cat: 'Food & Cake', price: 580000, stock: 4, active: true, showcase: false, img: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g' },
+      { id: 4, name: 'Pegasus Tiara Collectible', cat: 'Jastip Pony', price: 495000, stock: 9, active: true, showcase: true, img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg' }
+    ];
+
+    const adminPreloved = [
+      { id: 1, name: 'Tas Quilted Champagne', cat: 'Tas', cond: 'Like New 98%', price: 590000, sold: false, showcase: true, img: 'https://lh3.googleusercontent.com/aida/ALJJyrC5Q2avSGKY6smCU59ZFIzyacoNDtxRR6tKYxrpj1tGGfeYfQ6-paLOM51hZleTvbb_dh-TcOxLzSfukQgPgAIFxSlXkDimZ7w0S2o01sd_BIVyfuQ5rEu1pC1XR7pFXS4iRel2bCUJgeYUCtR0O-UcRL6bbeId2NieJGESLoP_QyinErnMGID6ZiVKEYTsUmpFVQ0RH9pcBK3pcdNgOTqU_n-0rNaz1e73cFOBrx7CPqJJ' },
+      { id: 2, name: 'Gaun Chiffon Lavender', cat: 'Pakaian', cond: 'Mulus 95%', price: 420000, sold: false, showcase: false, img: 'https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U' },
+      { id: 3, name: 'Stiletto Champagne Crystal', cat: 'Sepatu', cond: 'Mulus 95%', price: 480000, sold: true, showcase: false, img: 'https://lh3.googleusercontent.com/aida/ALJJyrAup0ckzlRIq0mUFw4jF0jat0sc7Xw3k8ppzx0aD3MxZsFKoCMs3zQkMSZwsCGFnQreK4vg_UzJfMZqSxpsYaLdN57A1246FoQ4DUhWX6_g4tv7u1s1cWN6lMDuGBpobtgtF1Ft90nBxdkNzYr4JsLHHTxgfxydQlXHbrahnad5uG4kcfr7Jyx-p9rmh5Jk65NQJM164hGH1iL35uyy13-1LZZSoyiwu6zNI4dQ4nF3nYsv4VE' }
+    ];
+
+    const adminHotCats = [
+      { label: 'Aksesoris Lainnya', active: true },
+      { label: 'Pakaian', active: true },
+      { label: 'Tas', active: true },
+      { label: 'Sepatu', active: true },
+      { label: 'Kecantikan', active: true },
+      { label: 'Food & Cake', active: true },
+      { label: 'Jastip Pony', active: true }
+    ];
+
+    const adminJastipTrips = [
+      { id: 1, dest: 'Jepang (Tokyo)', spot: 'Shibuya Loft & Ginza', closePo: '12 Des', eta: '18 Des', fee: 45000, open: true, showcase: true, x: 82, y: 33 },
+      { id: 2, dest: 'Korea (Seoul)', spot: 'Myeongdong & Hongdae', closePo: '20 Des', eta: '26 Des', fee: 40000, open: true, showcase: false, x: 69, y: 39 },
+      { id: 3, dest: 'Prancis (Paris)', spot: 'Champs-Élysées & Le Marais', closePo: '05 Jan', eta: '14 Jan', fee: 75000, open: false, showcase: false, x: 19, y: 30 }
+    ];
+
+    let newPinCoords = { x: 52, y: 68 };
+
+    const adminMovies = [
+      { id: 1, title: 'The Enchanted Atelier', genre: 'Fantasi', duration: '1j 54m', featured: true, published: true, poster: 'https://lh3.googleusercontent.com/aida/ALJJyrB7cpkwz1R4SP8Onu2tNJRyAvtNPCrl3cxlgZhYNO3Vkl9zcw80T6Dyrvm02BkkEOEeOCrD0h9obJAlXCJ32l_-06p65xkKAqvzVww_COlyTBgopA6Hf5fnfFV73kn5sJwaupxZEJUFbLlmoLU5VXYf2rpuunVUP89JUjtcQzeMBYT68WeLuhANC4hy_uqjVGFmIYlaFgEEzK_GI-ZTV2IMIeRr4E8oJCWK91qnXHuCRKVtca4xVMW3h8oRRsE' },
+      { id: 2, title: 'Pegasus Kingdom', genre: 'Animasi', duration: '1j 32m', featured: false, published: true, poster: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg' },
+      { id: 3, title: 'Parisian Velvet Night', genre: 'Romantis', duration: '1j 48m', featured: false, published: true, poster: 'https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U' },
+      { id: 4, title: 'Royal Patisserie Story', genre: 'Dokumenter', duration: '58m', featured: false, published: false, poster: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g' }
+    ];
+
+    const filters = ['Semua', 'Booking', 'Lunas'];
+    let activeFilter = 'Semua';
+
+    function formatRp(n) {
+      return 'Rp ' + Number(n).toLocaleString('id-ID');
+    }
+
+    function renderAdmin() {
+      document.getElementById('booking-count').textContent = String(adminOrders.filter(o => o.status === 'Booking').length);
+      document.getElementById('lunas-count').textContent = String(adminOrders.filter(o => o.status === 'Lunas').length);
+      document.getElementById('product-count').textContent = String(adminProducts.length);
+
+      document.getElementById('admin-hotcat-toggles').innerHTML = adminHotCats.map((hc, idx) => `
+        <button type="button" onclick="toggleHotCat(${idx})" class="px-2.5 py-1 rounded-full font-body text-label-sm transition-colors duration-state-change ${hc.active ? 'bg-light-primary text-light-on-primary shadow-sm' : 'bg-light-surface-container-lowest text-light-on-surface-variant border border-light-outline-variant'}">
+          ${hc.active ? '★ ' : ''}${hc.label}
+        </button>
+      `).join('');
+
+      document.getElementById('admin-filters').innerHTML = filters.map(f => {
+        const isAct = f === activeFilter;
+        return `
+          <button type="button" onclick="setFilter('${f}')" class="shrink-0 px-3.5 py-1.5 rounded-full font-body text-label-lg transition-colors duration-state-change ${isAct ? 'bg-light-primary text-light-on-primary shadow-sm' : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant'}">
+            ${f}
+          </button>
+        `;
+      }).join('');
+
+      const list = activeFilter === 'Semua' ? adminOrders : adminOrders.filter(o => o.status === activeFilter);
+      document.getElementById('admin-orders-list').innerHTML = list.map(o => {
+        const isLunas = o.status === 'Lunas';
+        return `
+          <article class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 shadow-sm flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono text-mono-sm text-light-primary">${o.id}</span>
+              <span class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${isLunas ? 'bg-light-primary text-light-on-primary' : 'bg-champagne-cream text-on-champagne-cream'}">${o.status}</span>
+            </div>
+
+            <div class="flex flex-col gap-0.5">
+              <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-on-surface">${o.name}</h2>
+              <p class="font-body text-label-sm text-light-on-surface-variant tabular-nums">WA: ${o.wa} • ${o.email}</p>
+              <p class="font-body text-label-sm text-light-on-surface-variant">${o.address}</p>
+            </div>
+
+            <div class="rounded-md bg-light-surface-container-low p-2 flex flex-col gap-1">
+              <p class="font-body text-label-sm text-light-primary">Detail Pesanan:</p>
+              ${o.items.map(it => `<p class="font-body text-body-md text-light-on-surface">• ${it}</p>`).join('')}
+            </div>
+
+            <div class="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-low px-2.5 py-1.5">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="material-symbols-outlined text-[16px] text-light-primary shrink-0" aria-hidden="true">receipt</span>
+                <span class="font-body text-label-sm text-light-on-surface truncate">${o.proof}</span>
+              </div>
+              <span class="font-body text-label-sm text-light-on-surface-variant shrink-0">${o.payment}</span>
+            </div>
+
+            <footer class="pt-1 border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+              <p class="font-body text-label-lg text-light-primary tabular-nums">${o.total}</p>
+              ${isLunas
+                ? `<span class="inline-flex items-center gap-1 font-body text-label-sm text-light-primary"><span class="material-symbols-outlined text-[15px]" aria-hidden="true">verified</span>Pembayaran Tervalidasi</span>`
+                : `<button type="button" onclick="validatePayment('${o.id}')" class="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container">Validasi Pembayaran → Lunas</button>`
+              }
+            </footer>
+          </article>
+        `;
+      }).join('');
+
+      document.getElementById('admin-products-list').innerHTML = adminProducts.map((p, idx) => `
+        <article class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex items-center gap-2.5">
+          <img src="${p.img}" alt="${p.name}" class="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low" />
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-body text-label-sm text-light-primary truncate">${p.cat}</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="toggleProdShowcase(${idx})" class="px-2 py-0.5 rounded-full font-body text-label-sm ${p.showcase ? 'bg-champagne-cream text-on-champagne-cream' : 'bg-light-surface-container-high text-light-on-surface-variant'}">${p.showcase ? '★ Showcase' : 'Showcase'}</button>
+                <button type="button" onclick="toggleProdActive(${idx})" class="px-2 py-0.5 rounded-full font-body text-label-sm ${p.active ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container-high text-light-on-surface-variant'}">${p.active ? 'Aktif' : 'Nonaktif'}</button>
+              </div>
+            </div>
+            <h4 class="font-body text-title-md text-light-on-surface truncate">${p.name}</h4>
+            <div class="flex items-center justify-between gap-2 mt-0.5">
+              <span class="font-body text-label-lg text-light-primary tabular-nums">${formatRp(p.price)}</span>
+              <div class="flex items-center gap-1">
+                <button type="button" onclick="changeStock(${idx}, -1)" aria-label="Kurangi stok" class="w-6 h-6 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">remove</span>
+                </button>
+                <span class="font-body text-label-sm tabular-nums px-1">Stok: ${p.stock}</span>
+                <button type="button" onclick="changeStock(${idx}, 1)" aria-label="Tambah stok" class="w-6 h-6 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
+                  <span class="material-symbols-outlined text-[14px]" aria-hidden="true">add</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+      `).join('');
+
+      document.getElementById('admin-preloved-list').innerHTML = adminPreloved.map((p, idx) => `
+        <article class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex items-center gap-2.5">
+          <img src="${p.img}" alt="${p.name}" class="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low" />
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-body text-label-sm text-light-primary truncate">${p.cat} • ${p.cond}</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="togglePreShowcase(${idx})" class="px-2 py-0.5 rounded-full font-body text-label-sm ${p.showcase ? 'bg-champagne-cream text-on-champagne-cream' : 'bg-light-surface-container-high text-light-on-surface-variant'}">${p.showcase ? '★ Showcase' : 'Showcase'}</button>
+                <button type="button" onclick="togglePrelovedSold(${idx})" class="px-2 py-0.5 rounded-full font-body text-label-sm ${p.sold ? 'bg-light-surface-container-high text-light-on-surface-variant' : 'bg-light-primary text-light-on-primary'}">${p.sold ? 'Terjual' : 'Tersedia'}</button>
+              </div>
+            </div>
+            <h4 class="font-body text-title-md text-light-on-surface truncate">${p.name}</h4>
+            <span class="font-body text-label-lg text-light-primary tabular-nums">${formatRp(p.price)}</span>
+          </div>
+        </article>
+      `).join('');
+
+      document.getElementById('admin-map-pins').innerHTML = adminJastipTrips.map(t => `
+        <div style="left: ${t.x}%; top: ${t.y}%;" class="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
+          <span class="w-6 h-6 rounded-full ${t.open ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container-high text-light-on-surface-variant'} border border-champagne-cream shadow-sm flex items-center justify-center">
+            <span class="material-symbols-outlined text-[13px]" aria-hidden="true">location_on</span>
+          </span>
+          <span class="px-1 py-0.5 rounded bg-light-surface-container-lowest/95 text-light-on-surface border border-light-outline-variant/60 font-body text-label-sm shadow-sm whitespace-nowrap">${t.dest.split(' ')[0]}</span>
+        </div>
+      `).join('') + `
+        <div style="left: ${newPinCoords.x}%; top: ${newPinCoords.y}%;" class="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center">
+          <span class="w-6 h-6 rounded-full bg-champagne-cream text-on-champagne-cream border-2 border-light-primary shadow-md flex items-center justify-center">
+            <span class="material-symbols-outlined text-[13px]" aria-hidden="true">add_location_alt</span>
+          </span>
+        </div>
+      `;
+
+      document.getElementById('admin-jastip-list').innerHTML = adminJastipTrips.map((t, idx) => `
+        <article class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 shadow-sm flex flex-col gap-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <h4 class="font-body text-title-md text-light-on-surface truncate">${t.dest}</h4>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick="toggleJastipShowcase(${idx})" class="px-2 py-0.5 rounded-full font-body text-label-sm ${t.showcase ? 'bg-champagne-cream text-on-champagne-cream' : 'bg-light-surface-container-high text-light-on-surface-variant'}">${t.showcase ? '★ Showcase' : 'Showcase'}</button>
+              <button type="button" onclick="toggleJastipOpen(${idx})" class="px-2.5 py-0.5 rounded-full font-body text-label-sm ${t.open ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container-high text-light-on-surface-variant'}">${t.open ? 'Open PO' : 'Tutup PO'}</button>
+            </div>
+          </div>
+          <p class="font-body text-label-sm text-light-on-surface-variant truncate">Titik: ${t.spot} • Pin (${t.x}%, ${t.y}%)</p>
+          <div class="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant">
+            <span>Tutup PO: ${t.closePo} • Tiba: ${t.eta}</span>
+            <span class="font-body text-label-lg text-light-primary tabular-nums">Fee ${formatRp(t.fee)}</span>
+          </div>
+        </article>
+      `).join('');
+
+      document.getElementById('admin-movies-list').innerHTML = adminMovies.map((m, idx) => `
+        <article class="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex items-center gap-2.5">
+          <img src="${m.poster}" alt="${m.title}" class="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low" />
+          <div class="flex-1 min-w-0 flex flex-col gap-0.5">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-body text-label-sm text-light-primary truncate">${m.genre} • ${m.duration}</span>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="toggleMovieFeatured(${idx})" class="px-2 py-0.5 rounded-full font-body text-label-sm ${m.featured ? 'bg-champagne-cream text-on-champagne-cream' : 'bg-light-surface-container-high text-light-on-surface-variant'}">${m.featured ? '★ Unggulan' : 'Unggulan'}</button>
+                <button type="button" onclick="toggleMoviePublished(${idx})" class="px-2 py-0.5 rounded-full font-body text-label-sm ${m.published ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container-high text-light-on-surface-variant'}">${m.published ? 'Tayang' : 'Draft'}</button>
+              </div>
+            </div>
+            <h4 class="font-body text-title-md text-light-on-surface truncate">${m.title}</h4>
+          </div>
+        </article>
+      `).join('');
+    }
+
+    document.querySelectorAll('.admin-tab').forEach(tab => {
+      tab.addEventListener('click', () => {
+        document.querySelectorAll('.admin-tab').forEach(t => {
+          t.className = 'admin-tab shrink-0 py-1.5 px-3 rounded-full text-light-on-surface-variant font-body text-label-sm text-center';
+        });
+        tab.className = 'admin-tab shrink-0 py-1.5 px-3 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm text-center shadow-sm';
+        const target = tab.getAttribute('data-tab');
+        document.getElementById('tab-orders').classList.toggle('hidden', target !== 'orders');
+        document.getElementById('tab-products').classList.toggle('hidden', target !== 'products');
+        document.getElementById('tab-preloved').classList.toggle('hidden', target !== 'preloved');
+        document.getElementById('tab-jastip').classList.toggle('hidden', target !== 'jastip');
+        document.getElementById('tab-movies').classList.toggle('hidden', target !== 'movies');
+        document.getElementById('tab-payment').classList.toggle('hidden', target !== 'payment');
+      });
+    });
+
+    window.setFilter = function(f) { activeFilter = f; renderAdmin(); };
+    window.validatePayment = function(id) {
+      const order = adminOrders.find(o => o.id === id);
+      if (order) { order.status = 'Lunas'; renderAdmin(); }
+    };
+    window.toggleProdActive = function(idx) {
+      adminProducts[idx].active = !adminProducts[idx].active;
+      renderAdmin();
+    };
+    window.toggleProdShowcase = function(idx) {
+      adminProducts[idx].showcase = !adminProducts[idx].showcase;
+      renderAdmin();
+    };
+    window.changeStock = function(idx, delta) {
+      if (adminProducts[idx].stock + delta >= 0) {
+        adminProducts[idx].stock += delta;
+        renderAdmin();
+      }
+    };
+    window.togglePrelovedSold = function(idx) {
+      adminPreloved[idx].sold = !adminPreloved[idx].sold;
+      renderAdmin();
+    };
+    window.togglePreShowcase = function(idx) {
+      adminPreloved[idx].showcase = !adminPreloved[idx].showcase;
+      renderAdmin();
+    };
+    window.toggleJastipOpen = function(idx) {
+      adminJastipTrips[idx].open = !adminJastipTrips[idx].open;
+      renderAdmin();
+    };
+    window.toggleJastipShowcase = function(idx) {
+      adminJastipTrips[idx].showcase = !adminJastipTrips[idx].showcase;
+      renderAdmin();
+    };
+    window.toggleHotCat = function(idx) {
+      adminHotCats[idx].active = !adminHotCats[idx].active;
+      renderAdmin();
+    };
+
+    document.getElementById('new-prod-img').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) document.getElementById('new-prod-img-label').textContent = f.name;
+    });
+
+    document.getElementById('add-prod-btn').addEventListener('click', () => {
+      const name = document.getElementById('new-prod-name').value.trim() || 'Produk Baru Aurelia';
+      const cat = document.getElementById('new-prod-cat').value;
+      const price = Number(document.getElementById('new-prod-price').value) || 299000;
+      const stock = Number(document.getElementById('new-prod-stock').value) || 10;
+      adminProducts.unshift({ id: Date.now(), name, cat, price, stock, active: true, img: 'https://lh3.googleusercontent.com/aida/ALJJyrARoaYavAFGsXm7eyqN4ksnpzhcTa8HQznR1wEVnK-__4pfPRkcj9nvyXWE8tDH0X28sl8bOZwMOH_zXK0-HZtSH65EKfao3Xl6SWt7hPHOuj_79TGidpPVjlWVhmgnP_CeBEMRokphXsiByr7X8VLXJkENPnM_w10cAAqC7IGCYBAjRnF7VLve6UKoY6d1k2A3uyVNX8DEfBBTu3Owgk_Xuzb94bVXF4MX_atoWow8xyvGt3_8' });
+      document.getElementById('new-prod-name').value = '';
+      document.getElementById('new-prod-price').value = '';
+      document.getElementById('new-prod-stock').value = '';
+      renderAdmin();
+    });
+
+    document.getElementById('new-pre-img').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) document.getElementById('new-pre-img-label').textContent = f.name;
+    });
+
+    document.getElementById('add-pre-btn').addEventListener('click', () => {
+      const name = document.getElementById('new-pre-name').value.trim() || 'Barang Preloved Aurelia';
+      const cat = document.getElementById('new-pre-cat').value;
+      const cond = document.getElementById('new-pre-cond').value;
+      const price = Number(document.getElementById('new-pre-price').value) || 350000;
+      adminPreloved.unshift({ id: Date.now(), name, cat, cond, price, sold: false, img: 'https://lh3.googleusercontent.com/aida/ALJJyrC5Q2avSGKY6smCU59ZFIzyacoNDtxRR6tKYxrpj1tGGfeYfQ6-paLOM51hZleTvbb_dh-TcOxLzSfukQgPgAIFxSlXkDimZ7w0S2o01sd_BIVyfuQ5rEu1pC1XR7pFXS4iRel2bCUJgeYUCtR0O-UcRL6bbeId2NieJGESLoP_QyinErnMGID6ZiVKEYTsUmpFVQ0RH9pcBK3pcdNgOTqU_n-0rNaz1e73cFOBrx7CPqJJ' });
+      document.getElementById('new-pre-name').value = '';
+      document.getElementById('new-pre-price').value = '';
+      renderAdmin();
+    });
+
+    document.getElementById('admin-map-canvas').addEventListener('click', (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = Math.max(8, Math.min(92, Math.round(((e.clientX - rect.left) / rect.width) * 100)));
+      const y = Math.max(12, Math.min(88, Math.round(((e.clientY - rect.top) / rect.height) * 100)));
+      newPinCoords = { x, y };
+      document.getElementById('admin-map-coords-hint').textContent = `Koordinat pin baru: X ${x}% • Y ${y}% (ketuk area peta untuk memindah)`;
+      renderAdmin();
+    });
+
+    document.getElementById('add-jastip-btn').addEventListener('click', () => {
+      const dest = document.getElementById('new-jastip-dest').value.trim() || 'Singapura';
+      const spot = document.getElementById('new-jastip-spot').value.trim() || 'Orchard Road';
+      const closePo = document.getElementById('new-jastip-po').value.trim() || '28 Des';
+      const eta = document.getElementById('new-jastip-eta').value.trim() || '03 Jan';
+      const fee = Number(document.getElementById('new-jastip-fee').value) || 35000;
+      adminJastipTrips.unshift({ id: Date.now(), dest, spot, closePo, eta, fee, open: true, showcase: false, x: newPinCoords.x, y: newPinCoords.y });
+      document.getElementById('new-jastip-dest').value = '';
+      document.getElementById('new-jastip-spot').value = '';
+      document.getElementById('new-jastip-po').value = '';
+      document.getElementById('new-jastip-eta').value = '';
+      document.getElementById('new-jastip-fee').value = '';
+      renderAdmin();
+    });
+
+    document.getElementById('admin-qris-upload').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) document.getElementById('admin-qris-name').textContent = file.name;
+    });
+
+    document.getElementById('save-pay-btn').addEventListener('click', () => {
+      document.getElementById('pay-saved-badge').classList.remove('hidden');
+    });
+
+    window.toggleMovieFeatured = function(idx) {
+      adminMovies.forEach((m, i) => { m.featured = i === idx; });
+      renderAdmin();
+    };
+    window.toggleMoviePublished = function(idx) {
+      adminMovies[idx].published = !adminMovies[idx].published;
+      renderAdmin();
+    };
+
+    document.getElementById('new-movie-poster').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) document.getElementById('new-movie-poster-label').textContent = f.name;
+    });
+
+    document.getElementById('add-movie-btn').addEventListener('click', () => {
+      const title = document.getElementById('new-movie-title').value.trim() || 'Film Baru Aurelia';
+      const genre = document.getElementById('new-movie-genre').value;
+      const duration = document.getElementById('new-movie-duration').value.trim() || '1j 40m';
+      adminMovies.unshift({ id: Date.now(), title, genre, duration, featured: false, published: true, poster: 'https://lh3.googleusercontent.com/aida/ALJJyrB7cpkwz1R4SP8Onu2tNJRyAvtNPCrl3cxlgZhYNO3Vkl9zcw80T6Dyrvm02BkkEOEeOCrD0h9obJAlXCJ32l_-06p65xkKAqvzVww_COlyTBgopA6Hf5fnfFV73kn5sJwaupxZEJUFbLlmoLU5VXYf2rpuunVUP89JUjtcQzeMBYT68WeLuhANC4hy_uqjVGFmIYlaFgEEzK_GI-ZTV2IMIeRr4E8oJCWK91qnXHuCRKVtca4xVMW3h8oRRsE' });
+      document.getElementById('new-movie-title').value = '';
+      document.getElementById('new-movie-duration').value = '';
+      document.getElementById('new-movie-stream').value = '';
+      renderAdmin();
+    });
+
+    renderAdmin();
+  </script>
+
+
+</body></html>

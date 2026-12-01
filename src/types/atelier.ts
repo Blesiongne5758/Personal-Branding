@@ -1,0 +1,247 @@
+export type ScreenId =
+  | 'home'
+  | 'etalase'
+  | 'detail'
+  | 'preloved'
+  | 'cart'
+  | 'checkout'
+  | 'pemesan'
+  | 'booking'
+  | 'jastip'
+  | 'mytrip'
+  | 'komentar'
+  | 'hiburan'
+  | 'login-admin'
+  | 'admin';
+
+export interface ScreenParams {
+  cat?: string;
+  sub?: string;
+  productId?: number;
+  tripKey?: string;
+  query?: string;
+}
+
+export type CategoryId =
+  | 'aksesori-kepala'
+  | 'pakaian'
+  | 'tas'
+  | 'sepatu'
+  | 'kecantikan'
+  | 'food-cake'
+  | 'jastip-pony';
+
+export type ProductAvailability = 'ready' | 'preorder';
+
+export interface Product {
+  id: number;
+  sku: string;
+  name: string;
+  catId: CategoryId;
+  catLabel: string;
+  sub: string;
+  price: number;
+  stock: number;
+  availability: ProductAvailability;
+  active: boolean;
+  showcase: boolean;
+  spotlight?: boolean;
+  rating: string;
+  reviews: number;
+  desc: string;
+  variants: string[];
+  img: string;
+}
+
+export interface PrelovedItem {
+  id: number;
+  name: string;
+  cat: 'Tas' | 'Pakaian' | 'Sepatu' | 'Aksesoris';
+  cond: string;
+  price: number;
+  sold: boolean;
+  showcase: boolean;
+  img: string;
+}
+
+export interface CartItem {
+  id: string;
+  productId?: number;
+  name: string;
+  variant: string;
+  price: number;
+  qty: number;
+  img: string;
+}
+
+export type OrderStatus = 'Booking' | 'Lunas';
+
+export interface OrderRecord {
+  id: string;
+  status: OrderStatus;
+  name: string;
+  wa: string;
+  email: string;
+  address: string;
+  payment: string;
+  proof: string;
+  total: number;
+  items: string[];
+  createdAt: string;
+}
+
+export interface TripStop {
+  day: string;
+  place: string;
+  note: string;
+}
+
+export interface JastipTrip {
+  id: number;
+  key: string;
+  city: string;
+  dest: string;
+  badge: string;
+  spot: string;
+  dates: string;
+  closePo: string;
+  eta: string;
+  fee: number;
+  open: boolean;
+  showcase: boolean;
+  x: number;
+  y: number;
+  lat: number;
+  lng: number;
+  storePlaceholder: string;
+  stops: TripStop[];
+}
+
+export interface MovieItem {
+  id: number;
+  title: string;
+  genre: 'Fantasi' | 'Animasi' | 'Romantis' | 'Dokumenter';
+  year: string;
+  duration: string;
+  totalTime: string;
+  rating: string;
+  featured: boolean;
+  published: boolean;
+  poster: string;
+  streamUrl?: string;
+  desc: string;
+}
+
+export type TvCategory =
+  | 'Hiburan'
+  | 'Berita'
+  | 'Sains & Edukasi'
+  | 'Musik'
+  | 'Animasi'
+  | 'Lifestyle';
+
+export interface TvChannelItem {
+  id: number;
+  name: string;
+  category: TvCategory;
+  country: string;
+  streamUrl: string;
+  protocol: StreamProtocol;
+  logo: string;
+  live: boolean;
+  published: boolean;
+}
+
+export interface CommentItem {
+  id: string;
+  user: string;
+  time: string;
+  text: string;
+}
+
+export interface HotCategoryConfig {
+  id: CategoryId;
+  shortLabel: string;
+  adminLabel: string;
+  active: boolean;
+  img: string;
+}
+
+export interface PaymentSettings {
+  bankName: string;
+  rekNo: string;
+  rekHolder: string;
+  qrisFilename: string;
+  qrisImageUrl?: string;
+}
+
+export type MapProviderPreset =
+  | 'osm'
+  | 'osm-hot'
+  | 'carto-voyager'
+  | 'carto-light'
+  | 'carto-dark'
+  | 'opentopo'
+  | 'cyclosm'
+  | 'esri-street'
+  | 'esri-sat'
+  | 'maptiler'
+  | 'stadia'
+  | 'thunderforest'
+  | 'mapbox'
+  | 'custom';
+
+export interface MapApiSettings {
+  provider: MapProviderPreset;
+  tileUrl: string;
+  apiKey: string;
+  attribution: string;
+  defaultZoom: number;
+  showZoomControl: boolean;
+  allowLayerSwitch: boolean;
+}
+
+export interface WebSocketSettings {
+  enabled: boolean;
+  url: string;
+  channel: string;
+  authToken: string;
+  autoReconnect: boolean;
+}
+
+export type StreamProtocol = 'mp4' | 'hls' | 'embed';
+
+export type StreamingProviderPreset =
+  | 'opensource-tv-iptv'
+  | 'opensource-archive-movies'
+  | 'hls-live'
+  | 'tmdb-vidsrc'
+  | 'custom-api';
+
+export interface MovieApiSettings {
+  provider: StreamingProviderPreset;
+  enableMovies: boolean;
+  enableLiveTv: boolean;
+  baseUrl: string;
+  tvPlaylistUrl: string;
+  apiKey: string;
+  protocol: StreamProtocol;
+  defaultQuality: '1080p HD' | '720p HD' | 'Auto';
+  autoPlay: boolean;
+}
+
+export interface AdminProfileSettings {
+  displayName: string;
+  email: string;
+  role: string;
+  avatarUrl: string;
+  passwordHash: string;
+  isDefaultPassword: boolean;
+}
+
+export interface CheckoutContext {
+  mode: 'cart' | 'booking' | 'jastip';
+  title: string;
+  items: string[];
+  total: number;
+}

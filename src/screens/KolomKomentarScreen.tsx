@@ -1,0 +1,303 @@
+import React, { useMemo, useState } from 'react';
+import { AtelierImage } from '../components/AtelierImage';
+import { useAtelier } from '../context/AtelierContext';
+import { formatRp, IMAGES } from '../data/initialData';
+
+interface ShowcaseOption {
+  key: string;
+  type: 'Produk' | 'Jastip' | 'Preloved';
+  title: string;
+  price: string;
+  img: string;
+  targetScreen: 'detail' | 'jastip' | 'preloved';
+  targetParams?: { productId?: number; tripKey?: string };
+}
+
+export function KolomKomentarScreen() {
+  const {
+    navigate,
+    products,
+    trips,
+    preloved,
+    commentsByItem,
+    addComment,
+  } = useAtelier();
+
+  const showcaseItems = useMemo<ShowcaseOption[]>(() => {
+    const list: ShowcaseOption[] = [];
+
+    products
+      .filter((p) => p.showcase && p.active)
+      .forEach((p) => {
+        list.push({
+          key: `prod-${p.id}`,
+          type: 'Produk',
+          title: p.name,
+          price: formatRp(p.price),
+          img: p.img,
+          targetScreen: 'detail',
+          targetParams: { productId: p.id },
+        });
+      });
+
+    trips
+      .filter((t) => t.showcase)
+      .forEach((t) => {
+        list.push({
+          key: `jastip-${t.id}`,
+          type: 'Jastip',
+          title: `Jastip ${t.dest}`,
+          price: `Fee ${formatRp(t.fee)}`,
+          img: IMAGES.pony,
+          targetScreen: 'jastip',
+          targetParams: { tripKey: t.key },
+        });
+      });
+
+    preloved
+      .filter((p) => p.showcase)
+      .forEach((p) => {
+        list.push({
+          key: `pre-${p.id}`,
+          type: 'Preloved',
+          title: `${p.name} (${p.cond})`,
+          price: formatRp(p.price),
+          img: p.img,
+          targetScreen: 'preloved',
+        });
+      });
+
+    if (list.length === 0 && products[0]) {
+      list.push({
+        key: `prod-${products[0].id}`,
+        type: 'Produk',
+        title: products[0].name,
+        price: formatRp(products[0].price),
+        img: products[0].img,
+        targetScreen: 'detail',
+        targetParams: { productId: products[0].id },
+      });
+    }
+    return list;
+  }, [products, trips, preloved]);
+
+  const [activeKey, setActiveKey] = useState(showcaseItems[0]?.key || 'prod-1');
+  const activeItem =
+    showcaseItems.find((s) => s.key === activeKey) || showcaseItems[0];
+
+  const [username, setUsername] = useState('');
+  const [commentText, setCommentText] = useState('');
+  const [error, setError] = useState(false);
+
+  const activeComments = commentsByItem[activeItem.key] || [];
+
+  const handleSend = () => {
+    const u = username.trim().replace(/^@/, '');
+    const t = commentText.trim();
+    if (!u || !t) {
+      setError(true);
+      return;
+    }
+    setError(false);
+    addComment(activeItem.key, u, t);
+    setCommentText('');
+  };
+
+  return (
+    <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+      {/* Contextual Header */}
+      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              aria-label="Kembali ke Home Showcase"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary">Interaksi Publik</p>
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+                Kolom Komentar
+              </h1>
+            </div>
+          </div>
+
+          <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 tabular-nums">
+            {activeComments.length} Komentar
+          </span>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-8 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+        <div className="md:col-span-5 flex flex-col gap-4">
+        {/* TOP FRAME: Produk Showcase */}
+        <section
+          aria-label="Frame Produk Showcase"
+          className="rounded-xl bg-glass-surface text-on-glass-surface p-3.5 shadow-md flex flex-col gap-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="material-symbols-outlined material-symbols-filled text-[16px] text-champagne-cream"
+                aria-hidden="true"
+              >
+                auto_awesome
+              </span>
+              <h2 className="font-body text-title-md text-on-glass-surface">Produk Showcase</h2>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
+              {activeItem.type}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <AtelierImage
+              src={activeItem.img}
+              alt={activeItem.title}
+              className="w-20 h-20 rounded-lg object-cover border-2 border-champagne-cream shrink-0"
+            />
+            <div className="flex-1 min-w-0 flex flex-col gap-1">
+              <h3 className="font-body text-title-md text-on-glass-surface leading-snug">
+                {activeItem.title}
+              </h3>
+              <p className="font-body text-label-lg text-champagne-cream tabular-nums">
+                {activeItem.price}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate(activeItem.targetScreen, activeItem.targetParams)}
+                className="inline-flex w-fit items-center gap-1 px-3 py-1 rounded-full bg-light-primary-container text-on-glass-surface font-body text-label-sm mt-0.5 hover:opacity-95"
+              >
+                <span>Lihat Detail</span>
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  arrow_forward
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Showcase Switcher Pills */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-on-glass-surface/20">
+            {showcaseItems.map((s) => {
+              const isAct = s.key === activeItem.key;
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => setActiveKey(s.key)}
+                  className={`shrink-0 px-2.5 py-1 rounded-full font-body text-label-sm transition-colors duration-state-change ${
+                    isAct
+                      ? 'bg-champagne-cream text-on-champagne-cream'
+                      : 'bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25'
+                  }`}
+                >
+                  {s.type}: {s.title.split(' ')[0]}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Form Komentar Publik */}
+        <section
+          aria-label="Tulis Komentar Publik"
+          className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-body text-title-md text-light-on-surface">Tulis Komentar</h2>
+            <span className="font-body text-label-sm text-light-primary">Wajib isi username</span>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="comment-username"
+              className="font-body text-label-sm text-light-on-surface-variant"
+            >
+              Nama Username *
+            </label>
+            <div className="flex items-center gap-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5">
+              <span className="font-mono text-mono-sm text-light-primary">@</span>
+              <input
+                id="comment-username"
+                type="text"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="contoh: nadia_putri"
+                className="w-full bg-transparent border-none p-0 font-body text-body-md text-light-on-surface focus:outline-none focus:ring-0"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="comment-text"
+              className="font-body text-label-sm text-light-on-surface-variant"
+            >
+              Komentar Anda *
+            </label>
+            <textarea
+              id="comment-text"
+              rows={2}
+              value={commentText}
+              onChange={(e) => setCommentText(e.target.value)}
+              placeholder="Tanyakan stok, ukuran, atau beri ulasan untuk produk showcase..."
+              className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+            />
+          </div>
+
+          {error && (
+            <p className="font-body text-label-sm text-light-error">
+              Mohon isi nama username dan komentar terlebih dahulu.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={handleSend}
+            className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+          >
+            Kirim Komentar
+          </button>
+        </section>
+        </div>
+
+        {/* Daftar Komentar Publik */}
+        <section aria-label="Daftar Komentar Publik" className="md:col-span-7 flex flex-col gap-2.5">
+          <h2 className="font-body text-title-md text-light-on-surface">Komentar Publik</h2>
+          {activeComments.length === 0 ? (
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-4 text-center">
+              <p className="font-body text-label-sm text-light-on-surface-variant">
+                Belum ada komentar untuk item ini. Jadilah yang pertama berkomentar!
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {activeComments.map((c) => (
+                <article
+                  key={c.id}
+                  className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 shadow-sm flex flex-col gap-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-body text-label-lg text-light-primary">@{c.user}</span>
+                    <span className="font-body text-label-sm text-light-on-surface-variant">
+                      {c.time}
+                    </span>
+                  </div>
+                  <p className="font-body text-body-md text-light-on-surface text-pretty">
+                    {c.text}
+                  </p>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

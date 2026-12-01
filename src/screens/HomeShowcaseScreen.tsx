@@ -1,0 +1,1107 @@
+import React, { useState } from 'react';
+import { AtelierImage } from '../components/AtelierImage';
+import { SharedBottomNav } from '../components/SharedBottomNav';
+import { useAtelier } from '../context/AtelierContext';
+import { IMAGES } from '../data/initialData';
+
+type ObjectKey = 'wanita' | 'cake' | 'pony';
+type PartKey = 'topi' | 'kecantikan' | 'pakaian' | 'tas' | 'sepatu' | 'cake' | 'pony';
+
+const OBJECT_MENUS: Record<
+  ObjectKey,
+  {
+    badge: string;
+    shortTab: string;
+    seeAllCat: string;
+    categories: { id: string; label: string; img: string }[];
+  }
+> = {
+  wanita: {
+    badge: 'Etalaseku',
+    shortTab: 'Etalaseku',
+    seeAllCat: 'all',
+    categories: [
+      { id: 'aksesori-kepala', label: 'Aksesoris', img: IMAGES.sunhat },
+      { id: 'pakaian', label: 'Pakaian', img: IMAGES.dress },
+      { id: 'tas', label: 'Tas', img: IMAGES.bag },
+      { id: 'sepatu', label: 'Sepatu', img: IMAGES.heels },
+      { id: 'kecantikan', label: 'Kecantikan', img: IMAGES.beauty },
+    ],
+  },
+  cake: {
+    badge: 'Cake & Beverage',
+    shortTab: 'Cake',
+    seeAllCat: 'food-cake',
+    categories: [
+      { id: 'food-cake', label: 'Layer Cake', img: IMAGES.cake },
+      { id: 'food-cake', label: 'Macarons', img: IMAGES.cake },
+      { id: 'food-cake', label: 'Cupcakes', img: IMAGES.cake },
+      { id: 'food-cake', label: 'Hampers', img: IMAGES.cake },
+    ],
+  },
+  pony: {
+    badge: 'Little Pony',
+    shortTab: 'Pony',
+    seeAllCat: 'jastip-pony',
+    categories: [
+      { id: 'jastip-pony', label: 'Plushie Pony', img: IMAGES.pony },
+      { id: 'jastip-pony', label: 'Figur Koleksi', img: IMAGES.pony },
+      { id: 'jastip-pony', label: 'Jastip Jepang', img: IMAGES.pony },
+      { id: 'jastip-pony', label: 'Limited Tiara', img: IMAGES.pony },
+    ],
+  },
+};
+
+const PART_SUBMENUS: Record<
+  PartKey,
+  {
+    title: string;
+    pos: string;
+    items: { label: string; img: string; cat: string; sub?: string }[];
+  }
+> = {
+  topi: {
+    title: 'Aksesoris Lainnya',
+    pos: 'top-14 right-3',
+    items: [
+      { label: 'Topi Pantai', img: IMAGES.sunhat, cat: 'aksesori-kepala', sub: 'Topi Pantai' },
+      { label: 'Bando Mutiara', img: IMAGES.earrings, cat: 'aksesori-kepala', sub: 'Bando Mutiara' },
+      { label: 'Mahkota Mini', img: IMAGES.pony, cat: 'aksesori-kepala', sub: 'Mahkota Mini' },
+      { label: 'Semua Aksesoris', img: IMAGES.sunhat, cat: 'aksesori-kepala' },
+    ],
+  },
+  kecantikan: {
+    title: 'Koleksi Kecantikan',
+    pos: 'top-28 right-3',
+    items: [
+      { label: 'Lip Velvet', img: IMAGES.beauty, cat: 'kecantikan', sub: 'Lipstick' },
+      { label: 'Glow Serum', img: IMAGES.beauty, cat: 'kecantikan', sub: 'Skincare' },
+    ],
+  },
+  pakaian: {
+    title: 'Gaun & Pakaian',
+    pos: 'top-44 right-3',
+    items: [
+      { label: 'Blouse Lavender', img: IMAGES.dress, cat: 'pakaian', sub: 'Blouse' },
+      { label: 'Royal Midi', img: IMAGES.dress, cat: 'pakaian', sub: 'Midi Dress' },
+    ],
+  },
+  tas: {
+    title: 'Tas & Clutch',
+    pos: 'top-44 left-3',
+    items: [
+      { label: 'Quilted Cream', img: IMAGES.bag, cat: 'tas', sub: 'Quilted Bag' },
+      { label: 'Mini Chain', img: IMAGES.bag, cat: 'tas', sub: 'Mini Chain' },
+    ],
+  },
+  sepatu: {
+    title: 'Koleksi Sepatu',
+    pos: 'bottom-16 right-3',
+    items: [
+      { label: 'Stiletto Gold', img: IMAGES.heels, cat: 'sepatu', sub: 'Stiletto' },
+      { label: 'Crystal Pump', img: IMAGES.heels, cat: 'sepatu', sub: 'Crystal Pump' },
+    ],
+  },
+  cake: {
+    title: 'Food & Cake',
+    pos: 'bottom-16 left-3',
+    items: [
+      { label: '3-Tier Cake', img: IMAGES.cake, cat: 'food-cake', sub: 'Layer Cake' },
+      { label: 'Royal Macaron', img: IMAGES.cake, cat: 'food-cake', sub: 'Macarons' },
+    ],
+  },
+  pony: {
+    title: 'Jastip Little Pony',
+    pos: 'bottom-16 right-3',
+    items: [
+      { label: 'Pony Plushie', img: IMAGES.pony, cat: 'jastip-pony', sub: 'Plushie' },
+      { label: 'Jastip Limited', img: IMAGES.pony, cat: 'jastip-pony', sub: 'Figur Koleksi' },
+    ],
+  },
+};
+
+export function HomeShowcaseScreen() {
+  const { navigate, cartCount, orders, trips, isAdminAuthed, resetDemoData, adminProfile } =
+    useAtelier();
+  const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
+  const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
+  const [quickMenuOpen, setQuickMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [labelsVisible, setLabelsVisible] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const currentMenu = OBJECT_MENUS[activeObject];
+  const radialData = activeRadial ? PART_SUBMENUS[activeRadial] : null;
+  const bookingOrders = orders.filter((o) => o.status === 'Booking').length;
+  const openTrips = trips.filter((t) => t.open).length;
+
+  const handleHotspot = (obj: ObjectKey, part: PartKey) => {
+    setActiveObject(obj);
+    setActiveRadial((prev) => (prev === part ? null : part));
+  };
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    navigate('etalase', { cat: 'all', query: searchQuery.trim() });
+  };
+
+  return (
+    <div className="relative w-full min-h-screen md:min-h-[calc(100vh-64px)] overflow-hidden bg-glass-surface text-on-glass-surface flex flex-col justify-between">
+      {/* Full-bleed Fantasy Scene (Portrait on Mobile, Landscape on Desktop) */}
+      <div className="absolute inset-0">
+        <div className="md:hidden w-full h-full">
+          <AtelierImage
+            src={IMAGES.hero}
+            alt="Bunawan Atelier Interactive Showcase"
+            className="w-full h-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-glass-surface/65 via-glass-surface/15 to-glass-surface/90 pointer-events-none" />
+        </div>
+        <div className="hidden md:block w-full h-full">
+          <AtelierImage
+            src={IMAGES.heroDesktop}
+            alt="Bunawan Atelier Desktop Interactive Showcase"
+            className="w-full h-full object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-glass-surface/80 via-glass-surface/20 to-transparent pointer-events-none" />
+        </div>
+      </div>
+
+      {/* Mobile Top App Bar */}
+      <header className="md:hidden relative z-30 px-3 pt-3 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setProfileOpen((v) => !v);
+            setNotifOpen(false);
+            setQuickMenuOpen(false);
+          }}
+          aria-label="Profil Aurelia"
+          className="flex items-center gap-1 shrink-0"
+        >
+          <AtelierImage
+            src={adminProfile.avatarUrl}
+            alt={adminProfile.displayName}
+            className="w-9 h-9 rounded-full object-cover border-2 border-champagne-cream shadow-md"
+          />
+          <span className="w-5 h-5 rounded-full bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center text-on-glass-surface">
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              expand_more
+            </span>
+          </span>
+        </button>
+
+        <form
+          onSubmit={handleSearchSubmit}
+          className="flex-1 min-w-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30"
+        >
+          <span
+            className="material-symbols-outlined text-[16px] text-on-glass-surface/80 shrink-0"
+            aria-hidden="true"
+          >
+            search
+          </span>
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search anything..."
+            className="w-full bg-transparent border-none p-0 font-body text-label-lg text-on-glass-surface placeholder:text-on-glass-surface/80 focus:outline-none focus:ring-0"
+          />
+        </form>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setNotifOpen((v) => !v);
+              setProfileOpen(false);
+              setQuickMenuOpen(false);
+            }}
+            aria-label="Notifikasi"
+            className="relative w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center hover:bg-light-primary-container/80 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              notifications
+            </span>
+            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
+              {bookingOrders + openTrips}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('cart')}
+            aria-label="Keranjang Belanja"
+            className="relative w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center hover:bg-light-primary-container/80 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              shopping_bag
+            </span>
+            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
+              {cartCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen((v) => !v);
+              setProfileOpen(false);
+              setNotifOpen(false);
+            }}
+            aria-label="Menu"
+            className="w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center hover:bg-light-primary-container/80 transition-colors"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              menu
+            </span>
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile Profile Popover */}
+      {profileOpen && (
+        <div className="md:hidden absolute top-14 left-3 z-40 w-60 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
+          <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-2">
+            <div>
+              <p className="font-headline text-title-md text-champagne-cream">Bunawan Atelier</p>
+              <p className="font-body text-label-sm text-on-glass-surface/80">
+                {adminProfile.displayName}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setProfileOpen(false)}
+              aria-label="Tutup profil"
+              className="w-6 h-6 rounded-full bg-on-glass-surface/15 flex items-center justify-center"
+            >
+              <span className="material-symbols-outlined text-[14px]">close</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
+              navigate('booking');
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream">
+              calendar_month
+            </span>
+            <span>Booking Private Fitting</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
+              navigate(isAdminAuthed ? 'admin' : 'login-admin');
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream">
+              admin_panel_settings
+            </span>
+            <span>Panel Admin</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              resetDemoData();
+              setProfileOpen(false);
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-sm text-on-glass-surface/80"
+          >
+            <span className="material-symbols-outlined text-[15px] text-champagne-cream">
+              restart_alt
+            </span>
+            <span>Reset Data Demo</span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Notifications Popover */}
+      {notifOpen && (
+        <div className="md:hidden absolute top-14 right-3 z-40 w-64 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
+          <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-1.5">
+            <span className="font-body text-label-sm text-champagne-cream">Info &amp; Update</span>
+            <button
+              type="button"
+              onClick={() => setNotifOpen(false)}
+              aria-label="Tutup notifikasi"
+              className="w-5 h-5 rounded-full bg-on-glass-surface/15 flex items-center justify-center"
+            >
+              <span className="material-symbols-outlined text-[13px]">close</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setNotifOpen(false);
+              navigate('pemesan');
+            }}
+            className="text-left p-2 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/60 transition-colors"
+          >
+            <p className="font-body text-label-sm text-champagne-cream">Antrean Pemesan</p>
+            <p className="font-body text-label-sm text-on-glass-surface/90">
+              {bookingOrders} pesanan menunggu validasi admin.
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setNotifOpen(false);
+              navigate('mytrip');
+            }}
+            className="text-left p-2 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/60 transition-colors"
+          >
+            <p className="font-body text-label-sm text-champagne-cream">Jadwal Trip Jastip</p>
+            <p className="font-body text-label-sm text-on-glass-surface/90">
+              {openTrips} trip aktif Open PO (Tokyo &amp; Seoul).
+            </p>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Quick Navigation Drawer */}
+      {quickMenuOpen && (
+        <div className="md:hidden absolute top-14 right-3 z-40 w-52 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-2 shadow-2xl flex flex-col gap-1">
+          <div className="flex items-center justify-between px-2 py-1 border-b border-on-glass-surface/15">
+            <span className="font-body text-label-sm text-champagne-cream">Menu Pintasan</span>
+            <button
+              type="button"
+              onClick={() => setQuickMenuOpen(false)}
+              aria-label="Tutup menu"
+              className="w-5 h-5 rounded-full bg-on-glass-surface/15 flex items-center justify-center text-on-glass-surface"
+            >
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('jastip');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              flight_takeoff
+            </span>
+            <span>Pemesanan Jastip</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('mytrip');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              map
+            </span>
+            <span>My Trip &amp; Jadwal</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('pemesan');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              receipt_long
+            </span>
+            <span>Daftar Pemesan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('booking');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              calendar_month
+            </span>
+            <span>Halaman Booking</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate(isAdminAuthed ? 'admin' : 'login-admin');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              admin_panel_settings
+            </span>
+            <span>Dasbor Admin</span>
+          </button>
+        </div>
+      )}
+
+      {/* ==================== MOBILE STAGE (< md) ==================== */}
+      <main className="md:hidden relative z-20 flex-1 w-full min-h-[465px]">
+        <div className="mx-3 mt-2.5 p-2.5 rounded-xl bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/20 max-w-[172px] shadow-xl">
+          <h1 className="font-display text-display-lg-mobile italic text-champagne-cream drop-shadow-md text-balance">
+            Unleash Your Imagination
+          </h1>
+          <p className="font-body text-label-lg text-on-glass-surface mt-1">
+            Shop · Explore · Enjoy
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('etalase', { cat: 'all' })}
+            className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
+          >
+            <span className="font-body text-label-lg">Start Shopping</span>
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              arrow_forward
+            </span>
+          </button>
+        </div>
+
+        {/* Right-Side Vertical Glass Toolbar */}
+        <aside className="absolute right-2.5 top-[28%] flex flex-col gap-2 z-30">
+          <button
+            type="button"
+            onClick={() => setLabelsVisible((v) => !v)}
+            className={`w-11 py-1.5 rounded-lg backdrop-blur-md border flex flex-col items-center gap-0.5 text-on-glass-surface transition-colors duration-state-change ${
+              labelsVisible
+                ? 'bg-glass-surface/70 border-on-glass-surface/30 hover:bg-light-primary-container/80'
+                : 'bg-light-primary-container/90 border-champagne-cream'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              visibility
+            </span>
+            <span className="font-body text-label-sm">View</span>
+          </button>
+        </aside>
+
+        {/* Mobile Interactive Object Hotspots */}
+        <div
+          className={`absolute inset-0 transition-opacity duration-200 ${
+            labelsVisible ? 'opacity-100' : 'opacity-20'
+          }`}
+        >
+          {/* Aksesoris Lainnya — di depan topi tanpa menutupi objek wanita */}
+          <button
+            type="button"
+            onClick={() => handleHotspot('wanita', 'topi')}
+            aria-label="Pilih Aksesoris Lainnya"
+            className="absolute top-[3%] right-3 flex items-center gap-1.5 group whitespace-nowrap"
+          >
+            <span className="w-8 h-8 rounded-full bg-glass-surface/85 backdrop-blur-md border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <AtelierImage
+                src={IMAGES.sunhat}
+                alt="Aksesoris Lainnya"
+                className="w-full h-full rounded-full object-cover"
+              />
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-on-glass-surface/35 font-body text-[11px] text-on-glass-surface shadow-md">
+              Aksesoris Lainnya ›
+            </span>
+          </button>
+
+          {/* Kecantikan — di depan wajah tanpa menutupi wajah */}
+          <button
+            type="button"
+            onClick={() => handleHotspot('wanita', 'kecantikan')}
+            aria-label="Pilih Kecantikan"
+            className="absolute top-[15%] right-3 flex items-center gap-1 group whitespace-nowrap"
+          >
+            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <AtelierImage
+                src={IMAGES.beauty}
+                alt="Kecantikan"
+                className="w-full h-full rounded-full object-cover"
+              />
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
+              Kecantikan
+            </span>
+          </button>
+
+          {/* Pakaian */}
+          <button
+            type="button"
+            onClick={() => handleHotspot('wanita', 'pakaian')}
+            aria-label="Pilih Pakaian"
+            className="absolute top-[42%] right-3 flex items-center gap-1 group whitespace-nowrap"
+          >
+            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <AtelierImage
+                src={IMAGES.dress}
+                alt="Pakaian"
+                className="w-full h-full rounded-full object-cover"
+              />
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
+              Pakaian
+            </span>
+          </button>
+
+          {/* Tas — tepat di tas sebelah kiri tanpa menutupi wanita */}
+          <button
+            type="button"
+            onClick={() => handleHotspot('wanita', 'tas')}
+            aria-label="Pilih Tas"
+            className="absolute top-[52%] left-[12%] flex flex-row-reverse items-center gap-1.5 group whitespace-nowrap"
+          >
+            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <AtelierImage
+                src={IMAGES.bag}
+                alt="Tas"
+                className="w-full h-full rounded-full object-cover"
+              />
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
+              Tas
+            </span>
+          </button>
+
+          {/* Sepatu */}
+          <button
+            type="button"
+            onClick={() => handleHotspot('wanita', 'sepatu')}
+            aria-label="Pilih Sepatu"
+            className="absolute top-[68%] right-4 flex items-center gap-1 group whitespace-nowrap"
+          >
+            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <AtelierImage
+                src={IMAGES.heels}
+                alt="Sepatu"
+                className="w-full h-full rounded-full object-cover"
+              />
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
+              Sepatu
+            </span>
+          </button>
+
+          {/* Non-overlapping Bottom Row for Food & Cake + Jastip Pony */}
+          <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
+            <button
+              type="button"
+              onClick={() => handleHotspot('cake', 'cake')}
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
+            >
+              <AtelierImage
+                src={IMAGES.cake}
+                alt="Cake"
+                className="w-5 h-5 rounded-full object-cover border border-champagne-cream shrink-0"
+              />
+              <span className="font-body text-[11px] leading-none">
+                Food &amp; Cake <span className="text-champagne-cream">›</span>
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleHotspot('pony', 'pony')}
+              className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
+            >
+              <AtelierImage
+                src={IMAGES.pony}
+                alt="Little Pony"
+                className="w-5 h-5 rounded-full object-cover border border-champagne-cream shrink-0"
+              />
+              <span className="font-body text-[11px] leading-none">
+                Jastip Pony <span className="text-champagne-cream">›</span>
+              </span>
+            </button>
+          </div>
+
+          {radialData && (
+            <div
+              className={`absolute z-40 p-2.5 rounded-xl bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/70 shadow-2xl ${radialData.pos}`}
+            >
+              <div className="flex items-center justify-between gap-2 mb-2 px-1">
+                <span className="font-body text-label-lg text-champagne-cream">
+                  {radialData.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveRadial(null)}
+                  aria-label="Tutup sub-menu"
+                  className="w-5 h-5 rounded-full bg-on-glass-surface/20 flex items-center justify-center text-on-glass-surface"
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {radialData.items.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => navigate('etalase', { cat: item.cat, sub: item.sub || 'Semua' })}
+                    className="flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-light-primary-container/60 transition-colors duration-state-change"
+                  >
+                    <span className="w-11 h-11 rounded-full border-2 border-champagne-cream/80 overflow-hidden shadow-md">
+                      <AtelierImage
+                        src={item.img}
+                        alt={item.label}
+                        className="w-full h-full object-cover"
+                      />
+                    </span>
+                    <span className="font-body text-label-sm text-on-glass-surface text-center leading-tight">
+                      {item.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* ==================== TABLET & DESKTOP STAGE ==================== */}
+      <main className="hidden md:grid relative z-20 flex-1 w-full max-w-7xl mx-auto px-5 lg:px-8 py-5 lg:py-8 grid-cols-12 items-center gap-5 lg:gap-8">
+        {/* Left Editorial Hero Card */}
+        <section
+          aria-label="Bunawan Atelier Hero"
+          className="col-span-5 p-5 lg:p-8 rounded-xl bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/25 shadow-2xl flex flex-col gap-3.5 lg:gap-4"
+        >
+          <p className="font-body text-label-sm text-champagne-cream tracking-wide">
+            Koleksi Kurasi · Jastip Resmi · Atelier Boutique
+          </p>
+
+          <h1 className="font-display text-[28px] leading-[34px] lg:text-display-lg italic text-champagne-cream drop-shadow-md text-balance">
+            Unleash Your Imagination
+          </h1>
+
+          <p className="font-body text-body-md text-on-glass-surface/90 text-pretty">
+            Jelajahi etalase interaktif Bunawan Atelier, koleksi preloved terkurasi, jasa titip Tokyo–Seoul–Paris, hingga ruang hiburan streaming.
+          </p>
+
+          {/* Quick Product Search */}
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex items-center gap-2 px-3.5 lg:px-4 py-1.5 lg:py-2 rounded-full bg-glass-surface/75 border border-on-glass-surface/30 focus-within:border-champagne-cream transition-colors"
+          >
+            <span
+              className="material-symbols-outlined text-[18px] text-champagne-cream/90 shrink-0"
+              aria-hidden="true"
+            >
+              search
+            </span>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari produk atelier, tas, gaun..."
+              className="w-full min-w-0 bg-transparent border-none p-0 font-body text-label-sm lg:text-label-lg text-on-glass-surface placeholder:text-on-glass-surface/70 focus:outline-none focus:ring-0"
+            />
+            <button
+              type="submit"
+              className="px-2.5 lg:px-3 py-1 rounded-full bg-light-primary-container text-on-glass-surface font-body text-label-sm whitespace-nowrap shrink-0 hover:bg-light-primary transition-colors"
+            >
+              Cari
+            </button>
+          </form>
+
+          {/* Hero Primary & Secondary Actions */}
+          <div className="flex flex-wrap items-center gap-2.5 lg:gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => navigate('etalase', { cat: 'all' })}
+              className="inline-flex items-center gap-1.5 lg:gap-2 px-4 lg:px-6 py-2 lg:py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream shadow-lg hover:opacity-95 transition-opacity duration-state-change whitespace-nowrap shrink-0"
+            >
+              <span className="font-body text-label-sm lg:text-label-lg">Start Shopping</span>
+              <span className="material-symbols-outlined text-[16px] lg:text-[18px]" aria-hidden="true">
+                arrow_forward
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('mytrip')}
+              className="inline-flex items-center gap-1.5 lg:gap-2 px-4 lg:px-5 py-2 lg:py-2.5 rounded-full bg-glass-surface/80 border border-champagne-cream/60 text-on-glass-surface font-body text-label-sm lg:text-label-lg hover:bg-light-primary-container transition-colors duration-state-change whitespace-nowrap shrink-0"
+            >
+              <span
+                className="material-symbols-outlined text-[16px] lg:text-[18px] text-champagne-cream"
+                aria-hidden="true"
+              >
+                map
+              </span>
+              <span>Lihat My Trip</span>
+            </button>
+          </div>
+
+          {/* Quiet Inline Quick Access Links */}
+          <div className="flex flex-wrap items-center gap-2 lg:gap-3 pt-2.5 lg:pt-3 border-t border-on-glass-surface/15 font-body text-[11px] lg:text-label-sm text-on-glass-surface/85">
+            <button
+              type="button"
+              onClick={() => navigate('booking')}
+              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                calendar_month
+              </span>
+              <span>Booking Fitting</span>
+            </button>
+            <span aria-hidden="true" className="text-on-glass-surface/40">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('pemesan')}
+              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                receipt_long
+              </span>
+              <span>Daftar Pemesan</span>
+            </button>
+            <span aria-hidden="true" className="text-on-glass-surface/40">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('komentar')}
+              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                forum
+              </span>
+              <span>Komentar Showcase</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Right Interactive Hotspots Stage */}
+        <div className="col-span-7 relative h-[440px] lg:h-[540px] flex items-center justify-center">
+          {/* Tablet & Desktop Stage View Toggle */}
+          <button
+            type="button"
+            onClick={() => setLabelsVisible((v) => !v)}
+            className={`absolute top-0 right-0 z-30 inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-full backdrop-blur-md border font-body text-[11px] lg:text-label-sm transition-colors duration-state-change whitespace-nowrap shrink-0 ${
+              labelsVisible
+                ? 'bg-glass-surface/75 border-on-glass-surface/30 text-on-glass-surface hover:bg-light-primary-container/80'
+                : 'bg-light-primary-container border-champagne-cream text-on-glass-surface'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[15px] lg:text-[16px]" aria-hidden="true">
+              visibility
+            </span>
+            <span>{labelsVisible ? 'Sembunyikan Label' : 'Tampilkan Label'}</span>
+          </button>
+
+          <div
+            className={`absolute inset-0 transition-opacity duration-200 ${
+              labelsVisible ? 'opacity-100' : 'opacity-20'
+            }`}
+          >
+            {/* Aksesoris Lainnya — di depan topi tanpa menutupi objek wanita */}
+            <button
+              type="button"
+              onClick={() => handleHotspot('wanita', 'topi')}
+              className="absolute top-[10%] right-[8%] lg:right-[15%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+            >
+              <span className="w-9 h-9 lg:w-11 lg:h-11 rounded-full bg-glass-surface/85 border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+                <AtelierImage
+                  src={IMAGES.sunhat}
+                  alt="Aksesoris Lainnya"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              </span>
+              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 border border-on-glass-surface/35 font-body text-[11px] lg:text-label-lg text-on-glass-surface shadow-md">
+                Aksesoris Lainnya ›
+              </span>
+            </button>
+
+            {/* Kecantikan — di depan wajah tanpa menutupi wajah wanita */}
+            <button
+              type="button"
+              onClick={() => handleHotspot('wanita', 'kecantikan')}
+              className="absolute top-[25%] right-[2%] lg:right-[7%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+            >
+              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+                <AtelierImage
+                  src={IMAGES.beauty}
+                  alt="Kecantikan"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              </span>
+              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                Kecantikan
+              </span>
+            </button>
+
+            {/* Pakaian & Gaun — di samping gaun tanpa menutupi wanita */}
+            <button
+              type="button"
+              onClick={() => handleHotspot('wanita', 'pakaian')}
+              className="absolute top-[41%] right-[1%] lg:right-[4%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+            >
+              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+                <AtelierImage
+                  src={IMAGES.dress}
+                  alt="Pakaian & Gaun"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              </span>
+              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                Pakaian &amp; Gaun
+              </span>
+            </button>
+
+            {/* Tas & Clutch — tepat di tas tanpa menutupi wanita */}
+            <button
+              type="button"
+              onClick={() => handleHotspot('wanita', 'tas')}
+              className="absolute top-[50%] left-[4%] md:left-[6%] lg:left-[14%] flex flex-row-reverse items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+            >
+              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+                <AtelierImage
+                  src={IMAGES.bag}
+                  alt="Tas & Clutch"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              </span>
+              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                Tas &amp; Clutch
+              </span>
+            </button>
+
+            {/* Sepatu */}
+            <button
+              type="button"
+              onClick={() => handleHotspot('wanita', 'sepatu')}
+              className="absolute top-[66%] right-[4%] lg:right-[10%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+            >
+              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+                <AtelierImage
+                  src={IMAGES.heels}
+                  alt="Sepatu"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              </span>
+              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                Sepatu &amp; Heels
+              </span>
+            </button>
+
+            {/* Non-overlapping Bottom Row for Food & Cake + Jastip Pony */}
+            <div className="absolute bottom-3 inset-x-4 flex items-center justify-between gap-4 pointer-events-none">
+              <button
+                type="button"
+                onClick={() => handleHotspot('cake', 'cake')}
+                className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+              >
+                <AtelierImage
+                  src={IMAGES.cake}
+                  alt="Food & Cake"
+                  className="w-7 h-7 rounded-full object-cover border border-champagne-cream shrink-0"
+                />
+                <span className="font-body text-label-sm lg:text-label-lg">
+                  Food &amp; Cake <span className="text-champagne-cream">›</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleHotspot('pony', 'pony')}
+                className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+              >
+                <AtelierImage
+                  src={IMAGES.pony}
+                  alt="Jastip Pony"
+                  className="w-7 h-7 rounded-full object-cover border border-champagne-cream shrink-0"
+                />
+                <span className="font-body text-label-sm lg:text-label-lg">
+                  Jastip Pony <span className="text-champagne-cream">›</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Desktop Circular Sub-Menu Floating Card */}
+          {radialData && (
+            <div className="absolute right-3 lg:right-4 top-12 lg:top-14 z-40 w-56 lg:w-64 p-3.5 lg:p-4 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/70 shadow-2xl">
+              <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-on-glass-surface/15">
+                <span className="font-body text-title-md text-champagne-cream">
+                  {radialData.title}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveRadial(null)}
+                  aria-label="Tutup sub-menu"
+                  className="w-6 h-6 rounded-full bg-on-glass-surface/20 flex items-center justify-center text-on-glass-surface hover:bg-on-glass-surface/30"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                {radialData.items.map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => navigate('etalase', { cat: item.cat, sub: item.sub || 'Semua' })}
+                    className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-light-primary-container/60 transition-colors duration-state-change"
+                  >
+                    <span className="w-12 h-12 rounded-full border-2 border-champagne-cream/80 overflow-hidden shadow-md">
+                      <AtelierImage
+                        src={item.img}
+                        alt={item.label}
+                        className="w-full h-full object-cover"
+                      />
+                    </span>
+                    <span className="font-body text-label-sm text-on-glass-surface text-center leading-tight">
+                      {item.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* ==================== BOTTOM HOT CATEGORIES DOCK ==================== */}
+      <footer className="relative z-30 w-full max-w-7xl mx-auto px-3 md:px-5 lg:px-8 pb-3 md:pb-4 lg:pb-5 flex flex-col gap-2">
+        {/* Tablet & Desktop Hot Categories Bar */}
+        <section
+          aria-label="Hot Categories Desktop"
+          className="hidden md:flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-3 rounded-xl bg-glass-surface/85 backdrop-blur-md border border-on-glass-surface/25 px-3.5 lg:px-4 py-2.5 shadow-2xl"
+        >
+          <div className="flex items-center justify-between lg:justify-start gap-3 shrink-0">
+            <div className="flex items-center gap-2">
+              <span
+                className="material-symbols-outlined material-symbols-filled text-[18px] text-champagne-cream"
+                aria-hidden="true"
+              >
+                local_fire_department
+              </span>
+              <div className="leading-tight">
+                <h2 className="font-body text-title-md text-on-glass-surface leading-tight">
+                  Hot Categories
+                </h2>
+                <span className="font-body text-[11px] text-champagne-cream">
+                  {currentMenu.badge}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 p-1 rounded-lg bg-on-glass-surface/10">
+              {(['wanita', 'cake', 'pony'] as ObjectKey[]).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setActiveObject(key);
+                    setActiveRadial(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-md font-body text-[11px] transition-colors whitespace-nowrap shrink-0 ${
+                    activeObject === key
+                      ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
+                      : 'text-on-glass-surface/80 hover:text-on-glass-surface'
+                  }`}
+                >
+                  {OBJECT_MENUS[key].shortTab}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            {currentMenu.categories.map((cat) => (
+              <button
+                key={`${cat.id}-${cat.label}`}
+                type="button"
+                onClick={() => navigate('etalase', { cat: cat.id })}
+                className="shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-glass-surface/75 border border-on-glass-surface/30 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+              >
+                <AtelierImage
+                  src={cat.img}
+                  alt={cat.label}
+                  className="w-7 h-7 rounded-sm object-cover shrink-0"
+                />
+                <span className="font-body text-label-sm lg:text-label-lg whitespace-nowrap">
+                  {cat.label}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
+            className="self-end lg:self-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm lg:text-label-lg shrink-0 hover:opacity-95 whitespace-nowrap"
+          >
+            <span>Lihat Semua</span>
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              arrow_forward
+            </span>
+          </button>
+        </section>
+
+        {/* Mobile Hot Categories Dock */}
+        <section
+          aria-label="Hot Categories Mobile"
+          className="md:hidden rounded-xl bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/30 p-2 shadow-xl"
+        >
+          <div className="flex items-center justify-between mb-1.5 px-1">
+            <div className="flex items-center gap-1.5">
+              <span
+                className="material-symbols-outlined material-symbols-filled text-[15px] text-champagne-cream"
+                aria-hidden="true"
+              >
+                local_fire_department
+              </span>
+              <h2 className="font-body text-label-lg text-on-glass-surface">Hot Categories</h2>
+              <span className="font-body text-[11px] text-champagne-cream">
+                · {currentMenu.badge}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
+              className="inline-flex items-center gap-0.5 font-body text-[11px] text-champagne-cream hover:underline whitespace-nowrap shrink-0"
+            >
+              <span>See All</span>
+              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                arrow_forward
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {currentMenu.categories.map((cat) => (
+              <button
+                key={`${cat.id}-${cat.label}`}
+                type="button"
+                onClick={() => navigate('etalase', { cat: cat.id })}
+                className="shrink-0 w-[72px] min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+              >
+                <AtelierImage
+                  src={cat.img}
+                  alt={cat.label}
+                  className="w-9 h-9 rounded-sm object-cover"
+                />
+                <span className="font-body text-[10px] text-center leading-tight truncate w-full">
+                  {cat.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <SharedBottomNav activeScreen="home" variant="home" className="md:hidden" />
+      </footer>
+    </div>
+  );
+}

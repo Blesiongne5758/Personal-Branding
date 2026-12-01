@@ -1,0 +1,528 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bunawan Atelier — Home Showcase</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6f893084954586f3===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'champagne-cream': '#F5DFBB',
+        'on-champagne-cream': '#241A00',
+        'royal-glow': '#FF84AE',
+        'glass-surface': '#5A1134',
+        'on-glass-surface': '#FFFFFF',
+        'light-primary': '#981652',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B8336A',
+        'light-on-primary-container': '#FFDFE6',
+        'light-secondary': '#735C00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FED65B',
+        'light-on-secondary-container': '#745C00',
+        'light-tertiary': '#5B34B0',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#744FCA',
+        'light-on-tertiary-container': '#EDE2FF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFF8F8',
+        'light-on-background': '#24181C',
+        'light-surface': '#FFF8F8',
+        'light-surface-dim': '#EBD5D9',
+        'light-surface-bright': '#FFF8F8',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FFF0F2',
+        'light-surface-container': '#FFE8ED',
+        'light-surface-container-high': '#F9E3E7',
+        'light-surface-container-highest': '#F3DDE1',
+        'light-on-surface': '#24181C',
+        'light-surface-variant': '#FADBE2',
+        'light-on-surface-variant': '#574147',
+        'light-outline': '#8A7177',
+        'light-outline-variant': '#DDBFC6',
+        'light-inverse-surface': '#3A2D30',
+        'light-inverse-on-surface': '#FFECEF',
+        'light-inverse-primary': '#FFB1C7',
+        'dark-primary': '#FFB1C7',
+        'dark-on-primary': '#650032',
+        'dark-primary-container': '#B8336A',
+        'dark-on-primary-container': '#FFDFE6',
+        'dark-secondary': '#E9C349',
+        'dark-on-secondary': '#3C2F00',
+        'dark-secondary-container': '#AF8D11',
+        'dark-on-secondary-container': '#281E00',
+        'dark-tertiary': '#D0BCFF',
+        'dark-on-tertiary': '#3B0191',
+        'dark-tertiary-container': '#744FCA',
+        'dark-on-tertiary-container': '#EDE2FF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#1B1013',
+        'dark-on-background': '#F3DDE1',
+        'dark-surface': '#1B1013',
+        'dark-surface-dim': '#1B1013',
+        'dark-surface-bright': '#443639',
+        'dark-surface-container-lowest': '#160B0E',
+        'dark-surface-container-low': '#24181C',
+        'dark-surface-container': '#281C20',
+        'dark-surface-container-high': '#34272A',
+        'dark-surface-container-highest': '#3F3135',
+        'dark-on-surface': '#F3DDE1',
+        'dark-surface-variant': '#574147',
+        'dark-on-surface-variant': '#DDBFC6',
+        'dark-outline': '#A58A90',
+        'dark-outline-variant': '#574147',
+        'dark-inverse-surface': '#F3DDE1',
+        'dark-inverse-on-surface': '#3A2D30',
+        'dark-inverse-primary': '#AC2961',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '15px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'bubble-pop': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'bubble-pop': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'bubble-pop': 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&amp;family=Poppins:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-dark-surface text-on-glass-surface min-h-screen flex justify-center">
+  <div id="app-stage" class="relative w-full max-w-[390px] min-h-screen overflow-hidden bg-glass-surface flex flex-col justify-between">
+    <!-- Full-bleed Fantasy Scene -->
+    <div id="scene-wrapper" class="absolute inset-0 transition-transform duration-surface-enter ease-surface-enter">
+      <img src="https://lh3.googleusercontent.com/aida/ALJJyrB7cpkwz1R4SP8Onu2tNJRyAvtNPCrl3cxlgZhYNO3Vkl9zcw80T6Dyrvm02BkkEOEeOCrD0h9obJAlXCJ32l_-06p65xkKAqvzVww_COlyTBgopA6Hf5fnfFV73kn5sJwaupxZEJUFbLlmoLU5VXYf2rpuunVUP89JUjtcQzeMBYT68WeLuhANC4hy_uqjVGFmIYlaFgEEzK_GI-ZTV2IMIeRr4E8oJCWK91qnXHuCRKVtca4xVMW3h8oRRsE" alt="Bunawan Atelier Interactive Showcase" class="w-full h-full object-cover object-center" data-stitch-original-src="1c6a25a58b53dbef===../../images/hero_fantasy_scene.jpg">
+      <div class="absolute inset-0 bg-gradient-to-b from-glass-surface/65 via-transparent to-glass-surface/90 pointer-events-none"></div>
+    </div>
+
+    <!-- Top App Bar -->
+    <header class="relative z-30 px-3 pt-3 flex items-center gap-2">
+      <button type="button" aria-label="Profil Aurelia" class="flex items-center gap-1 shrink-0">
+        <img src="https://lh3.googleusercontent.com/aida/ALJJyrApgMe-bEjdcWmGYMdQeiSeJ2ZYur9vaYW2gIr2zWPdoQQMUcgt2_oJcj5y8x31A3Ymn0lRGTvMhKBqs26JayBK9dkAZE_y2AoJb6Zy6OCObxGrpMGS_hamvSI_GFj-C5Q9bGThOWb9o9VXVgsGxMPj2bSwTuG-6aToAYYWLtfomeHY3CHTYJe0oWhGwOa7QfW2bYdZh12rUc42wA6COaL9gaDrP2W1-9DeRDGNz5KdSmFBVfLc74g-BQ" alt="Aurelia" class="w-9 h-9 rounded-full object-cover border-2 border-champagne-cream shadow-md" data-stitch-original-src="b1ccc3b6bc3a72ef===../../images/avatar_aurelia.jpg">
+        <span class="w-5 h-5 rounded-full bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center text-on-glass-surface">
+          <span class="material-symbols-outlined text-[14px]" aria-hidden="true">expand_more</span>
+        </span>
+      </button>
+
+      <div class="flex-1 min-w-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30">
+        <span class="material-symbols-outlined text-[16px] text-on-glass-surface/80 shrink-0" aria-hidden="true">search</span>
+        <input id="stage-search" type="search" placeholder="Search anything..." class="w-full bg-transparent border-none p-0 font-body text-label-lg text-on-glass-surface placeholder:text-on-glass-surface/80 focus:ring-0">
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" aria-label="Notifikasi" class="relative w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center">
+          <span class="material-symbols-outlined text-[17px]" aria-hidden="true">notifications</span>
+          <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">4</span>
+        </button>
+        <a href="../etalase/Etalase.html?cat=aksesori-kepala" aria-label="Keranjang Belanja" class="relative w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center">
+          <span class="material-symbols-outlined text-[17px]" aria-hidden="true">shopping_bag</span>
+          <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">3</span>
+        </a>
+        <button id="btn-menu" type="button" aria-label="Menu" class="w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center">
+          <span class="material-symbols-outlined text-[17px]" aria-hidden="true">menu</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Quick Navigation Drawer -->
+    <div id="quick-menu-drawer" class="hidden absolute top-14 right-3 z-40 w-52 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-2 shadow-2xl flex flex-col gap-1">
+      <div class="flex items-center justify-between px-2 py-1 border-b border-on-glass-surface/15">
+        <span class="font-body text-label-sm text-champagne-cream">Menu Pintasan</span>
+        <button id="close-quick-menu" type="button" aria-label="Tutup menu" class="w-5 h-5 rounded-full bg-on-glass-surface/15 flex items-center justify-center text-on-glass-surface">
+          <span class="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <a href="../jastip/PemesananJastip.html" class="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">flight_takeoff</span>
+        <span>Pemesanan Jastip</span>
+      </a>
+      <a href="../my-trip/MyTrip.html" class="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">map</span>
+        <span>My Trip &amp; Jadwal</span>
+      </a>
+      <a href="../daftar-pemesan/DaftarPemesan.html" class="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">receipt_long</span>
+        <span>Daftar Pemesan</span>
+      </a>
+      <a href="../login-admin/LoginAdmin.html" class="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">admin_panel_settings</span>
+        <span>Dasbor Admin</span>
+      </a>
+    </div>
+
+    <!-- Main Interactive Stage -->
+    <main class="relative z-20 flex-1 w-full">
+      <!-- Hero Title & CTA with subtle scrim pill for crisp contrast -->
+      <div class="mx-3 mt-2.5 p-3 rounded-xl bg-glass-surface/65 backdrop-blur-sm border border-on-glass-surface/20 max-w-48">
+        <h1 data-design-text-token="display-lg-mobile" class="font-display text-display-lg-mobile italic text-champagne-cream drop-shadow-md text-balance">
+          Unleash Your Imagination
+        </h1>
+        <p data-design-text-token="label-lg" class="font-body text-label-lg text-on-glass-surface mt-1">
+          Shop • Explore • Enjoy
+        </p>
+        <a href="../etalase/Etalase.html?cat=aksesori-kepala" data-component-id="button-champagne" data-component-type="button" data-component-variant="secondary" class="mt-2.5 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-champagne-cream text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change">
+          <span data-design-text-token="label-lg" class="font-body text-label-lg">Start Shopping</span>
+          <span class="material-symbols-outlined text-[15px]" aria-hidden="true">arrow_forward</span>
+        </a>
+      </div>
+
+      <!-- Right-Side Vertical Glass Toolbar -->
+      <aside class="absolute right-2.5 top-28 flex flex-col gap-2 z-30">
+        <button id="btn-view-mode" type="button" class="w-11 py-1.5 rounded-lg bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex flex-col items-center gap-0.5 text-on-glass-surface hover:bg-light-primary-container/80 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">visibility</span>
+          <span class="font-body text-label-sm">View</span>
+        </button>
+        <button id="btn-rotate" type="button" class="w-11 py-1.5 rounded-lg bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex flex-col items-center gap-0.5 text-on-glass-surface hover:bg-light-primary-container/80 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">360</span>
+          <span class="font-body text-label-sm">360°</span>
+        </button>
+        <button id="btn-zoom" type="button" class="w-11 py-1.5 rounded-lg bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex flex-col items-center gap-0.5 text-on-glass-surface hover:bg-light-primary-container/80 transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">zoom_in</span>
+          <span class="font-body text-label-sm">Zoom</span>
+        </button>
+      </aside>
+
+      <!-- Interactive Object Hotspots: Wanita Character Parts -->
+      <div id="hotspots-layer" class="absolute inset-0">
+        <!-- Topi / Aksesoris Lainnya Hotspot -->
+        <button type="button" data-object="wanita" data-part="topi" aria-label="Pilih Aksesoris Lainnya" class="hotspot-btn absolute top-1 right-14 flex items-center gap-1.5 group">
+          <span class="w-10 h-10 rounded-full bg-glass-surface/80 backdrop-blur-md border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform duration-bubble-pop">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrARoaYavAFGsXm7eyqN4ksnpzhcTa8HQznR1wEVnK-__4pfPRkcj9nvyXWE8tDH0X28sl8bOZwMOH_zXK0-HZtSH65EKfao3Xl6SWt7hPHOuj_79TGidpPVjlWVhmgnP_CeBEMRokphXsiByr7X8VLXJkENPnM_w10cAAqC7IGCYBAjRnF7VLve6UKoY6d1k2A3uyVNX8DEfBBTu3Owgk_Xuzb94bVXF4MX_atoWow8xyvGt3_8" alt="Aksesoris Lainnya" class="w-full h-full rounded-full object-cover" data-stitch-original-src="d22a2ff9308c6e15===../../images/prod_sunhat.jpg">
+          </span>
+          <span class="px-2.5 py-1 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/35 font-body text-label-sm text-on-glass-surface shadow-md">
+            Aksesoris Lainnya ›
+          </span>
+        </button>
+
+        <!-- Kecantikan Hotspot -->
+        <button type="button" data-object="wanita" data-part="kecantikan" aria-label="Pilih Kecantikan" class="hotspot-btn absolute top-20 right-14 flex items-center gap-1 group">
+          <span class="w-9 h-9 rounded-full bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform duration-bubble-pop">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrBnJ7sADBBll6rNkWSTTTw42J3clzL4xNVXG5QMLzMjq_x5JXVqW6rU5Ze79w4d0_WQxtLzXlaOvUpYx3zA29q1SWqqmU5lCt3vREBvrpyfjb7wlLo7cUzF-ofU04D51f2CDXkdRr133JsRipc3mTarVPnu8QR987iX8-oyf7CtQlVhG3oeQHHpO5bGNtXV4G2tU0hp8RCrd_dqXrkI47JQfi_hqTznq08og1p-UQ6aWeVdfFk" alt="Kecantikan" class="w-full h-full rounded-full object-cover" data-stitch-original-src="6e56da128f12ff9a===../../images/prod_beauty.jpg">
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-glass-surface/80 font-body text-label-sm text-on-glass-surface">Kecantikan</span>
+        </button>
+
+        <!-- Pakaian Hotspot -->
+        <button type="button" data-object="wanita" data-part="pakaian" aria-label="Pilih Pakaian" class="hotspot-btn absolute top-44 right-14 flex items-center gap-1 group">
+          <span class="w-9 h-9 rounded-full bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform duration-bubble-pop">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U" alt="Pakaian" class="w-full h-full rounded-full object-cover" data-stitch-original-src="6bd1769deebf64da===../../images/prod_dress.jpg">
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-glass-surface/80 font-body text-label-sm text-on-glass-surface">Pakaian</span>
+        </button>
+
+        <!-- Tas Hotspot -->
+        <button type="button" data-object="wanita" data-part="tas" aria-label="Pilih Tas" class="hotspot-btn absolute top-56 left-28 flex flex-col items-center gap-0.5 group">
+          <span class="w-9 h-9 rounded-full bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform duration-bubble-pop">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrC5Q2avSGKY6smCU59ZFIzyacoNDtxRR6tKYxrpj1tGGfeYfQ6-paLOM51hZleTvbb_dh-TcOxLzSfukQgPgAIFxSlXkDimZ7w0S2o01sd_BIVyfuQ5rEu1pC1XR7pFXS4iRel2bCUJgeYUCtR0O-UcRL6bbeId2NieJGESLoP_QyinErnMGID6ZiVKEYTsUmpFVQ0RH9pcBK3pcdNgOTqU_n-0rNaz1e73cFOBrx7CPqJJ" alt="Tas" class="w-full h-full rounded-full object-cover" data-stitch-original-src="9a3671d1b8a2cca6===../../images/prod_bag.jpg">
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-glass-surface/80 font-body text-label-sm text-on-glass-surface">Tas</span>
+        </button>
+
+        <!-- Sepatu Hotspot -->
+        <button type="button" data-object="wanita" data-part="sepatu" aria-label="Pilih Sepatu" class="hotspot-btn absolute top-72 right-14 flex items-center gap-1 group">
+          <span class="w-9 h-9 rounded-full bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform duration-bubble-pop">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrAup0ckzlRIq0mUFw4jF0jat0sc7Xw3k8ppzx0aD3MxZsFKoCMs3zQkMSZwsCGFnQreK4vg_UzJfMZqSxpsYaLdN57A1246FoQ4DUhWX6_g4tv7u1s1cWN6lMDuGBpobtgtF1Ft90nBxdkNzYr4JsLHHTxgfxydQlXHbrahnad5uG4kcfr7Jyx-p9rmh5Jk65NQJM164hGH1iL35uyy13-1LZZSoyiwu6zNI4dQ4nF3nYsv4VE" alt="Sepatu" class="w-full h-full rounded-full object-cover" data-stitch-original-src="616df964f4db15e4===../../images/prod_heels.jpg">
+          </span>
+          <span class="px-2 py-0.5 rounded-full bg-glass-surface/80 font-body text-label-sm text-on-glass-surface">Sepatu</span>
+        </button>
+
+        <!-- Object 2 Trigger: Food & Cake and Beverage -->
+        <button type="button" data-object="cake" data-part="cake" class="hotspot-btn absolute bottom-4 left-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-glass-surface/80 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g" alt="Cake" class="w-6 h-6 rounded-full object-cover border border-champagne-cream" data-stitch-original-src="a118be7c3f1e08ea===../../images/prod_cake.jpg">
+          <span class="font-body text-label-sm text-left leading-tight">Food &amp; Cake<br><span class="text-champagne-cream">Menu Objek ›</span></span>
+        </button>
+
+        <!-- Object 3 Trigger: Jastip Pony -->
+        <button type="button" data-object="pony" data-part="pony" class="hotspot-btn absolute bottom-4 right-3 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-glass-surface/80 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change">
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg" alt="Little Pony" class="w-6 h-6 rounded-full object-cover border border-champagne-cream" data-stitch-original-src="fd47bdd748b40467===../../images/prod_pony.jpg">
+          <span class="font-body text-label-sm text-left leading-tight">Jastip Pony<br><span class="text-champagne-cream">Menu Objek ›</span></span>
+        </button>
+
+        <!-- Circular Sub-Menu Bubbles ("Menu Kecil Lingkaran") -->
+        <div id="radial-submenu" class="hidden absolute z-40 p-2.5 rounded-xl bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/70 shadow-2xl">
+          <div class="flex items-center justify-between gap-2 mb-2 px-1">
+            <span id="radial-title" class="font-body text-label-lg text-champagne-cream">Topi &amp; Kepala</span>
+            <button id="close-radial" type="button" aria-label="Tutup sub-menu" class="w-5 h-5 rounded-full bg-on-glass-surface/20 flex items-center justify-center text-on-glass-surface">
+              <span class="material-symbols-outlined text-[13px]" aria-hidden="true">close</span>
+            </button>
+          </div>
+          <div id="radial-items" class="grid grid-cols-2 gap-2"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Hot Categories Dock + Bottom Navigation -->
+    <div class="relative z-30 px-3 pb-3 flex flex-col gap-2">
+      <!-- Hot Categories Glass Dock -->
+      <section aria-label="Hot Categories" class="rounded-xl bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/30 p-2.5 shadow-xl">
+        <div class="flex items-center justify-between mb-2 px-1">
+          <div class="flex items-center gap-1.5">
+            <span class="material-symbols-outlined text-[16px] text-champagne-cream" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">local_fire_department</span>
+            <h2 data-design-text-token="title-md" class="font-body text-title-md text-on-glass-surface">Hot Categories</h2>
+            <span id="active-object-badge" class="px-2 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">Wanita</span>
+          </div>
+          <a id="see-all-link" href="../etalase/Etalase.html?cat=aksesori-kepala" class="inline-flex items-center gap-0.5 font-body text-label-sm text-champagne-cream hover:underline">
+            <span>See All</span>
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">arrow_forward</span>
+          </a>
+        </div>
+
+        <div id="hot-categories-strip" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"></div>
+      </section>
+
+      <!-- Shared Bottom Navigation Bar -->
+      <nav aria-label="Navigasi Utama" class="rounded-full bg-glass-surface/90 backdrop-blur-md border border-on-glass-surface/25 px-2 py-1.5 flex items-center justify-around shadow-xl">
+        <a href="HomeShowcase.html" class="flex flex-col items-center gap-0.5 px-3 py-1 rounded-full bg-light-primary-container text-on-glass-surface shadow-md">
+          <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">home</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm">Home</span>
+        </a>
+        <a href="../komentar/KolomKomentar.html" class="flex flex-col items-center gap-0.5 px-2.5 py-1 text-on-glass-surface/80 hover:text-on-glass-surface">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">star</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm">Features</span>
+        </a>
+        <a href="../etalase/Etalase.html?cat=aksesori-kepala" class="flex flex-col items-center gap-0.5 px-2.5 py-1 text-on-glass-surface/80 hover:text-on-glass-surface">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">shopping_bag</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm">Shop</span>
+        </a>
+        <a href="../preloved/Preloved.html" class="flex flex-col items-center gap-0.5 px-2.5 py-1 text-on-glass-surface/80 hover:text-on-glass-surface">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">loyalty</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm">Preloved</span>
+        </a>
+        <a href="../hiburan/HiburanMovies.html" class="flex flex-col items-center gap-0.5 px-2.5 py-1 text-on-glass-surface/80 hover:text-on-glass-surface">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">movie</span>
+          <span data-design-text-token="label-sm" class="font-body text-label-sm">Hiburan</span>
+        </a>
+      </nav>
+    </div>
+  </div>
+
+  <script data-stitch-original-script="d22a2ff9308c6e15===../../images/prod_sunhat.jpg|||6bd1769deebf64da===../../images/prod_dress.jpg|||9a3671d1b8a2cca6===../../images/prod_bag.jpg|||616df964f4db15e4===../../images/prod_heels.jpg|||6e56da128f12ff9a===../../images/prod_beauty.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||d22a2ff9308c6e15===../../images/prod_sunhat.jpg|||d738b623639b907f===../../images/prod_earrings.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||d22a2ff9308c6e15===../../images/prod_sunhat.jpg|||6e56da128f12ff9a===../../images/prod_beauty.jpg|||6e56da128f12ff9a===../../images/prod_beauty.jpg|||6bd1769deebf64da===../../images/prod_dress.jpg|||6bd1769deebf64da===../../images/prod_dress.jpg|||9a3671d1b8a2cca6===../../images/prod_bag.jpg|||9a3671d1b8a2cca6===../../images/prod_bag.jpg|||616df964f4db15e4===../../images/prod_heels.jpg|||616df964f4db15e4===../../images/prod_heels.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||a118be7c3f1e08ea===../../images/prod_cake.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg|||fd47bdd748b40467===../../images/prod_pony.jpg">
+    const objectMenus = {
+      wanita: {
+        badge: 'Karakter Wanita',
+        seeAll: '../etalase/Etalase.html?cat=aksesori-kepala',
+        categories: [
+          { id: 'aksesori-kepala', label: 'Aksesoris', img: 'https://lh3.googleusercontent.com/aida/ALJJyrARoaYavAFGsXm7eyqN4ksnpzhcTa8HQznR1wEVnK-__4pfPRkcj9nvyXWE8tDH0X28sl8bOZwMOH_zXK0-HZtSH65EKfao3Xl6SWt7hPHOuj_79TGidpPVjlWVhmgnP_CeBEMRokphXsiByr7X8VLXJkENPnM_w10cAAqC7IGCYBAjRnF7VLve6UKoY6d1k2A3uyVNX8DEfBBTu3Owgk_Xuzb94bVXF4MX_atoWow8xyvGt3_8' },
+          { id: 'pakaian', label: 'Pakaian', img: 'https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U' },
+          { id: 'tas', label: 'Tas', img: 'https://lh3.googleusercontent.com/aida/ALJJyrC5Q2avSGKY6smCU59ZFIzyacoNDtxRR6tKYxrpj1tGGfeYfQ6-paLOM51hZleTvbb_dh-TcOxLzSfukQgPgAIFxSlXkDimZ7w0S2o01sd_BIVyfuQ5rEu1pC1XR7pFXS4iRel2bCUJgeYUCtR0O-UcRL6bbeId2NieJGESLoP_QyinErnMGID6ZiVKEYTsUmpFVQ0RH9pcBK3pcdNgOTqU_n-0rNaz1e73cFOBrx7CPqJJ' },
+          { id: 'sepatu', label: 'Sepatu', img: 'https://lh3.googleusercontent.com/aida/ALJJyrAup0ckzlRIq0mUFw4jF0jat0sc7Xw3k8ppzx0aD3MxZsFKoCMs3zQkMSZwsCGFnQreK4vg_UzJfMZqSxpsYaLdN57A1246FoQ4DUhWX6_g4tv7u1s1cWN6lMDuGBpobtgtF1Ft90nBxdkNzYr4JsLHHTxgfxydQlXHbrahnad5uG4kcfr7Jyx-p9rmh5Jk65NQJM164hGH1iL35uyy13-1LZZSoyiwu6zNI4dQ4nF3nYsv4VE' },
+          { id: 'kecantikan', label: 'Kecantikan', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBnJ7sADBBll6rNkWSTTTw42J3clzL4xNVXG5QMLzMjq_x5JXVqW6rU5Ze79w4d0_WQxtLzXlaOvUpYx3zA29q1SWqqmU5lCt3vREBvrpyfjb7wlLo7cUzF-ofU04D51f2CDXkdRr133JsRipc3mTarVPnu8QR987iX8-oyf7CtQlVhG3oeQHHpO5bGNtXV4G2tU0hp8RCrd_dqXrkI47JQfi_hqTznq08og1p-UQ6aWeVdfFk' }
+        ]
+      },
+      cake: {
+        badge: 'Cake & Beverage',
+        seeAll: '../etalase/Etalase.html?cat=food-cake',
+        categories: [
+          { id: 'food-cake', label: 'Layer Cake', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g' },
+          { id: 'food-cake', label: 'Macarons', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g' },
+          { id: 'food-cake', label: 'Cupcakes', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g' },
+          { id: 'food-cake', label: 'Hampers', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g' }
+        ]
+      },
+      pony: {
+        badge: 'Little Pony',
+        seeAll: '../etalase/Etalase.html?cat=jastip-pony',
+        categories: [
+          { id: 'jastip-pony', label: 'Plushie Pony', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg' },
+          { id: 'jastip-pony', label: 'Figur Koleksi', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg' },
+          { id: 'jastip-pony', label: 'Jastip Jepang', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg' },
+          { id: 'jastip-pony', label: 'Limited Tiara', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg' }
+        ]
+      }
+    };
+
+    const partSubmenus = {
+      topi: {
+        title: 'Aksesoris Lainnya',
+        pos: 'top-14 right-4',
+        items: [
+          { label: 'Topi Pantai', img: 'https://lh3.googleusercontent.com/aida/ALJJyrARoaYavAFGsXm7eyqN4ksnpzhcTa8HQznR1wEVnK-__4pfPRkcj9nvyXWE8tDH0X28sl8bOZwMOH_zXK0-HZtSH65EKfao3Xl6SWt7hPHOuj_79TGidpPVjlWVhmgnP_CeBEMRokphXsiByr7X8VLXJkENPnM_w10cAAqC7IGCYBAjRnF7VLve6UKoY6d1k2A3uyVNX8DEfBBTu3Owgk_Xuzb94bVXF4MX_atoWow8xyvGt3_8', href: '../etalase/Etalase.html?cat=aksesori-kepala&sub=Topi%20Pantai' },
+          { label: 'Bando Mutiara', img: 'https://lh3.googleusercontent.com/aida/ALJJyrA62z2-nX_Xs3-1Y96e9FztKdoROnHMj_M4Hns9JGu4L2RwEeVJw306xILe-ylYgcFg7LOa84HB-8lm9bxEmv-m8Ots0mMUaR-JVlkrY4tFvN9m6Yyz4WPPXrvgfldIrVApIcxENPvxpsE68dwPgEHXSpiyFcjkihk305VkE4jI017jdcAoBmvaODTUqWvVN9azVew7mLNihW2qNoIG22wIOSrV3eo1_tSceopyPhLT1M1JtxX2Xm4', href: '../etalase/Etalase.html?cat=aksesori-kepala&sub=Bando%20Mutiara' },
+          { label: 'Mahkota Mini', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg', href: '../etalase/Etalase.html?cat=aksesori-kepala&sub=Mahkota%20Mini' },
+          { label: 'Semua Aksesoris', img: 'https://lh3.googleusercontent.com/aida/ALJJyrARoaYavAFGsXm7eyqN4ksnpzhcTa8HQznR1wEVnK-__4pfPRkcj9nvyXWE8tDH0X28sl8bOZwMOH_zXK0-HZtSH65EKfao3Xl6SWt7hPHOuj_79TGidpPVjlWVhmgnP_CeBEMRokphXsiByr7X8VLXJkENPnM_w10cAAqC7IGCYBAjRnF7VLve6UKoY6d1k2A3uyVNX8DEfBBTu3Owgk_Xuzb94bVXF4MX_atoWow8xyvGt3_8', href: '../etalase/Etalase.html?cat=aksesori-kepala' }
+        ]
+      },
+      kecantikan: {
+        title: 'Koleksi Kecantikan',
+        pos: 'top-28 right-6',
+        items: [
+          { label: 'Lip Velvet', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBnJ7sADBBll6rNkWSTTTw42J3clzL4xNVXG5QMLzMjq_x5JXVqW6rU5Ze79w4d0_WQxtLzXlaOvUpYx3zA29q1SWqqmU5lCt3vREBvrpyfjb7wlLo7cUzF-ofU04D51f2CDXkdRr133JsRipc3mTarVPnu8QR987iX8-oyf7CtQlVhG3oeQHHpO5bGNtXV4G2tU0hp8RCrd_dqXrkI47JQfi_hqTznq08og1p-UQ6aWeVdfFk', href: '../etalase/Etalase.html?cat=kecantikan' },
+          { label: 'Glow Serum', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBnJ7sADBBll6rNkWSTTTw42J3clzL4xNVXG5QMLzMjq_x5JXVqW6rU5Ze79w4d0_WQxtLzXlaOvUpYx3zA29q1SWqqmU5lCt3vREBvrpyfjb7wlLo7cUzF-ofU04D51f2CDXkdRr133JsRipc3mTarVPnu8QR987iX8-oyf7CtQlVhG3oeQHHpO5bGNtXV4G2tU0hp8RCrd_dqXrkI47JQfi_hqTznq08og1p-UQ6aWeVdfFk', href: '../etalase/Etalase.html?cat=kecantikan' }
+        ]
+      },
+      pakaian: {
+        title: 'Gaun & Pakaian',
+        pos: 'top-48 right-6',
+        items: [
+          { label: 'Blouse Lavender', img: 'https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U', href: '../etalase/Etalase.html?cat=pakaian' },
+          { label: 'Royal Midi', img: 'https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U', href: '../etalase/Etalase.html?cat=pakaian' }
+        ]
+      },
+      tas: {
+        title: 'Tas & Clutch',
+        pos: 'top-56 left-6',
+        items: [
+          { label: 'Quilted Cream', img: 'https://lh3.googleusercontent.com/aida/ALJJyrC5Q2avSGKY6smCU59ZFIzyacoNDtxRR6tKYxrpj1tGGfeYfQ6-paLOM51hZleTvbb_dh-TcOxLzSfukQgPgAIFxSlXkDimZ7w0S2o01sd_BIVyfuQ5rEu1pC1XR7pFXS4iRel2bCUJgeYUCtR0O-UcRL6bbeId2NieJGESLoP_QyinErnMGID6ZiVKEYTsUmpFVQ0RH9pcBK3pcdNgOTqU_n-0rNaz1e73cFOBrx7CPqJJ', href: '../etalase/Etalase.html?cat=tas' },
+          { label: 'Mini Chain', img: 'https://lh3.googleusercontent.com/aida/ALJJyrC5Q2avSGKY6smCU59ZFIzyacoNDtxRR6tKYxrpj1tGGfeYfQ6-paLOM51hZleTvbb_dh-TcOxLzSfukQgPgAIFxSlXkDimZ7w0S2o01sd_BIVyfuQ5rEu1pC1XR7pFXS4iRel2bCUJgeYUCtR0O-UcRL6bbeId2NieJGESLoP_QyinErnMGID6ZiVKEYTsUmpFVQ0RH9pcBK3pcdNgOTqU_n-0rNaz1e73cFOBrx7CPqJJ', href: '../etalase/Etalase.html?cat=tas' }
+        ]
+      },
+      sepatu: {
+        title: 'Koleksi Sepatu',
+        pos: 'top-72 right-6',
+        items: [
+          { label: 'Stiletto Gold', img: 'https://lh3.googleusercontent.com/aida/ALJJyrAup0ckzlRIq0mUFw4jF0jat0sc7Xw3k8ppzx0aD3MxZsFKoCMs3zQkMSZwsCGFnQreK4vg_UzJfMZqSxpsYaLdN57A1246FoQ4DUhWX6_g4tv7u1s1cWN6lMDuGBpobtgtF1Ft90nBxdkNzYr4JsLHHTxgfxydQlXHbrahnad5uG4kcfr7Jyx-p9rmh5Jk65NQJM164hGH1iL35uyy13-1LZZSoyiwu6zNI4dQ4nF3nYsv4VE', href: '../etalase/Etalase.html?cat=sepatu' },
+          { label: 'Crystal Pump', img: 'https://lh3.googleusercontent.com/aida/ALJJyrAup0ckzlRIq0mUFw4jF0jat0sc7Xw3k8ppzx0aD3MxZsFKoCMs3zQkMSZwsCGFnQreK4vg_UzJfMZqSxpsYaLdN57A1246FoQ4DUhWX6_g4tv7u1s1cWN6lMDuGBpobtgtF1Ft90nBxdkNzYr4JsLHHTxgfxydQlXHbrahnad5uG4kcfr7Jyx-p9rmh5Jk65NQJM164hGH1iL35uyy13-1LZZSoyiwu6zNI4dQ4nF3nYsv4VE', href: '../etalase/Etalase.html?cat=sepatu' }
+        ]
+      },
+      cake: {
+        title: 'Food & Cake',
+        pos: 'bottom-20 left-4',
+        items: [
+          { label: '3-Tier Cake', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g', href: '../etalase/Etalase.html?cat=food-cake' },
+          { label: 'Royal Macaron', img: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g', href: '../etalase/Etalase.html?cat=food-cake' }
+        ]
+      },
+      pony: {
+        title: 'Jastip Little Pony',
+        pos: 'bottom-20 right-4',
+        items: [
+          { label: 'Pony Plushie', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg', href: '../etalase/Etalase.html?cat=jastip-pony' },
+          { label: 'Jastip Limited', img: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg', href: '../etalase/Etalase.html?cat=jastip-pony' }
+        ]
+      }
+    };
+
+    const stripEl = document.getElementById('hot-categories-strip');
+    const badgeEl = document.getElementById('active-object-badge');
+    const seeAllEl = document.getElementById('see-all-link');
+    const radialEl = document.getElementById('radial-submenu');
+    const radialTitleEl = document.getElementById('radial-title');
+    const radialItemsEl = document.getElementById('radial-items');
+
+    function renderHotCategories(objKey) {
+      const data = objectMenus[objKey] || objectMenus.wanita;
+      badgeEl.textContent = data.badge;
+      seeAllEl.href = data.seeAll;
+      stripEl.innerHTML = data.categories.map(cat => `
+        <a href="../etalase/Etalase.html?cat=${cat.id}" data-component-id="card-interactive-2" data-component-type="card" data-component-variant="interactive" class="shrink-0 w-20 min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change">
+          <img src="${cat.img}" alt="${cat.label}" class="w-11 h-11 rounded-sm object-cover" />
+          <span data-design-text-token="label-sm" class="font-body text-label-sm text-center leading-tight truncate w-full">${cat.label}</span>
+        </a>
+      `).join('');
+    }
+
+    function openRadialSubmenu(partKey) {
+      const sub = partSubmenus[partKey];
+      if (!sub) return;
+      radialEl.className = `absolute z-40 p-2.5 rounded-xl bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/70 shadow-2xl ${sub.pos}`;
+      radialTitleEl.textContent = sub.title;
+      radialItemsEl.innerHTML = sub.items.map(item => `
+        <a href="${item.href}" class="flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-light-primary-container/60 transition-colors duration-state-change">
+          <span class="w-11 h-11 rounded-full border-2 border-champagne-cream/80 overflow-hidden shadow-md">
+            <img src="${item.img}" alt="${item.label}" class="w-full h-full object-cover" />
+          </span>
+          <span class="font-body text-label-sm text-on-glass-surface text-center leading-tight">${item.label}</span>
+        </a>
+      `).join('');
+      radialEl.classList.remove('hidden');
+    }
+
+    document.querySelectorAll('.hotspot-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const obj = btn.getAttribute('data-object');
+        const part = btn.getAttribute('data-part');
+        renderHotCategories(obj);
+        openRadialSubmenu(part);
+      });
+    });
+
+    document.getElementById('close-radial').addEventListener('click', () => {
+      radialEl.classList.add('hidden');
+    });
+
+    let zoomed = false;
+    document.getElementById('btn-zoom').addEventListener('click', () => {
+      zoomed = !zoomed;
+      document.getElementById('scene-wrapper').classList.toggle('scale-110', zoomed);
+    });
+
+    let labelsVisible = true;
+    document.getElementById('btn-view-mode').addEventListener('click', () => {
+      labelsVisible = !labelsVisible;
+      document.getElementById('hotspots-layer').classList.toggle('opacity-20', !labelsVisible);
+    });
+
+    const quickMenuEl = document.getElementById('quick-menu-drawer');
+    document.getElementById('btn-menu').addEventListener('click', () => {
+      quickMenuEl.classList.toggle('hidden');
+    });
+    document.getElementById('close-quick-menu').addEventListener('click', () => {
+      quickMenuEl.classList.add('hidden');
+    });
+
+    renderHotCategories('wanita');
+  </script>
+
+
+</body></html>

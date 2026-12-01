@@ -1,0 +1,375 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bunawan Atelier — My Trip &amp; Jadwal Jastip</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="6f893084954586f3===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'champagne-cream': '#F5DFBB',
+        'on-champagne-cream': '#241A00',
+        'royal-glow': '#FF84AE',
+        'glass-surface': '#5A1134',
+        'on-glass-surface': '#FFFFFF',
+        'light-primary': '#981652',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B8336A',
+        'light-on-primary-container': '#FFDFE6',
+        'light-secondary': '#735C00',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FED65B',
+        'light-on-secondary-container': '#745C00',
+        'light-tertiary': '#5B34B0',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#744FCA',
+        'light-on-tertiary-container': '#EDE2FF',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFF8F8',
+        'light-on-background': '#24181C',
+        'light-surface': '#FFF8F8',
+        'light-surface-dim': '#EBD5D9',
+        'light-surface-bright': '#FFF8F8',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FFF0F2',
+        'light-surface-container': '#FFE8ED',
+        'light-surface-container-high': '#F9E3E7',
+        'light-surface-container-highest': '#F3DDE1',
+        'light-on-surface': '#24181C',
+        'light-surface-variant': '#FADBE2',
+        'light-on-surface-variant': '#574147',
+        'light-outline': '#8A7177',
+        'light-outline-variant': '#DDBFC6',
+        'light-inverse-surface': '#3A2D30',
+        'light-inverse-on-surface': '#FFECEF',
+        'light-inverse-primary': '#FFB1C7',
+        'dark-primary': '#FFB1C7',
+        'dark-on-primary': '#650032',
+        'dark-primary-container': '#B8336A',
+        'dark-on-primary-container': '#FFDFE6',
+        'dark-secondary': '#E9C349',
+        'dark-on-secondary': '#3C2F00',
+        'dark-secondary-container': '#AF8D11',
+        'dark-on-secondary-container': '#281E00',
+        'dark-tertiary': '#D0BCFF',
+        'dark-on-tertiary': '#3B0191',
+        'dark-tertiary-container': '#744FCA',
+        'dark-on-tertiary-container': '#EDE2FF',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#1B1013',
+        'dark-on-background': '#F3DDE1',
+        'dark-surface': '#1B1013',
+        'dark-surface-dim': '#1B1013',
+        'dark-surface-bright': '#443639',
+        'dark-surface-container-lowest': '#160B0E',
+        'dark-surface-container-low': '#24181C',
+        'dark-surface-container': '#281C20',
+        'dark-surface-container-high': '#34272A',
+        'dark-surface-container-highest': '#3F3135',
+        'dark-on-surface': '#F3DDE1',
+        'dark-surface-variant': '#574147',
+        'dark-on-surface-variant': '#DDBFC6',
+        'dark-outline': '#A58A90',
+        'dark-outline-variant': '#574147',
+        'dark-inverse-surface': '#F3DDE1',
+        'dark-inverse-on-surface': '#3A2D30',
+        'dark-inverse-primary': '#AC2961',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '14px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'title': ['"Poppins"', 'sans-serif'],
+        'body': ['"Poppins"', 'sans-serif'],
+        'label': ['"Poppins"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '46px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['30px', { lineHeight: '36px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '600' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-md': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['10px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '500' }],
+        'mono-sm': ['11px', { lineHeight: '15px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'bubble-pop': '220ms',
+        'surface-enter': '250ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'bubble-pop': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'bubble-pop': 'cubic-bezier(0.2, 0.8, 0.2, 1)',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&amp;family=Poppins:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface min-h-screen flex justify-center">
+  <div class="w-full max-w-[390px] min-h-screen bg-light-surface flex flex-col">
+    <!-- Contextual Header -->
+    <header class="sticky top-0 z-30 bg-light-surface/95 backdrop-blur-md border-b border-light-outline-variant/40 px-4 py-3 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <a href="../jastip/PemesananJastip.html" aria-label="Kembali ke Pemesanan Jastip" class="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
+        </a>
+        <div class="min-w-0">
+          <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-primary">Jadwal &amp; Rute Jastip</p>
+          <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface truncate">My Trip</h1>
+        </div>
+      </div>
+
+      <span class="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">3 Trip Aktif</span>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-4 pt-3 pb-8 flex flex-col gap-4">
+      <!-- Interactive Trip Route Map -->
+      <section aria-label="Peta Rute Perjalanan Jastip" class="rounded-xl bg-glass-surface text-on-glass-surface p-3.5 flex flex-col gap-3 shadow-md">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="material-symbols-outlined text-[18px] text-champagne-cream shrink-0" aria-hidden="true">flight_takeoff</span>
+            <h2 data-design-text-token="title-md" class="font-body text-title-md text-on-glass-surface truncate">Peta Rute &amp; Tujuan</h2>
+          </div>
+          <span id="trip-map-badge" class="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">Semua Rute</span>
+        </div>
+
+        <div class="relative w-full h-44 rounded-lg overflow-hidden border border-champagne-cream/40 bg-light-surface-container-lowest">
+          <svg viewBox="0 0 360 176" class="w-full h-full block" aria-hidden="true">
+            <defs>
+              <pattern id="mytrip-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+                <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#F0D5DF" stroke-width="0.7"></path>
+              </pattern>
+            </defs>
+            <rect width="360" height="176" fill="#FFF8FA"></rect>
+            <rect width="360" height="176" fill="url(#mytrip-grid)"></rect>
+            <!-- Continents -->
+            <path d="M22,38 Q58,24 98,34 Q124,48 110,74 Q84,84 52,72 Q26,64 22,38 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+            <path d="M126,28 Q175,18 228,30 Q268,42 294,68 Q272,96 232,92 Q188,88 152,72 Q122,56 126,28 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+            <path d="M262,102 Q298,96 322,118 Q316,148 282,150 Q254,140 262,102 Z" fill="#F9E3EC" stroke="#E5B7C9" stroke-width="1"></path>
+            <!-- Route Arcs -->
+            <path d="M68,52 Q165,14 252,66" fill="none" stroke="#981652" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.7"></path>
+            <path d="M252,66 Q272,56 294,58" fill="none" stroke="#981652" stroke-width="1.6" stroke-dasharray="4 3" opacity="0.7"></path>
+            <path d="M242,118 Q266,92 294,58" fill="none" stroke="#B8336A" stroke-width="1.4" stroke-dasharray="3 3" opacity="0.65"></path>
+          </svg>
+
+          <!-- Origin: Jakarta -->
+          <div style="left: 67%; top: 70%;" class="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none">
+            <span class="w-5 h-5 rounded-full bg-champagne-cream text-on-champagne-cream border border-light-primary flex items-center justify-center shadow-sm">
+              <span class="material-symbols-outlined text-[12px]" aria-hidden="true">home_pin</span>
+            </span>
+            <span class="px-1.5 py-0.5 rounded bg-champagne-cream text-on-champagne-cream font-body text-label-sm shadow-sm">Jakarta</span>
+          </div>
+
+          <!-- Pin: Paris -->
+          <button type="button" data-trip-pin="paris" onclick="filterTrip(&#39;paris&#39;)" style="left: 19%; top: 30%;" class="mytrip-pin absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5">
+            <span class="pin-dot w-7 h-7 rounded-full bg-light-surface-container-lowest text-light-primary border-2 border-light-primary shadow-md flex items-center justify-center transition-transform">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">location_on</span>
+            </span>
+            <span class="pin-label px-1.5 py-0.5 rounded bg-light-surface-container-lowest/95 text-light-on-surface border border-light-outline-variant/70 font-body text-label-sm shadow-sm">Paris</span>
+          </button>
+
+          <!-- Pin: Seoul -->
+          <button type="button" data-trip-pin="seoul" onclick="filterTrip(&#39;seoul&#39;)" style="left: 69%; top: 38%;" class="mytrip-pin absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5">
+            <span class="pin-dot w-7 h-7 rounded-full bg-light-surface-container-lowest text-light-primary border-2 border-light-primary shadow-md flex items-center justify-center transition-transform">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">location_on</span>
+            </span>
+            <span class="pin-label px-1.5 py-0.5 rounded bg-light-surface-container-lowest/95 text-light-on-surface border border-light-outline-variant/70 font-body text-label-sm shadow-sm">Seoul</span>
+          </button>
+
+          <!-- Pin: Tokyo -->
+          <button type="button" data-trip-pin="tokyo" onclick="filterTrip(&#39;tokyo&#39;)" style="left: 83%; top: 32%;" class="mytrip-pin absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5">
+            <span class="pin-dot w-8 h-8 rounded-full bg-light-primary text-light-on-primary border-2 border-champagne-cream shadow-md flex items-center justify-center scale-110 transition-transform">
+              <span class="material-symbols-outlined text-[16px]" aria-hidden="true">location_on</span>
+            </span>
+            <span class="pin-label px-1.5 py-0.5 rounded bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm">Tokyo</span>
+          </button>
+        </div>
+
+        <p class="font-body text-label-sm text-on-glass-surface/85">Ketuk pin tujuan pada peta untuk melihat jadwal perjalanan dan daftar titik belanja Jastip.</p>
+      </section>
+
+      <!-- Trip Filter Chips -->
+      <section aria-label="Filter Tujuan Trip" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <button type="button" data-filter="all" onclick="filterTrip(&#39;all&#39;)" class="trip-filter-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-sm">Semua Trip</button>
+        <button type="button" data-filter="tokyo" onclick="filterTrip(&#39;tokyo&#39;)" class="trip-filter-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg">Tokyo</button>
+        <button type="button" data-filter="seoul" onclick="filterTrip(&#39;seoul&#39;)" class="trip-filter-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg">Seoul</button>
+        <button type="button" data-filter="paris" onclick="filterTrip(&#39;paris&#39;)" class="trip-filter-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg">Paris</button>
+      </section>
+
+      <!-- Itinerary & Jastip Integration List -->
+      <section aria-label="Jadwal Perjalanan dan Tujuan" class="flex flex-col gap-3" id="trip-itinerary-list"></section>
+    </main>
+  </div>
+
+  <script>
+    const myTrips = [
+      {
+        key: 'tokyo',
+        city: 'Tokyo',
+        country: 'Jepang (Tokyo)',
+        dates: '10 – 18 Des 2026',
+        closePo: '12 Des',
+        eta: '18 Des',
+        fee: 'Rp 45.000/item',
+        status: 'Open PO',
+        isOpen: true,
+        stops: [
+          { day: '10 – 11 Des', place: 'Shibuya Loft & Kiddyland', note: 'Koleksi karakter, aksesori & suvenir' },
+          { day: '12 – 13 Des', place: 'Ginza Six & Harajuku', note: 'Fashion boutique, tas & produk kecantikan' }
+        ]
+      },
+      {
+        key: 'seoul',
+        city: 'Seoul',
+        country: 'Korea (Seoul)',
+        dates: '18 – 26 Des 2026',
+        closePo: '20 Des',
+        eta: '26 Des',
+        fee: 'Rp 40.000/item',
+        status: 'Open PO',
+        isOpen: true,
+        stops: [
+          { day: '18 – 19 Des', place: 'Myeongdong & Olive Young', note: 'Skincare, lip set & kosmetik Korea' },
+          { day: '20 Des', place: 'Hongdae & Seongsu-dong', note: 'Streetwear, tas & aksesori lokal' }
+        ]
+      },
+      {
+        key: 'paris',
+        city: 'Paris',
+        country: 'Prancis (Paris)',
+        dates: '03 – 14 Jan 2027',
+        closePo: '05 Jan',
+        eta: '14 Jan',
+        fee: 'Rp 75.000/item',
+        status: 'Segera',
+        isOpen: false,
+        stops: [
+          { day: '03 – 04 Jan', place: 'Champs-Élysées & Galeries Lafayette', note: 'Parfum, tas & koleksi butik Paris' },
+          { day: '05 Jan', place: 'Le Marais Boutique', note: 'Aksesoris unik & curated preloved' }
+        ]
+      }
+    ];
+
+    let activeFilter = 'all';
+
+    window.filterTrip = function(key) {
+      activeFilter = key;
+
+      document.querySelectorAll('.trip-filter-btn').forEach(btn => {
+        const isAct = btn.getAttribute('data-filter') === activeFilter;
+        btn.className = isAct
+          ? 'trip-filter-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-sm'
+          : 'trip-filter-btn shrink-0 px-3.5 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-lg';
+      });
+
+      document.querySelectorAll('.mytrip-pin').forEach(pin => {
+        const pinKey = pin.getAttribute('data-trip-pin');
+        const isAct = activeFilter === 'all' ? pinKey === 'tokyo' : pinKey === activeFilter;
+        const dot = pin.querySelector('.pin-dot');
+        const label = pin.querySelector('.pin-label');
+        if (dot) {
+          dot.className = isAct
+            ? 'pin-dot w-8 h-8 rounded-full bg-light-primary text-light-on-primary border-2 border-champagne-cream shadow-md flex items-center justify-center scale-110 transition-transform'
+            : 'pin-dot w-7 h-7 rounded-full bg-light-surface-container-lowest text-light-primary border-2 border-light-primary shadow-md flex items-center justify-center transition-transform';
+        }
+        if (label) {
+          label.className = isAct
+            ? 'pin-label px-1.5 py-0.5 rounded bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm'
+            : 'pin-label px-1.5 py-0.5 rounded bg-light-surface-container-lowest/95 text-light-on-surface border border-light-outline-variant/70 font-body text-label-sm shadow-sm';
+        }
+      });
+
+      const badge = document.getElementById('trip-map-badge');
+      badge.textContent = activeFilter === 'all' ? 'Semua Rute' : 'Rute ' + activeFilter.charAt(0).toUpperCase() + activeFilter.slice(1);
+
+      const list = activeFilter === 'all' ? myTrips : myTrips.filter(t => t.key === activeFilter);
+      document.getElementById('trip-itinerary-list').innerHTML = list.map(t => `
+        <article class="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm flex flex-col gap-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <p class="font-body text-label-sm text-light-primary">${t.dates}</p>
+              <h3 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface truncate">${t.country}</h3>
+            </div>
+            <span class="px-2.5 py-0.5 rounded-full font-body text-label-sm shrink-0 ${t.isOpen ? 'bg-light-primary text-light-on-primary' : 'bg-champagne-cream text-on-champagne-cream'}">${t.status}</span>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 text-light-on-surface-variant font-body text-label-sm">
+            <span class="px-2 py-0.5 rounded-md bg-light-surface-container-low">Tutup PO: ${t.closePo}</span>
+            <span class="px-2 py-0.5 rounded-md bg-light-surface-container-low">Tiba: ${t.eta}</span>
+            <span class="px-2 py-0.5 rounded-md bg-light-surface-container-low text-light-primary tabular-nums">Fee ${t.fee}</span>
+          </div>
+
+          <div class="flex flex-col gap-2 pt-1 border-t border-light-outline-variant/40">
+            <p class="font-body text-label-lg text-light-on-surface">Jadwal Titik Tujuan:</p>
+            ${t.stops.map(s => `
+              <div class="flex items-start gap-2.5">
+                <span class="w-5 h-5 rounded-full bg-light-surface-container-high text-light-primary flex items-center justify-center shrink-0 mt-0.5">
+                  <span class="material-symbols-outlined text-[13px]" aria-hidden="true">location_on</span>
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <p class="font-body text-label-lg text-light-on-surface truncate">${s.place}</p>
+                    <span class="font-body text-label-sm text-light-primary shrink-0">${s.day}</span>
+                  </div>
+                  <p class="font-body text-label-sm text-light-on-surface-variant">${s.note}</p>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          <a href="../jastip/PemesananJastip.html?trip=${t.key}" class="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg text-center hover:bg-light-primary-container transition-colors duration-state-change">
+            Titip Barang di Trip ${t.city}
+          </a>
+        </article>
+      `).join('');
+    };
+
+    filterTrip('all');
+  </script>
+
+
+</body></html>

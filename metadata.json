@@ -1,0 +1,6 @@
+{
+  "name": "Bunawan Atelier",
+  "description": "Butik interaktif, layanan jastip resmi, kurasi preloved autentik, reservasi fitting, dan hiburan streaming Bunawan Atelier.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

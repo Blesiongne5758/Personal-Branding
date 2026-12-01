@@ -1,0 +1,269 @@
+import React, { useMemo, useState } from 'react';
+import { AtelierImage } from '../components/AtelierImage';
+import { useAtelier } from '../context/AtelierContext';
+import { formatRp } from '../data/initialData';
+
+export function DetailProdukScreen() {
+  const {
+    params,
+    products,
+    goBack,
+    navigate,
+    cartCount,
+    addToCart,
+    favorites,
+    toggleFavorite,
+  } = useAtelier();
+
+  const product = useMemo(
+    () => products.find((p) => p.id === params.productId) || products[0],
+    [products, params.productId]
+  );
+
+  const [selectedVariant, setSelectedVariant] = useState(
+    product.variants[0] || 'Lavender'
+  );
+  const [qty, setQty] = useState(1);
+
+  const favKey = `prod-${product.id}`;
+  const isFav = favorites.includes(favKey);
+
+  const handleAddToCartAndGo = () => {
+    addToCart({
+      productId: product.id,
+      name: product.name,
+      variant: selectedVariant,
+      price: product.price,
+      qty,
+      img: product.img,
+    });
+    navigate('cart');
+  };
+
+  return (
+    <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+      {/* Contextual Header */}
+      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
+        <div className="max-w-6xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => goBack('etalase')}
+              aria-label="Kembali ke Etalase"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary">Bunawan Atelier</p>
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+                Detail Produk
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => toggleFavorite(favKey)}
+              aria-label="Simpan ke Wishlist"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-primary"
+            >
+              <span
+                className={`material-symbols-outlined text-[20px] ${
+                  isFav ? 'material-symbols-filled' : ''
+                }`}
+                aria-hidden="true"
+              >
+                favorite
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('cart')}
+              aria-label="Keranjang Belanja"
+              className="md:hidden relative w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                shopping_bag
+              </span>
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-primary text-light-on-primary font-mono text-label-sm flex items-center justify-center tabular-nums">
+                {cartCount}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Product Content */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-28 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
+        {/* Product Showcase Media */}
+        <div className="md:col-span-6 relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm">
+          <AtelierImage
+            src={product.img}
+            alt={product.name}
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute top-3 left-3 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream shadow-sm">
+            <span
+              className="material-symbols-outlined material-symbols-filled text-[14px]"
+              aria-hidden="true"
+            >
+              auto_awesome
+            </span>
+            <span className="font-body text-label-sm">Pilihan Karakter</span>
+          </div>
+          <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-glass-surface/85 text-on-glass-surface backdrop-blur-md">
+            <span
+              className="material-symbols-outlined material-symbols-filled text-[14px] text-champagne-cream"
+              aria-hidden="true"
+            >
+              star
+            </span>
+            <span className="font-body text-label-sm tabular-nums">
+              {product.rating} ({product.reviews})
+            </span>
+          </div>
+        </div>
+
+        {/* Right Purchase Column */}
+        <div className="md:col-span-6 flex flex-col gap-4">
+        {/* Title & Price */}
+        <section className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-body text-label-sm text-light-primary">
+                {product.catLabel} • Edisi Terbatas
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold ${
+                  product.availability === 'preorder'
+                    ? 'bg-light-tertiary text-light-on-tertiary'
+                    : 'bg-champagne-cream text-on-champagne-cream'
+                }`}
+              >
+                {product.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'}
+              </span>
+            </div>
+            <span className="font-mono text-mono-sm text-light-on-surface-variant shrink-0">
+              {product.sku}
+            </span>
+          </div>
+          <h2 className="font-headline text-headline-lg text-light-on-surface text-balance">
+            {product.name}
+          </h2>
+          <p className="font-body text-headline-md text-light-primary tabular-nums">
+            {formatRp(product.price)}
+          </p>
+          <p className="font-body text-body-md text-light-on-surface-variant text-pretty mt-1">
+            {product.desc}
+          </p>
+        </section>
+
+        {/* Variant Selector */}
+        <section className="flex flex-col gap-2">
+          <span className="font-body text-label-lg text-light-on-surface">
+            Pilih Varian / Warna
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {product.variants.map((variant) => {
+              const isAct = variant === selectedVariant;
+              return (
+                <button
+                  key={variant}
+                  type="button"
+                  onClick={() => setSelectedVariant(variant)}
+                  className={`px-3.5 py-1.5 rounded-full font-body text-label-lg transition-colors ${
+                    isAct
+                      ? 'bg-light-primary text-light-on-primary shadow-sm'
+                      : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant'
+                  }`}
+                >
+                  {variant}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Quantity & Info Card */}
+        <section className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center justify-between gap-3">
+          <div>
+            <p className="font-body text-title-md text-light-on-surface">Jumlah Pesanan</p>
+            <p className="font-body text-label-sm text-light-on-surface-variant">
+              Stok tersedia: {product.stock} pcs
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2 bg-light-surface-container-lowest border border-light-outline-variant rounded-full px-2 py-1">
+            <button
+              type="button"
+              onClick={() => setQty((q) => Math.max(1, q - 1))}
+              aria-label="Kurangi jumlah"
+              className="w-7 h-7 rounded-full bg-light-surface-container-high text-light-on-surface flex items-center justify-center"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                remove
+              </span>
+            </button>
+            <span className="w-6 text-center font-body text-title-md tabular-nums">{qty}</span>
+            <button
+              type="button"
+              onClick={() => setQty((q) => Math.min(Math.max(1, product.stock), q + 1))}
+              aria-label="Tambah jumlah"
+              className="w-7 h-7 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                add
+              </span>
+            </button>
+          </div>
+        </section>
+
+        {/* Desktop Inline Action Buttons */}
+        <div className="hidden md:flex items-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => navigate('booking')}
+            className="flex-1 py-3 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg text-center shadow-sm hover:opacity-95 transition-opacity duration-state-change"
+          >
+            Booking Jadwal
+          </button>
+          <button
+            type="button"
+            onClick={handleAddToCartAndGo}
+            className="flex-1 py-3 px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              shopping_bag
+            </span>
+            <span>Tambah ke Tas</span>
+          </button>
+        </div>
+        </div>
+      </main>
+
+      {/* Sticky Bottom Action Bar (Mobile Only) */}
+      <footer className="md:hidden fixed bottom-0 w-full z-30 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 px-4 py-3 flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => navigate('booking')}
+          className="flex-1 py-2.5 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg text-center shadow-sm hover:opacity-95 transition-opacity duration-state-change"
+        >
+          Booking Jadwal
+        </button>
+        <button
+          type="button"
+          onClick={handleAddToCartAndGo}
+          className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5"
+        >
+          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+            shopping_bag
+          </span>
+          <span>Tambah ke Tas</span>
+        </button>
+      </footer>
+    </div>
+  );
+}
