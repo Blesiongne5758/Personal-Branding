@@ -3,6 +3,7 @@ import {
   hashAdminPassword,
   IMAGES,
   INITIAL_ADMIN_PROFILE,
+  INITIAL_AI_ASSISTANT_SETTINGS,
   INITIAL_CART,
   INITIAL_COMMENTS,
   INITIAL_HOT_CATEGORIES,
@@ -19,6 +20,7 @@ import {
 } from '../data/initialData';
 import {
   AdminProfileSettings,
+  AiAssistantSettings,
   CartItem,
   CategoryId,
   CheckoutContext,
@@ -60,6 +62,7 @@ interface PersistedState {
   wsSettings: WebSocketSettings;
   movieApiSettings: MovieApiSettings;
   adminProfile: AdminProfileSettings;
+  aiSettings: AiAssistantSettings;
   favorites: string[];
   promoCode: string;
 }
@@ -119,6 +122,7 @@ function loadInitialState(): PersistedState {
         wsSettings: { ...INITIAL_WS_SETTINGS, ...(parsed.wsSettings || {}) },
         movieApiSettings: { ...INITIAL_MOVIE_API_SETTINGS, ...(parsed.movieApiSettings || {}) },
         adminProfile: { ...INITIAL_ADMIN_PROFILE, ...(parsed.adminProfile || {}) },
+        aiSettings: { ...INITIAL_AI_ASSISTANT_SETTINGS, ...(parsed.aiSettings || {}) },
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
         promoCode: parsed.promoCode || '',
       };
@@ -141,6 +145,7 @@ function loadInitialState(): PersistedState {
     wsSettings: INITIAL_WS_SETTINGS,
     movieApiSettings: INITIAL_MOVIE_API_SETTINGS,
     adminProfile: INITIAL_ADMIN_PROFILE,
+    aiSettings: INITIAL_AI_ASSISTANT_SETTINGS,
     favorites: [],
     promoCode: '',
   };
@@ -179,6 +184,7 @@ interface AtelierContextValue {
   wsLastEvent: string | null;
   movieApiSettings: MovieApiSettings;
   adminProfile: AdminProfileSettings;
+  aiSettings: AiAssistantSettings;
   favorites: string[];
   checkoutContext: CheckoutContext | null;
   setCheckoutContext: (ctx: CheckoutContext | null) => void;
@@ -259,6 +265,8 @@ interface AtelierContextValue {
   connectWebSocket: (override?: WebSocketSettings) => void;
   disconnectWebSocket: () => void;
   updateMovieApiSettings: (settings: MovieApiSettings) => void;
+  updateAiSettings: (settings: AiAssistantSettings) => void;
+  resetAiSettings: () => void;
   updateAdminProfile: (profile: {
     displayName: string;
     email: string;
@@ -867,6 +875,16 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast('Pengaturan TV & Movie Streaming API disimpan');
   };
 
+  const updateAiSettings = (settings: AiAssistantSettings) => {
+    setState((prev) => ({ ...prev, aiSettings: settings }));
+    showToast('Pengaturan My AI Assistant berhasil disimpan');
+  };
+
+  const resetAiSettings = () => {
+    setState((prev) => ({ ...prev, aiSettings: INITIAL_AI_ASSISTANT_SETTINGS }));
+    showToast('Pengaturan My AI Assistant dikembalikan ke default');
+  };
+
   const updateAdminProfile = (profile: {
     displayName: string;
     email: string;
@@ -965,6 +983,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         wsLastEvent,
         movieApiSettings: state.movieApiSettings,
         adminProfile: state.adminProfile,
+        aiSettings: state.aiSettings,
         favorites: state.favorites,
         checkoutContext,
         setCheckoutContext,
@@ -1004,6 +1023,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         connectWebSocket,
         disconnectWebSocket,
         updateMovieApiSettings,
+        updateAiSettings,
+        resetAiSettings,
         updateAdminProfile,
         changeAdminPassword,
         verifyAdminLogin,

@@ -11,6 +11,7 @@ export type ScreenId =
   | 'mytrip'
   | 'komentar'
   | 'hiburan'
+  | 'ai-assistant'
   | 'login-admin'
   | 'admin';
 
@@ -237,6 +238,35 @@ export interface AdminProfileSettings {
   avatarUrl: string;
   passwordHash: string;
   isDefaultPassword: boolean;
+}
+
+export type AiAssistantModel = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+
+export type AiAssistantTone = 'ramah-butik' | 'profesional' | 'playful-kawaii' | 'ringkas';
+
+export type AiAssistantThinking = 'LOW' | 'MEDIUM' | 'HIGH';
+
+export interface AiAssistantSettings {
+  enabled: boolean;
+  assistantName: string;
+  tagline: string;
+  model: AiAssistantModel;
+  thinkingLevel: AiAssistantThinking;
+  personaTone: AiAssistantTone;
+  welcomeMessage: string;
+  systemPrompt: string;
+  includeCatalogContext: boolean;
+  showFloatingLauncher: boolean;
+  quickPrompts: string[];
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  time: string;
+  modelUsed?: string;
+  error?: boolean;
 }
 
 export interface CheckoutContext {

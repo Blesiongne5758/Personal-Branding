@@ -1,6 +1,9 @@
 import Hls from 'hls.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { OnetGame } from '../components/games/OnetGame';
+import { TetrisGame } from '../components/games/TetrisGame';
+import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 
 const GENRES = ['Semua', 'Fantasi', 'Animasi', 'Romantis', 'Dokumenter'] as const;
@@ -12,13 +15,14 @@ export function HiburanScreen() {
   const canMovies = movieApiSettings.enableMovies;
   const canTv = movieApiSettings.enableLiveTv;
 
-  const [mode, setMode] = useState<'movies' | 'tv'>(
-    canMovies ? 'movies' : canTv ? 'tv' : 'movies'
+  const [mode, setMode] = useState<'movies' | 'tv' | 'games'>(
+    canMovies ? 'movies' : canTv ? 'tv' : 'games'
   );
+  const [activeGame, setActiveGame] = useState<'onet' | 'tetris'>('onet');
 
   useEffect(() => {
-    if (mode === 'movies' && !canMovies && canTv) setMode('tv');
-    if (mode === 'tv' && !canTv && canMovies) setMode('movies');
+    if (mode === 'movies' && !canMovies) setMode(canTv ? 'tv' : 'games');
+    if (mode === 'tv' && !canTv) setMode(canMovies ? 'movies' : 'games');
   }, [canMovies, canTv, mode]);
 
   const publishedMovies = useMemo(
@@ -89,7 +93,9 @@ export function HiburanScreen() {
             url: resolvedMovieUrl,
             protocol: resolvedMovieUrl?.includes('.m3u8')
               ? 'hls'
-              : movieApiSettings.protocol,
+              : /\.(mp4|webm|ogg|mov)(\?|$)/i.test(resolvedMovieUrl || '')
+                ? 'mp4'
+                : movieApiSettings.protocol,
             badge: `★ ${activeMovie.rating}`,
           }
         : null;
@@ -101,6 +107,8 @@ export function HiburanScreen() {
       hlsRef.current.destroy();
       hlsRef.current = null;
     }
+
+    if (mode === 'games') return;
 
     const videoEl = videoRef.current;
     const url = activeMedia?.url;
@@ -145,7 +153,7 @@ export function HiburanScreen() {
         hlsRef.current = null;
       }
     };
-  }, [activeMedia?.url, activeMedia?.protocol, movieApiSettings.autoPlay]);
+  }, [mode, activeMedia?.url, activeMedia?.protocol, movieApiSettings.autoPlay]);
 
   const filteredMovies = useMemo(
     () =>
@@ -165,9 +173,9 @@ export function HiburanScreen() {
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Header */}
-      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
-        <div className="max-w-7xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+      {/* Contextual Floating Header (Mobile) */}
+      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+        <div className="max-w-7xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -188,50 +196,113 @@ export function HiburanScreen() {
           </div>
 
           <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
-            {movieApiSettings.defaultQuality}
+            {mode === 'games' ? 'Game 4 Fun' : movieApiSettings.defaultQuality}
           </span>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-8 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
-        <div className="md:col-span-7 xl:col-span-8 flex flex-col gap-3.5">
-        {/* Mode Switcher: Free Movie Streaming vs Open-Source Free TV Streaming */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-light-surface-container-high">
-          {canMovies && (
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-28 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+        {/* Top Mode Switcher: Movie Streaming / Free TV Live / Game 4 Fun */}
+        <div className="md:col-span-12">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 rounded-full bg-light-surface-container-high max-w-2xl">
+            {canMovies && (
+              <button
+                type="button"
+                onClick={() => setMode('movies')}
+                className={`flex-1 py-2 px-3 rounded-full font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  mode === 'movies'
+                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  movie
+                </span>
+                <span>Movie Streaming</span>
+              </button>
+            )}
+            {canTv && (
+              <button
+                type="button"
+                onClick={() => setMode('tv')}
+                className={`flex-1 py-2 px-3 rounded-full font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                  mode === 'tv'
+                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  live_tv
+                </span>
+                <span>Free TV Live</span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setMode('movies')}
-              className={`py-1.5 px-3 rounded-full font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
-                mode === 'movies'
+              onClick={() => setMode('games')}
+              className={`flex-1 py-2 px-3 rounded-full font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                mode === 'games'
                   ? 'bg-light-primary text-light-on-primary shadow-sm'
-                  : 'text-light-on-surface-variant'
-              } ${!canTv ? 'col-span-2' : ''}`}
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                movie
+                sports_esports
               </span>
-              <span>Movie Streaming</span>
+              <span>Game 4 Fun</span>
             </button>
-          )}
-          {canTv && (
-            <button
-              type="button"
-              onClick={() => setMode('tv')}
-              className={`py-1.5 px-3 rounded-full font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors ${
-                mode === 'tv'
-                  ? 'bg-light-primary text-light-on-primary shadow-sm'
-                  : 'text-light-on-surface-variant'
-              } ${!canMovies ? 'col-span-2' : ''}`}
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                live_tv
-              </span>
-              <span>Free TV Live</span>
-            </button>
-          )}
+          </div>
         </div>
 
+        {mode === 'games' ? (
+          <section aria-label="Game 4 Fun Arcade" className="md:col-span-12 flex flex-col gap-4">
+            {/* Game Selector Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 shadow-sm">
+              <div>
+                <p className="font-body text-label-sm text-light-primary">Game 4 Fun · Santai &amp; Seru</p>
+                <h2 className="font-headline text-headline-md text-light-on-surface">
+                  Pilih Permainan Klasik Favoritmu
+                </h2>
+              </div>
+
+              <div className="flex items-center gap-2 p-1 rounded-full bg-light-surface-container-high self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setActiveGame('onet')}
+                  className={`px-4 py-1.5 rounded-full font-body text-label-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                    activeGame === 'onet'
+                      ? 'bg-glass-surface text-champagne-cream shadow-sm'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    grid_view
+                  </span>
+                  <span>Classic Onet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveGame('tetris')}
+                  className={`px-4 py-1.5 rounded-full font-body text-label-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                    activeGame === 'tetris'
+                      ? 'bg-glass-surface text-champagne-cream shadow-sm'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    extension
+                  </span>
+                  <span>Classic Tetris</span>
+                </button>
+              </div>
+            </div>
+
+            {activeGame === 'onet' ? <OnetGame /> : <TetrisGame />}
+          </section>
+        ) : (
+          <>
+        <div className="md:col-span-7 xl:col-span-8 flex flex-col gap-3.5">
         {/* Active Video / TV Streaming Player */}
         {activeMedia && (
           <section
@@ -492,7 +563,12 @@ export function HiburanScreen() {
           </>
         )}
         </div>
+          </>
+        )}
       </main>
+
+      {/* Mobile Floating Bottom Navigation Above Footer */}
+      <MobileFloatingFooterDock activeScreen="hiburan" variant="home" />
     </div>
   );
 }

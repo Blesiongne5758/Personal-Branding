@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 
@@ -42,9 +43,9 @@ export function DetailProdukScreen() {
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Header */}
-      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
-        <div className="max-w-6xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+      {/* Contextual Floating Header (Mobile) */}
+      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+        <div className="max-w-6xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -98,7 +99,7 @@ export function DetailProdukScreen() {
       </header>
 
       {/* Main Product Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-28 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
         {/* Product Showcase Media */}
         <div className="md:col-span-6 relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm">
           <AtelierImage
@@ -244,8 +245,12 @@ export function DetailProdukScreen() {
         </div>
       </main>
 
-      {/* Sticky Bottom Action Bar (Mobile Only) */}
-      <footer className="md:hidden fixed bottom-0 w-full z-30 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 px-4 py-3 flex items-center gap-2.5">
+      {/* Mobile Floating Bottom Nav Above Action Footer */}
+      <MobileFloatingFooterDock
+        activeScreen="etalase"
+        variant="store"
+        footerClassName="px-4 py-2.5 flex items-center gap-2.5"
+      >
         <button
           type="button"
           onClick={() => navigate('booking')}
@@ -263,7 +268,7 @@ export function DetailProdukScreen() {
           </span>
           <span>Tambah ke Tas</span>
         </button>
-      </footer>
+      </MobileFloatingFooterDock>
     </div>
   );
 }

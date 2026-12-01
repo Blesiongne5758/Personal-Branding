@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 
@@ -29,9 +30,9 @@ export function KeranjangScreen() {
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Header */}
-      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
-        <div className="max-w-6xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+      {/* Contextual Floating Header (Mobile) */}
+      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+        <div className="max-w-6xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -209,9 +210,13 @@ export function KeranjangScreen() {
         )}
       </main>
 
-      {/* Sticky Checkout Bar (Mobile Only) */}
-      {cart.length > 0 && (
-        <footer className="md:hidden fixed bottom-0 w-full z-30 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 px-4 py-3 flex items-center justify-between gap-3">
+      {/* Mobile Floating Bottom Nav Above Checkout Footer */}
+      {cart.length > 0 ? (
+        <MobileFloatingFooterDock
+          activeScreen="etalase"
+          variant="store"
+          footerClassName="px-4 py-2.5 flex items-center justify-between gap-3"
+        >
           <div>
             <p className="font-body text-label-sm text-light-on-surface-variant">Total Tagihan</p>
             <p className="font-body text-headline-md text-light-primary tabular-nums">
@@ -228,7 +233,9 @@ export function KeranjangScreen() {
               arrow_forward
             </span>
           </button>
-        </footer>
+        </MobileFloatingFooterDock>
+      ) : (
+        <MobileFloatingFooterDock activeScreen="etalase" variant="store" />
       )}
     </div>
   );

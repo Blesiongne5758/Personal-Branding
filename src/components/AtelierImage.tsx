@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 interface AtelierImageProps {
   src: string;
@@ -14,6 +14,10 @@ export function AtelierImage({
   fallbackIcon = 'auto_awesome',
 }: AtelierImageProps) {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
 
   if (failed || !src) {
     return (

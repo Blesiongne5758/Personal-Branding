@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
-import { SharedBottomNav } from '../components/SharedBottomNav';
+import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { CATEGORY_META, formatRp } from '../data/initialData';
 import { CategoryId, ProductAvailability } from '../types/atelier';
@@ -99,9 +99,9 @@ export function EtalaseScreen() {
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Header */}
-      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
-        <div className="max-w-7xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+      {/* Contextual Floating Header (Mobile) */}
+      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+        <div className="max-w-7xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -138,7 +138,7 @@ export function EtalaseScreen() {
       </header>
 
       {/* Main Scrollable Storefront */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-36 md:pb-12 flex flex-col gap-3.5 md:gap-5">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-40 md:pb-12 flex flex-col gap-3.5 md:gap-5">
         {/* Product Search Filter Bar */}
         <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-sm focus-within:border-light-primary">
           <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">
@@ -424,8 +424,12 @@ export function EtalaseScreen() {
         </section>
       </main>
 
-      {/* Bottom Fixed Dock (Mobile Only): Compact Horizontal Hot Categories + Shared Bottom Nav */}
-      <div className="md:hidden fixed bottom-0 w-full z-30 bg-light-surface border-t border-light-outline-variant/50 px-3 pt-2 pb-2 flex flex-col gap-2">
+      {/* Mobile Floating Bottom Nav Above Hot Categories Footer */}
+      <MobileFloatingFooterDock
+        activeScreen="etalase"
+        variant="store"
+        footerClassName="px-3 pt-2 pb-2"
+      >
         <section aria-label="Hot Categories Horizontal">
           <div className="flex items-center justify-between mb-1.5 px-1">
             <div className="flex items-center gap-1">
@@ -479,9 +483,7 @@ export function EtalaseScreen() {
             })}
           </div>
         </section>
-
-        <SharedBottomNav activeScreen="etalase" variant="store" />
-      </div>
+      </MobileFloatingFooterDock>
     </div>
   );
 }

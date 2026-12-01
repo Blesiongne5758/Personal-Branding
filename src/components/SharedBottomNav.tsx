@@ -49,7 +49,7 @@ export function SharedBottomNav({
   return (
     <nav
       aria-label="Navigasi Utama"
-      className={`rounded-full bg-glass-surface/90 backdrop-blur-md border border-on-glass-surface/25 px-2 py-1.5 flex items-center justify-around shadow-xl ${className}`}
+      className={`rounded-full bg-glass-surface/92 backdrop-blur-lg border border-champagne-cream/40 px-2 py-1.5 flex items-center justify-around shadow-2xl ${className}`}
     >
       {items.map((item) => {
         const isActive = item.id === activeScreen;

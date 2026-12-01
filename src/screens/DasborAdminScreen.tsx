@@ -9,6 +9,9 @@ import {
   STREAMING_PROVIDER_PRESETS,
 } from '../data/initialData';
 import {
+  AiAssistantModel,
+  AiAssistantThinking,
+  AiAssistantTone,
   MapProviderPreset,
   MovieApiSettings,
   MovieItem,
@@ -27,6 +30,7 @@ type AdminTab =
   | 'movies'
   | 'payment'
   | 'integrations'
+  | 'ai'
   | 'profile';
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
 
@@ -86,6 +90,7 @@ export function DasborAdminScreen() {
     wsLastEvent,
     movieApiSettings,
     adminProfile,
+    aiSettings,
     validateOrderPayment,
     toggleHotCategory,
     addProduct,
@@ -111,6 +116,8 @@ export function DasborAdminScreen() {
     connectWebSocket,
     disconnectWebSocket,
     updateMovieApiSettings,
+    updateAiSettings,
+    resetAiSettings,
     updateAdminProfile,
     changeAdminPassword,
   } = useAtelier();
@@ -218,6 +225,26 @@ export function DasborAdminScreen() {
   const [passError, setPassError] = useState<string | null>(null);
   const [passSuccess, setPassSuccess] = useState<string | null>(null);
 
+  // My AI Assistant form state
+  const [aiEnabled, setAiEnabled] = useState(aiSettings.enabled);
+  const [aiName, setAiName] = useState(aiSettings.assistantName);
+  const [aiTagline, setAiTagline] = useState(aiSettings.tagline);
+  const [aiModel, setAiModel] = useState<AiAssistantModel>(aiSettings.model);
+  const [aiThinking, setAiThinking] = useState<AiAssistantThinking>(aiSettings.thinkingLevel);
+  const [aiTone, setAiTone] = useState<AiAssistantTone>(aiSettings.personaTone);
+  const [aiWelcome, setAiWelcome] = useState(aiSettings.welcomeMessage);
+  const [aiSystemPrompt, setAiSystemPrompt] = useState(aiSettings.systemPrompt);
+  const [aiIncludeCatalog, setAiIncludeCatalog] = useState(aiSettings.includeCatalogContext);
+  const [aiFloatingLauncher, setAiFloatingLauncher] = useState(aiSettings.showFloatingLauncher);
+  const [aiQuickPromptsText, setAiQuickPromptsText] = useState(
+    aiSettings.quickPrompts.join('\n')
+  );
+  const [aiSaved, setAiSaved] = useState(false);
+  const [aiTestInput, setAiTestInput] = useState('Rekomendasikan tas dan gaun untuk pesta malam');
+  const [aiTestReply, setAiTestReply] = useState<string | null>(null);
+  const [aiTestError, setAiTestError] = useState<string | null>(null);
+  const [aiTesting, setAiTesting] = useState(false);
+
   useEffect(() => {
     setBankName(paymentSettings.bankName);
     setRekNo(paymentSettings.rekNo);
@@ -262,6 +289,20 @@ export function DasborAdminScreen() {
     setProfileRole(adminProfile.role);
     setProfileAvatar(adminProfile.avatarUrl);
   }, [adminProfile]);
+
+  useEffect(() => {
+    setAiEnabled(aiSettings.enabled);
+    setAiName(aiSettings.assistantName);
+    setAiTagline(aiSettings.tagline);
+    setAiModel(aiSettings.model);
+    setAiThinking(aiSettings.thinkingLevel);
+    setAiTone(aiSettings.personaTone);
+    setAiWelcome(aiSettings.welcomeMessage);
+    setAiSystemPrompt(aiSettings.systemPrompt);
+    setAiIncludeCatalog(aiSettings.includeCatalogContext);
+    setAiFloatingLauncher(aiSettings.showFloatingLauncher);
+    setAiQuickPromptsText(aiSettings.quickPrompts.join('\n'));
+  }, [aiSettings]);
 
   const bookingCount = orders.filter((o) => o.status === 'Booking').length;
   const lunasCount = orders.filter((o) => o.status === 'Lunas').length;
@@ -451,6 +492,76 @@ export function DasborAdminScreen() {
     setPassSuccess('Kata sandi admin berhasil diperbarui. Gunakan kata sandi baru pada login berikutnya.');
   };
 
+  const buildAiPayload = () => ({
+    enabled: aiEnabled,
+    assistantName: aiName.trim() || 'My AI Stylist',
+    tagline: aiTagline.trim() || 'Asisten Kurasi Produk, Jastip & Gaya Butik',
+    model: aiModel,
+    thinkingLevel: aiThinking,
+    personaTone: aiTone,
+    welcomeMessage:
+      aiWelcome.trim() ||
+      'Halo! Saya My AI Assistant dari Bunawan Atelier. Ada yang bisa saya bantu?',
+    systemPrompt: aiSystemPrompt.trim(),
+    includeCatalogContext: aiIncludeCatalog,
+    showFloatingLauncher: aiFloatingLauncher,
+    quickPrompts: aiQuickPromptsText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 8),
+  });
+
+  const handleSaveAiSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateAiSettings(buildAiPayload());
+    setAiSaved(true);
+    window.setTimeout(() => setAiSaved(false), 2500);
+  };
+
+  const handleTestAiPrompt = async () => {
+    const clean = aiTestInput.trim();
+    if (!clean || aiTesting) return;
+    setAiTesting(true);
+    setAiTestError(null);
+    setAiTestReply(null);
+    try {
+      const cfg = buildAiPayload();
+      const res = await fetch('/api/ai/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: [{ role: 'user', text: clean }],
+          settings: {
+            assistantName: cfg.assistantName,
+            model: cfg.model,
+            thinkingLevel: cfg.thinkingLevel,
+            personaTone: cfg.personaTone,
+            systemPrompt: cfg.systemPrompt,
+            includeCatalogContext: cfg.includeCatalogContext,
+          },
+          catalogSummary: cfg.includeCatalogContext
+            ? products
+                .filter((p) => p.active)
+                .slice(0, 12)
+                .map((p) => `- ${p.name} (${p.catLabel}) | ${formatRp(p.price)} | ${p.availability}`)
+                .join('\n')
+            : '',
+        }),
+      });
+      const data = (await res.json()) as { reply?: string; error?: string };
+      if (!res.ok || !data.reply) {
+        setAiTestError(data.error || 'Gagal mendapatkan respons uji coba AI.');
+        return;
+      }
+      setAiTestReply(data.reply);
+    } catch {
+      setAiTestError('Tidak dapat terhubung ke endpoint server AI.');
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
   const tabs: { id: AdminTab; label: string; icon: string }[] = [
     { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
@@ -459,6 +570,7 @@ export function DasborAdminScreen() {
     { id: 'movies', label: 'Film & TV', icon: 'live_tv' },
     { id: 'payment', label: 'QRIS/Rek', icon: 'qr_code_2' },
     { id: 'integrations', label: 'API & WS', icon: 'hub' },
+    { id: 'ai', label: 'My AI', icon: 'auto_awesome' },
     { id: 'profile', label: 'Profil', icon: 'manage_accounts' },
   ];
 
@@ -573,8 +685,8 @@ export function DasborAdminScreen() {
 
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile & Tablet Admin Header */}
-        <header className="lg:hidden sticky top-0 z-30 bg-glass-surface text-on-glass-surface px-4 py-3 flex items-center justify-between gap-2 shadow-md">
+        {/* Mobile & Tablet Floating Admin Header */}
+        <header className="lg:hidden sticky top-2.5 z-40 mx-3 md:mx-4 mt-2.5 rounded-2xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/35 text-on-glass-surface px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-xl">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -2178,6 +2290,275 @@ export function DasborAdminScreen() {
               >
                 Simpan Pengaturan TV &amp; Movie Streaming
               </button>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 8: Pengaturan My AI Assistant */}
+        {activeTab === 'ai' && (
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6 items-start">
+            {/* Card 1: Identitas, Model & Saklar Fitur */}
+            <form
+              onSubmit={handleSaveAiSettings}
+              className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                    auto_awesome
+                  </span>
+                  <h2 className="font-body text-title-md text-light-on-surface truncate">
+                    Pengaturan My AI Assistant
+                  </h2>
+                </div>
+                {aiSaved ? (
+                  <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shrink-0">
+                    Tersimpan
+                  </span>
+                ) : (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-body text-label-sm shrink-0 ${
+                      aiEnabled
+                        ? 'bg-champagne-cream text-on-champagne-cream'
+                        : 'bg-light-surface-container-high text-light-on-surface-variant'
+                    }`}
+                  >
+                    {aiEnabled ? 'Aktif' : 'Nonaktif'}
+                  </span>
+                )}
+              </div>
+
+              {/* Toggles */}
+              <div className="flex flex-col gap-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-3">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="font-body text-label-lg text-light-on-surface">
+                    Aktifkan Fitur My AI Assistant
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={aiEnabled}
+                    onChange={(e) => setAiEnabled(e.target.checked)}
+                    className="rounded text-light-primary focus:ring-light-primary"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Tampilkan Tombol Melayang (Desktop &amp; Tablet)
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={aiFloatingLauncher}
+                    onChange={(e) => setAiFloatingLauncher(e.target.checked)}
+                    className="rounded text-light-primary focus:ring-light-primary"
+                  />
+                </label>
+
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Sinkronkan Konteks Katalog Produk, Preloved &amp; Jastip
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={aiIncludeCatalog}
+                    onChange={(e) => setAiIncludeCatalog(e.target.checked)}
+                    className="rounded text-light-primary focus:ring-light-primary"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="ai-name" className="font-body text-label-sm text-light-on-surface-variant">
+                  Nama Asisten AI
+                </label>
+                <input
+                  id="ai-name"
+                  type="text"
+                  value={aiName}
+                  onChange={(e) => setAiName(e.target.value)}
+                  placeholder="Contoh: My AI Stylist"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="ai-tagline" className="font-body text-label-sm text-light-on-surface-variant">
+                  Tagline / Subjudul Asisten
+                </label>
+                <input
+                  id="ai-tagline"
+                  type="text"
+                  value={aiTagline}
+                  onChange={(e) => setAiTagline(e.target.value)}
+                  placeholder="Contoh: Asisten Kurasi Produk, Jastip & Gaya Butik"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="ai-model" className="font-body text-label-sm text-light-on-surface-variant">
+                    Model Gemini
+                  </label>
+                  <select
+                    id="ai-model"
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value as AiAssistantModel)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  >
+                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Cerdas &amp; Seimbang)</option>
+                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Super Cepat)</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="ai-tone" className="font-body text-label-sm text-light-on-surface-variant">
+                    Gaya Bahasa / Persona
+                  </label>
+                  <select
+                    id="ai-tone"
+                    value={aiTone}
+                    onChange={(e) => setAiTone(e.target.value as AiAssistantTone)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  >
+                    <option value="ramah-butik">Ramah &amp; Elegan Butik</option>
+                    <option value="profesional">Profesional &amp; Terstruktur</option>
+                    <option value="playful-kawaii">Ceria &amp; Hangat</option>
+                    <option value="ringkas">Singkat &amp; Padat</option>
+                  </select>
+                </div>
+              </div>
+
+              {aiModel === 'gemini-4-hydrogen' && (
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="ai-thinking" className="font-body text-label-sm text-light-on-surface-variant">
+                    Kedalaman Penalaran (Thinking Level)
+                  </label>
+                  <select
+                    id="ai-thinking"
+                    value={aiThinking}
+                    onChange={(e) => setAiThinking(e.target.value as AiAssistantThinking)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  >
+                    <option value="LOW">Low — Respons Cepat</option>
+                    <option value="MEDIUM">Medium — Seimbang (Rekomendasi)</option>
+                    <option value="HIGH">High — Analisis Mendalam</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                >
+                  Simpan Pengaturan My AI
+                </button>
+                <button
+                  type="button"
+                  onClick={resetAiSettings}
+                  className="py-2.5 px-4 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors"
+                >
+                  Reset Default
+                </button>
+              </div>
+            </form>
+
+            {/* Card 2: Instruksi Sistem, Pertanyaan Cepat & Uji Coba */}
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                    tune
+                  </span>
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Prompt, Sambutan &amp; Uji Coba
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('ai-assistant')}
+                  className="px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm hover:opacity-90 shrink-0"
+                >
+                  Buka My AI
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="ai-welcome" className="font-body text-label-sm text-light-on-surface-variant">
+                  Pesan Sambutan Awal
+                </label>
+                <textarea
+                  id="ai-welcome"
+                  rows={2}
+                  value={aiWelcome}
+                  onChange={(e) => setAiWelcome(e.target.value)}
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="ai-system" className="font-body text-label-sm text-light-on-surface-variant">
+                  Instruksi Sistem (System Prompt)
+                </label>
+                <textarea
+                  id="ai-system"
+                  rows={3}
+                  value={aiSystemPrompt}
+                  onChange={(e) => setAiSystemPrompt(e.target.value)}
+                  placeholder="Aturan dan fokus jawaban asisten..."
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="ai-quick" className="font-body text-label-sm text-light-on-surface-variant">
+                  Saran Pertanyaan Cepat (1 baris per pertanyaan)
+                </label>
+                <textarea
+                  id="ai-quick"
+                  rows={3}
+                  value={aiQuickPromptsText}
+                  onChange={(e) => setAiQuickPromptsText(e.target.value)}
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              {/* Live Test Box */}
+              <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 flex flex-col gap-2">
+                <p className="font-body text-label-lg text-light-on-surface">
+                  Uji Respons My AI Langsung
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={aiTestInput}
+                    onChange={(e) => setAiTestInput(e.target.value)}
+                    placeholder="Ketik pertanyaan uji coba..."
+                    className="flex-1 min-w-0 rounded-md bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={aiTesting || !aiTestInput.trim()}
+                    onClick={handleTestAiPrompt}
+                    className="px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container disabled:opacity-50 shrink-0"
+                  >
+                    {aiTesting ? 'Menguji...' : 'Uji AI'}
+                  </button>
+                </div>
+
+                {aiTestError && (
+                  <p className="rounded-md bg-light-error-container text-light-on-error-container px-2.5 py-1.5 font-body text-label-sm">
+                    {aiTestError}
+                  </p>
+                )}
+
+                {aiTestReply && (
+                  <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 font-body text-label-sm text-light-on-surface whitespace-pre-wrap max-h-40 overflow-y-auto">
+                    {aiTestReply}
+                  </div>
+                )}
+              </div>
             </div>
           </section>
         )}

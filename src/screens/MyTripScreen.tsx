@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
@@ -19,9 +20,9 @@ export function MyTripScreen() {
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Header */}
-      <header className="sticky md:static top-0 z-30 bg-light-surface/95 md:bg-transparent backdrop-blur-md border-b border-light-outline-variant/40">
-        <div className="max-w-7xl mx-auto px-4 md:px-6 py-3 md:pt-5 flex items-center justify-between gap-2">
+      {/* Contextual Floating Header (Mobile) */}
+      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+        <div className="max-w-7xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -48,7 +49,7 @@ export function MyTripScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-8 md:pb-12 flex flex-col gap-4">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-28 md:pb-12 flex flex-col gap-4">
         {/* Interactive Trip Route Map */}
         <section
           aria-label="Peta Rute Perjalanan Jastip"
@@ -192,6 +193,9 @@ export function MyTripScreen() {
           ))}
         </section>
       </main>
+
+      {/* Mobile Floating Bottom Navigation Above Footer */}
+      <MobileFloatingFooterDock activeScreen="home" variant="home" />
     </div>
   );
 }

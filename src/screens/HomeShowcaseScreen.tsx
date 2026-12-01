@@ -121,8 +121,16 @@ const PART_SUBMENUS: Record<
 };
 
 export function HomeShowcaseScreen() {
-  const { navigate, cartCount, orders, trips, isAdminAuthed, resetDemoData, adminProfile } =
-    useAtelier();
+  const {
+    navigate,
+    cartCount,
+    orders,
+    trips,
+    isAdminAuthed,
+    resetDemoData,
+    adminProfile,
+    aiSettings,
+  } = useAtelier();
   const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
   const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
@@ -168,8 +176,8 @@ export function HomeShowcaseScreen() {
         </div>
       </div>
 
-      {/* Mobile Top App Bar */}
-      <header className="md:hidden relative z-30 px-3 pt-3 flex items-center gap-2">
+      {/* Mobile Floating Top App Bar */}
+      <header className="md:hidden fixed top-2.5 inset-x-3 z-40 rounded-full bg-glass-surface/80 backdrop-blur-md border border-champagne-cream/35 px-2.5 py-1.5 shadow-2xl flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -263,7 +271,7 @@ export function HomeShowcaseScreen() {
 
       {/* Mobile Profile Popover */}
       {profileOpen && (
-        <div className="md:hidden absolute top-14 left-3 z-40 w-60 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
+        <div className="md:hidden fixed top-[66px] left-3 z-50 w-60 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
           <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-2">
             <div>
               <p className="font-headline text-title-md text-champagne-cream">Bunawan Atelier</p>
@@ -324,7 +332,7 @@ export function HomeShowcaseScreen() {
 
       {/* Mobile Notifications Popover */}
       {notifOpen && (
-        <div className="md:hidden absolute top-14 right-3 z-40 w-64 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
+        <div className="md:hidden fixed top-[66px] right-3 z-50 w-64 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
           <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-1.5">
             <span className="font-body text-label-sm text-champagne-cream">Info &amp; Update</span>
             <button
@@ -367,7 +375,7 @@ export function HomeShowcaseScreen() {
 
       {/* Mobile Quick Navigation Drawer */}
       {quickMenuOpen && (
-        <div className="md:hidden absolute top-14 right-3 z-40 w-52 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-2 shadow-2xl flex flex-col gap-1">
+        <div className="md:hidden fixed top-[66px] right-3 z-50 w-52 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-2 shadow-2xl flex flex-col gap-1">
           <div className="flex items-center justify-between px-2 py-1 border-b border-on-glass-surface/15">
             <span className="font-body text-label-sm text-champagne-cream">Menu Pintasan</span>
             <button
@@ -433,6 +441,21 @@ export function HomeShowcaseScreen() {
             </span>
             <span>Halaman Booking</span>
           </button>
+          {aiSettings.enabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                navigate('ai-assistant');
+              }}
+              className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-champagne-cream hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+            >
+              <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+                auto_awesome
+              </span>
+              <span>{aiSettings.assistantName}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -450,7 +473,7 @@ export function HomeShowcaseScreen() {
       )}
 
       {/* ==================== MOBILE STAGE (< md) ==================== */}
-      <main className="md:hidden relative z-20 flex-1 w-full min-h-[465px]">
+      <main className="md:hidden relative z-20 flex-1 w-full min-h-[420px] mt-[64px]">
         <div className="mx-3 mt-2.5 p-2.5 rounded-xl bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/20 max-w-[172px] shadow-xl">
           <h1 className="font-display text-display-lg-mobile italic text-champagne-cream drop-shadow-md text-balance">
             Unleash Your Imagination
@@ -470,8 +493,8 @@ export function HomeShowcaseScreen() {
           </button>
         </div>
 
-        {/* Right-Side Vertical Glass Toolbar */}
-        <aside className="absolute right-2.5 top-[28%] flex flex-col gap-2 z-30">
+        {/* Right-Side Mobile View Toggle (above Pakaian) */}
+        <aside className="absolute right-2.5 top-[25%] flex flex-col gap-2 z-30">
           <button
             type="button"
             onClick={() => setLabelsVisible((v) => !v)}
@@ -487,6 +510,24 @@ export function HomeShowcaseScreen() {
             <span className="font-body text-label-sm">View</span>
           </button>
         </aside>
+
+        {/* Mobile My AI Button — positioned below Pakaian hotspot so it never covers Pakaian */}
+        {aiSettings.enabled && (
+          <button
+            type="button"
+            onClick={() => navigate('ai-assistant')}
+            aria-label={`Buka ${aiSettings.assistantName}`}
+            className="absolute right-2.5 top-[53%] z-30 w-11 py-1.5 rounded-lg backdrop-blur-md border bg-glass-surface/80 border-champagne-cream/60 text-champagne-cream hover:bg-light-primary-container/85 flex flex-col items-center gap-0.5 shadow-lg transition-colors duration-state-change"
+          >
+            <span
+              className="material-symbols-outlined material-symbols-filled text-[18px]"
+              aria-hidden="true"
+            >
+              auto_awesome
+            </span>
+            <span className="font-body text-label-sm">My AI</span>
+          </button>
+        )}
 
         {/* Mobile Interactive Object Hotspots */}
         <div
@@ -518,7 +559,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'kecantikan')}
             aria-label="Pilih Kecantikan"
-            className="absolute top-[15%] right-3 flex items-center gap-1 group whitespace-nowrap"
+            className="absolute top-[14%] right-3 flex items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -537,7 +578,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'pakaian')}
             aria-label="Pilih Pakaian"
-            className="absolute top-[42%] right-3 flex items-center gap-1 group whitespace-nowrap"
+            className="absolute top-[40%] right-3 flex items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -575,7 +616,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'sepatu')}
             aria-label="Pilih Sepatu"
-            className="absolute top-[68%] right-4 flex items-center gap-1 group whitespace-nowrap"
+            className="absolute top-[70%] right-4 flex items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -777,6 +818,23 @@ export function HomeShowcaseScreen() {
               </span>
               <span>Komentar Showcase</span>
             </button>
+            {aiSettings.enabled && (
+              <>
+                <span aria-hidden="true" className="text-on-glass-surface/40">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => navigate('ai-assistant')}
+                  className="text-champagne-cream hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    auto_awesome
+                  </span>
+                  <span>{aiSettings.assistantName}</span>
+                </button>
+              </>
+            )}
           </div>
         </section>
 
@@ -972,7 +1030,7 @@ export function HomeShowcaseScreen() {
       </main>
 
       {/* ==================== BOTTOM HOT CATEGORIES DOCK ==================== */}
-      <footer className="relative z-30 w-full max-w-7xl mx-auto px-3 md:px-5 lg:px-8 pb-3 md:pb-4 lg:pb-5 flex flex-col gap-2">
+      <footer className="relative z-30 w-full max-w-7xl mx-auto px-3 md:px-5 lg:px-8 pb-2.5 md:pb-4 lg:pb-5 flex flex-col gap-2.5">
         {/* Tablet & Desktop Hot Categories Bar */}
         <section
           aria-label="Hot Categories Desktop"
@@ -1100,7 +1158,10 @@ export function HomeShowcaseScreen() {
           </div>
         </section>
 
-        <SharedBottomNav activeScreen="home" variant="home" className="md:hidden" />
+        {/* Mobile Floating Bottom Navigation (Below Hot Categories Footer) */}
+        <div className="md:hidden flex justify-center">
+          <SharedBottomNav activeScreen="home" variant="home" className="w-full max-w-md" />
+        </div>
       </footer>
     </div>
   );

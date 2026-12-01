@@ -1,5 +1,6 @@
 import {
   AdminProfileSettings,
+  AiAssistantSettings,
   CategoryId,
   CommentItem,
   HotCategoryConfig,
@@ -915,6 +916,27 @@ export const INITIAL_ADMIN_PROFILE: AdminProfileSettings = {
   avatarUrl: IMAGES.avatar,
   passwordHash: hashAdminPassword('aurelia2026'),
   isDefaultPassword: true,
+};
+
+export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
+  enabled: true,
+  assistantName: 'My AI Stylist',
+  tagline: 'Asisten Kurasi Produk, Jastip & Gaya Butik',
+  model: 'gemini-4-hydrogen',
+  thinkingLevel: 'MEDIUM',
+  personaTone: 'ramah-butik',
+  welcomeMessage:
+    'Halo! Saya My AI Assistant dari Bunawan Atelier. Ada yang ingin ditanyakan seputar padu padan outfit, stok produk Ready/Pre-Order, koleksi Preloved, atau jadwal Jastip Tokyo–Seoul–Paris?',
+  systemPrompt:
+    'Bantu pelanggan menemukan produk terbaik dari etalase Bunawan Atelier (Aksesoris Lainnya, Pakaian & Gaun, Tas & Clutch, Sepatu & Heels, Kecantikan, Food & Cake, dan Jastip Little Pony), jelaskan layanan Private Fitting Booking (DP Rp 150.000), ingatkan kode promo AURELIA10 jika relevan, dan jawab dengan ramah.',
+  includeCatalogContext: true,
+  showFloatingLauncher: true,
+  quickPrompts: [
+    'Rekomendasi outfit & tas pesta yang elegan',
+    'Produk apa saja yang sedang Ready Stock?',
+    'Info jadwal Jastip Tokyo & Seoul',
+    'Bagaimana cara booking Private Fitting?',
+  ],
 };
 
 export function formatRp(n: number): string {

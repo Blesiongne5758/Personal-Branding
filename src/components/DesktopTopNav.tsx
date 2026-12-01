@@ -20,7 +20,7 @@ const LINKS: DesktopNavLink[] = [
 ];
 
 export function DesktopTopNav() {
-  const { screen, navigate, cartCount, isAdminAuthed, adminProfile } = useAtelier();
+  const { screen, navigate, cartCount, isAdminAuthed, adminProfile, aiSettings } = useAtelier();
   const isHome = screen === 'home';
 
   return (
@@ -68,8 +68,28 @@ export function DesktopTopNav() {
           })}
         </nav>
 
-        {/* Zone 3: Actions (Cart + Admin Profile / Primary CTA) */}
-        <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+        {/* Zone 3: Actions (My AI + Cart + Admin Profile) */}
+        <div className="flex items-center gap-2 lg:gap-2.5 shrink-0">
+          {aiSettings.enabled && (
+            <button
+              type="button"
+              onClick={() => navigate('ai-assistant')}
+              aria-label={aiSettings.assistantName}
+              className={`inline-flex items-center gap-1 px-2.5 lg:px-3 py-1 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 border transition-colors ${
+                screen === 'ai-assistant'
+                  ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                  : isHome
+                    ? 'bg-on-glass-surface/15 text-champagne-cream border-champagne-cream/50 hover:bg-on-glass-surface/25'
+                    : 'bg-light-surface-container-high text-light-primary border-light-outline-variant/70 hover:border-light-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                auto_awesome
+              </span>
+              <span>My AI</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => navigate('cart')}
