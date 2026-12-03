@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
-import { useAuth } from '../context/AuthContext';
 import { IMAGES } from '../data/initialData';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
@@ -134,9 +133,7 @@ export function HomeShowcaseScreen() {
     resetDemoData,
     adminProfile,
     aiSettings,
-    showToast,
   } = useAtelier();
-  const { user, signInWithGoogle, logout } = useAuth();
   const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
   const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
@@ -319,28 +316,6 @@ export function HomeShowcaseScreen() {
               admin_panel_settings
             </span>
             <span>Panel Admin</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setProfileOpen(false);
-              if (user) {
-                void logout();
-                showToast('Berhasil keluar dari akun Google');
-              } else {
-                void signInWithGoogle().then((u) => {
-                  if (u) showToast(`Masuk sebagai ${u.displayName || u.email}`);
-                });
-              }
-            }}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
-          >
-            <span className="material-symbols-outlined text-[17px] text-champagne-cream">
-              {user ? 'logout' : 'login'}
-            </span>
-            <span className="truncate">
-              {user ? `Keluar (${user.displayName?.split(' ')[0] || 'Google'})` : 'Masuk dengan Google'}
-            </span>
           </button>
           <button
             type="button"

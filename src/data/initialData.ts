@@ -1009,7 +1009,7 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   systemPrompt:
     'Bantu pelanggan menemukan produk terbaik dari etalase Bunawan Atelier (Aksesoris Lainnya, Pakaian & Gaun, Tas & Clutch, Sepatu & Heels, Kecantikan, Food & Cake, dan Jastip Little Pony), jelaskan layanan Private Fitting Booking (DP Rp 150.000), ingatkan kode promo AURELIA10 jika relevan, dan jawab dengan ramah.',
   includeCatalogContext: true,
-  showFloatingLauncher: true,
+  showFloatingLauncher: false,
   quickPrompts: [
     'Rekomendasi outfit & tas pesta yang elegan',
     'Produk apa saja yang sedang Ready Stock?',

@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useAuth } from './AuthContext';
 import {
   formatRp,
   hashAdminPassword,
@@ -471,7 +470,6 @@ function buildSyncPayloads(next: PersistedState) {
 }
 
 export function AtelierProvider({ children }: { children: React.ReactNode }) {
-  const { user, getIdToken } = useAuth();
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const stateRef = useRef<PersistedState>(state);
   const [history, setHistory] = useState<NavEntry[]>([{ screen: 'home', params: {} }]);
@@ -935,47 +933,6 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Hydrate authenticated user orders and favorites from Cloud SQL silently
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const token = await getIdToken();
-        if (!token) return;
-        const res = await fetch('/api/db/bootstrap', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          orders?: OrderRecord[];
-          favorites?: string[];
-        };
-        if (cancelled) return;
-        setState((prev) => {
-          const mergedOrders = [...prev.orders];
-          for (const dbOrder of data.orders || []) {
-            const idx = mergedOrders.findIndex((o) => o.id === dbOrder.id);
-            if (idx >= 0) {
-              mergedOrders[idx] = dbOrder;
-            } else {
-              mergedOrders.unshift(dbOrder);
-            }
-          }
-          const mergedFavs = Array.from(
-            new Set([...prev.favorites, ...(data.favorites || [])])
-          );
-          return { ...prev, orders: mergedOrders, favorites: mergedFavs };
-        });
-      } catch {
-        // Ignore background hydration failure
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.uid, getIdToken]);
-
   useEffect(() => {
     if (!toastMessage) return;
     const timer = window.setTimeout(() => setToastMessage(null), 2600);
@@ -1157,29 +1114,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const toggleFavorite = (key: string) => {
-    let nextIsFavorite = true;
     setState((prev) => {
       const exists = prev.favorites.includes(key);
-      nextIsFavorite = !exists;
       const next = exists
         ? prev.favorites.filter((f) => f !== key)
         : [...prev.favorites, key];
       return { ...prev, favorites: next };
     });
-    if (user) {
-      void (async () => {
-        const token = await getIdToken();
-        if (!token) return;
-        await fetch('/api/db/favorites/toggle', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ key, isFavorite: nextIsFavorite }),
-        }).catch(() => {});
-      })();
-    }
   };
 
   const unreadPublicNotifCount = useMemo(
@@ -1272,21 +1213,6 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(() => {});
 
-    if (user) {
-      void (async () => {
-        const token = await getIdToken();
-        if (!token) return;
-        await fetch('/api/db/orders', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(newOrder),
-        }).catch(() => {});
-      })();
-    }
-
     return newOrder;
   };
 
@@ -1306,46 +1232,21 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }));
     showToast('Komentar berhasil dikirim');
 
-    if (user) {
-      void (async () => {
-        const token = await getIdToken();
-        if (!token) return;
-        await fetch('/api/db/comments', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            id: newComment.id,
-            showcaseKey,
-            user: newComment.user,
-            time: newComment.time,
-            text: newComment.text,
-          }),
-        })
-          .then(() => {
-            if (adminTokenRef.current) void refreshAdminNotifications();
-          })
-          .catch(() => {});
-      })();
-    } else {
-      void fetch('/api/comments/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: newComment.id,
-          showcaseKey,
-          user: newComment.user,
-          time: newComment.time,
-          text: newComment.text,
-        }),
+    void fetch('/api/comments/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: newComment.id,
+        showcaseKey,
+        user: newComment.user,
+        time: newComment.time,
+        text: newComment.text,
+      }),
+    })
+      .then(() => {
+        if (adminTokenRef.current) void refreshAdminNotifications();
       })
-        .then(() => {
-          if (adminTokenRef.current) void refreshAdminNotifications();
-        })
-        .catch(() => {});
-    }
+      .catch(() => {});
   };
 
   const validateOrderPayment = (id: string) => {
@@ -1354,21 +1255,6 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       orders: prev.orders.map((o) => (o.id === id ? { ...o, status: 'Lunas' } : o)),
     }));
     showToast(`Pesanan ${id} divalidasi menjadi Lunas`);
-
-    if (user) {
-      void (async () => {
-        const token = await getIdToken();
-        if (!token) return;
-        await fetch(`/api/db/orders/${encodeURIComponent(id)}`, {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ status: 'Lunas' }),
-        }).catch(() => {});
-      })();
-    }
   };
 
   const deleteOrder = (id: string) => {

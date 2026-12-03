@@ -301,7 +301,6 @@ export function DasborAdminScreen() {
   const [aiWelcome, setAiWelcome] = useState(aiSettings.welcomeMessage);
   const [aiSystemPrompt, setAiSystemPrompt] = useState(aiSettings.systemPrompt);
   const [aiIncludeCatalog, setAiIncludeCatalog] = useState(aiSettings.includeCatalogContext);
-  const [aiFloatingLauncher, setAiFloatingLauncher] = useState(aiSettings.showFloatingLauncher);
   const [aiQuickPromptsText, setAiQuickPromptsText] = useState(
     aiSettings.quickPrompts.join('\n')
   );
@@ -377,7 +376,6 @@ export function DasborAdminScreen() {
     setAiWelcome(aiSettings.welcomeMessage);
     setAiSystemPrompt(aiSettings.systemPrompt);
     setAiIncludeCatalog(aiSettings.includeCatalogContext);
-    setAiFloatingLauncher(aiSettings.showFloatingLauncher);
     setAiQuickPromptsText(aiSettings.quickPrompts.join('\n'));
   }, [aiSettings]);
 
@@ -596,7 +594,7 @@ export function DasborAdminScreen() {
       'Halo! Saya My AI Assistant dari Bunawan Atelier. Ada yang bisa saya bantu?',
     systemPrompt: aiSystemPrompt.trim(),
     includeCatalogContext: aiIncludeCatalog,
-    showFloatingLauncher: aiFloatingLauncher,
+    showFloatingLauncher: false,
     quickPrompts: aiQuickPromptsText
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -3173,18 +3171,6 @@ export function DasborAdminScreen() {
                     type="checkbox"
                     checked={aiEnabled}
                     onChange={(e) => setAiEnabled(e.target.checked)}
-                    className="rounded text-light-primary focus:ring-light-primary"
-                  />
-                </label>
-
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span className="font-body text-label-sm text-light-on-surface-variant">
-                    Tampilkan Tombol Melayang (Desktop &amp; Tablet)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={aiFloatingLauncher}
-                    onChange={(e) => setAiFloatingLauncher(e.target.checked)}
                     className="rounded text-light-primary focus:ring-light-primary"
                   />
                 </label>

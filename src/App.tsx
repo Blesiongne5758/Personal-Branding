@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { DesktopTopNav } from './components/DesktopTopNav';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
-import { AuthProvider } from './context/AuthContext';
 import { Atelier3DScreen } from './screens/Atelier3DScreen';
 import { DaftarPemesanScreen } from './screens/DaftarPemesanScreen';
 import { DasborAdminScreen } from './screens/DasborAdminScreen';
@@ -21,7 +20,7 @@ import { PemesananJastipScreen } from './screens/PemesananJastipScreen';
 import { PrelovedScreen } from './screens/PrelovedScreen';
 
 function AtelierStage() {
-  const { screen, navigate, isAdminAuthed, toastMessage, aiSettings } = useAtelier();
+  const { screen, isAdminAuthed, toastMessage } = useAtelier();
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
 
   useEffect(() => {
@@ -31,13 +30,6 @@ function AtelierStage() {
   }, []);
 
   const showDesktopTopNav = screen !== 'admin' && screen !== 'login-admin';
-  const showFloatingAi =
-    aiSettings.enabled &&
-    aiSettings.showFloatingLauncher &&
-    screen !== 'ai-assistant' &&
-    screen !== '3d-showroom' &&
-    screen !== 'admin' &&
-    screen !== 'login-admin';
 
   const renderScreen = () => {
     switch (screen) {
@@ -103,23 +95,6 @@ function AtelierStage() {
         {showDesktopTopNav && <DesktopTopNav />}
         <div className="flex-1 w-full">{renderScreen()}</div>
 
-        {showFloatingAi && (
-          <button
-            type="button"
-            onClick={() => navigate('ai-assistant')}
-            aria-label={`Buka ${aiSettings.assistantName}`}
-            className="hidden md:inline-flex fixed bottom-6 right-6 z-30 items-center gap-2 px-4 py-2.5 rounded-full bg-glass-surface/95 text-on-glass-surface border border-champagne-cream/70 shadow-2xl backdrop-blur-md hover:bg-light-primary-container transition-all hover:scale-[1.02]"
-          >
-            <span
-              className="material-symbols-outlined material-symbols-filled text-[18px] text-champagne-cream"
-              aria-hidden="true"
-            >
-              auto_awesome
-            </span>
-            <span className="font-body text-label-lg">{aiSettings.assistantName}</span>
-          </button>
-        )}
-
         {toastMessage && (
           <div
             role="status"
@@ -141,10 +116,8 @@ function AtelierStage() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <AtelierProvider>
-        <AtelierStage />
-      </AtelierProvider>
-    </AuthProvider>
+    <AtelierProvider>
+      <AtelierStage />
+    </AtelierProvider>
   );
 }

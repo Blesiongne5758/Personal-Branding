@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
-import { useAuth } from '../context/AuthContext';
 import { ScreenId } from '../types/atelier';
 import { AtelierImage } from './AtelierImage';
 
@@ -34,9 +33,7 @@ export function DesktopTopNav() {
     isAdminAuthed,
     adminProfile,
     aiSettings,
-    showToast,
   } = useAtelier();
-  const { user, signingIn, signInWithGoogle, logout } = useAuth();
   const [notifOpen, setNotifOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const isHome = screen === 'home';
@@ -51,13 +48,6 @@ export function DesktopTopNav() {
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [notifOpen]);
-
-  const handleGoogleSignIn = async () => {
-    const signedUser = await signInWithGoogle();
-    if (signedUser) {
-      showToast(`Selamat datang, ${signedUser.displayName || signedUser.email || 'Member'}`);
-    }
-  };
 
   return (
     <header
@@ -104,7 +94,7 @@ export function DesktopTopNav() {
           })}
         </nav>
 
-        {/* Zone 3: Actions (Download APK + My AI + Google Account + Cart + Admin Profile) */}
+        {/* Zone 3: Actions (Download APK + My AI + Cart + Admin Profile) */}
         <div className="flex items-center gap-1 lg:gap-2 shrink-0">
           <button
             type="button"
@@ -148,54 +138,6 @@ export function DesktopTopNav() {
                 auto_awesome
               </span>
               <span>My AI</span>
-            </button>
-          )}
-
-          {user ? (
-            <button
-              type="button"
-              onClick={() => void logout()}
-              title={`Masuk sebagai ${user.displayName || user.email} — klik untuk keluar`}
-              className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full font-body text-[11px] whitespace-nowrap shrink-0 border transition-colors ${
-                isHome
-                  ? 'bg-on-glass-surface/15 text-on-glass-surface border-on-glass-surface/30 hover:bg-on-glass-surface/25'
-                  : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant/70 hover:border-light-primary'
-              }`}
-            >
-              {user.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'Akun Google'}
-                  className="w-5 h-5 rounded-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  account_circle
-                </span>
-              )}
-              <span className="hidden xl:inline max-w-[92px] truncate">
-                {user.displayName?.split(' ')[0] || 'Akun'}
-              </span>
-              <span className="material-symbols-outlined text-[13px] opacity-80" aria-hidden="true">
-                logout
-              </span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={signingIn}
-              onClick={() => void handleGoogleSignIn()}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-body text-[11px] whitespace-nowrap shrink-0 border transition-colors disabled:opacity-60 ${
-                isHome
-                  ? 'bg-on-glass-surface/15 text-on-glass-surface border-on-glass-surface/30 hover:bg-on-glass-surface/25'
-                  : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant/70 hover:border-light-primary'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                login
-              </span>
-              <span>{signingIn ? '...' : 'Masuk'}</span>
             </button>
           )}
 
