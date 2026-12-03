@@ -49,7 +49,7 @@ export function MyTripScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-28 md:pb-12 flex flex-col gap-4">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 flex flex-col gap-4">
         {/* Interactive Trip Route Map */}
         <section
           aria-label="Peta Rute Perjalanan Jastip"

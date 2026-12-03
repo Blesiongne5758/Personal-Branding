@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
-import { useAuth } from '../context/AuthContext';
 import { formatRp } from '../data/initialData';
-import { generateStylistViaGoogleAuth, transcribeViaGoogleAuth } from '../lib/firebaseAiStylist';
 import { AiChatMessage } from '../types/atelier';
+
+const AI_HISTORY_STORAGE_KEY = 'bunawan-ai-chat-v1';
 
 type AiMode = 'text' | 'live';
 type LiveVoiceName = 'Zephyr' | 'Kore' | 'Puck' | 'Charon' | 'Fenrir';
@@ -23,6 +23,42 @@ const VOICE_OPTIONS: { id: LiveVoiceName; label: string }[] = [
   { id: 'Charon', label: 'Charon (Tenang & Dalam)' },
   { id: 'Fenrir', label: 'Fenrir (Tegas & Jelas)' },
 ];
+
+interface BrowserSpeechRecognitionAlternative {
+  transcript: string;
+}
+
+interface BrowserSpeechRecognitionResult {
+  isFinal: boolean;
+  0: BrowserSpeechRecognitionAlternative;
+}
+
+interface BrowserSpeechRecognitionEvent {
+  resultIndex: number;
+  results: ArrayLike<BrowserSpeechRecognitionResult>;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
 
 function formatNowTime(): string {
   const now = new Date();
@@ -91,27 +127,55 @@ export function MyAiAssistantScreen() {
     paymentSettings,
     showToast,
   } = useAtelier();
-  const { user, authError, signingIn, getIdToken, signInWithGoogle } = useAuth();
 
   const [mode, setMode] = useState<AiMode>('text');
-  const [messages, setMessages] = useState<AiChatMessage[]>(() => [
-    {
-      id: 'welcome-msg',
-      role: 'assistant',
-      text: aiSettings.welcomeMessage,
-      time: formatNowTime(),
-    },
-  ]);
+  const [messages, setMessages] = useState<AiChatMessage[]>(() => {
+    try {
+      const saved = localStorage.getItem(AI_HISTORY_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as AiChatMessage[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return [
+      {
+        id: 'welcome-msg',
+        role: 'assistant',
+        text: aiSettings.welcomeMessage,
+        time: formatNowTime(),
+      },
+    ];
+  });
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Voice dictation (gemini-3.5-transcribe)
+  // Server AI capability status
+  const [aiStatus, setAiStatus] = useState<{
+    checked: boolean;
+    chatAvailable: boolean;
+    transcribeAvailable: boolean;
+    liveAvailable: boolean;
+  }>({
+    checked: false,
+    chatAvailable: false,
+    transcribeAvailable: false,
+    liveAvailable: false,
+  });
+
+  // Voice dictation (gemini-3.5-transcribe or Web Speech API)
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
+  const [dictationNotice, setDictationNotice] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordStreamRef = useRef<MediaStream | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const dictationBaseRef = useRef<string>('');
 
   // TTS playback (gemini-3.8-flash-lite-tts)
   const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
@@ -140,6 +204,41 @@ export function MyAiAssistantScreen() {
   liveMutedRef.current = liveMuted;
 
   useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/ai/status');
+        if (!res.ok) throw new Error('status error');
+        const data = (await res.json()) as {
+          configured?: boolean;
+          chatAvailable?: boolean;
+          transcribeAvailable?: boolean;
+          liveAvailable?: boolean;
+        };
+        if (cancelled) return;
+        setAiStatus({
+          checked: true,
+          chatAvailable: Boolean(data.chatAvailable ?? data.configured),
+          transcribeAvailable: Boolean(data.transcribeAvailable ?? data.configured),
+          liveAvailable: Boolean(data.liveAvailable ?? data.configured),
+        });
+      } catch {
+        if (!cancelled) {
+          setAiStatus({
+            checked: true,
+            chatAvailable: false,
+            transcribeAvailable: false,
+            liveAvailable: false,
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     setMessages((prev) => {
       if (prev.length === 1 && prev[0].id === 'welcome-msg') {
         return [{ ...prev[0], text: aiSettings.welcomeMessage }];
@@ -148,52 +247,15 @@ export function MyAiAssistantScreen() {
     });
   }, [aiSettings.welcomeMessage]);
 
-  // Load persisted AI chat history when user signs in
+  // Persist local AI chat history without requiring authentication
   useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const token = await getIdToken();
-        if (!token) return;
-        const res = await fetch('/api/db/bootstrap', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          aiHistory?: Array<{
-            id: string;
-            role: 'user' | 'assistant';
-            text: string;
-            modelUsed?: string;
-            time: string;
-          }>;
-        };
-        if (!cancelled && data.aiHistory && data.aiHistory.length > 0) {
-          setMessages([
-            {
-              id: 'welcome-msg',
-              role: 'assistant',
-              text: aiSettings.welcomeMessage,
-              time: formatNowTime(),
-            },
-            ...data.aiHistory.map((m) => ({
-              id: m.id,
-              role: m.role,
-              text: m.text,
-              modelUsed: m.modelUsed,
-              time: m.time || formatNowTime(),
-            })),
-          ]);
-        }
-      } catch {
-        // Silent background fallback
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.uid]);
+    try {
+      const nonError = messages.filter((m) => !m.error).slice(-30);
+      localStorage.setItem(AI_HISTORY_STORAGE_KEY, JSON.stringify(nonError));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [messages]);
 
   useEffect(() => {
     scrollBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -257,6 +319,14 @@ export function MyAiAssistantScreen() {
         recordStreamRef.current.getTracks().forEach((t) => t.stop());
         recordStreamRef.current = null;
       }
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+      }
     };
   }, []);
 
@@ -299,33 +369,9 @@ export function MyAiAssistantScreen() {
     ].join('\n');
   }, [aiSettings.includeCatalogContext, products, preloved, trips, paymentSettings]);
 
-  const persistMessagesToCloud = async (entries: AiChatMessage[]) => {
-    if (!user || entries.length === 0) return;
-    try {
-      const token = await getIdToken();
-      if (!token) return;
-      await fetch('/api/db/ai-history', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ entries }),
-      });
-    } catch {
-      // Non-fatal
-    }
-  };
-
   const sendMessage = async (textOverride?: string) => {
     const clean = (textOverride ?? input).trim();
     if (!clean || loading || !aiSettings.enabled) return;
-
-    if (!user) {
-      showToast('Masuk dengan akun Google untuk mulai berbicara dengan AI Stylist');
-      await signInWithGoogle();
-      return;
-    }
 
     const userMsg: AiChatMessage = {
       id: `u-${Date.now()}`,
@@ -344,15 +390,9 @@ export function MyAiAssistantScreen() {
         .filter((m) => m.id !== 'welcome-msg' && !m.error)
         .map((m) => ({ role: m.role, text: m.text }));
 
-      const token = await getIdToken();
-      if (!token) {
-        throw new Error('Sesi Google Anda berakhir. Silakan masuk kembali dengan akun Google.');
-      }
-
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -372,27 +412,15 @@ export function MyAiAssistantScreen() {
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
         modelUsed?: string;
-        code?: string;
         error?: string;
       };
 
-      let replyText = data.reply;
-      let modelUsed = data.modelUsed;
-
-      if (res.status === 503 || data.code === 'AI_SERVER_UNCONFIGURED') {
-        const direct = await generateStylistViaGoogleAuth({
-          messages: apiMessages,
-          assistantName: aiSettings.assistantName,
-          personaTone: aiSettings.personaTone,
-          systemPrompt: aiSettings.systemPrompt,
-          catalogSummary,
-          userDisplayName: user.displayName || user.email || undefined,
-        });
-        replyText = direct.reply;
-        modelUsed = direct.modelUsed;
-      } else if (!res.ok || !replyText) {
+      const replyText = data.reply;
+      if (!res.ok || !replyText) {
         const errText =
-          data.error || 'Terjadi kendala saat menghubungi layanan My AI Stylist.';
+          res.status === 503
+            ? 'Respon otomatis AI Agent Stylist masih dalam pengembangan. Anda tetap dapat menggunakan Dikte Suara (ikon mikrofon) untuk mendikte teks.'
+            : data.error || 'Terjadi kendala saat menghubungi layanan My AI Stylist.';
         setMessages((prev) => [
           ...prev,
           {
@@ -411,10 +439,9 @@ export function MyAiAssistantScreen() {
         role: 'assistant',
         text: replyText,
         time: formatNowTime(),
-        modelUsed,
+        modelUsed: data.modelUsed,
       };
       setMessages((prev) => [...prev, aiMsg]);
-      void persistMessagesToCloud([userMsg, aiMsg]);
     } catch (err: unknown) {
       const errText =
         err instanceof Error && err.message
@@ -435,16 +462,98 @@ export function MyAiAssistantScreen() {
     }
   };
 
+  const startBrowserSpeechDictation = (): boolean => {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return false;
+
+    try {
+      const recognition = new Ctor();
+      recognition.lang = 'id-ID';
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      dictationBaseRef.current = input.trim();
+      setDictationNotice(null);
+
+      recognition.onresult = (event) => {
+        let finalSeg = '';
+        let interimSeg = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const res = event.results[i];
+          const text = res[0]?.transcript || '';
+          if (res.isFinal) {
+            finalSeg += text;
+          } else {
+            interimSeg += text;
+          }
+        }
+        const combined = `${finalSeg} ${interimSeg}`.trim();
+        const base = dictationBaseRef.current;
+        setInput(base ? `${base} ${combined}`.trim() : combined);
+      };
+
+      recognition.onerror = (evt) => {
+        setIsRecording(false);
+        recognitionRef.current = null;
+        if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed') {
+          showToast('Izin mikrofon diperlukan untuk dikte suara');
+        } else if (evt.error === 'no-speech') {
+          showToast('Suara tidak terdeteksi. Silakan coba berbicara lebih dekat.');
+        } else {
+          setDictationNotice('Fitur dikte suara masih dalam pengembangan untuk perangkat ini.');
+        }
+      };
+
+      recognition.onend = () => {
+        setIsRecording(false);
+        recognitionRef.current = null;
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+      setIsRecording(true);
+      return true;
+    } catch {
+      recognitionRef.current = null;
+      setIsRecording(false);
+      return false;
+    }
+  };
+
   const handleToggleDictation = async () => {
-    if (!user) {
-      showToast('Masuk dengan akun Google untuk menggunakan dikte suara');
-      await signInWithGoogle();
+    setDictationNotice(null);
+
+    if (isRecording) {
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
+      setIsRecording(false);
       return;
     }
 
-    if (isRecording) {
-      mediaRecorderRef.current?.stop();
-      setIsRecording(false);
+    // Use native browser SpeechRecognition directly when server Gemini transcription isn't active
+    if (!aiStatus.transcribeAvailable) {
+      if (!startBrowserSpeechDictation()) {
+        const msg = 'Dikte suara masih dalam pengembangan untuk browser ini.';
+        setDictationNotice(msg);
+        showToast(msg);
+      }
+      return;
+    }
+
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      if (!startBrowserSpeechDictation()) {
+        const msg = 'Dikte suara masih dalam pengembangan untuk perangkat ini.';
+        setDictationNotice(msg);
+        showToast(msg);
+      }
       return;
     }
 
@@ -472,33 +581,28 @@ export function MyAiAssistantScreen() {
         try {
           const buffer = await blob.arrayBuffer();
           const audioBase64 = arrayBufferToBase64(buffer);
-          const token = await getIdToken();
-          if (!token) {
-            showToast('Silakan masuk ulang dengan Google Auth untuk mentranskripsi suara');
-            return;
-          }
 
           const res = await fetch('/api/ai/transcribe', {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${token}`,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({ audioBase64, mimeType }),
           });
           const data = (await res.json().catch(() => ({}))) as {
             transcript?: string;
-            code?: string;
             error?: string;
           };
 
-          if (res.status === 503 || data.code === 'AI_SERVER_UNCONFIGURED') {
-            const transcript = await transcribeViaGoogleAuth(audioBase64, mimeType.split(';')[0] || 'audio/webm');
-            setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
-          } else if (res.ok && data.transcript) {
+          if (res.ok && data.transcript) {
             setInput((prev) => (prev.trim() ? `${prev.trim()} ${data.transcript}` : data.transcript!));
           } else {
-            showToast(data.error || 'Gagal mentranskripsi suara');
+            const msg =
+              res.status === 503
+                ? 'Transkripsi AI server belum aktif; mencoba mode browser jika tersedia.'
+                : data.error || 'Gagal mentranskripsi suara';
+            setDictationNotice(msg);
+            showToast(msg);
           }
         } catch (err: unknown) {
           showToast(
@@ -514,8 +618,10 @@ export function MyAiAssistantScreen() {
       recorder.start();
       setIsRecording(true);
     } catch {
-      showToast('Izin mikrofon diperlukan untuk merekam suara');
-      setIsRecording(false);
+      if (!startBrowserSpeechDictation()) {
+        showToast('Izin mikrofon diperlukan untuk merekam suara');
+        setIsRecording(false);
+      }
     }
   };
 
@@ -566,18 +672,9 @@ export function MyAiAssistantScreen() {
 
     setTtsLoadingId(msgId);
     try {
-      const token = await getIdToken();
-      if (!token) {
-        if (!speakWithBrowserFallback(msgId, text)) {
-          showToast('Silakan masuk dengan akun Google terlebih dahulu');
-        }
-        return;
-      }
-
       const res = await fetch('/api/ai/tts', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ text, voiceName: 'Kore' }),
@@ -674,8 +771,10 @@ export function MyAiAssistantScreen() {
 
   const startLiveVoice = async () => {
     if (liveStatus === 'connecting' || liveStatus === 'connected') return;
-    if (!user) {
-      setLiveError('Silakan masuk dengan akun Google terlebih dahulu untuk Live Voice Call.');
+
+    if (aiStatus.checked && !aiStatus.liveAvailable) {
+      setLiveError('Live Voice Call dengan AI Agent masih dalam pengembangan.');
+      setLiveStatus('error');
       return;
     }
 
@@ -683,13 +782,6 @@ export function MyAiAssistantScreen() {
     setLiveStatus('connecting');
 
     try {
-      const token = await getIdToken();
-      if (!token) {
-        setLiveError('Sesi Google berakhir. Silakan masuk ulang.');
-        setLiveStatus('error');
-        return;
-      }
-
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -708,7 +800,6 @@ export function MyAiAssistantScreen() {
         name: aiSettings.assistantName,
         voice: voiceName,
         tone: aiSettings.personaTone,
-        token,
       });
       const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live?${qs.toString()}`);
       liveWsRef.current = ws;
@@ -800,23 +891,19 @@ export function MyAiAssistantScreen() {
   };
 
   const handleClearChat = () => {
-    setMessages([
+    const initialMsgs: AiChatMessage[] = [
       {
         id: 'welcome-msg',
         role: 'assistant',
         text: aiSettings.welcomeMessage,
         time: formatNowTime(),
       },
-    ]);
-    if (user) {
-      void (async () => {
-        const token = await getIdToken();
-        if (!token) return;
-        await fetch('/api/db/ai-history', {
-          method: 'DELETE',
-          headers: { Authorization: `Bearer ${token}` },
-        }).catch(() => {});
-      })();
+    ];
+    setMessages(initialMsgs);
+    try {
+      localStorage.setItem(AI_HISTORY_STORAGE_KEY, JSON.stringify(initialMsgs));
+    } catch {
+      // ignore
     }
     showToast('Percakapan AI dimulai ulang');
   };
@@ -871,7 +958,7 @@ export function MyAiAssistantScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-32 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
         {/* Left Sidebar: Assistant Identity & Quick Prompts */}
         <aside className="md:col-span-5 lg:col-span-4 flex flex-col gap-3.5">
           <section className="rounded-xl bg-glass-surface text-on-glass-surface p-4 shadow-md flex flex-col gap-3">
@@ -889,9 +976,7 @@ export function MyAiAssistantScreen() {
                   {aiSettings.assistantName}
                 </h2>
                 <p className="font-body text-label-sm text-champagne-cream truncate">
-                  {user
-                    ? `Google Auth · ${user.displayName || user.email || 'Terhubung'}`
-                    : 'Gemini AI Stylist · Google Auth'}
+                  Asisten Personal &amp; Voice Stylist
                 </p>
               </div>
             </div>
@@ -904,20 +989,6 @@ export function MyAiAssistantScreen() {
                 {aiSettings.enabled ? 'Aktif' : 'Nonaktif'}
               </span>
             </div>
-
-            {!user && (
-              <button
-                type="button"
-                disabled={signingIn}
-                onClick={() => void signInWithGoogle()}
-                className="w-full py-2 px-3 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 text-champagne-cream font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  login
-                </span>
-                <span>{signingIn ? 'Menghubungkan Google...' : 'Masuk Google untuk AI Stylist'}</span>
-              </button>
-            )}
           </section>
 
           {/* Quick Prompts */}
@@ -930,9 +1001,7 @@ export function MyAiAssistantScreen() {
                 <h2 className="font-body text-title-md text-light-on-surface">
                   Saran Pertanyaan Cepat
                 </h2>
-                <span className="font-body text-label-sm text-light-primary">
-                  {user ? 'Ketuk tanya' : 'Perlu Google Auth'}
-                </span>
+                <span className="font-body text-label-sm text-light-primary">Ketuk tanya</span>
               </div>
               <div className="flex flex-col gap-1.5">
                 {aiSettings.quickPrompts.map((prompt, idx) => (
@@ -1058,56 +1127,6 @@ export function MyAiAssistantScreen() {
                 Jelajahi Produk
               </button>
             </div>
-          ) : !user ? (
-            <div className="flex-1 p-6 md:p-10 flex flex-col items-center justify-center text-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-champagne-cream text-on-champagne-cream flex items-center justify-center shadow-md">
-                <span className="material-symbols-outlined material-symbols-filled text-[30px]" aria-hidden="true">
-                  auto_awesome
-                </span>
-              </div>
-              <div className="max-w-md space-y-2">
-                <h2 className="font-headline text-headline-md text-light-on-surface">
-                  Masuk dengan Akun Google Anda
-                </h2>
-                <p className="font-body text-body-md text-light-on-surface-variant">
-                  Konsultasi outfit, cek stok Ready Stock &amp; Pre-Order, atau tanya jadwal Jastip langsung bersama {aiSettings.assistantName} menggunakan akun Google Anda.
-                </p>
-              </div>
-              {authError && (
-                <div className="max-w-md rounded-xl bg-light-error-container text-light-on-error-container px-4 py-2.5 font-body text-label-sm">
-                  {authError}
-                </div>
-              )}
-              <button
-                type="button"
-                disabled={signingIn}
-                onClick={() => void signInWithGoogle()}
-                className="inline-flex items-center justify-center gap-3 rounded-full bg-white text-[#1f1f1f] border border-[#747775]/40 px-6 py-3 font-body text-label-lg font-medium shadow-sm hover:shadow-md transition-all disabled:opacity-60"
-              >
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
-                  <path
-                    fill="#EA4335"
-                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                  />
-                  <path
-                    fill="#4285F4"
-                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                  />
-                </svg>
-                <span>{signingIn ? 'Membuka Akun Google...' : 'Masuk dengan Google'}</span>
-              </button>
-              <p className="font-body text-label-sm text-light-on-surface-variant max-w-sm">
-                Riwayat percakapan Stylist Anda juga tersimpan aman untuk akun Google yang sama.
-              </p>
-            </div>
           ) : mode === 'live' ? (
             <div className="flex-1 flex flex-col justify-between p-4 md:p-5 gap-4 overflow-y-auto">
               <div className="rounded-xl bg-glass-surface text-on-glass-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1154,7 +1173,23 @@ export function MyAiAssistantScreen() {
                 </div>
               </div>
 
-              {liveError && (
+              {aiStatus.checked && !aiStatus.liveAvailable && (
+                <div className="rounded-xl bg-champagne-cream/35 border border-light-primary/35 px-4 py-3 flex items-start gap-2.5">
+                  <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">
+                    construction
+                  </span>
+                  <div className="min-w-0">
+                    <p className="font-body text-title-md text-light-on-surface">
+                      Live Voice Call — Masih Dalam Pengembangan
+                    </p>
+                    <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                      Fitur percakapan suara real-time 2 arah dengan AI Agent saat ini masih dalam pengembangan. Anda tetap dapat menggunakan fitur <strong>Dikte Suara</strong> di tab Chat &amp; Dikte.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {liveError && !(aiStatus.checked && !aiStatus.liveAvailable) && (
                 <div className="rounded-lg bg-light-error-container text-light-on-error-container px-3.5 py-2 font-body text-label-sm">
                   {liveError}
                 </div>
@@ -1171,7 +1206,9 @@ export function MyAiAssistantScreen() {
                       Transkrip Suara Langsung
                     </p>
                     <p className="font-body text-label-sm max-w-sm">
-                      Tanyakan saran outfit, ketersediaan tas jastip, atau jadwal fitting secara lisan dalam Bahasa Indonesia.
+                      {aiStatus.checked && !aiStatus.liveAvailable
+                        ? 'Panggilan suara langsung dengan AI Agent masih dalam pengembangan.'
+                        : 'Tanyakan saran outfit, ketersediaan tas jastip, atau jadwal fitting secara lisan dalam Bahasa Indonesia.'}
                     </p>
                   </div>
                 ) : (
@@ -1225,15 +1262,19 @@ export function MyAiAssistantScreen() {
                 ) : (
                   <button
                     type="button"
-                    disabled={liveStatus === 'connecting'}
+                    disabled={liveStatus === 'connecting' || (aiStatus.checked && !aiStatus.liveAvailable)}
                     onClick={() => void startLiveVoice()}
-                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container disabled:opacity-60"
+                    className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container disabled:opacity-55"
                   >
                     <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                      call
+                      {aiStatus.checked && !aiStatus.liveAvailable ? 'engineering' : 'call'}
                     </span>
                     <span>
-                      {liveStatus === 'connecting' ? 'Menghubungkan...' : 'Mulai Live Voice Call'}
+                      {aiStatus.checked && !aiStatus.liveAvailable
+                        ? 'Masih Dalam Pengembangan'
+                        : liveStatus === 'connecting'
+                          ? 'Menghubungkan...'
+                          : 'Mulai Live Voice Call'}
                     </span>
                   </button>
                 )}
@@ -1241,6 +1282,16 @@ export function MyAiAssistantScreen() {
             </div>
           ) : (
             <>
+              {aiStatus.checked && !aiStatus.chatAvailable && (
+                <div className="border-b border-light-outline-variant/50 bg-champagne-cream/30 px-3.5 py-2 flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[17px] text-light-primary shrink-0" aria-hidden="true">
+                    info
+                  </span>
+                  <p className="font-body text-label-sm text-light-on-surface">
+                    <strong>Dikte Suara (Bahasa Indonesia)</strong> aktif via browser. Layanan respon AI Agent &amp; Live Voice masih dalam pengembangan.
+                  </p>
+                </div>
+              )}
               {/* Messages Feed */}
               <div className="flex-1 overflow-y-auto p-3.5 md:p-5 flex flex-col gap-3">
                 {messages.map((msg) => {
@@ -1315,6 +1366,12 @@ export function MyAiAssistantScreen() {
                 <div ref={scrollBottomRef} />
               </div>
 
+              {dictationNotice && (
+                <div className="border-t border-light-outline-variant/40 bg-champagne-cream/25 px-3.5 py-1.5 font-body text-label-sm text-light-on-surface">
+                  {dictationNotice}
+                </div>
+              )}
+
               {/* Input Composer with Voice Dictation */}
               <form
                 onSubmit={(e) => {
@@ -1328,10 +1385,10 @@ export function MyAiAssistantScreen() {
                   onClick={() => void handleToggleDictation()}
                   disabled={loading || isTranscribing}
                   aria-label={isRecording ? 'Hentikan rekaman suara' : 'Rekam pertanyaan suara'}
-                  title={isRecording ? 'Hentikan & Transkripsikan' : 'Dikte Suara'}
+                  title={isRecording ? 'Hentikan Dikte Suara' : 'Dikte Suara (Indonesia)'}
                   className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
                     isRecording
-                      ? 'bg-light-error text-light-on-error'
+                      ? 'bg-light-error text-light-on-error animate-pulse'
                       : 'bg-light-surface-container-high text-light-primary hover:bg-light-primary-container hover:text-light-on-primary-container'
                   } disabled:opacity-50`}
                 >
@@ -1350,7 +1407,7 @@ export function MyAiAssistantScreen() {
                   disabled={loading}
                   placeholder={
                     isRecording
-                      ? 'Sedang merekam suara... ketuk stop untuk transkrip'
+                      ? 'Mendengarkan suara... ketuk stop jika selesai'
                       : isTranscribing
                         ? 'Mengubah suara menjadi teks...'
                         : `Tanyakan sesuatu ke ${aiSettings.assistantName}...`

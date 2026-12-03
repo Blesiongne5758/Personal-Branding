@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { useAtelier } from '../context/AtelierContext';
 
@@ -8,20 +8,34 @@ export function LoginAdminScreen() {
   const [password, setPassword] = useState(
     adminProfile.isDefaultPassword ? 'aurelia2026' : ''
   );
+
+  useEffect(() => {
+    setUsername((prev) => (prev === 'admin@aurelia.id' || !prev ? adminProfile.email : prev));
+    if (!adminProfile.isDefaultPassword) {
+      setPassword((prev) => (prev === 'aurelia2026' ? '' : prev));
+    }
+  }, [adminProfile.email, adminProfile.isDefaultPassword]);
   const [showPass, setShowPass] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = verifyAdminLogin(username, password);
-    if (!res.ok) {
-      setErrorMsg(res.error || 'Email atau kata sandi admin wajib diisi dengan benar.');
-      return;
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await verifyAdminLogin(username, password);
+      if (!res.ok) {
+        setErrorMsg(res.error || 'Email atau kata sandi admin wajib diisi dengan benar.');
+        return;
+      }
+      setErrorMsg(null);
+      setIsAdminAuthed(true);
+      showToast(`Selamat datang, ${res.displayName || adminProfile.displayName}`);
+      navigate('admin');
+    } finally {
+      setSubmitting(false);
     }
-    setErrorMsg(null);
-    setIsAdminAuthed(true);
-    showToast(`Selamat datang, ${adminProfile.displayName}`);
-    navigate('admin');
   };
 
   return (
@@ -134,12 +148,13 @@ export function LoginAdminScreen() {
 
             <button
               type="submit"
-              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change flex items-center justify-center gap-1.5"
+              disabled={submitting}
+              className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 login
               </span>
-              <span>Masuk ke Dasbor Admin</span>
+              <span>{submitting ? 'Memverifikasi...' : 'Masuk ke Dasbor Admin'}</span>
             </button>
 
             <p className="text-center font-body text-label-sm text-light-on-surface-variant">

@@ -88,4 +88,28 @@ export const gameAudio = {
       playTone(f, 0.18, 'sawtooth', 0.05, idx * 0.1)
     );
   },
+  jump(muted: boolean) {
+    if (muted) return;
+    playTone(340, 0.07, 'square', 0.045, 0);
+    playTone(540, 0.09, 'square', 0.04, 0.045);
+  },
+  coin(muted: boolean) {
+    if (muted) return;
+    playTone(987.77, 0.07, 'sine', 0.08, 0);
+    playTone(1318.51, 0.14, 'sine', 0.08, 0.065);
+  },
+  stomp(muted: boolean) {
+    if (muted) return;
+    playTone(260, 0.06, 'triangle', 0.09, 0);
+    playTone(420, 0.09, 'triangle', 0.07, 0.04);
+  },
+  flip(muted: boolean) {
+    if (muted) return;
+    playTone(480, 0.055, 'sine', 0.065, 0);
+  },
+  bubble(muted: boolean) {
+    if (muted) return;
+    playTone(620, 0.06, 'sine', 0.06, 0);
+    playTone(760, 0.08, 'sine', 0.05, 0.04);
+  },
 };

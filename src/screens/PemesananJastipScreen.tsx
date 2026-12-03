@@ -25,7 +25,7 @@ export function PemesananJastipScreen() {
   }, [params.tripKey, trips]);
 
   const currentTrip = useMemo(
-    () => trips.find((t) => t.key === activeTripKey) || trips[0],
+    () => trips.find((t) => t.key === activeTripKey) || trips[0] || null,
     [trips, activeTripKey]
   );
 
@@ -38,6 +38,7 @@ export function PemesananJastipScreen() {
   };
 
   const handleContinue = () => {
+    if (!currentTrip) return;
     setCheckoutContext({
       mode: 'jastip',
       title: `Jastip ${currentTrip.dest}`,
@@ -50,6 +51,61 @@ export function PemesananJastipScreen() {
     });
     navigate('checkout');
   };
+
+  if (!currentTrip) {
+    return (
+      <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+        <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+          <div className="max-w-6xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              aria-label="Kembali ke Home Showcase"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary">Jasa Titip Resmi</p>
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+                Pemesanan Jastip
+              </h1>
+            </div>
+          </div>
+        </header>
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-32">
+          <span className="material-symbols-outlined text-[42px] text-light-primary" aria-hidden="true">
+            flight_takeoff
+          </span>
+          <h2 className="font-headline text-headline-md text-light-on-surface">
+            Belum Ada Jadwal Jastip Aktif
+          </h2>
+          <p className="font-body text-body-md text-light-on-surface-variant">
+            Semua jadwal keberangkatan jastip sedang kosong. Silakan cek halaman My Trip atau jelajahi etalase kami.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('mytrip')}
+              className="px-5 py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg"
+            >
+              Lihat My Trip
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('etalase', { cat: 'all' })}
+              className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg"
+            >
+              Etalase Produk
+            </button>
+          </div>
+        </main>
+        <MobileFloatingFooterDock activeScreen="home" variant="home" />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">

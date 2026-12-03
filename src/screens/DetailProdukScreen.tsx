@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
@@ -14,22 +14,81 @@ export function DetailProdukScreen() {
     addToCart,
     favorites,
     toggleFavorite,
+    showToast,
   } = useAtelier();
 
   const product = useMemo(
-    () => products.find((p) => p.id === params.productId) || products[0],
+    () => products.find((p) => p.id === params.productId) || products[0] || null,
     [products, params.productId]
   );
 
   const [selectedVariant, setSelectedVariant] = useState(
-    product.variants[0] || 'Lavender'
+    product?.variants[0] || 'Signature'
   );
   const [qty, setQty] = useState(1);
 
+  useEffect(() => {
+    if (!product) return;
+    setSelectedVariant(product.variants[0] || 'Signature');
+    setQty(1);
+  }, [product?.id]);
+
+  if (!product) {
+    return (
+      <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+        <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+          <div className="max-w-6xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => goBack('etalase')}
+              aria-label="Kembali ke Etalase"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary">Bunawan Atelier</p>
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+                Detail Produk
+              </h1>
+            </div>
+          </div>
+        </header>
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-32">
+          <span className="material-symbols-outlined text-[42px] text-light-primary" aria-hidden="true">
+            inventory_2
+          </span>
+          <h2 className="font-headline text-headline-md text-light-on-surface">
+            Produk Belum Tersedia
+          </h2>
+          <p className="font-body text-body-md text-light-on-surface-variant">
+            Produk yang Anda cari sedang kosong atau telah dihapus dari etalase.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('etalase', { cat: 'all' })}
+            className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg"
+          >
+            Kembali ke Etalase
+          </button>
+        </main>
+        <MobileFloatingFooterDock activeScreen="etalase" variant="store" />
+      </div>
+    );
+  }
+
+  const isOutOfStock = product.availability === 'ready' && product.stock <= 0;
+  const maxQty = product.availability === 'preorder' ? 20 : Math.max(1, product.stock);
   const favKey = `prod-${product.id}`;
   const isFav = favorites.includes(favKey);
 
   const handleAddToCartAndGo = () => {
+    if (isOutOfStock) {
+      showToast('Stok produk sedang habis');
+      return;
+    }
     addToCart({
       productId: product.id,
       name: product.name,
@@ -211,7 +270,7 @@ export function DetailProdukScreen() {
             <span className="w-6 text-center font-body text-title-md tabular-nums">{qty}</span>
             <button
               type="button"
-              onClick={() => setQty((q) => Math.min(Math.max(1, product.stock), q + 1))}
+              onClick={() => setQty((q) => Math.min(maxQty, q + 1))}
               aria-label="Tambah jumlah"
               className="w-7 h-7 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center"
             >
@@ -233,13 +292,14 @@ export function DetailProdukScreen() {
           </button>
           <button
             type="button"
+            disabled={isOutOfStock}
             onClick={handleAddToCartAndGo}
-            className="flex-1 py-3 px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5"
+            className="flex-1 py-3 px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               shopping_bag
             </span>
-            <span>Tambah ke Tas</span>
+            <span>{isOutOfStock ? 'Stok Habis' : 'Tambah ke Tas'}</span>
           </button>
         </div>
         </div>
@@ -260,13 +320,14 @@ export function DetailProdukScreen() {
         </button>
         <button
           type="button"
+          disabled={isOutOfStock}
           onClick={handleAddToCartAndGo}
-          className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5"
+          className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
         >
           <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
             shopping_bag
           </span>
-          <span>Tambah ke Tas</span>
+          <span>{isOutOfStock ? 'Stok Habis' : 'Tambah ke Tas'}</span>
         </button>
       </MobileFloatingFooterDock>
     </div>

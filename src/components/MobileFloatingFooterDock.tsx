@@ -30,7 +30,7 @@ export function MobileFloatingFooterDock({
         </footer>
       )}
 
-      <div className="px-3 pt-2 pb-2.5 flex justify-center">
+      <div className="px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+28px)] flex justify-center">
         <SharedBottomNav
           activeScreen={activeScreen}
           variant={variant}

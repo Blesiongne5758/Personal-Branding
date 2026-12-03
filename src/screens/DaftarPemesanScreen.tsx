@@ -47,7 +47,7 @@ export function DaftarPemesanScreen() {
       </header>
 
       {/* Public Order List (Name, Ordered Items & Status ONLY) */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-28 md:pb-12 flex flex-col gap-3">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-36 md:pb-12 flex flex-col gap-3">
         {/* Search Bar */}
         <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-light-surface-container-low border border-light-outline-variant/60">
           <span

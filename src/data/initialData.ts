@@ -1,6 +1,7 @@
 import {
   AdminProfileSettings,
   AiAssistantSettings,
+  ApkSettings,
   CategoryId,
   CommentItem,
   HotCategoryConfig,
@@ -13,6 +14,7 @@ import {
   PaymentSettings,
   PrelovedItem,
   Product,
+  PublicNotificationItem,
   StreamingProviderPreset,
   TvChannelItem,
   WebSocketSettings,
@@ -615,6 +617,83 @@ export const INITIAL_MOVIES: MovieItem[] = [
 
 export const INITIAL_TV_CHANNELS: TvChannelItem[] = [
   {
+    id: 201,
+    name: 'TVRI Nasional HD',
+    category: 'Hiburan',
+    country: 'Indonesia',
+    streamUrl: 'https://ott-balancer.tvri.go.id/live/eds/Nasional/hls/Nasional.m3u8',
+    protocol: 'hls',
+    logo: IMAGES.hero,
+    live: true,
+    published: true,
+  },
+  {
+    id: 202,
+    name: 'Metro TV Indonesia',
+    category: 'Berita',
+    country: 'Indonesia',
+    streamUrl: 'https://edge.medcom.id/live-edge/smil:metro.smil/playlist.m3u8',
+    protocol: 'hls',
+    logo: IMAGES.sunhat,
+    live: true,
+    published: true,
+  },
+  {
+    id: 203,
+    name: 'BTV (BeritaSatu TV)',
+    category: 'Berita',
+    country: 'Indonesia',
+    streamUrl: 'https://lnd0t3b922.tenbytecdn.com/ta-sg1/90369cf5-6ac2-411d-b3d0-15fae10a2e2c/master.m3u8',
+    protocol: 'hls',
+    logo: IMAGES.dress,
+    live: true,
+    published: true,
+  },
+  {
+    id: 204,
+    name: 'Garuda TV HD',
+    category: 'Berita',
+    country: 'Indonesia',
+    streamUrl: 'https://hgmtv.com:19360/garudatvlivestreaming/garudatvlivestreaming.m3u8',
+    protocol: 'hls',
+    logo: IMAGES.bag,
+    live: true,
+    published: true,
+  },
+  {
+    id: 205,
+    name: 'Nusantara TV HD',
+    category: 'Hiburan',
+    country: 'Indonesia',
+    streamUrl: 'https://nusantaratv.siar.us/nusantaratv/live/playlist.m3u8',
+    protocol: 'hls',
+    logo: IMAGES.cake,
+    live: true,
+    published: true,
+  },
+  {
+    id: 206,
+    name: 'Magna Channel Lifestyle',
+    category: 'Lifestyle',
+    country: 'Indonesia',
+    streamUrl: 'https://edge.medcom.id/live-edge/smil:mgnch.smil/playlist.m3u8',
+    protocol: 'hls',
+    logo: IMAGES.beauty,
+    live: true,
+    published: true,
+  },
+  {
+    id: 207,
+    name: 'TVRI Jakarta HD',
+    category: 'Hiburan',
+    country: 'Indonesia',
+    streamUrl: 'https://ott-balancer.tvri.go.id/live/eds/DKI/hls/DKI.m3u8',
+    protocol: 'hls',
+    logo: IMAGES.pony,
+    live: true,
+    published: true,
+  },
+  {
     id: 101,
     name: 'Aurelia Open Cinema TV',
     category: 'Hiburan',
@@ -938,6 +1017,61 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
     'Bagaimana cara booking Private Fitting?',
   ],
 };
+
+export const INITIAL_PUBLIC_NOTIFICATIONS: PublicNotificationItem[] = [
+  {
+    id: 'pub-prod-17',
+    type: 'new_product',
+    title: 'Produk Baru di Etalase',
+    message: 'Pegasus Tiara Collectible — Koleksi terbatas Jastip Pony (Rp 495.000)',
+    createdAt: 'Baru ditambahkan',
+    timestamp: 1733200000000,
+    targetScreen: 'detail',
+    targetParams: { productId: 17 },
+  },
+  {
+    id: 'pub-trip-tokyo',
+    type: 'new_trip',
+    title: 'Perjalanan Baru Dibuka',
+    message: 'Jepang (Tokyo) • 10 – 18 Des 2026 (Tutup PO 12 Des)',
+    createdAt: 'Jadwal terbaru',
+    timestamp: 1733190000000,
+    targetScreen: 'mytrip',
+    targetParams: { tripKey: 'tokyo' },
+  },
+  {
+    id: 'pub-trip-seoul',
+    type: 'new_trip',
+    title: 'Perjalanan Baru Dibuka',
+    message: 'Korea (Seoul) • 18 – 26 Des 2026 (Tutup PO 20 Des)',
+    createdAt: 'Jadwal terbaru',
+    timestamp: 1733180000000,
+    targetScreen: 'mytrip',
+    targetParams: { tripKey: 'seoul' },
+  },
+];
+
+export const INITIAL_APK_SETTINGS: ApkSettings = {
+  appName: 'Bunawan Atelier Android',
+  version: 'v1.4.0',
+  fileSize: '28.4 MB',
+  apkUrl: '',
+  releaseNotes:
+    'Nikmati pengalaman etalase kurasi butik, pemesanan jastip real-time, peta destinasi interaktif, serta ruang hiburan langsung dari aplikasi Android.',
+  brandPriceLabel: 'Paket Custom Personal Branding Apps',
+};
+
+export function isSafeHttpUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 export function formatRp(n: number): string {
   return 'Rp ' + Number(n || 0).toLocaleString('id-ID');

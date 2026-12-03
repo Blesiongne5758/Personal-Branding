@@ -1,13 +1,17 @@
 import Hls from 'hls.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { MahjongGame } from '../components/games/MahjongGame';
+import { MarioBrosGame } from '../components/games/MarioBrosGame';
 import { OnetGame } from '../components/games/OnetGame';
+import { OthelloGame } from '../components/games/OthelloGame';
+import { PowPetGame } from '../components/games/PowPetGame';
 import { TetrisGame } from '../components/games/TetrisGame';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 
 const GENRES = ['Semua', 'Fantasi', 'Animasi', 'Romantis', 'Dokumenter'] as const;
-const TV_CATEGORIES = ['Semua', 'Hiburan', 'Berita', 'Sains & Edukasi', 'Musik', 'Animasi', 'Lifestyle'] as const;
+const TV_CATEGORIES = ['Semua', 'Indonesia', 'Hiburan', 'Berita', 'Sains & Edukasi', 'Musik', 'Animasi', 'Lifestyle'] as const;
 
 export function HiburanScreen() {
   const { navigate, movies, tvChannels, movieApiSettings } = useAtelier();
@@ -18,7 +22,7 @@ export function HiburanScreen() {
   const [mode, setMode] = useState<'movies' | 'tv' | 'games'>(
     canMovies ? 'movies' : canTv ? 'tv' : 'games'
   );
-  const [activeGame, setActiveGame] = useState<'onet' | 'tetris'>('onet');
+  const [activeGame, setActiveGame] = useState<'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello'>('onet');
 
   useEffect(() => {
     if (mode === 'movies' && !canMovies) setMode(canTv ? 'tv' : 'games');
@@ -41,7 +45,7 @@ export function HiburanScreen() {
   );
 
   const [activeMovieId, setActiveMovieId] = useState<number>(initialFeatured?.id || 1);
-  const [activeChannelId, setActiveChannelId] = useState<number>(publishedChannels[0]?.id || 101);
+  const [activeChannelId, setActiveChannelId] = useState<number>(publishedChannels[0]?.id || 201);
   const [activeGenre, setActiveGenre] = useState<string>('Semua');
   const [activeTvCat, setActiveTvCat] = useState<string>('Semua');
   const [fullscreen, setFullscreen] = useState<boolean>(false);
@@ -167,7 +171,9 @@ export function HiburanScreen() {
     () =>
       activeTvCat === 'Semua'
         ? publishedChannels
-        : publishedChannels.filter((c) => c.category === activeTvCat),
+        : activeTvCat === 'Indonesia'
+          ? publishedChannels.filter((c) => c.country.toLowerCase().includes('indonesia'))
+          : publishedChannels.filter((c) => c.category === activeTvCat),
     [publishedChannels, activeTvCat]
   );
 
@@ -215,7 +221,7 @@ export function HiburanScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-28 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
         {/* Top Mode Switcher: Movie Streaming / Free TV Live / Game 4 Fun */}
         <div className="md:col-span-12">
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 rounded-full bg-light-surface-container-high max-w-2xl">
@@ -271,7 +277,7 @@ export function HiburanScreen() {
         {mode === 'games' ? (
           <section aria-label="Game 4 Fun Arcade" className="md:col-span-12 flex flex-col gap-4">
             {/* Game Selector Bar */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 shadow-sm">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 shadow-sm">
               <div>
                 <p className="font-body text-label-sm text-light-primary">Game 4 Fun · Santai &amp; Seru</p>
                 <h2 className="font-headline text-headline-md text-light-on-surface">
@@ -279,39 +285,45 @@ export function HiburanScreen() {
                 </h2>
               </div>
 
-              <div className="flex items-center gap-2 p-1 rounded-full bg-light-surface-container-high self-start sm:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setActiveGame('onet')}
-                  className={`px-4 py-1.5 rounded-full font-body text-label-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                    activeGame === 'onet'
-                      ? 'bg-glass-surface text-champagne-cream shadow-sm'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    grid_view
-                  </span>
-                  <span>Classic Onet</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveGame('tetris')}
-                  className={`px-4 py-1.5 rounded-full font-body text-label-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-                    activeGame === 'tetris'
-                      ? 'bg-glass-surface text-champagne-cream shadow-sm'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    extension
-                  </span>
-                  <span>Classic Tetris</span>
-                </button>
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5 p-1.5 rounded-2xl bg-light-surface-container-high w-full lg:w-auto">
+                {(
+                  [
+                    { id: 'onet', label: 'Onet', icon: 'grid_view' },
+                    { id: 'tetris', label: 'Tetris', icon: 'extension' },
+                    { id: 'mario', label: 'Mario Bros', icon: 'directions_run' },
+                    { id: 'pow', label: 'Pow Pet', icon: 'pets' },
+                    { id: 'mahjong', label: 'Mahjong', icon: 'dashboard' },
+                    { id: 'othello', label: 'Othello', icon: 'contrast' },
+                  ] as const
+                ).map((item) => {
+                  const isAct = activeGame === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveGame(item.id)}
+                      className={`px-3 py-1.5 rounded-xl font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                        isAct
+                          ? 'bg-glass-surface text-champagne-cream shadow-sm'
+                          : 'text-light-on-surface-variant hover:text-light-on-surface'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        {item.icon}
+                      </span>
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {activeGame === 'onet' ? <OnetGame /> : <TetrisGame />}
+            {activeGame === 'onet' && <OnetGame />}
+            {activeGame === 'tetris' && <TetrisGame />}
+            {activeGame === 'mario' && <MarioBrosGame />}
+            {activeGame === 'pow' && <PowPetGame />}
+            {activeGame === 'mahjong' && <MahjongGame />}
+            {activeGame === 'othello' && <OthelloGame />}
           </section>
         ) : (
           <>

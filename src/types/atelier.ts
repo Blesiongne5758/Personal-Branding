@@ -13,6 +13,7 @@ export type ScreenId =
   | 'hiburan'
   | '3d-showroom'
   | 'ai-assistant'
+  | 'download-apk'
   | 'login-admin'
   | 'admin';
 
@@ -81,6 +82,7 @@ export type OrderStatus = 'Booking' | 'Lunas';
 export interface OrderRecord {
   id: string;
   status: OrderStatus;
+  orderType?: 'cart' | 'booking' | 'jastip';
   name: string;
   wa: string;
   email: string;
@@ -275,4 +277,56 @@ export interface CheckoutContext {
   title: string;
   items: string[];
   total: number;
+}
+
+export type AdminNotificationType = 'order' | 'comment' | 'payment' | 'booking' | 'app_request';
+
+export interface AdminNotificationItem {
+  id: string;
+  type: AdminNotificationType;
+  title: string;
+  message: string;
+  actor: string;
+  createdAt: string;
+  timestamp: number;
+  read: boolean;
+  refId?: string;
+  targetTab?: 'orders' | 'komentar' | 'apk-apps';
+}
+
+export type PublicNotificationType = 'new_product' | 'new_trip';
+
+export interface PublicNotificationItem {
+  id: string;
+  type: PublicNotificationType;
+  title: string;
+  message: string;
+  createdAt: string;
+  timestamp: number;
+  targetScreen: 'detail' | 'etalase' | 'mytrip' | 'jastip';
+  targetParams?: { productId?: number; cat?: string; tripKey?: string };
+}
+
+export interface ApkSettings {
+  appName: string;
+  version: string;
+  fileSize: string;
+  apkUrl: string;
+  releaseNotes: string;
+  brandPriceLabel: string;
+}
+
+export type AppRequestStatus = 'Baru' | 'Diproses' | 'Selesai';
+
+export interface AppPurchaseRequest {
+  id: string;
+  status: AppRequestStatus;
+  clientName: string;
+  brandName: string;
+  whatsapp: string;
+  email: string;
+  businessType: string;
+  packageChoice: string;
+  notes: string;
+  createdAt: string;
 }

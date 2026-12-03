@@ -6,6 +6,7 @@ import { Atelier3DScreen } from './screens/Atelier3DScreen';
 import { DaftarPemesanScreen } from './screens/DaftarPemesanScreen';
 import { DasborAdminScreen } from './screens/DasborAdminScreen';
 import { DetailProdukScreen } from './screens/DetailProdukScreen';
+import { DownloadApkScreen } from './screens/DownloadApkScreen';
 import { EtalaseScreen } from './screens/EtalaseScreen';
 import { HalamanBookingScreen } from './screens/HalamanBookingScreen';
 import { HiburanScreen } from './screens/HiburanScreen';
@@ -68,6 +69,8 @@ function AtelierStage() {
         return <Atelier3DScreen />;
       case 'ai-assistant':
         return <MyAiAssistantScreen />;
+      case 'download-apk':
+        return <DownloadApkScreen />;
       case 'login-admin':
         return <LoginAdminScreen />;
       case 'admin':

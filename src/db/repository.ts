@@ -1,6 +1,6 @@
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
-import { aiChatMessages, comments, orders, userFavorites, users } from './schema.ts';
+import { aiChatMessages, comments, orders, storeSnapshots, userFavorites, users } from './schema.ts';
 
 export async function getOrCreateUser(params: {
   uid: string;
@@ -203,5 +203,43 @@ export async function clearUserAiChatMessages(userUid: string) {
   } catch (error) {
     console.error('Database query failed (clearUserAiChatMessages):', error);
     throw new Error('Gagal membersihkan riwayat percakapan AI.', { cause: error });
+  }
+}
+
+export async function getStoreSnapshot(scope: string): Promise<Record<string, unknown> | null> {
+  try {
+    const rows = await db
+      .select()
+      .from(storeSnapshots)
+      .where(eq(storeSnapshots.scope, scope))
+      .limit(1);
+    return rows[0]?.payload || null;
+  } catch (error) {
+    console.error(`Database query failed (getStoreSnapshot:${scope}):`, error);
+    return null;
+  }
+}
+
+export async function upsertStoreSnapshot(scope: string, payload: Record<string, unknown>) {
+  try {
+    const rows = await db
+      .insert(storeSnapshots)
+      .values({
+        scope,
+        payload,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: storeSnapshots.scope,
+        set: {
+          payload,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return rows[0];
+  } catch (error) {
+    console.error(`Database query failed (upsertStoreSnapshot:${scope}):`, error);
+    throw new Error('Gagal menyimpan pengaturan dan katalog ke database.', { cause: error });
   }
 }

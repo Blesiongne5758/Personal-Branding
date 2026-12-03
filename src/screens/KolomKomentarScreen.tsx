@@ -84,15 +84,16 @@ export function KolomKomentarScreen() {
 
   const [activeKey, setActiveKey] = useState(showcaseItems[0]?.key || 'prod-1');
   const activeItem =
-    showcaseItems.find((s) => s.key === activeKey) || showcaseItems[0];
+    showcaseItems.find((s) => s.key === activeKey) || showcaseItems[0] || null;
 
   const [username, setUsername] = useState('');
   const [commentText, setCommentText] = useState('');
   const [error, setError] = useState(false);
 
-  const activeComments = commentsByItem[activeItem.key] || [];
+  const activeComments = activeItem ? commentsByItem[activeItem.key] || [] : [];
 
   const handleSend = () => {
+    if (!activeItem) return;
     const u = username.trim().replace(/^@/, '');
     const t = commentText.trim();
     if (!u || !t) {
@@ -103,6 +104,52 @@ export function KolomKomentarScreen() {
     addComment(activeItem.key, u, t);
     setCommentText('');
   };
+
+  if (!activeItem) {
+    return (
+      <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+        <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+          <div className="max-w-6xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigate('home')}
+              aria-label="Kembali ke Home Showcase"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors duration-state-change shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary">Interaksi Publik</p>
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+                Kolom Komentar
+              </h1>
+            </div>
+          </div>
+        </header>
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-32">
+          <span className="material-symbols-outlined text-[42px] text-light-primary" aria-hidden="true">
+            forum
+          </span>
+          <h2 className="font-headline text-headline-md text-light-on-surface">
+            Belum Ada Item Showcase
+          </h2>
+          <p className="font-body text-body-md text-light-on-surface-variant">
+            Tambahkan atau aktifkan produk showcase di Admin untuk membuka kolom diskusi publik.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('home')}
+            className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg"
+          >
+            Kembali ke Beranda
+          </button>
+        </main>
+        <MobileFloatingFooterDock activeScreen="komentar" variant="store" />
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
@@ -135,7 +182,7 @@ export function KolomKomentarScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-28 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
         <div className="md:col-span-5 flex flex-col gap-4">
         {/* TOP FRAME: Produk Showcase */}
         <section

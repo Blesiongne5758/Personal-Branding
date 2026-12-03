@@ -69,6 +69,13 @@ export const aiChatMessages = pgTable('ai_chat_messages', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const storeSnapshots = pgTable('store_snapshots', {
+  id: serial('id').primaryKey(),
+  scope: text('scope').notNull().unique(),
+  payload: jsonb('payload').$type<Record<string, unknown>>().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const usersRelations = relations(users, ({ many }) => ({
   orders: many(orders),
   comments: many(comments),

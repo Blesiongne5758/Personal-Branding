@@ -5,13 +5,16 @@ import { useAtelier } from '../context/AtelierContext';
 import {
   formatRp,
   INITIAL_ADMIN_PROFILE,
+  isSafeHttpUrl,
   MAP_PROVIDER_PRESETS,
   STREAMING_PROVIDER_PRESETS,
 } from '../data/initialData';
 import {
+  AdminNotificationType,
   AiAssistantModel,
   AiAssistantThinking,
   AiAssistantTone,
+  AppRequestStatus,
   MapProviderPreset,
   MovieApiSettings,
   MovieItem,
@@ -23,6 +26,7 @@ import {
 } from '../types/atelier';
 
 type AdminTab =
+  | 'notifications'
   | 'orders'
   | 'products'
   | 'preloved'
@@ -30,16 +34,36 @@ type AdminTab =
   | 'movies'
   | 'payment'
   | 'integrations'
+  | 'apk-apps'
   | 'ai'
   | 'profile';
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
+type NotifFilter = 'all' | AdminNotificationType;
 
 function readImageFile(file: File, onDone: (dataUrl: string, name: string) => void) {
   const reader = new FileReader();
   reader.onload = () => {
-    if (typeof reader.result === 'string') {
-      onDone(reader.result, file.name);
-    }
+    if (typeof reader.result !== 'string') return;
+    const rawUrl = reader.result;
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 900;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0, w, h);
+        onDone(canvas.toDataURL('image/jpeg', 0.85), file.name);
+      } else {
+        onDone(rawUrl, file.name);
+      }
+    };
+    img.onerror = () => onDone(rawUrl, file.name);
+    img.src = rawUrl;
   };
   reader.readAsDataURL(file);
 }
@@ -75,7 +99,6 @@ function readAvatarFile(file: File, onDone: (dataUrl: string, name: string) => v
 export function DasborAdminScreen() {
   const {
     navigate,
-    setIsAdminAuthed,
     orders,
     products,
     preloved,
@@ -91,23 +114,41 @@ export function DasborAdminScreen() {
     movieApiSettings,
     adminProfile,
     aiSettings,
+    apkSettings,
+    appRequests,
+    newAppRequestCount,
+    adminNotifications,
+    unreadAdminNotifCount,
+    refreshAdminNotifications,
+    markAdminNotificationsRead,
+    clearAdminNotifications,
+    isSyncingAdmin,
+    lastSavedAt,
     validateOrderPayment,
+    deleteOrder,
     toggleHotCategory,
     addProduct,
+    updateProduct,
+    deleteProduct,
     toggleProductActive,
     toggleProductShowcase,
     setProductAvailability,
     updateProductStock,
     addPreloved,
+    updatePreloved,
+    deletePreloved,
     togglePrelovedSold,
     togglePrelovedShowcase,
     addTrip,
+    deleteTrip,
     toggleTripOpen,
     toggleTripShowcase,
     addMovie,
+    deleteMovie,
     toggleMovieFeatured,
     toggleMoviePublished,
     addTvChannel,
+    deleteTvChannel,
     toggleTvChannelPublished,
     importM3uPlaylist,
     updatePaymentSettings,
@@ -116,14 +157,36 @@ export function DasborAdminScreen() {
     connectWebSocket,
     disconnectWebSocket,
     updateMovieApiSettings,
+    updateApkSettings,
+    refreshAppRequests,
+    updateAppRequestStatus,
+    deleteAppRequest,
     updateAiSettings,
     resetAiSettings,
     updateAdminProfile,
     changeAdminPassword,
+    logoutAdmin,
+    saveAllAdminSettings,
   } = useAtelier();
 
   const [activeTab, setActiveTab] = useState<AdminTab>('orders');
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
+  const [notifFilter, setNotifFilter] = useState<NotifFilter>('all');
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+
+  // Inline edit product state
+  const [editingProdId, setEditingProdId] = useState<number | null>(null);
+  const [editProdName, setEditProdName] = useState('');
+  const [editProdCat, setEditProdCat] = useState('Aksesoris Lainnya');
+  const [editProdPrice, setEditProdPrice] = useState('');
+  const [editProdStock, setEditProdStock] = useState('');
+
+  // Inline edit preloved state
+  const [editingPreId, setEditingPreId] = useState<number | null>(null);
+  const [editPreName, setEditPreName] = useState('');
+  const [editPreCat, setEditPreCat] = useState<PrelovedItem['cat']>('Tas');
+  const [editPreCond, setEditPreCond] = useState('Like New 98%');
+  const [editPrePrice, setEditPrePrice] = useState('');
 
   // Product form state
   const [newProdName, setNewProdName] = useState('');
@@ -207,6 +270,9 @@ export function DasborAdminScreen() {
   );
   const [movieAutoPlay, setMovieAutoPlay] = useState(movieApiSettings.autoPlay);
   const [importingM3u, setImportingM3u] = useState(false);
+  const [mapSaved, setMapSaved] = useState(false);
+  const [wsSaved, setWsSaved] = useState(false);
+  const [streamSaved, setStreamSaved] = useState(false);
 
   // Admin Profile & Password form state
   const [profileName, setProfileName] = useState(adminProfile.displayName);
@@ -244,6 +310,17 @@ export function DasborAdminScreen() {
   const [aiTestReply, setAiTestReply] = useState<string | null>(null);
   const [aiTestError, setAiTestError] = useState<string | null>(null);
   const [aiTesting, setAiTesting] = useState(false);
+
+  // APK Download & Client App Requests form state
+  const [apkAppName, setApkAppName] = useState(apkSettings.appName);
+  const [apkVersion, setApkVersion] = useState(apkSettings.version);
+  const [apkFileSize, setApkFileSize] = useState(apkSettings.fileSize);
+  const [apkUrl, setApkUrl] = useState(apkSettings.apkUrl);
+  const [apkReleaseNotes, setApkReleaseNotes] = useState(apkSettings.releaseNotes);
+  const [apkBrandPriceLabel, setApkBrandPriceLabel] = useState(apkSettings.brandPriceLabel);
+  const [apkUrlError, setApkUrlError] = useState<string | null>(null);
+  const [apkSaved, setApkSaved] = useState(false);
+  const [appReqFilter, setAppReqFilter] = useState<'Semua' | AppRequestStatus>('Semua');
 
   useEffect(() => {
     setBankName(paymentSettings.bankName);
@@ -303,6 +380,15 @@ export function DasborAdminScreen() {
     setAiFloatingLauncher(aiSettings.showFloatingLauncher);
     setAiQuickPromptsText(aiSettings.quickPrompts.join('\n'));
   }, [aiSettings]);
+
+  useEffect(() => {
+    setApkAppName(apkSettings.appName);
+    setApkVersion(apkSettings.version);
+    setApkFileSize(apkSettings.fileSize);
+    setApkUrl(apkSettings.apkUrl);
+    setApkReleaseNotes(apkSettings.releaseNotes);
+    setApkBrandPriceLabel(apkSettings.brandPriceLabel);
+  }, [apkSettings]);
 
   const bookingCount = orders.filter((o) => o.status === 'Booking').length;
   const lunasCount = orders.filter((o) => o.status === 'Lunas').length;
@@ -414,6 +500,8 @@ export function DasborAdminScreen() {
       showZoomControl: mapShowZoom,
       allowLayerSwitch: mapAllowSwitch,
     });
+    setMapSaved(true);
+    window.setTimeout(() => setMapSaved(false), 2500);
   };
 
   const handleSaveWs = () => {
@@ -430,6 +518,8 @@ export function DasborAdminScreen() {
     } else {
       disconnectWebSocket();
     }
+    setWsSaved(true);
+    window.setTimeout(() => setWsSaved(false), 2500);
   };
 
   const handleStreamProviderChange = (preset: StreamingProviderPreset) => {
@@ -452,6 +542,8 @@ export function DasborAdminScreen() {
       defaultQuality: movieQuality,
       autoPlay: movieAutoPlay,
     });
+    setStreamSaved(true);
+    window.setTimeout(() => setStreamSaved(false), 2500);
   };
 
   const handleImportM3u = async () => {
@@ -473,7 +565,7 @@ export function DasborAdminScreen() {
     window.setTimeout(() => setProfileSaved(false), 2500);
   };
 
-  const handleChangePassword = (e: React.FormEvent) => {
+  const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setPassError(null);
     setPassSuccess(null);
@@ -481,7 +573,7 @@ export function DasborAdminScreen() {
       setPassError('Konfirmasi kata sandi baru tidak cocok.');
       return;
     }
-    const result = changeAdminPassword(currentPass, newPass);
+    const result = await changeAdminPassword(currentPass, newPass);
     if (!result.ok) {
       setPassError(result.error || 'Gagal mengganti kata sandi.');
       return;
@@ -489,7 +581,7 @@ export function DasborAdminScreen() {
     setCurrentPass('');
     setNewPass('');
     setConfirmPass('');
-    setPassSuccess('Kata sandi admin berhasil diperbarui. Gunakan kata sandi baru pada login berikutnya.');
+    setPassSuccess('Kata sandi admin berhasil diperbarui & disimpan ke database.');
   };
 
   const buildAiPayload = () => ({
@@ -562,7 +654,40 @@ export function DasborAdminScreen() {
     }
   };
 
+  const handleSaveApkSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedUrl = apkUrl.trim();
+    if (trimmedUrl && !isSafeHttpUrl(trimmedUrl)) {
+      setApkUrlError('Tautan APK wajib diawali http:// atau https://.');
+      return;
+    }
+    setApkUrlError(null);
+    updateApkSettings({
+      appName: apkAppName.trim() || 'Bunawan Atelier Android',
+      version: apkVersion.trim() || 'v2.4.0',
+      fileSize: apkFileSize.trim() || '24 MB',
+      apkUrl: trimmedUrl,
+      releaseNotes: apkReleaseNotes.trim(),
+      brandPriceLabel: apkBrandPriceLabel.trim() || 'Mulai Rp 3.500.000',
+    });
+    setApkSaved(true);
+    window.setTimeout(() => setApkSaved(false), 2500);
+  };
+
+  const toSafeWaLink = (phoneRaw: string) => {
+    const digits = phoneRaw.replace(/\D/g, '');
+    if (!digits) return '';
+    const normalized = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+    return `https://wa.me/${normalized}`;
+  };
+
+  const filteredAppRequests =
+    appReqFilter === 'Semua'
+      ? appRequests
+      : appRequests.filter((r) => r.status === appReqFilter);
+
   const tabs: { id: AdminTab; label: string; icon: string }[] = [
+    { id: 'notifications', label: 'Notifikasi', icon: 'notifications' },
     { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
     { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
@@ -570,9 +695,24 @@ export function DasborAdminScreen() {
     { id: 'movies', label: 'Film & TV', icon: 'live_tv' },
     { id: 'payment', label: 'QRIS/Rek', icon: 'qr_code_2' },
     { id: 'integrations', label: 'API & WS', icon: 'hub' },
+    { id: 'apk-apps', label: 'APK & Klien', icon: 'android' },
     { id: 'ai', label: 'My AI', icon: 'auto_awesome' },
     { id: 'profile', label: 'Profil', icon: 'manage_accounts' },
   ];
+
+  const filteredAdminNotifs =
+    notifFilter === 'all'
+      ? adminNotifications
+      : adminNotifications.filter((n) => n.type === notifFilter);
+
+  const notifCountsByType: Record<NotifFilter, number> = {
+    all: adminNotifications.length,
+    order: adminNotifications.filter((n) => n.type === 'order').length,
+    comment: adminNotifications.filter((n) => n.type === 'comment').length,
+    payment: adminNotifications.filter((n) => n.type === 'payment').length,
+    booking: adminNotifications.filter((n) => n.type === 'booking').length,
+    app_request: adminNotifications.filter((n) => n.type === 'app_request').length,
+  };
 
   const freeMapPresets = (Object.keys(MAP_PROVIDER_PRESETS) as MapProviderPreset[]).filter(
     (k) => MAP_PROVIDER_PRESETS[k].group === 'Open-Source Free Map'
@@ -640,16 +780,28 @@ export function DasborAdminScreen() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`w-full px-3 py-2 rounded-lg font-body text-label-lg flex items-center gap-2.5 transition-colors ${
+                  className={`w-full px-3 py-2 rounded-lg font-body text-label-lg flex items-center justify-between gap-2 transition-colors ${
                     isActive
                       ? 'bg-champagne-cream text-on-champagne-cream shadow-sm'
                       : 'text-on-glass-surface/85 hover:bg-on-glass-surface/10 hover:text-on-glass-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                    {tab.icon}
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
+                      {tab.icon}
+                    </span>
+                    <span className="truncate">{tab.label}</span>
                   </span>
-                  <span className="truncate">{tab.label}</span>
+                  {tab.id === 'notifications' && unreadAdminNotifCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums shrink-0">
+                      {unreadAdminNotifCount}
+                    </span>
+                  )}
+                  {tab.id === 'apk-apps' && newAppRequestCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-mono text-[10px] leading-none tabular-nums shrink-0">
+                      {newAppRequestCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -657,6 +809,17 @@ export function DasborAdminScreen() {
         </div>
 
         <div className="flex flex-col gap-2 pt-3 border-t border-on-glass-surface/15">
+          <button
+            type="button"
+            disabled={isSyncingAdmin}
+            onClick={() => void saveAllAdminSettings()}
+            className="w-full px-3 py-2 rounded-lg bg-champagne-cream text-on-champagne-cream hover:opacity-90 font-body text-label-lg flex items-center justify-center gap-2 transition-opacity disabled:opacity-60"
+          >
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              cloud_done
+            </span>
+            <span>{isSyncingAdmin ? 'Menyimpan...' : 'Simpan Semua'}</span>
+          </button>
           <button
             type="button"
             onClick={() => navigate('home')}
@@ -670,7 +833,7 @@ export function DasborAdminScreen() {
           <button
             type="button"
             onClick={() => {
-              setIsAdminAuthed(false);
+              logoutAdmin();
               navigate('login-admin');
             }}
             className="w-full px-3 py-2 rounded-lg bg-light-error-container/90 text-light-on-error-container hover:opacity-90 font-body text-label-lg flex items-center gap-2 transition-opacity"
@@ -711,6 +874,37 @@ export function DasborAdminScreen() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => setActiveTab('notifications')}
+              aria-label="Pusat Notifikasi Admin"
+              className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                activeTab === 'notifications'
+                  ? 'bg-champagne-cream text-on-champagne-cream'
+                  : 'bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                notifications
+              </span>
+              {unreadAdminNotifCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-[10px] flex items-center justify-center tabular-nums">
+                  {unreadAdminNotifCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={isSyncingAdmin}
+              onClick={() => void saveAllAdminSettings()}
+              title="Simpan semua ke Cloud SQL"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shrink-0 hover:bg-light-primary-container transition-colors disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                save
+              </span>
+              <span>{isSyncingAdmin ? '...' : 'Simpan'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('profile')}
               aria-label="Pengaturan Profil Admin"
               className="w-8 h-8 rounded-full overflow-hidden border border-champagne-cream shrink-0"
@@ -724,7 +918,7 @@ export function DasborAdminScreen() {
             <button
               type="button"
               onClick={() => {
-                setIsAdminAuthed(false);
+                logoutAdmin();
                 navigate('login-admin');
               }}
               title="Keluar dari sesi Admin"
@@ -748,7 +942,44 @@ export function DasborAdminScreen() {
               {activeTabLabel}
             </h1>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('notifications')}
+              aria-label="Pusat Notifikasi Admin"
+              className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-body text-label-sm transition-colors ${
+                activeTab === 'notifications'
+                  ? 'bg-light-primary text-light-on-primary border-light-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant/60 hover:border-light-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                notifications
+              </span>
+              <span>Notifikasi</span>
+              {unreadAdminNotifCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums">
+                  {unreadAdminNotifCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              disabled={isSyncingAdmin}
+              onClick={() => void saveAllAdminSettings()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                cloud_done
+              </span>
+              <span>
+                {isSyncingAdmin
+                  ? 'Menyimpan...'
+                  : lastSavedAt
+                    ? 'Tersimpan · Simpan Ulang'
+                    : 'Simpan Semua ke Database'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
@@ -808,17 +1039,259 @@ export function DasborAdminScreen() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`shrink-0 py-1.5 px-3 rounded-full font-body text-label-sm text-center transition-colors duration-state-change whitespace-nowrap ${
+                  className={`shrink-0 py-1.5 px-3 rounded-full font-body text-label-sm text-center transition-colors duration-state-change whitespace-nowrap inline-flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  {tab.label}
+                  <span>{tab.label}</span>
+                  {tab.id === 'notifications' && unreadAdminNotifCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums">
+                      {unreadAdminNotifCount}
+                    </span>
+                  )}
+                  {tab.id === 'apk-apps' && newAppRequestCount > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-mono text-[10px] leading-none tabular-nums">
+                      {newAppRequestCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
           </nav>
+
+          {/* TAB 0: Pusat Notifikasi Admin (Khusus Admin — Pemesanan, Komentar, Pembayaran, Booking Baru) */}
+          {activeTab === 'notifications' && (
+            <section className="flex flex-col gap-3">
+              <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-body text-title-md text-light-on-surface flex items-center gap-2">
+                    <span className="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">
+                      notifications_active
+                    </span>
+                    <span>Pusat Notifikasi Khusus Admin</span>
+                  </h2>
+                  <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                    {unreadAdminNotifCount} belum dibaca · {adminNotifications.length} total aktivitas (Pemesanan, Komentar, Pembayaran &amp; Booking)
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void refreshAdminNotifications()}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      refresh
+                    </span>
+                    <span>Muat Ulang</span>
+                  </button>
+                  {unreadAdminNotifCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => void markAdminNotificationsRead(undefined, true)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        done_all
+                      </span>
+                      <span>Tandai Semua Dibaca</span>
+                    </button>
+                  )}
+                  {adminNotifications.some((n) => n.read) && (
+                    <button
+                      type="button"
+                      onClick={() => void clearAdminNotifications('read')}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm hover:opacity-90 transition-opacity"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        delete_sweep
+                      </span>
+                      <span>Hapus yang Dibaca</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'Semua' },
+                    { id: 'order', label: 'Pemesanan Baru' },
+                    { id: 'comment', label: 'Komentar Baru' },
+                    { id: 'payment', label: 'Pembayaran Baru' },
+                    { id: 'booking', label: 'Booking Baru' },
+                    { id: 'app_request', label: 'Request App' },
+                  ] as { id: NotifFilter; label: string }[]
+                ).map((item) => {
+                  const isAct = notifFilter === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setNotifFilter(item.id)}
+                      className={`shrink-0 px-3.5 py-1.5 rounded-full font-body text-label-sm transition-colors ${
+                        isAct
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface'
+                      }`}
+                    >
+                      {item.label} ({notifCountsByType[item.id]})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {filteredAdminNotifs.length === 0 ? (
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-8 text-center flex flex-col items-center gap-2">
+                  <span className="material-symbols-outlined text-[36px] text-light-on-surface-variant/60" aria-hidden="true">
+                    notifications_off
+                  </span>
+                  <p className="font-body text-title-md text-light-on-surface">
+                    Belum ada notifikasi pada kategori ini
+                  </p>
+                  <p className="font-body text-label-sm text-light-on-surface-variant max-w-md">
+                    Notifikasi akan muncul otomatis saat pelanggan membuat pemesanan baru, mengirimkan bukti pembayaran, menjadwalkan booking fitting, menulis komentar baru, atau mengajukan pembelian Personal Branding Apps.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {filteredAdminNotifs.map((n) => {
+                    const iconName =
+                      n.type === 'order'
+                        ? 'shopping_bag'
+                        : n.type === 'comment'
+                          ? 'chat_bubble'
+                          : n.type === 'payment'
+                            ? 'payments'
+                            : n.type === 'app_request'
+                              ? 'install_mobile'
+                              : 'event_available';
+                    const badgeLabel =
+                      n.type === 'order'
+                        ? 'Pemesanan'
+                        : n.type === 'comment'
+                          ? 'Komentar'
+                          : n.type === 'payment'
+                            ? 'Pembayaran'
+                            : n.type === 'app_request'
+                              ? 'Request App'
+                              : 'Booking';
+                    const badgeClass =
+                      n.type === 'payment'
+                        ? 'bg-light-primary text-light-on-primary'
+                        : n.type === 'booking'
+                          ? 'bg-champagne-cream text-on-champagne-cream'
+                          : n.type === 'app_request'
+                            ? 'bg-emerald-600 text-white'
+                            : n.type === 'comment'
+                              ? 'bg-light-secondary-container text-light-on-secondary-container'
+                              : 'bg-light-tertiary-container text-light-on-tertiary-container';
+
+                    return (
+                      <article
+                        key={n.id}
+                        className={`rounded-lg border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                          n.read
+                            ? 'bg-light-surface-container-low/70 border-light-outline-variant/60 opacity-85'
+                            : 'bg-light-surface-container-lowest border-light-primary/70 shadow-sm'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3 min-w-0 flex-1">
+                          <div
+                            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
+                              n.read
+                                ? 'bg-light-surface-container-high text-light-on-surface-variant'
+                                : 'bg-light-primary/15 text-light-primary'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                              {iconName}
+                            </span>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`px-2 py-0.5 rounded-full font-body text-[11px] ${badgeClass}`}>
+                                {badgeLabel}
+                              </span>
+                              <p className="font-body text-title-md text-light-on-surface">
+                                {n.title}
+                              </p>
+                              {!n.read && (
+                                <span className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-[10px]">
+                                  Baru
+                                </span>
+                              )}
+                              {n.refId && (
+                                <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                                  {n.refId}
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-body text-body-md text-light-on-surface mt-1">
+                              {n.message}
+                            </p>
+                            <p className="font-body text-label-sm text-light-on-surface-variant mt-1">
+                              Oleh {n.actor} · {n.createdAt}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {!n.read && (
+                            <button
+                              type="button"
+                              onClick={() => void markAdminNotificationsRead([n.id])}
+                              className="px-3 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm hover:bg-light-primary hover:text-light-on-primary transition-colors"
+                            >
+                              Tandai Dibaca
+                            </button>
+                          )}
+                          {n.targetTab === 'orders' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!n.read) void markAdminNotificationsRead([n.id]);
+                                setActiveTab('orders');
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                            >
+                              Lihat Pesanan
+                            </button>
+                          )}
+                          {n.targetTab === 'komentar' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!n.read) void markAdminNotificationsRead([n.id]);
+                                navigate('komentar');
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                            >
+                              Lihat Komentar
+                            </button>
+                          )}
+                          {n.targetTab === 'apk-apps' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!n.read) void markAdminNotificationsRead([n.id]);
+                                setActiveTab('apk-apps');
+                              }}
+                              className="px-3 py-1.5 rounded-full bg-emerald-600 text-white font-body text-label-sm hover:bg-emerald-700 transition-colors"
+                            >
+                              Lihat Request Klien
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
 
           {/* TAB 1: Pesanan & Validasi Pembayaran */}
           {activeTab === 'orders' && (
@@ -900,26 +1373,58 @@ export function DasborAdminScreen() {
                       </span>
                     </div>
 
-                    <footer className="pt-1 border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
+                    <footer className="pt-1 border-t border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-2">
                       <p className="font-body text-label-lg text-light-primary tabular-nums">
                         {formatRp(o.total)}
                       </p>
-                      {isLunas ? (
-                        <span className="inline-flex items-center gap-1 font-body text-label-sm text-light-primary">
-                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                            verified
+                      <div className="flex items-center gap-1.5">
+                        {isLunas ? (
+                          <span className="inline-flex items-center gap-1 font-body text-label-sm text-light-primary">
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              verified
+                            </span>
+                            Lunas
                           </span>
-                          Pembayaran Tervalidasi
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => validateOrderPayment(o.id)}
-                          className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
-                        >
-                          Validasi Pembayaran → Lunas
-                        </button>
-                      )}
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => validateOrderPayment(o.id)}
+                            className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                          >
+                            Validasi → Lunas
+                          </button>
+                        )}
+                        {confirmDeleteKey === `order-${o.id}` ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteOrder(o.id);
+                                setConfirmDeleteKey(null);
+                              }}
+                              className="px-2 py-1 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                            >
+                              Ya, Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="px-2 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(`order-${o.id}`)}
+                            aria-label={`Hapus pesanan ${o.id}`}
+                            className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm hover:opacity-90"
+                          >
+                            Hapus
+                          </button>
+                        )}
+                      </div>
                     </footer>
                   </article>
                 );
@@ -1071,6 +1576,7 @@ export function DasborAdminScreen() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {products.map((p) => {
                 const isPreorder = p.availability === 'preorder';
+                const isEditing = editingProdId === p.id;
                 return (
                   <article
                     key={p.id}
@@ -1148,10 +1654,72 @@ export function DasborAdminScreen() {
                       </div>
                     </div>
 
-                    <div className="pt-1.5 border-t border-light-outline-variant/40 flex items-center justify-between gap-2">
-                      <span className="font-body text-label-sm text-light-on-surface-variant">
-                        Status Pemesanan:
-                      </span>
+                    {isEditing && (
+                      <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2 flex flex-col gap-1.5">
+                        <input
+                          type="text"
+                          value={editProdName}
+                          onChange={(e) => setEditProdName(e.target.value)}
+                          placeholder="Nama produk"
+                          className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                        />
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <select
+                            value={editProdCat}
+                            onChange={(e) => setEditProdCat(e.target.value)}
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          >
+                            <option value="Aksesoris Lainnya">Aksesoris Lainnya</option>
+                            <option value="Pakaian">Pakaian</option>
+                            <option value="Tas">Tas</option>
+                            <option value="Sepatu">Sepatu</option>
+                            <option value="Kecantikan">Kecantikan</option>
+                            <option value="Food & Cake">Food &amp; Cake</option>
+                            <option value="Jastip Pony">Jastip Pony</option>
+                          </select>
+                          <input
+                            type="number"
+                            value={editProdPrice}
+                            onChange={(e) => setEditProdPrice(e.target.value)}
+                            placeholder="Harga"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface tabular-nums"
+                          />
+                          <input
+                            type="number"
+                            value={editProdStock}
+                            onChange={(e) => setEditProdStock(e.target.value)}
+                            placeholder="Stok"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface tabular-nums"
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingProdId(null)}
+                            className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updateProduct(p.id, {
+                                name: editProdName.trim() || p.name,
+                                catLabel: editProdCat,
+                                price: Math.max(0, Number(editProdPrice) || p.price),
+                                stock: Math.max(0, Number(editProdStock) || 0),
+                              });
+                              setEditingProdId(null);
+                            }}
+                            className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
+                          >
+                            Simpan
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="pt-1.5 border-t border-light-outline-variant/40 flex flex-wrap items-center justify-between gap-2">
                       <div className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-low p-0.5 border border-light-outline-variant/60">
                         <button
                           type="button"
@@ -1175,6 +1743,57 @@ export function DasborAdminScreen() {
                         >
                           Pre-order
                         </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isEditing) {
+                              setEditingProdId(null);
+                            } else {
+                              setEditingProdId(p.id);
+                              setEditProdName(p.name);
+                              setEditProdCat(p.catLabel);
+                              setEditProdPrice(String(p.price));
+                              setEditProdStock(String(p.stock));
+                            }
+                          }}
+                          className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm hover:border-light-primary"
+                        >
+                          {isEditing ? 'Tutup' : 'Edit'}
+                        </button>
+
+                        {confirmDeleteKey === `prod-${p.id}` ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteProduct(p.id);
+                                setConfirmDeleteKey(null);
+                              }}
+                              className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                            >
+                              Ya, Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(`prod-${p.id}`)}
+                            aria-label={`Hapus produk ${p.name}`}
+                            className="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm hover:opacity-90"
+                          >
+                            Hapus
+                          </button>
+                        )}
                       </div>
                     </div>
                   </article>
@@ -1268,55 +1887,175 @@ export function DasborAdminScreen() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {preloved.map((p) => (
-                <article
-                  key={p.id}
-                  className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex items-center gap-2.5"
-                >
-                  <AtelierImage
-                    src={p.img}
-                    alt={p.name}
-                    className="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low"
-                  />
-                  <div className="flex-1 min-w-0 flex flex-col gap-0.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-body text-label-sm text-light-primary truncate">
-                        {p.cat} • {p.cond}
-                      </span>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => togglePrelovedShowcase(p.id)}
-                          className={`px-2 py-0.5 rounded-full font-body text-label-sm ${
-                            p.showcase
-                              ? 'bg-champagne-cream text-on-champagne-cream'
-                              : 'bg-light-surface-container-high text-light-on-surface-variant'
-                          }`}
-                        >
-                          {p.showcase ? '★ Showcase' : 'Showcase'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => togglePrelovedSold(p.id)}
-                          className={`px-2 py-0.5 rounded-full font-body text-label-sm ${
-                            p.sold
-                              ? 'bg-light-surface-container-high text-light-on-surface-variant'
-                              : 'bg-light-primary text-light-on-primary'
-                          }`}
-                        >
-                          {p.sold ? 'Terjual' : 'Tersedia'}
-                        </button>
+              {preloved.map((p) => {
+                const isEditingPre = editingPreId === p.id;
+                return (
+                  <article
+                    key={p.id}
+                    className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex flex-col gap-2"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <AtelierImage
+                        src={p.img}
+                        alt={p.name}
+                        className="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low"
+                      />
+                      <div className="flex-1 min-w-0 flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="font-body text-label-sm text-light-primary truncate">
+                            {p.cat} • {p.cond}
+                          </span>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => togglePrelovedShowcase(p.id)}
+                              className={`px-2 py-0.5 rounded-full font-body text-label-sm ${
+                                p.showcase
+                                  ? 'bg-champagne-cream text-on-champagne-cream'
+                                  : 'bg-light-surface-container-high text-light-on-surface-variant'
+                              }`}
+                            >
+                              {p.showcase ? '★ Showcase' : 'Showcase'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => togglePrelovedSold(p.id)}
+                              className={`px-2 py-0.5 rounded-full font-body text-label-sm ${
+                                p.sold
+                                  ? 'bg-light-surface-container-high text-light-on-surface-variant'
+                                  : 'bg-light-primary text-light-on-primary'
+                              }`}
+                            >
+                              {p.sold ? 'Terjual' : 'Tersedia'}
+                            </button>
+                          </div>
+                        </div>
+                        <h4 className="font-body text-title-md text-light-on-surface truncate">
+                          {p.name}
+                        </h4>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-body text-label-lg text-light-primary tabular-nums">
+                            {formatRp(p.price)}
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isEditingPre) {
+                                  setEditingPreId(null);
+                                } else {
+                                  setEditingPreId(p.id);
+                                  setEditPreName(p.name);
+                                  setEditPreCat(p.cat);
+                                  setEditPreCond(p.cond);
+                                  setEditPrePrice(String(p.price));
+                                }
+                              }}
+                              className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm"
+                            >
+                              {isEditingPre ? 'Tutup' : 'Edit'}
+                            </button>
+                            {confirmDeleteKey === `pre-${p.id}` ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    deletePreloved(p.id);
+                                    setConfirmDeleteKey(null);
+                                  }}
+                                  className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                                >
+                                  Ya, Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(`pre-${p.id}`)}
+                                aria-label={`Hapus preloved ${p.name}`}
+                                className="px-2.5 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                        </div>
                       </div>
                     </div>
-                    <h4 className="font-body text-title-md text-light-on-surface truncate">
-                      {p.name}
-                    </h4>
-                    <span className="font-body text-label-lg text-light-primary tabular-nums">
-                      {formatRp(p.price)}
-                    </span>
-                  </div>
-                </article>
-              ))}
+
+                    {isEditingPre && (
+                      <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2 flex flex-col gap-1.5">
+                        <input
+                          type="text"
+                          value={editPreName}
+                          onChange={(e) => setEditPreName(e.target.value)}
+                          placeholder="Nama barang preloved"
+                          className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1 font-body text-label-sm text-light-on-surface"
+                        />
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <select
+                            value={editPreCat}
+                            onChange={(e) => setEditPreCat(e.target.value as PrelovedItem['cat'])}
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          >
+                            <option value="Tas">Tas</option>
+                            <option value="Pakaian">Pakaian</option>
+                            <option value="Sepatu">Sepatu</option>
+                            <option value="Aksesoris">Aksesoris</option>
+                          </select>
+                          <select
+                            value={editPreCond}
+                            onChange={(e) => setEditPreCond(e.target.value)}
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          >
+                            <option value="Like New 98%">Like New 98%</option>
+                            <option value="Mulus 95%">Mulus 95%</option>
+                            <option value="Good 90%">Good 90%</option>
+                          </select>
+                          <input
+                            type="number"
+                            value={editPrePrice}
+                            onChange={(e) => setEditPrePrice(e.target.value)}
+                            placeholder="Harga"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface tabular-nums"
+                          />
+                        </div>
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingPreId(null)}
+                            className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                          >
+                            Batal
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              updatePreloved(p.id, {
+                                name: editPreName.trim() || p.name,
+                                cat: editPreCat,
+                                cond: editPreCond,
+                                price: Math.max(0, Number(editPrePrice) || p.price),
+                              });
+                              setEditingPreId(null);
+                            }}
+                            className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
+                          >
+                            Simpan
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </div>
           </section>
         )}
@@ -1457,13 +2196,45 @@ export function DasborAdminScreen() {
                   <p className="font-body text-label-sm text-light-on-surface-variant truncate tabular-nums">
                     Titik: {t.spot} • ({t.lat}, {t.lng})
                   </p>
-                  <div className="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant">
+                    <div className="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant">
                     <span>
                       Tutup PO: {t.closePo} • Tiba: {t.eta}
                     </span>
-                    <span className="font-body text-label-lg text-light-primary tabular-nums">
-                      Fee {formatRp(t.fee)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-body text-label-lg text-light-primary tabular-nums">
+                        Fee {formatRp(t.fee)}
+                      </span>
+                      {confirmDeleteKey === `trip-${t.id}` ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              deleteTrip(t.id);
+                              setConfirmDeleteKey(null);
+                            }}
+                            className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                          >
+                            Ya, Hapus
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(null)}
+                            className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteKey(`trip-${t.id}`)}
+                          aria-label={`Hapus trip ${t.dest}`}
+                          className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </article>
               ))}
@@ -1620,9 +2391,41 @@ export function DasborAdminScreen() {
                             </button>
                           </div>
                         </div>
-                        <h4 className="font-body text-title-md text-light-on-surface truncate">
-                          {m.title}
-                        </h4>
+                        <div className="flex items-center justify-between gap-2">
+                          <h4 className="font-body text-title-md text-light-on-surface truncate">
+                            {m.title}
+                          </h4>
+                          {confirmDeleteKey === `movie-${m.id}` ? (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  deleteMovie(m.id);
+                                  setConfirmDeleteKey(null);
+                                }}
+                                className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                              >
+                                Ya
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(`movie-${m.id}`)}
+                              aria-label={`Hapus film ${m.title}`}
+                              className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm shrink-0"
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </article>
                   ))}
@@ -1719,9 +2522,41 @@ export function DasborAdminScreen() {
                             {ch.published ? 'Tayang' : 'Draft'}
                           </button>
                         </div>
-                        <h4 className="font-body text-title-md text-light-on-surface truncate">
-                          {ch.name}
-                        </h4>
+                        <div className="flex items-center justify-between gap-2 mt-0.5">
+                          <h4 className="font-body text-title-md text-light-on-surface truncate">
+                            {ch.name}
+                          </h4>
+                          {confirmDeleteKey === `tv-${ch.id}` ? (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  deleteTvChannel(ch.id);
+                                  setConfirmDeleteKey(null);
+                                }}
+                                className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                              >
+                                Ya
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(`tv-${ch.id}`)}
+                              aria-label={`Hapus saluran ${ch.name}`}
+                              className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm shrink-0"
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </article>
                   ))}
@@ -1986,7 +2821,7 @@ export function DasborAdminScreen() {
                 onClick={handleSaveMapApi}
                 className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
               >
-                Simpan Pengaturan Peta
+                {mapSaved ? '✓ Pengaturan Peta Tersimpan' : 'Simpan Pengaturan Peta'}
               </button>
             </div>
 
@@ -2110,7 +2945,7 @@ export function DasborAdminScreen() {
                   onClick={handleSaveWs}
                   className="py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
                 >
-                  Simpan WebSocket
+                  {wsSaved ? '✓ WebSocket Tersimpan' : 'Simpan WebSocket'}
                 </button>
               </div>
             </div>
@@ -2288,7 +3123,7 @@ export function DasborAdminScreen() {
                 onClick={handleSaveMovieApi}
                 className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
               >
-                Simpan Pengaturan TV &amp; Movie Streaming
+                {streamSaved ? '✓ Pengaturan Streaming Tersimpan' : 'Simpan Pengaturan TV & Movie Streaming'}
               </button>
             </div>
           </section>
@@ -2560,6 +3395,330 @@ export function DasborAdminScreen() {
                   </div>
                 )}
               </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB: Download APK & Request Klien Personal Branding Apps */}
+        {activeTab === 'apk-apps' && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+            {/* Card 1: Pengaturan Link Download APK */}
+            <form
+              onSubmit={handleSaveApkSettings}
+              className="lg:col-span-5 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[18px] text-emerald-700" aria-hidden="true">
+                    android
+                  </span>
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Pengaturan Link Download APK
+                  </h2>
+                </div>
+                {apkSaved && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">
+                    Tersimpan
+                  </span>
+                )}
+              </div>
+
+              <p className="font-body text-label-sm text-light-on-surface-variant">
+                Isi tautan file <span className="font-mono">.apk</span> (Google Drive, GitHub Releases, CDN, atau server hosting HTTPS). Tautan ini otomatis dipakai di halaman Download APK publik.
+              </p>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="apk-url" className="font-body text-label-sm text-light-on-surface-variant">
+                  Tautan File APK (http:// atau https://)
+                </label>
+                <input
+                  id="apk-url"
+                  type="url"
+                  value={apkUrl}
+                  onChange={(e) => {
+                    setApkUrl(e.target.value);
+                    if (apkUrlError) setApkUrlError(null);
+                  }}
+                  placeholder="https://cdn.domainanda.com/bunawan-atelier.apk"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+                {apkUrlError && (
+                  <p className="font-body text-label-sm text-light-error mt-0.5">{apkUrlError}</p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="apk-app-name" className="font-body text-label-sm text-light-on-surface-variant">
+                  Nama Aplikasi Android
+                </label>
+                <input
+                  id="apk-app-name"
+                  type="text"
+                  value={apkAppName}
+                  onChange={(e) => setApkAppName(e.target.value)}
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="apk-version" className="font-body text-label-sm text-light-on-surface-variant">
+                    Versi Rilis
+                  </label>
+                  <input
+                    id="apk-version"
+                    type="text"
+                    value={apkVersion}
+                    onChange={(e) => setApkVersion(e.target.value)}
+                    placeholder="v2.4.0"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="apk-size" className="font-body text-label-sm text-light-on-surface-variant">
+                    Ukuran File
+                  </label>
+                  <input
+                    id="apk-size"
+                    type="text"
+                    value={apkFileSize}
+                    onChange={(e) => setApkFileSize(e.target.value)}
+                    placeholder="24 MB"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="apk-price-label" className="font-body text-label-sm text-light-on-surface-variant">
+                  Label Harga Personal Branding Apps
+                </label>
+                <input
+                  id="apk-price-label"
+                  type="text"
+                  value={apkBrandPriceLabel}
+                  onChange={(e) => setApkBrandPriceLabel(e.target.value)}
+                  placeholder="Mulai Rp 3.500.000"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="apk-notes" className="font-body text-label-sm text-light-on-surface-variant">
+                  Catatan Rilis APK
+                </label>
+                <textarea
+                  id="apk-notes"
+                  rows={3}
+                  value={apkReleaseNotes}
+                  onChange={(e) => setApkReleaseNotes(e.target.value)}
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                >
+                  Simpan Link APK
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('download-apk')}
+                  className="py-2.5 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm hover:opacity-90 transition-opacity"
+                >
+                  Buka Halaman APK
+                </button>
+              </div>
+            </form>
+
+            {/* Card 2: Data Klien Request Pembelian Personal Branding Apps */}
+            <div className="lg:col-span-7 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-body text-title-md text-light-on-surface flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      install_mobile
+                    </span>
+                    <span>Request Pembelian Personal Branding Apps</span>
+                  </h2>
+                  <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                    {newAppRequestCount} baru · {appRequests.length} total pengajuan klien dari tombol Buy this Personal Branding Apps.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void refreshAppRequests()}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors self-start"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    refresh
+                  </span>
+                  <span>Muat Ulang</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {(['Semua', 'Baru', 'Diproses', 'Selesai'] as const).map((status) => {
+                  const active = appReqFilter === status;
+                  const count =
+                    status === 'Semua'
+                      ? appRequests.length
+                      : appRequests.filter((r) => r.status === status).length;
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setAppReqFilter(status)}
+                      className={`shrink-0 px-3 py-1 rounded-full font-body text-label-sm transition-colors ${
+                        active
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface'
+                      }`}
+                    >
+                      {status} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {filteredAppRequests.length === 0 ? (
+                <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-8 text-center flex flex-col items-center gap-2">
+                  <span className="material-symbols-outlined text-[34px] text-light-on-surface-variant/60" aria-hidden="true">
+                    business_center
+                  </span>
+                  <p className="font-body text-title-md text-light-on-surface">
+                    Belum ada data pengajuan klien
+                  </p>
+                  <p className="font-body text-label-sm text-light-on-surface-variant max-w-md">
+                    Saat calon klien menekan tombol &ldquo;Buy this Personal Branding Apps&rdquo; di halaman Download APK dan mengirim data, pengajuannya akan masuk di sini dan memunculkan notifikasi admin.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {filteredAppRequests.map((req) => {
+                    const waLink = toSafeWaLink(req.whatsapp);
+                    const deleteKey = `appreq-${req.id}`;
+                    const statusBadge =
+                      req.status === 'Baru'
+                        ? 'bg-light-error text-light-on-error'
+                        : req.status === 'Diproses'
+                          ? 'bg-champagne-cream text-on-champagne-cream'
+                          : 'bg-emerald-600 text-white';
+
+                    return (
+                      <article
+                        key={req.id}
+                        className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 flex flex-col gap-2.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className={`px-2 py-0.5 rounded-full font-body text-[11px] ${statusBadge}`}>
+                                {req.status}
+                              </span>
+                              <h3 className="font-body text-title-md text-light-on-surface">
+                                {req.brandName}
+                              </h3>
+                              <span className="font-mono text-mono-sm text-light-on-surface-variant">
+                                {req.id}
+                              </span>
+                            </div>
+                            <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                              Klien: <strong className="text-light-on-surface">{req.clientName}</strong> ·{' '}
+                              {req.businessType} · {req.createdAt}
+                            </p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full bg-light-primary-container/25 text-light-primary font-body text-label-sm shrink-0">
+                            {req.packageChoice}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-label-sm font-body bg-light-surface-container-low rounded-md p-2.5 border border-light-outline-variant/40">
+                          <div>
+                            <span className="text-light-on-surface-variant">WhatsApp: </span>
+                            <span className="font-mono text-light-on-surface">{req.whatsapp}</span>
+                          </div>
+                          <div>
+                            <span className="text-light-on-surface-variant">Email: </span>
+                            <span className="text-light-on-surface">{req.email}</span>
+                          </div>
+                          {req.notes && (
+                            <div className="sm:col-span-2 text-light-on-surface-variant">
+                              Catatan: <span className="text-light-on-surface">{req.notes}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(['Baru', 'Diproses', 'Selesai'] as AppRequestStatus[]).map((st) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => void updateAppRequestStatus(req.id, st)}
+                                className={`px-2.5 py-1 rounded-full font-body text-label-sm border transition-colors ${
+                                  req.status === st
+                                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                    : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant hover:text-light-on-surface'
+                                }`}
+                              >
+                                {st}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {waLink && (
+                              <a
+                                href={waLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-600 text-white font-body text-label-sm hover:bg-emerald-700 transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                  chat
+                                </span>
+                                <span>Hubungi WA</span>
+                              </a>
+                            )}
+                            {confirmDeleteKey === deleteKey ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    void deleteAppRequest(req.id);
+                                    setConfirmDeleteKey(null);
+                                  }}
+                                  className="px-2.5 py-1 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                                >
+                                  Hapus
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(deleteKey)}
+                                className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm hover:opacity-90"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </section>
         )}

@@ -1,10 +1,12 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
 import {
+  formatRp,
   hashAdminPassword,
   IMAGES,
   INITIAL_ADMIN_PROFILE,
   INITIAL_AI_ASSISTANT_SETTINGS,
+  INITIAL_APK_SETTINGS,
   INITIAL_CART,
   INITIAL_COMMENTS,
   INITIAL_HOT_CATEGORIES,
@@ -15,13 +17,18 @@ import {
   INITIAL_PAYMENT_SETTINGS,
   INITIAL_PRELOVED,
   INITIAL_PRODUCTS,
+  INITIAL_PUBLIC_NOTIFICATIONS,
   INITIAL_TRIPS,
   INITIAL_TV_CHANNELS,
   INITIAL_WS_SETTINGS,
 } from '../data/initialData';
 import {
+  AdminNotificationItem,
   AdminProfileSettings,
   AiAssistantSettings,
+  ApkSettings,
+  AppPurchaseRequest,
+  AppRequestStatus,
   CartItem,
   CategoryId,
   CheckoutContext,
@@ -36,6 +43,7 @@ import {
   PrelovedItem,
   Product,
   ProductAvailability,
+  PublicNotificationItem,
   ScreenId,
   ScreenParams,
   StreamProtocol,
@@ -64,6 +72,9 @@ interface PersistedState {
   movieApiSettings: MovieApiSettings;
   adminProfile: AdminProfileSettings;
   aiSettings: AiAssistantSettings;
+  apkSettings: ApkSettings;
+  publicNotifications: PublicNotificationItem[];
+  readPublicNotificationIds: string[];
   favorites: string[];
   promoCode: string;
 }
@@ -75,8 +86,9 @@ const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
   singapura: { lat: 1.3048, lng: 103.8318 },
 };
 
-function migrateTrips(rawTrips?: JastipTrip[]): JastipTrip[] {
-  if (!rawTrips?.length) return INITIAL_TRIPS;
+function migrateTrips(rawTrips?: JastipTrip[], allowEmpty = false): JastipTrip[] {
+  if (!rawTrips) return INITIAL_TRIPS;
+  if (rawTrips.length === 0) return allowEmpty ? [] : INITIAL_TRIPS;
   return rawTrips.map((t) => {
     if (typeof t.lat === 'number' && typeof t.lng === 'number') return t;
     const match = CITY_COORD_FALLBACK[t.key] || CITY_COORD_FALLBACK[t.city?.toLowerCase() || ''];
@@ -91,10 +103,13 @@ function isExpiredAidaUrl(url?: string): boolean {
   return Boolean(url && url.includes('lh3.googleusercontent.com/aida/'));
 }
 
-function migrateProducts(rawProducts?: Product[]): Product[] {
-  if (!rawProducts?.length) return INITIAL_PRODUCTS;
+function migrateProducts(rawProducts?: Product[], allowEmpty = false): Product[] {
+  if (!rawProducts) return INITIAL_PRODUCTS;
+  if (rawProducts.length === 0) return allowEmpty ? [] : INITIAL_PRODUCTS;
   return rawProducts.map((p, idx) => {
-    const seedMatch = INITIAL_PRODUCTS.find((ip) => ip.id === p.id) || INITIAL_PRODUCTS[idx % INITIAL_PRODUCTS.length];
+    const seedMatch =
+      INITIAL_PRODUCTS.find((ip) => ip.id === p.id) ||
+      INITIAL_PRODUCTS[idx % INITIAL_PRODUCTS.length];
     return {
       ...p,
       img: !p.img || isExpiredAidaUrl(p.img) ? seedMatch?.img || IMAGES.bag : p.img,
@@ -103,10 +118,13 @@ function migrateProducts(rawProducts?: Product[]): Product[] {
   });
 }
 
-function migratePreloved(rawPreloved?: PrelovedItem[]): PrelovedItem[] {
-  if (!rawPreloved?.length) return INITIAL_PRELOVED;
+function migratePreloved(rawPreloved?: PrelovedItem[], allowEmpty = false): PrelovedItem[] {
+  if (!rawPreloved) return INITIAL_PRELOVED;
+  if (rawPreloved.length === 0) return allowEmpty ? [] : INITIAL_PRELOVED;
   return rawPreloved.map((p, idx) => {
-    const seedMatch = INITIAL_PRELOVED.find((ip) => ip.id === p.id) || INITIAL_PRELOVED[idx % INITIAL_PRELOVED.length];
+    const seedMatch =
+      INITIAL_PRELOVED.find((ip) => ip.id === p.id) ||
+      INITIAL_PRELOVED[idx % INITIAL_PRELOVED.length];
     return {
       ...p,
       img: !p.img || isExpiredAidaUrl(p.img) ? seedMatch?.img || IMAGES.bag : p.img,
@@ -114,10 +132,12 @@ function migratePreloved(rawPreloved?: PrelovedItem[]): PrelovedItem[] {
   });
 }
 
-function migrateMovies(rawMovies?: MovieItem[]): MovieItem[] {
-  if (!rawMovies?.length) return INITIAL_MOVIES;
+function migrateMovies(rawMovies?: MovieItem[], allowEmpty = false): MovieItem[] {
+  if (!rawMovies) return INITIAL_MOVIES;
+  if (rawMovies.length === 0) return allowEmpty ? [] : INITIAL_MOVIES;
   return rawMovies.map((m, idx) => {
-    const seedMatch = INITIAL_MOVIES.find((im) => im.id === m.id) || INITIAL_MOVIES[idx % INITIAL_MOVIES.length];
+    const seedMatch =
+      INITIAL_MOVIES.find((im) => im.id === m.id) || INITIAL_MOVIES[idx % INITIAL_MOVIES.length];
     return {
       ...m,
       poster: !m.poster || isExpiredAidaUrl(m.poster) ? seedMatch?.poster || IMAGES.hero : m.poster,
@@ -137,12 +157,21 @@ function migrateHotCategories(rawCats?: HotCategoryConfig[]): HotCategoryConfig[
   });
 }
 
-function migrateTvChannels(rawChannels?: TvChannelItem[]): TvChannelItem[] {
-  if (!rawChannels?.length) return INITIAL_TV_CHANNELS;
-  return rawChannels.map((c, idx) => ({
+function migrateTvChannels(rawChannels?: TvChannelItem[], allowEmpty = false): TvChannelItem[] {
+  if (!rawChannels) return INITIAL_TV_CHANNELS;
+  if (rawChannels.length === 0) return allowEmpty ? [] : INITIAL_TV_CHANNELS;
+  const migrated = rawChannels.map((c, idx) => ({
     ...c,
-    logo: !c.logo || isExpiredAidaUrl(c.logo) ? INITIAL_TV_CHANNELS[idx % INITIAL_TV_CHANNELS.length]?.logo || IMAGES.hero : c.logo,
+    logo:
+      !c.logo || isExpiredAidaUrl(c.logo)
+        ? INITIAL_TV_CHANNELS[idx % INITIAL_TV_CHANNELS.length]?.logo || IMAGES.hero
+        : c.logo,
   }));
+  const existingIds = new Set(migrated.map((c) => c.id));
+  const missingIndoChannels = INITIAL_TV_CHANNELS.filter(
+    (seed) => seed.country === 'Indonesia' && !existingIds.has(seed.id)
+  );
+  return missingIndoChannels.length > 0 ? [...missingIndoChannels, ...migrated] : migrated;
 }
 
 function loadInitialState(): PersistedState {
@@ -155,18 +184,18 @@ function loadInitialState(): PersistedState {
         mergedProfile.avatarUrl = INITIAL_ADMIN_PROFILE.avatarUrl;
       }
       return {
-        products: migrateProducts(parsed.products),
-        preloved: migratePreloved(parsed.preloved),
+        products: migrateProducts(parsed.products, true),
+        preloved: migratePreloved(parsed.preloved, true),
         cart: Array.isArray(parsed.cart)
           ? parsed.cart.map((c) => ({
               ...c,
               img: !c.img || isExpiredAidaUrl(c.img) ? IMAGES.bag : c.img,
             }))
           : INITIAL_CART,
-        orders: parsed.orders?.length ? parsed.orders : INITIAL_ORDERS,
-        trips: migrateTrips(parsed.trips),
-        movies: migrateMovies(parsed.movies),
-        tvChannels: migrateTvChannels(parsed.tvChannels),
+        orders: Array.isArray(parsed.orders) ? parsed.orders : INITIAL_ORDERS,
+        trips: migrateTrips(parsed.trips, true),
+        movies: migrateMovies(parsed.movies, true),
+        tvChannels: migrateTvChannels(parsed.tvChannels, true),
         commentsByItem: parsed.commentsByItem || INITIAL_COMMENTS,
         hotCategories: migrateHotCategories(parsed.hotCategories),
         paymentSettings: parsed.paymentSettings || INITIAL_PAYMENT_SETTINGS,
@@ -175,6 +204,13 @@ function loadInitialState(): PersistedState {
         movieApiSettings: { ...INITIAL_MOVIE_API_SETTINGS, ...(parsed.movieApiSettings || {}) },
         adminProfile: mergedProfile,
         aiSettings: { ...INITIAL_AI_ASSISTANT_SETTINGS, ...(parsed.aiSettings || {}) },
+        apkSettings: { ...INITIAL_APK_SETTINGS, ...(parsed.apkSettings || {}) },
+        publicNotifications: Array.isArray(parsed.publicNotifications)
+          ? parsed.publicNotifications
+          : INITIAL_PUBLIC_NOTIFICATIONS,
+        readPublicNotificationIds: Array.isArray(parsed.readPublicNotificationIds)
+          ? parsed.readPublicNotificationIds
+          : [],
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
         promoCode: parsed.promoCode || '',
       };
@@ -198,6 +234,9 @@ function loadInitialState(): PersistedState {
     movieApiSettings: INITIAL_MOVIE_API_SETTINGS,
     adminProfile: INITIAL_ADMIN_PROFILE,
     aiSettings: INITIAL_AI_ASSISTANT_SETTINGS,
+    apkSettings: INITIAL_APK_SETTINGS,
+    publicNotifications: INITIAL_PUBLIC_NOTIFICATIONS,
+    readPublicNotificationIds: [],
     favorites: [],
     promoCode: '',
   };
@@ -237,11 +276,39 @@ interface AtelierContextValue {
   movieApiSettings: MovieApiSettings;
   adminProfile: AdminProfileSettings;
   aiSettings: AiAssistantSettings;
+  apkSettings: ApkSettings;
+  appRequests: AppPurchaseRequest[];
+  newAppRequestCount: number;
+  publicNotifications: PublicNotificationItem[];
+  readPublicNotificationIds: string[];
+  unreadPublicNotifCount: number;
+  markPublicNotificationRead: (id: string) => void;
+  markAllPublicNotificationsRead: () => void;
+  adminNotifications: AdminNotificationItem[];
+  unreadAdminNotifCount: number;
+  refreshAdminNotifications: () => Promise<void>;
+  markAdminNotificationsRead: (ids?: string[], all?: boolean) => Promise<void>;
+  clearAdminNotifications: (mode?: 'read' | 'all') => Promise<void>;
+  submitAppPurchaseRequest: (payload: {
+    clientName: string;
+    brandName: string;
+    whatsapp: string;
+    email: string;
+    businessType: string;
+    packageChoice: string;
+    notes: string;
+  }) => Promise<{ ok: boolean; request?: AppPurchaseRequest; error?: string }>;
+  updateApkSettings: (settings: ApkSettings) => void;
+  refreshAppRequests: () => Promise<void>;
+  updateAppRequestStatus: (id: string, status: AppRequestStatus) => Promise<void>;
+  deleteAppRequest: (id: string) => Promise<void>;
   favorites: string[];
   checkoutContext: CheckoutContext | null;
   setCheckoutContext: (ctx: CheckoutContext | null) => void;
   isAdminAuthed: boolean;
   setIsAdminAuthed: (val: boolean) => void;
+  isSyncingAdmin: boolean;
+  lastSavedAt: string | null;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -265,20 +332,33 @@ interface AtelierContextValue {
 
   // Admin actions
   validateOrderPayment: (id: string) => void;
+  deleteOrder: (id: string) => void;
+
   addProduct: (p: {
     name: string;
     catLabel: string;
     price: number;
     stock: number;
     availability: ProductAvailability;
+    desc?: string;
     img?: string;
   }) => void;
+  updateProduct: (
+    id: number,
+    patch: Partial<Pick<Product, 'name' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
+  ) => void;
+  deleteProduct: (id: number) => void;
   toggleProductActive: (id: number) => void;
   toggleProductShowcase: (id: number) => void;
   setProductAvailability: (id: number, availability: ProductAvailability) => void;
   updateProductStock: (id: number, delta: number) => void;
 
   addPreloved: (p: { name: string; cat: PrelovedItem['cat']; cond: string; price: number; img?: string }) => void;
+  updatePreloved: (
+    id: number,
+    patch: Partial<Pick<PrelovedItem, 'name' | 'cat' | 'cond' | 'price' | 'img'>>
+  ) => void;
+  deletePreloved: (id: number) => void;
   togglePrelovedSold: (id: number) => void;
   togglePrelovedShowcase: (id: number) => void;
 
@@ -293,10 +373,12 @@ interface AtelierContextValue {
     lat: number;
     lng: number;
   }) => void;
+  deleteTrip: (id: number) => void;
   toggleTripOpen: (id: number) => void;
   toggleTripShowcase: (id: number) => void;
 
   addMovie: (m: { title: string; genre: MovieItem['genre']; duration: string; streamUrl?: string; poster?: string }) => void;
+  deleteMovie: (id: number) => void;
   toggleMovieFeatured: (id: number) => void;
   toggleMoviePublished: (id: number) => void;
 
@@ -308,6 +390,7 @@ interface AtelierContextValue {
     protocol?: StreamProtocol;
     logo?: string;
   }) => void;
+  deleteTvChannel: (id: number) => void;
   toggleTvChannelPublished: (id: number) => void;
   importM3uPlaylist: (playlistUrl: string) => Promise<number>;
 
@@ -328,11 +411,13 @@ interface AtelierContextValue {
   changeAdminPassword: (
     currentPassword: string,
     newPassword: string
-  ) => { ok: boolean; error?: string };
+  ) => Promise<{ ok: boolean; error?: string }>;
   verifyAdminLogin: (
     identifier: string,
     password: string
-  ) => { ok: boolean; error?: string };
+  ) => Promise<{ ok: boolean; error?: string; displayName?: string }>;
+  logoutAdmin: () => void;
+  saveAllAdminSettings: () => Promise<boolean>;
   resetDemoData: () => void;
 }
 
@@ -348,24 +433,468 @@ const CAT_LABEL_TO_ID: Record<string, CategoryId> = {
   'Jastip Pony': 'jastip-pony',
 };
 
+function buildSyncPayloads(next: PersistedState) {
+  const { apiKey: _mapKey, ...publicMapSettings } = next.mapSettings;
+  const { apiKey: _movieKey, ...publicMovieSettings } = next.movieApiSettings;
+
+  const publicCatalog = {
+    products: next.products,
+    preloved: next.preloved,
+    trips: next.trips,
+    movies: next.movies,
+    tvChannels: next.tvChannels,
+    hotCategories: next.hotCategories,
+    paymentSettings: next.paymentSettings,
+    mapSettings: publicMapSettings,
+    movieApiSettings: publicMovieSettings,
+    aiSettings: next.aiSettings,
+    apkSettings: next.apkSettings,
+    publicNotifications: next.publicNotifications,
+    publicOrders: next.orders.slice(0, 150).map((o) => ({
+      id: o.id,
+      status: o.status,
+      orderType: o.orderType,
+      name: o.name,
+      items: o.items,
+      createdAt: o.createdAt,
+    })),
+  };
+
+  const adminPrivate = {
+    orders: next.orders,
+    wsSettings: next.wsSettings,
+    mapApiKey: next.mapSettings.apiKey || '',
+    movieApiKey: next.movieApiSettings.apiKey || '',
+  };
+
+  return { publicCatalog, adminPrivate };
+}
+
 export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const { user, getIdToken } = useAuth();
   const [state, setState] = useState<PersistedState>(loadInitialState);
+  const stateRef = useRef<PersistedState>(state);
   const [history, setHistory] = useState<NavEntry[]>([{ screen: 'home', params: {} }]);
   const [checkoutContext, setCheckoutContext] = useState<CheckoutContext | null>(null);
   const [isAdminAuthed, setIsAdminAuthed] = useState(false);
+  const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>([]);
+  const [appRequests, setAppRequests] = useState<AppPurchaseRequest[]>([]);
+  const [isSyncingAdmin, setIsSyncingAdmin] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('disconnected');
   const [wsLastEvent, setWsLastEvent] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const adminTokenRef = useRef<string | null>(null);
+  const syncInFlightRef = useRef<Promise<boolean> | null>(null);
+  const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
 
   useEffect(() => {
+    stateRef.current = state;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       // ignore storage quota errors
     }
   }, [state]);
+
+  const executeSingleSync = async (next: PersistedState, includeAdminMeta: boolean): Promise<boolean> => {
+    const token = adminTokenRef.current;
+    if (!token) return false;
+    try {
+      const { publicCatalog, adminPrivate } = buildSyncPayloads(next);
+      const res = await fetch('/api/admin/store-sync', {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          publicCatalog,
+          adminPrivate,
+          ...(includeAdminMeta
+            ? {
+                adminMeta: {
+                  displayName: next.adminProfile.displayName,
+                  email: next.adminProfile.email,
+                  role: next.adminProfile.role,
+                  avatarUrl: next.adminProfile.avatarUrl,
+                },
+              }
+            : {}),
+        }),
+      });
+      if (!res.ok) return false;
+      const data = (await res.json()) as { savedAt?: string };
+      setLastSavedAt(data.savedAt || new Date().toISOString());
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const syncStoreToServer = async (next: PersistedState, includeAdminMeta = false): Promise<boolean> => {
+    const token = adminTokenRef.current;
+    if (!token) return false;
+
+    if (syncInFlightRef.current) {
+      pendingSyncRef.current = {
+        next,
+        includeAdminMeta: Boolean(pendingSyncRef.current?.includeAdminMeta || includeAdminMeta),
+      };
+      return syncInFlightRef.current;
+    }
+
+    setIsSyncingAdmin(true);
+    const runQueue = (async () => {
+      let latestOk = await executeSingleSync(next, includeAdminMeta);
+      while (pendingSyncRef.current && adminTokenRef.current) {
+        const queued = pendingSyncRef.current;
+        pendingSyncRef.current = null;
+        latestOk = await executeSingleSync(queued.next, queued.includeAdminMeta);
+      }
+      return latestOk;
+    })();
+
+    syncInFlightRef.current = runQueue;
+    try {
+      return await runQueue;
+    } finally {
+      syncInFlightRef.current = null;
+      setIsSyncingAdmin(false);
+    }
+  };
+
+  const commitAdminState = (
+    updater: (prev: PersistedState) => PersistedState,
+    includeAdminMeta = false
+  ) => {
+    const next = updater(stateRef.current);
+    stateRef.current = next;
+    setState(next);
+    void syncStoreToServer(next, includeAdminMeta);
+  };
+
+  const applyServerPublicCatalog = (
+    prev: PersistedState,
+    catalog: Record<string, unknown> | null,
+    adminMeta: Record<string, unknown> | null
+  ): PersistedState => {
+    let next = { ...prev };
+    if (catalog) {
+      if (Array.isArray(catalog.products)) {
+        next.products = migrateProducts(catalog.products as Product[], true);
+      }
+      if (Array.isArray(catalog.preloved)) {
+        next.preloved = migratePreloved(catalog.preloved as PrelovedItem[], true);
+      }
+      if (Array.isArray(catalog.trips)) {
+        next.trips = migrateTrips(catalog.trips as JastipTrip[], true);
+      }
+      if (Array.isArray(catalog.movies)) {
+        next.movies = migrateMovies(catalog.movies as MovieItem[], true);
+      }
+      if (Array.isArray(catalog.tvChannels)) {
+        next.tvChannels = migrateTvChannels(catalog.tvChannels as TvChannelItem[], true);
+      }
+      if (Array.isArray(catalog.hotCategories)) {
+        next.hotCategories = migrateHotCategories(catalog.hotCategories as HotCategoryConfig[]);
+      }
+      if (catalog.paymentSettings && typeof catalog.paymentSettings === 'object') {
+        next.paymentSettings = catalog.paymentSettings as PaymentSettings;
+      }
+      if (catalog.mapSettings && typeof catalog.mapSettings === 'object') {
+        next.mapSettings = {
+          ...prev.mapSettings,
+          ...(catalog.mapSettings as Partial<MapApiSettings>),
+        };
+      }
+      if (catalog.movieApiSettings && typeof catalog.movieApiSettings === 'object') {
+        next.movieApiSettings = {
+          ...prev.movieApiSettings,
+          ...(catalog.movieApiSettings as Partial<MovieApiSettings>),
+        };
+      }
+      if (catalog.aiSettings && typeof catalog.aiSettings === 'object') {
+        next.aiSettings = {
+          ...prev.aiSettings,
+          ...(catalog.aiSettings as Partial<AiAssistantSettings>),
+        };
+      }
+      if (catalog.apkSettings && typeof catalog.apkSettings === 'object') {
+        next.apkSettings = {
+          ...prev.apkSettings,
+          ...(catalog.apkSettings as Partial<ApkSettings>),
+        };
+      }
+      if (Array.isArray(catalog.publicNotifications)) {
+        next.publicNotifications = catalog.publicNotifications as PublicNotificationItem[];
+      }
+      if (catalog.publicComments && typeof catalog.publicComments === 'object') {
+        const remoteComments = catalog.publicComments as Record<string, CommentItem[]>;
+        const nextMap: Record<string, CommentItem[]> = { ...next.commentsByItem };
+        for (const [k, list] of Object.entries(remoteComments)) {
+          if (!Array.isArray(list)) continue;
+          const existing = nextMap[k] || [];
+          const merged = [...existing];
+          for (const rc of list) {
+            if (rc && rc.id && !merged.some((c) => c.id === rc.id)) {
+              merged.unshift(rc);
+            }
+          }
+          nextMap[k] = merged;
+        }
+        next.commentsByItem = nextMap;
+      }
+      if (Array.isArray(catalog.publicOrders)) {
+        const publicList = catalog.publicOrders as Array<{
+          id: string;
+          status: 'Booking' | 'Lunas';
+          orderType?: 'cart' | 'booking' | 'jastip';
+          name: string;
+          items: string[];
+          createdAt: string;
+        }>;
+        const existingById = new Map(prev.orders.map((o) => [o.id, o]));
+        const mergedPublicOrders: OrderRecord[] = publicList.map((po) => {
+          const existing = existingById.get(po.id);
+          return existing
+            ? { ...existing, status: po.status, orderType: po.orderType || existing.orderType, items: po.items, name: po.name }
+            : {
+                id: po.id,
+                status: po.status,
+                orderType: po.orderType,
+                name: po.name,
+                wa: '',
+                email: '',
+                address: '',
+                payment: 'Transfer / QRIS',
+                proof: 'bukti_bayar.jpg',
+                total: 0,
+                items: po.items,
+                createdAt: po.createdAt || 'Tercatat',
+              };
+        });
+        next.orders = mergedPublicOrders;
+      }
+    }
+
+    if (adminMeta && typeof adminMeta === 'object') {
+      const nextAvatar =
+        typeof adminMeta.avatarUrl === 'string' && adminMeta.avatarUrl
+          ? adminMeta.avatarUrl
+          : prev.adminProfile.avatarUrl;
+      next.adminProfile = {
+        ...prev.adminProfile,
+        displayName:
+          typeof adminMeta.displayName === 'string' && adminMeta.displayName
+            ? adminMeta.displayName
+            : prev.adminProfile.displayName,
+        email:
+          typeof adminMeta.email === 'string' && adminMeta.email
+            ? adminMeta.email
+            : prev.adminProfile.email,
+        role:
+          typeof adminMeta.role === 'string' && adminMeta.role
+            ? adminMeta.role
+            : prev.adminProfile.role,
+        avatarUrl: isExpiredAidaUrl(nextAvatar) ? INITIAL_ADMIN_PROFILE.avatarUrl : nextAvatar,
+        isDefaultPassword:
+          typeof adminMeta.isDefaultPassword === 'boolean'
+            ? adminMeta.isDefaultPassword
+            : prev.adminProfile.isDefaultPassword,
+      };
+    }
+
+    return next;
+  };
+
+  // Hydrate persisted store catalog & feature settings from Cloud SQL on boot and keep public view fresh
+  useEffect(() => {
+    let cancelled = false;
+    const fetchPublicCatalog = async () => {
+      try {
+        const res = await fetch('/api/store/public');
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          catalog?: Record<string, unknown> | null;
+          adminMeta?: Record<string, unknown> | null;
+        };
+        if (cancelled) return;
+        if (data.catalog || data.adminMeta) {
+          setState((prev) => applyServerPublicCatalog(prev, data.catalog || null, data.adminMeta || null));
+        }
+      } catch {
+        // Offline / fallback to localStorage state
+      }
+    };
+
+    void fetchPublicCatalog();
+
+    if (!isAdminAuthed) {
+      const intervalId = window.setInterval(() => {
+        void fetchPublicCatalog();
+      }, 25000);
+      const onFocus = () => {
+        void fetchPublicCatalog();
+      };
+      window.addEventListener('focus', onFocus);
+      return () => {
+        cancelled = true;
+        window.clearInterval(intervalId);
+        window.removeEventListener('focus', onFocus);
+      };
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdminAuthed]);
+
+  const refreshAdminNotifications = async (): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    try {
+      const res = await fetch('/api/admin/notifications', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { notifications?: AdminNotificationItem[] };
+      if (Array.isArray(data.notifications)) {
+        setAdminNotifications(data.notifications);
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  };
+
+  const markAdminNotificationsRead = async (ids?: string[], all?: boolean): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    const idSet = new Set(ids || []);
+    setAdminNotifications((prev) =>
+      prev.map((item) => (all || idSet.has(item.id) ? { ...item, read: true } : item))
+    );
+    try {
+      const res = await fetch('/api/admin/notifications/read', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ids, all }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { notifications?: AdminNotificationItem[] };
+      if (Array.isArray(data.notifications)) {
+        setAdminNotifications(data.notifications);
+      }
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  const clearAdminNotifications = async (mode: 'read' | 'all' = 'read'): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    setAdminNotifications((prev) => (mode === 'all' ? [] : prev.filter((item) => !item.read)));
+    try {
+      const res = await fetch(`/api/admin/notifications?mode=${mode}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { notifications?: AdminNotificationItem[] };
+      if (Array.isArray(data.notifications)) {
+        setAdminNotifications(data.notifications);
+      }
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  const refreshAppRequests = async (): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    try {
+      const res = await fetch('/api/admin/app-requests', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { appRequests?: AppPurchaseRequest[] };
+      if (Array.isArray(data.appRequests)) {
+        setAppRequests(data.appRequests);
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  };
+
+  const updateAppRequestStatus = async (
+    id: string,
+    status: AppRequestStatus
+  ): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    setAppRequests((prev) => prev.map((item) => (item.id === id ? { ...item, status } : item)));
+    try {
+      const res = await fetch(`/api/admin/app-requests/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { appRequests?: AppPurchaseRequest[] };
+      if (Array.isArray(data.appRequests)) {
+        setAppRequests(data.appRequests);
+      }
+      showToast(`Status request ${id} diubah ke ${status}`);
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  const deleteAppRequest = async (id: string): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    setAppRequests((prev) => prev.filter((item) => item.id !== id));
+    try {
+      const res = await fetch(`/api/admin/app-requests/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { appRequests?: AppPurchaseRequest[] };
+      if (Array.isArray(data.appRequests)) {
+        setAppRequests(data.appRequests);
+      }
+      showToast(`Request ${id} dihapus`);
+    } catch {
+      // Ignore transient error
+    }
+  };
+
+  useEffect(() => {
+    if (!isAdminAuthed) return;
+    void refreshAdminNotifications();
+    void refreshAppRequests();
+    const intervalId = window.setInterval(() => {
+      void refreshAdminNotifications();
+      void refreshAppRequests();
+    }, 12000);
+    const onFocus = () => {
+      void refreshAdminNotifications();
+      void refreshAppRequests();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [isAdminAuthed]);
 
   // Hydrate public comments from Cloud SQL silently
   useEffect(() => {
@@ -653,6 +1182,41 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const unreadPublicNotifCount = useMemo(
+    () =>
+      state.publicNotifications.filter(
+        (n) => !state.readPublicNotificationIds.includes(n.id)
+      ).length,
+    [state.publicNotifications, state.readPublicNotificationIds]
+  );
+
+  const unreadAdminNotifCount = useMemo(
+    () => adminNotifications.filter((n) => !n.read).length,
+    [adminNotifications]
+  );
+
+  const markPublicNotificationRead = (id: string) => {
+    setState((prev) => {
+      if (prev.readPublicNotificationIds.includes(id)) return prev;
+      return {
+        ...prev,
+        readPublicNotificationIds: [...prev.readPublicNotificationIds, id].slice(-80),
+      };
+    });
+  };
+
+  const markAllPublicNotificationsRead = () => {
+    setState((prev) => ({
+      ...prev,
+      readPublicNotificationIds: Array.from(
+        new Set([
+          ...prev.readPublicNotificationIds,
+          ...prev.publicNotifications.map((n) => n.id),
+        ])
+      ).slice(-80),
+    }));
+  };
+
   const submitOrder = (customer: {
     name: string;
     wa: string;
@@ -662,6 +1226,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     proof: string;
   }): OrderRecord => {
     const activeCtx = checkoutContext;
+    const resolvedOrderType: 'cart' | 'booking' | 'jastip' = activeCtx?.mode || 'cart';
     const orderItems =
       activeCtx?.items?.length
         ? activeCtx.items
@@ -670,8 +1235,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
     const nextNumber = state.orders.length + 10;
     const newOrder: OrderRecord = {
-      id: `ORD-2026-0${nextNumber}`,
+      id: `ORD-2026-0${nextNumber}-${Math.floor(10 + Math.random() * 89)}`,
       status: 'Booking',
+      orderType: resolvedOrderType,
       name: customer.name,
       wa: customer.wa,
       email: customer.email,
@@ -690,7 +1256,21 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       promoCode: !activeCtx || activeCtx.mode === 'cart' ? '' : prev.promoCode,
     }));
     setCheckoutContext(null);
-    showToast('Pesanan berhasil dicatat dengan status Booking');
+    showToast(
+      resolvedOrderType === 'booking'
+        ? 'Booking berhasil dicatat & menunggu konfirmasi'
+        : 'Pesanan berhasil dicatat dengan status Booking'
+    );
+
+    void fetch('/api/orders/submit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...newOrder, orderType: resolvedOrderType }),
+    })
+      .then(() => {
+        if (adminTokenRef.current) void refreshAdminNotifications();
+      })
+      .catch(() => {});
 
     if (user) {
       void (async () => {
@@ -743,13 +1323,33 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             time: newComment.time,
             text: newComment.text,
           }),
-        }).catch(() => {});
+        })
+          .then(() => {
+            if (adminTokenRef.current) void refreshAdminNotifications();
+          })
+          .catch(() => {});
       })();
+    } else {
+      void fetch('/api/comments/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: newComment.id,
+          showcaseKey,
+          user: newComment.user,
+          time: newComment.time,
+          text: newComment.text,
+        }),
+      })
+        .then(() => {
+          if (adminTokenRef.current) void refreshAdminNotifications();
+        })
+        .catch(() => {});
     }
   };
 
   const validateOrderPayment = (id: string) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       orders: prev.orders.map((o) => (o.id === id ? { ...o, status: 'Lunas' } : o)),
     }));
@@ -771,12 +1371,21 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const deleteOrder = (id: string) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      orders: prev.orders.filter((o) => o.id !== id),
+    }));
+    showToast(`Pesanan ${id} berhasil dihapus`);
+  };
+
   const addProduct = (p: {
     name: string;
     catLabel: string;
     price: number;
     stock: number;
     availability: ProductAvailability;
+    desc?: string;
     img?: string;
   }) => {
     const catId = CAT_LABEL_TO_ID[p.catLabel] || 'aksesori-kepala';
@@ -794,40 +1403,87 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       showcase: false,
       rating: '5.0',
       reviews: 1,
-      desc: `${p.name} koleksi terbaru Bunawan Atelier dengan kualitas kurasi premium.`,
+      desc:
+        p.desc?.trim() ||
+        `${p.name} koleksi terbaru Bunawan Atelier dengan kualitas kurasi premium.`,
       variants: ['Signature', 'Champagne'],
       img: p.img || INITIAL_PRODUCTS[0].img,
     };
-    setState((prev) => ({ ...prev, products: [newProd, ...prev.products] }));
-    showToast(`${p.name} (${p.availability === 'preorder' ? 'Pre-order' : 'Ready'}) ditambahkan ke Etalase`);
+    const pubNotif: PublicNotificationItem = {
+      id: `pub-prod-${newProd.id}`,
+      type: 'new_product',
+      title: 'Produk Baru di Etalase',
+      message: `${p.name} (${p.catLabel}) — ${formatRp(p.price)}`,
+      createdAt: 'Baru saja',
+      timestamp: Date.now(),
+      targetScreen: 'detail',
+      targetParams: { productId: newProd.id },
+    };
+    commitAdminState((prev) => ({
+      ...prev,
+      products: [newProd, ...prev.products],
+      publicNotifications: [pubNotif, ...prev.publicNotifications].slice(0, 30),
+    }));
+    showToast(`${p.name} disimpan ke Etalase & Database`);
+  };
+
+  const updateProduct = (
+    id: number,
+    patch: Partial<Pick<Product, 'name' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => {
+        if (p.id !== id) return p;
+        const nextCatLabel = patch.catLabel ?? p.catLabel;
+        const nextCatId = CAT_LABEL_TO_ID[nextCatLabel] || p.catId;
+        return {
+          ...p,
+          ...patch,
+          catLabel: nextCatLabel,
+          catId: nextCatId,
+        };
+      }),
+    }));
+    showToast('Perubahan produk disimpan');
+  };
+
+  const deleteProduct = (id: number) => {
+    const target = stateRef.current.products.find((p) => p.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      products: prev.products.filter((p) => p.id !== id),
+      publicNotifications: prev.publicNotifications.filter((n) => n.id !== `pub-prod-${id}`),
+    }));
+    showToast(`${target?.name || 'Produk'} dihapus permanen`);
   };
 
   const toggleProductActive = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       products: prev.products.map((p) => (p.id === id ? { ...p, active: !p.active } : p)),
     }));
   };
 
   const toggleProductShowcase = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       products: prev.products.map((p) => (p.id === id ? { ...p, showcase: !p.showcase } : p)),
     }));
   };
 
   const setProductAvailability = (id: number, availability: ProductAvailability) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       products: prev.products.map((p) => (p.id === id ? { ...p, availability } : p)),
     }));
     showToast(
-      `Status ketersediaan diubah ke ${availability === 'preorder' ? 'Pre-Order' : 'Ready'}`
+      `Status ketersediaan disimpan: ${availability === 'preorder' ? 'Pre-Order' : 'Ready'}`
     );
   };
 
   const updateProductStock = (id: number, delta: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       products: prev.products.map((p) =>
         p.id === id && p.stock + delta >= 0 ? { ...p, stock: p.stock + delta } : p
@@ -852,31 +1508,52 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       showcase: false,
       img: p.img || INITIAL_PRELOVED[0].img,
     };
-    setState((prev) => ({ ...prev, preloved: [newItem, ...prev.preloved] }));
-    showToast(`${p.name} ditambahkan ke Preloved`);
+    commitAdminState((prev) => ({ ...prev, preloved: [newItem, ...prev.preloved] }));
+    showToast(`${p.name} disimpan ke Preloved & Database`);
+  };
+
+  const updatePreloved = (
+    id: number,
+    patch: Partial<Pick<PrelovedItem, 'name' | 'cat' | 'cond' | 'price' | 'img'>>
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      preloved: prev.preloved.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+    showToast('Perubahan barang preloved disimpan');
+  };
+
+  const deletePreloved = (id: number) => {
+    const target = stateRef.current.preloved.find((p) => p.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      preloved: prev.preloved.filter((p) => p.id !== id),
+    }));
+    showToast(`${target?.name || 'Barang preloved'} dihapus permanen`);
   };
 
   const togglePrelovedSold = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       preloved: prev.preloved.map((p) => (p.id === id ? { ...p, sold: !p.sold } : p)),
     }));
   };
 
   const togglePrelovedShowcase = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       preloved: prev.preloved.map((p) => (p.id === id ? { ...p, showcase: !p.showcase } : p)),
     }));
   };
 
   const toggleHotCategory = (id: CategoryId) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       hotCategories: prev.hotCategories.map((hc) =>
         hc.id === id ? { ...hc, active: !hc.active } : hc
       ),
     }));
+    showToast('Pengaturan Hot Categories disimpan');
   };
 
   const addTrip = (t: {
@@ -915,19 +1592,43 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         { day: t.closePo, place: t.spot, note: 'Titik belanja utama dan koleksi terbatas' },
       ],
     };
-    setState((prev) => ({ ...prev, trips: [newTrip, ...prev.trips] }));
+    const pubTripNotif: PublicNotificationItem = {
+      id: `pub-trip-${newTrip.id}`,
+      type: 'new_trip',
+      title: 'Perjalanan Baru Dibuka',
+      message: `${t.dest} · ${t.spot} (Tutup PO ${t.closePo})`,
+      createdAt: 'Baru saja',
+      timestamp: Date.now(),
+      targetScreen: 'mytrip',
+      targetParams: { tripKey: newTrip.key },
+    };
+    commitAdminState((prev) => ({
+      ...prev,
+      trips: [newTrip, ...prev.trips],
+      publicNotifications: [pubTripNotif, ...prev.publicNotifications].slice(0, 30),
+    }));
     showToast(`Trip ${t.dest} & pin peta berhasil disimpan`);
   };
 
+  const deleteTrip = (id: number) => {
+    const target = stateRef.current.trips.find((t) => t.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      trips: prev.trips.filter((t) => t.id !== id),
+      publicNotifications: prev.publicNotifications.filter((n) => n.id !== `pub-trip-${id}`),
+    }));
+    showToast(`Trip ${target?.dest || ''} dihapus`);
+  };
+
   const toggleTripOpen = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       trips: prev.trips.map((t) => (t.id === id ? { ...t, open: !t.open } : t)),
     }));
   };
 
   const toggleTripShowcase = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       trips: prev.trips.map((t) => (t.id === id ? { ...t, showcase: !t.showcase } : t)),
     }));
@@ -954,19 +1655,28 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       streamUrl: m.streamUrl,
       desc: `Tayangan eksklusif Bunawan Atelier: ${m.title}.`,
     };
-    setState((prev) => ({ ...prev, movies: [newMovie, ...prev.movies] }));
-    showToast(`Film "${m.title}" ditambahkan ke Hiburan`);
+    commitAdminState((prev) => ({ ...prev, movies: [newMovie, ...prev.movies] }));
+    showToast(`Film "${m.title}" disimpan ke Hiburan`);
+  };
+
+  const deleteMovie = (id: number) => {
+    const target = stateRef.current.movies.find((m) => m.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      movies: prev.movies.filter((m) => m.id !== id),
+    }));
+    showToast(`Film "${target?.title || ''}" dihapus`);
   };
 
   const toggleMovieFeatured = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       movies: prev.movies.map((m) => ({ ...m, featured: m.id === id })),
     }));
   };
 
   const toggleMoviePublished = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       movies: prev.movies.map((m) => (m.id === id ? { ...m, published: !m.published } : m)),
     }));
@@ -995,12 +1705,21 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       live: true,
       published: true,
     };
-    setState((prev) => ({ ...prev, tvChannels: [newChannel, ...prev.tvChannels] }));
-    showToast(`Saluran TV "${newChannel.name}" ditambahkan`);
+    commitAdminState((prev) => ({ ...prev, tvChannels: [newChannel, ...prev.tvChannels] }));
+    showToast(`Saluran TV "${newChannel.name}" disimpan`);
+  };
+
+  const deleteTvChannel = (id: number) => {
+    const target = stateRef.current.tvChannels.find((c) => c.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      tvChannels: prev.tvChannels.filter((c) => c.id !== id),
+    }));
+    showToast(`Saluran "${target?.name || ''}" dihapus`);
   };
 
   const toggleTvChannelPublished = (id: number) => {
-    setState((prev) => ({
+    commitAdminState((prev) => ({
       ...prev,
       tvChannels: prev.tvChannels.map((c) =>
         c.id === id ? { ...c, published: !c.published } : c
@@ -1041,11 +1760,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (parsed.length > 0) {
-        setState((prev) => ({
+        commitAdminState((prev) => ({
           ...prev,
-          tvChannels: [...parsed, ...prev.tvChannels.slice(0, 12)],
+          tvChannels: [...parsed, ...prev.tvChannels],
         }));
-        showToast(`${parsed.length} saluran open-source dari M3U berhasil diimpor`);
+        showToast(`${parsed.length} saluran dari M3U berhasil diimpor & disimpan`);
         return parsed.length;
       }
       showToast('Tidak ditemukan stream HTTPS .m3u8 pada playlist');
@@ -1057,33 +1776,72 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updatePaymentSettings = (settings: PaymentSettings) => {
-    setState((prev) => ({ ...prev, paymentSettings: settings }));
+    commitAdminState((prev) => ({ ...prev, paymentSettings: settings }));
     showToast('Pengaturan QRIS & No. Rekening berhasil disimpan');
   };
 
   const updateMapSettings = (settings: MapApiSettings) => {
-    setState((prev) => ({ ...prev, mapSettings: settings }));
-    showToast('Pengaturan peta open-source disimpan');
+    commitAdminState((prev) => ({ ...prev, mapSettings: settings }));
+    showToast('Pengaturan peta berhasil disimpan');
   };
 
   const updateWsSettings = (settings: WebSocketSettings) => {
-    setState((prev) => ({ ...prev, wsSettings: settings }));
+    commitAdminState((prev) => ({ ...prev, wsSettings: settings }));
     showToast('Pengaturan WebSocket berhasil disimpan');
   };
 
   const updateMovieApiSettings = (settings: MovieApiSettings) => {
-    setState((prev) => ({ ...prev, movieApiSettings: settings }));
+    commitAdminState((prev) => ({ ...prev, movieApiSettings: settings }));
     showToast('Pengaturan TV & Movie Streaming API disimpan');
   };
 
   const updateAiSettings = (settings: AiAssistantSettings) => {
-    setState((prev) => ({ ...prev, aiSettings: settings }));
+    commitAdminState((prev) => ({ ...prev, aiSettings: settings }));
     showToast('Pengaturan My AI Assistant berhasil disimpan');
   };
 
   const resetAiSettings = () => {
-    setState((prev) => ({ ...prev, aiSettings: INITIAL_AI_ASSISTANT_SETTINGS }));
-    showToast('Pengaturan My AI Assistant dikembalikan ke default');
+    commitAdminState((prev) => ({ ...prev, aiSettings: INITIAL_AI_ASSISTANT_SETTINGS }));
+    showToast('Pengaturan My AI Assistant dikembalikan ke default & disimpan');
+  };
+
+  const updateApkSettings = (settings: ApkSettings) => {
+    commitAdminState((prev) => ({ ...prev, apkSettings: settings }));
+    showToast('Pengaturan & link file APK berhasil disimpan ke Cloud SQL');
+  };
+
+  const submitAppPurchaseRequest = async (payload: {
+    clientName: string;
+    brandName: string;
+    whatsapp: string;
+    email: string;
+    businessType: string;
+    packageChoice: string;
+    notes: string;
+  }): Promise<{ ok: boolean; request?: AppPurchaseRequest; error?: string }> => {
+    try {
+      const res = await fetch('/api/app-requests/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        request?: AppPurchaseRequest;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.request) {
+        return { ok: false, error: data.error || 'Gagal mengirim permintaan pembelian aplikasi.' };
+      }
+      if (adminTokenRef.current) {
+        void refreshAppRequests();
+        void refreshAdminNotifications();
+      }
+      showToast('Request pembelian Personal Branding Apps berhasil dikirim ke Admin');
+      return { ok: true, request: data.request };
+    } catch {
+      return { ok: false, error: 'Tidak dapat terhubung ke server saat mengirim data klien.' };
+    }
   };
 
   const updateAdminProfile = (profile: {
@@ -1092,34 +1850,68 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     role: string;
     avatarUrl: string;
   }) => {
-    setState((prev) => ({
-      ...prev,
-      adminProfile: {
-        ...prev.adminProfile,
-        displayName: profile.displayName.trim() || prev.adminProfile.displayName,
-        email: profile.email.trim() || prev.adminProfile.email,
-        role: profile.role.trim() || prev.adminProfile.role,
-        avatarUrl: profile.avatarUrl || INITIAL_ADMIN_PROFILE.avatarUrl,
-      },
-    }));
-    showToast('Profil admin berhasil diperbarui');
+    commitAdminState(
+      (prev) => ({
+        ...prev,
+        adminProfile: {
+          ...prev.adminProfile,
+          displayName: profile.displayName.trim() || prev.adminProfile.displayName,
+          email: profile.email.trim() || prev.adminProfile.email,
+          role: profile.role.trim() || prev.adminProfile.role,
+          avatarUrl: profile.avatarUrl || INITIAL_ADMIN_PROFILE.avatarUrl,
+        },
+      }),
+      true
+    );
+    showToast('Profil admin berhasil disimpan');
   };
 
-  const changeAdminPassword = (
+  const changeAdminPassword = async (
     currentPassword: string,
     newPassword: string
-  ): { ok: boolean; error?: string } => {
+  ): Promise<{ ok: boolean; error?: string }> => {
     if (!currentPassword) {
       return { ok: false, error: 'Masukkan kata sandi saat ini terlebih dahulu.' };
-    }
-    if (hashAdminPassword(currentPassword) !== state.adminProfile.passwordHash) {
-      return { ok: false, error: 'Kata sandi saat ini tidak sesuai.' };
     }
     if (newPassword.length < 6) {
       return { ok: false, error: 'Kata sandi baru minimal 6 karakter.' };
     }
     if (newPassword === currentPassword) {
       return { ok: false, error: 'Kata sandi baru harus berbeda dari yang lama.' };
+    }
+
+    const token = adminTokenRef.current;
+    if (token) {
+      try {
+        const res = await fetch('/api/admin/change-password', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ currentPassword, newPassword }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!res.ok) {
+          return { ok: false, error: data.error || 'Gagal mengganti kata sandi di server.' };
+        }
+        setState((prev) => ({
+          ...prev,
+          adminProfile: {
+            ...prev.adminProfile,
+            passwordHash: hashAdminPassword(newPassword),
+            isDefaultPassword: false,
+          },
+        }));
+        showToast('Kata sandi admin berhasil diperbarui & disimpan');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Tidak dapat menghubungi server untuk mengganti kata sandi.' };
+      }
+    }
+
+    if (hashAdminPassword(currentPassword) !== state.adminProfile.passwordHash) {
+      return { ok: false, error: 'Kata sandi saat ini tidak sesuai.' };
     }
     setState((prev) => ({
       ...prev,
@@ -1133,25 +1925,131 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
-  const verifyAdminLogin = (
+  const verifyAdminLogin = async (
     identifier: string,
     password: string
-  ): { ok: boolean; error?: string } => {
+  ): Promise<{ ok: boolean; error?: string; displayName?: string }> => {
     const cleanId = identifier.trim().toLowerCase();
     if (!cleanId || !password) {
       return { ok: false, error: 'Email dan kata sandi wajib diisi.' };
     }
-    const emailMatches = cleanId === state.adminProfile.email.trim().toLowerCase();
-    const passMatches = hashAdminPassword(password) === state.adminProfile.passwordHash;
-    if (!emailMatches || !passMatches) {
-      return { ok: false, error: 'Email atau kata sandi admin tidak sesuai.' };
+
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: cleanId, password }),
+      });
+      const data = (await res.json()) as {
+        token?: string;
+        adminMeta?: Record<string, unknown>;
+        error?: string;
+      };
+
+      if (!res.ok || !data.token) {
+        return { ok: false, error: data.error || 'Email atau kata sandi admin tidak sesuai.' };
+      }
+
+      adminTokenRef.current = data.token;
+      setIsAdminAuthed(true);
+
+      let resolvedDisplayName =
+        typeof data.adminMeta?.displayName === 'string' && data.adminMeta.displayName
+          ? data.adminMeta.displayName
+          : stateRef.current.adminProfile.displayName;
+
+      // Hydrate full admin state (including private settings, orders & admin notifications) from Cloud SQL
+      const bootRes = await fetch('/api/admin/bootstrap', {
+        headers: { Authorization: `Bearer ${data.token}` },
+      });
+      if (bootRes.ok) {
+        const boot = (await bootRes.json()) as {
+          publicCatalog?: Record<string, unknown> | null;
+          adminPrivate?: {
+            orders?: OrderRecord[];
+            wsSettings?: WebSocketSettings;
+            mapApiKey?: string;
+            movieApiKey?: string;
+          } | null;
+          adminNotifications?: AdminNotificationItem[];
+          appRequests?: AppPurchaseRequest[];
+          adminMeta?: Record<string, unknown> | null;
+        };
+
+        setAdminNotifications(Array.isArray(boot.adminNotifications) ? boot.adminNotifications : []);
+        setAppRequests(Array.isArray(boot.appRequests) ? boot.appRequests : []);
+
+        if (typeof boot.adminMeta?.displayName === 'string' && boot.adminMeta.displayName) {
+          resolvedDisplayName = boot.adminMeta.displayName;
+        }
+
+        if (boot.publicCatalog || boot.adminPrivate || boot.adminMeta) {
+          setState((prev) => {
+            let next = applyServerPublicCatalog(
+              prev,
+              boot.publicCatalog || null,
+              boot.adminMeta || null
+            );
+            if (boot.adminPrivate) {
+              if (Array.isArray(boot.adminPrivate.orders)) {
+                next.orders = boot.adminPrivate.orders;
+              }
+              if (boot.adminPrivate.wsSettings) {
+                next.wsSettings = { ...next.wsSettings, ...boot.adminPrivate.wsSettings };
+              }
+              if (typeof boot.adminPrivate.mapApiKey === 'string') {
+                next.mapSettings = { ...next.mapSettings, apiKey: boot.adminPrivate.mapApiKey };
+              }
+              if (typeof boot.adminPrivate.movieApiKey === 'string') {
+                next.movieApiSettings = {
+                  ...next.movieApiSettings,
+                  apiKey: boot.adminPrivate.movieApiKey,
+                };
+              }
+            }
+            return next;
+          });
+        } else {
+          // First-time DB bootstrap: seed current store catalog into Cloud SQL immediately
+          void syncStoreToServer(stateRef.current, true);
+        }
+      }
+
+      return { ok: true, displayName: resolvedDisplayName };
+    } catch {
+      const emailMatches = cleanId === state.adminProfile.email.trim().toLowerCase();
+      const passMatches = hashAdminPassword(password) === state.adminProfile.passwordHash;
+      if (!emailMatches || !passMatches) {
+        return { ok: false, error: 'Email atau kata sandi admin tidak sesuai.' };
+      }
+      setIsAdminAuthed(true);
+      return { ok: true, displayName: stateRef.current.adminProfile.displayName };
     }
-    return { ok: true };
+  };
+
+  const logoutAdmin = () => {
+    adminTokenRef.current = null;
+    setAdminNotifications([]);
+    setAppRequests([]);
+    setIsAdminAuthed(false);
+  };
+
+  const saveAllAdminSettings = async (): Promise<boolean> => {
+    const ok = await syncStoreToServer(stateRef.current, true);
+    if (ok) {
+      showToast('Semua pengaturan & katalog berhasil disimpan ke Cloud SQL');
+    } else {
+      showToast('Perubahan disimpan secara lokal');
+    }
+    return ok;
   };
 
   const resetDemoData = () => {
     localStorage.removeItem(STORAGE_KEY);
-    setState(loadInitialState());
+    const fresh = loadInitialState();
+    stateRef.current = fresh;
+    setState(fresh);
+    void syncStoreToServer(fresh, true);
     showToast('Data demo berhasil direset');
   };
 
@@ -1185,11 +2083,31 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         movieApiSettings: state.movieApiSettings,
         adminProfile: state.adminProfile,
         aiSettings: state.aiSettings,
+        apkSettings: state.apkSettings,
+        appRequests,
+        newAppRequestCount: appRequests.filter((r) => r.status === 'Baru').length,
+        publicNotifications: state.publicNotifications,
+        readPublicNotificationIds: state.readPublicNotificationIds,
+        unreadPublicNotifCount,
+        markPublicNotificationRead,
+        markAllPublicNotificationsRead,
+        adminNotifications,
+        unreadAdminNotifCount,
+        refreshAdminNotifications,
+        markAdminNotificationsRead,
+        clearAdminNotifications,
+        submitAppPurchaseRequest,
+        updateApkSettings,
+        refreshAppRequests,
+        updateAppRequestStatus,
+        deleteAppRequest,
         favorites: state.favorites,
         checkoutContext,
         setCheckoutContext,
         isAdminAuthed,
         setIsAdminAuthed,
+        isSyncingAdmin,
+        lastSavedAt,
         toastMessage,
         showToast,
         addToCart,
@@ -1200,22 +2118,30 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         submitOrder,
         addComment,
         validateOrderPayment,
+        deleteOrder,
         addProduct,
+        updateProduct,
+        deleteProduct,
         toggleProductActive,
         toggleProductShowcase,
         setProductAvailability,
         updateProductStock,
         addPreloved,
+        updatePreloved,
+        deletePreloved,
         togglePrelovedSold,
         togglePrelovedShowcase,
         toggleHotCategory,
         addTrip,
+        deleteTrip,
         toggleTripOpen,
         toggleTripShowcase,
         addMovie,
+        deleteMovie,
         toggleMovieFeatured,
         toggleMoviePublished,
         addTvChannel,
+        deleteTvChannel,
         toggleTvChannelPublished,
         importM3uPlaylist,
         updatePaymentSettings,
@@ -1229,6 +2155,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         updateAdminProfile,
         changeAdminPassword,
         verifyAdminLogin,
+        logoutAdmin,
+        saveAllAdminSettings,
         resetDemoData,
       }}
     >

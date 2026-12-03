@@ -125,8 +125,11 @@ export function HomeShowcaseScreen() {
   const {
     navigate,
     cartCount,
-    orders,
-    trips,
+    publicNotifications,
+    readPublicNotificationIds,
+    unreadPublicNotifCount,
+    markPublicNotificationRead,
+    markAllPublicNotificationsRead,
     isAdminAuthed,
     resetDemoData,
     adminProfile,
@@ -144,8 +147,6 @@ export function HomeShowcaseScreen() {
 
   const currentMenu = OBJECT_MENUS[activeObject];
   const radialData = activeRadial ? PART_SUBMENUS[activeRadial] : null;
-  const bookingOrders = orders.filter((o) => o.status === 'Booking').length;
-  const openTrips = trips.filter((t) => t.open).length;
 
   const handleHotspot = (obj: ObjectKey, part: PartKey) => {
     setActiveObject(obj);
@@ -236,9 +237,11 @@ export function HomeShowcaseScreen() {
             <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
               notifications
             </span>
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
-              {bookingOrders + openTrips}
-            </span>
+            {unreadPublicNotifCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
+                {unreadPublicNotifCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -355,46 +358,84 @@ export function HomeShowcaseScreen() {
         </div>
       )}
 
-      {/* Mobile Notifications Popover */}
+      {/* Mobile Notifications Popover (Public Updates Only: Produk Baru & Perjalanan Baru) */}
       {notifOpen && (
-        <div className="md:hidden fixed top-[66px] right-3 z-50 w-64 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
-          <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-1.5">
-            <span className="font-body text-label-sm text-champagne-cream">Info &amp; Update</span>
-            <button
-              type="button"
-              onClick={() => setNotifOpen(false)}
-              aria-label="Tutup notifikasi"
-              className="w-5 h-5 rounded-full bg-on-glass-surface/15 flex items-center justify-center"
-            >
-              <span className="material-symbols-outlined text-[13px]">close</span>
-            </button>
+        <div className="md:hidden fixed top-[66px] right-3 z-50 w-72 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
+          <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-1.5 gap-2">
+            <span className="font-body text-label-sm text-champagne-cream">
+              Etalase &amp; Perjalanan Baru
+            </span>
+            <div className="flex items-center gap-1.5">
+              {unreadPublicNotifCount > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllPublicNotificationsRead}
+                  className="font-body text-[11px] text-champagne-cream/90 hover:underline"
+                >
+                  Tandai dibaca
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setNotifOpen(false)}
+                aria-label="Tutup notifikasi"
+                className="w-5 h-5 rounded-full bg-on-glass-surface/15 flex items-center justify-center"
+              >
+                <span className="material-symbols-outlined text-[13px]">close</span>
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setNotifOpen(false);
-              navigate('pemesan');
-            }}
-            className="text-left p-2 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/60 transition-colors"
-          >
-            <p className="font-body text-label-sm text-champagne-cream">Antrean Pemesan</p>
-            <p className="font-body text-label-sm text-on-glass-surface/90">
-              {bookingOrders} pesanan menunggu validasi admin.
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setNotifOpen(false);
-              navigate('mytrip');
-            }}
-            className="text-left p-2 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/60 transition-colors"
-          >
-            <p className="font-body text-label-sm text-champagne-cream">Jadwal Trip Jastip</p>
-            <p className="font-body text-label-sm text-on-glass-surface/90">
-              {openTrips} trip aktif Open PO (Tokyo &amp; Seoul).
-            </p>
-          </button>
+
+          <div className="max-h-64 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+            {publicNotifications.length === 0 ? (
+              <p className="font-body text-label-sm text-on-glass-surface/75 py-2 text-center">
+                Belum ada pembaruan etalase atau perjalanan.
+              </p>
+            ) : (
+              publicNotifications.slice(0, 8).map((item) => {
+                const isRead = readPublicNotificationIds.includes(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      markPublicNotificationRead(item.id);
+                      setNotifOpen(false);
+                      navigate(item.targetScreen, item.targetParams);
+                    }}
+                    className={`text-left p-2 rounded-lg transition-colors flex items-start gap-2 ${
+                      isRead
+                        ? 'bg-on-glass-surface/5 hover:bg-light-primary-container/50 opacity-80'
+                        : 'bg-on-glass-surface/15 hover:bg-light-primary-container/70 border border-champagne-cream/35'
+                    }`}
+                  >
+                    <span
+                      className="material-symbols-outlined text-[16px] text-champagne-cream mt-0.5 shrink-0"
+                      aria-hidden="true"
+                    >
+                      {item.type === 'new_product' ? 'shopping_bag' : 'flight_takeoff'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <p className="font-body text-label-sm text-champagne-cream truncate">
+                          {item.title}
+                        </p>
+                        {!isRead && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-champagne-cream shrink-0" />
+                        )}
+                      </div>
+                      <p className="font-body text-[11px] text-on-glass-surface/90 line-clamp-2 mt-0.5">
+                        {item.message}
+                      </p>
+                      <p className="font-body text-[10px] text-on-glass-surface/65 mt-0.5">
+                        {item.createdAt}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
 
@@ -494,6 +535,19 @@ export function HomeShowcaseScreen() {
               <span>{aiSettings.assistantName}</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('download-apk');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-emerald-300 hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-emerald-300" aria-hidden="true">
+              android
+            </span>
+            <span>Download APK</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -886,6 +940,19 @@ export function HomeShowcaseScreen() {
                 </button>
               </>
             )}
+            <span aria-hidden="true" className="text-on-glass-surface/40">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('download-apk')}
+              className="text-emerald-300 hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                android
+              </span>
+              <span>Download APK</span>
+            </button>
           </div>
         </section>
 
@@ -1081,7 +1148,7 @@ export function HomeShowcaseScreen() {
       </main>
 
       {/* ==================== BOTTOM HOT CATEGORIES DOCK ==================== */}
-      <footer className="relative z-30 w-full max-w-7xl mx-auto px-3 md:px-5 lg:px-8 pb-2.5 md:pb-4 lg:pb-5 flex flex-col gap-2.5">
+      <footer className="relative z-30 w-full max-w-7xl mx-auto px-3 md:px-5 lg:px-8 pb-[calc(env(safe-area-inset-bottom,0px)+28px)] md:pb-4 lg:pb-5 flex flex-col gap-2.5">
         {/* Tablet & Desktop Hot Categories Bar */}
         <section
           aria-label="Hot Categories Desktop"
