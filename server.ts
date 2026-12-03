@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import { GoogleGenAI, LiveServerMessage, Modality, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, Modality, ThinkingLevel } from '@google/genai';
+import type { LiveServerMessage } from '@google/genai';
 import express from 'express';
 import type { Request, Response } from 'express';
 import http from 'node:http';
@@ -18,7 +19,9 @@ import {
   toggleUserFavoriteDb,
   updateUserOrderStatus,
 } from './src/db/repository.ts';
-import { AuthRequest, requireAuth } from './src/middleware/auth.ts';
+import { adminAuth, FIREBASE_PROJECT_ID } from './src/lib/firebase-admin.ts';
+import { requireAuth } from './src/middleware/auth.ts';
+import type { AuthRequest } from './src/middleware/auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -53,28 +56,54 @@ interface IncomingAiSettings {
   includeCatalogContext?: boolean;
 }
 
-function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
+function getGeminiClient(): { client: GoogleGenAI; mode: 'key' | 'vertex-adc' } | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
+  if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
+    return {
+      mode: 'key',
+      client: new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }),
+    };
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+
+  // On Cloud Run / GCP with Workload Identity / Service Account ADC, initialize Vertex AI without API key
+  const hasGcpAdc = Boolean(
+    process.env.K_SERVICE ||
+      process.env.GOOGLE_CLOUD_PROJECT ||
+      process.env.GOOGLE_APPLICATION_CREDENTIALS
+  );
+  if (hasGcpAdc && FIREBASE_PROJECT_ID) {
+    return {
+      mode: 'vertex-adc',
+      client: new GoogleGenAI({
+        vertexai: true,
+        project: process.env.GOOGLE_CLOUD_PROJECT || FIREBASE_PROJECT_ID,
+        location: process.env.GOOGLE_CLOUD_LOCATION || 'us-central1',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }),
+    };
+  }
+
+  return null;
 }
 
 function mapGeminiErrorStatus(message: string): { status: number; userMessage: string } {
   const lower = message.toLowerCase();
   if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
     return {
-      status: 403,
+      status: 503,
       userMessage:
-        'Kunci API Gemini tidak valid atau akses ditolak. Silakan periksa GEMINI_API_KEY di panel Settings > Secrets.',
+        'Akses layanan AI server belum aktif. Menggunakan autentikasi akun Google secara langsung.',
     };
   }
   if (lower.includes('resource_exhausted') || lower.includes('429')) {
@@ -96,7 +125,11 @@ function mapGeminiErrorStatus(message: string): { status: number; userMessage: s
   };
 }
 
-function buildSystemInstruction(settings: IncomingAiSettings, catalogSummary?: string): string {
+function buildSystemInstruction(
+  settings: IncomingAiSettings,
+  catalogSummary?: string,
+  userLabel?: string
+): string {
   const assistantName =
     typeof settings.assistantName === 'string' && settings.assistantName.trim()
       ? settings.assistantName.trim().slice(0, 60)
@@ -110,6 +143,10 @@ function buildSystemInstruction(settings: IncomingAiSettings, catalogSummary?: s
   const customSystem =
     typeof settings.systemPrompt === 'string' ? settings.systemPrompt.trim().slice(0, 1500) : '';
 
+  const userContext = userLabel
+    ? `Pengguna yang sedang berbicara denganmu terverifikasi dengan akun Google (${userLabel}).`
+    : '';
+
   const catalogText =
     settings.includeCatalogContext !== false &&
     typeof catalogSummary === 'string' &&
@@ -119,6 +156,7 @@ function buildSystemInstruction(settings: IncomingAiSettings, catalogSummary?: s
 
   return [
     `Kamu adalah ${assistantName} untuk butik Bunawan Atelier.`,
+    userContext,
     TONE_GUIDES[toneKey],
     customSystem,
     'Jawab dengan akurat berdasarkan data toko yang tersedia jika ditanya mengenai produk, harga, status Ready Stock/Pre-Order, jastip, booking fitting, atau preloved. Jika ada informasi yang tidak ada di data toko, sampaikan secara jujur tanpa mengarang harga atau stok.',
@@ -132,21 +170,29 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '20mb' }));
 
-  app.get('/api/ai/status', (_req: Request, res: Response) => {
-    const apiKey = process.env.GEMINI_API_KEY?.trim();
-    const configured = Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY');
-    res.json({ configured });
+  app.get('/healthz', (_req: Request, res: Response) => {
+    res.status(200).json({ ok: true });
   });
 
-  app.post('/api/ai/chat', async (req: Request, res: Response) => {
-    const ai = getGeminiClient();
-    if (!ai) {
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.status(200).json({ ok: true });
+  });
+
+  app.get('/api/ai/status', (_req: Request, res: Response) => {
+    const gemini = getGeminiClient();
+    res.json({ configured: Boolean(gemini), mode: gemini?.mode || 'google-auth-client' });
+  });
+
+  app.post('/api/ai/chat', requireAuth, async (req: AuthRequest, res: Response) => {
+    const gemini = getGeminiClient();
+    if (!gemini) {
       res.status(503).json({
-        error:
-          'Layanan AI belum terhubung. Silakan pastikan GEMINI_API_KEY telah diatur pada panel Settings > Secrets.',
+        code: 'AI_SERVER_UNCONFIGURED',
+        error: 'Mengalihkan percakapan AI ke sesi Google Auth pengguna.',
       });
       return;
     }
+    const ai = gemini.client;
 
     const body = req.body as {
       messages?: IncomingChatMessage[];
@@ -173,7 +219,8 @@ async function startServer() {
     const settings = body?.settings || {};
     const requestedModel = typeof settings.model === 'string' ? settings.model : 'gemini-4-hydrogen';
     const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : 'gemini-4-hydrogen';
-    const systemInstruction = buildSystemInstruction(settings, body?.catalogSummary);
+    const userLabel = req.user?.name || req.user?.email || undefined;
+    const systemInstruction = buildSystemInstruction(settings, body?.catalogSummary, userLabel);
 
     const contents = cleanedMessages.map((msg) => ({
       role: msg.role === 'assistant' ? 'model' : 'user',
@@ -223,15 +270,16 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
-    const ai = getGeminiClient();
-    if (!ai) {
+  app.post('/api/ai/transcribe', requireAuth, async (req: AuthRequest, res: Response) => {
+    const gemini = getGeminiClient();
+    if (!gemini) {
       res.status(503).json({
-        error:
-          'Layanan AI belum terhubung. Silakan pastikan GEMINI_API_KEY telah diatur pada panel Settings > Secrets.',
+        code: 'AI_SERVER_UNCONFIGURED',
+        error: 'Mengalihkan transkripsi ke sesi Google Auth pengguna.',
       });
       return;
     }
+    const ai = gemini.client;
 
     const body = req.body as {
       audioBase64?: string;
@@ -279,15 +327,16 @@ async function startServer() {
     }
   });
 
-  app.post('/api/ai/tts', async (req: Request, res: Response) => {
-    const ai = getGeminiClient();
-    if (!ai) {
+  app.post('/api/ai/tts', requireAuth, async (req: AuthRequest, res: Response) => {
+    const gemini = getGeminiClient();
+    if (!gemini) {
       res.status(503).json({
-        error:
-          'Layanan AI belum terhubung. Silakan pastikan GEMINI_API_KEY telah diatur pada panel Settings > Secrets.',
+        code: 'AI_SERVER_UNCONFIGURED',
+        error: 'Suara asisten menggunakan sintesis perangkat lokal.',
       });
       return;
     }
+    const ai = gemini.client;
 
     const body = req.body as {
       text?: string;
@@ -650,17 +699,43 @@ async function startServer() {
   });
 
   liveWss.on('connection', async (clientWs: WebSocket, _req: http.IncomingMessage, url: URL) => {
-    const ai = getGeminiClient();
-    if (!ai) {
+    const token = url.searchParams.get('token')?.trim() || '';
+    if (!token) {
       clientWs.send(
         JSON.stringify({
-          error:
-            'Layanan Live AI belum terhubung. Pastikan GEMINI_API_KEY tersedia pada Settings > Secrets.',
+          error: 'Silakan masuk dengan akun Google Anda terlebih dahulu untuk memakai Live Voice.',
         })
       );
       clientWs.close();
       return;
     }
+
+    let authedUserLabel: string | undefined;
+    try {
+      const decoded = await adminAuth.verifyIdToken(token);
+      authedUserLabel = decoded.name || decoded.email || undefined;
+    } catch {
+      clientWs.send(
+        JSON.stringify({
+          error: 'Sesi Google Anda tidak valid atau kedaluwarsa. Silakan masuk ulang.',
+        })
+      );
+      clientWs.close();
+      return;
+    }
+
+    const gemini = getGeminiClient();
+    if (!gemini) {
+      clientWs.send(
+        JSON.stringify({
+          error:
+            'Layanan Live Voice dua arah belum aktif di lingkungan ini. Gunakan tab Chat & Dikte dengan akun Google Anda.',
+        })
+      );
+      clientWs.close();
+      return;
+    }
+    const ai = gemini.client;
 
     const assistantName = url.searchParams.get('name') || 'Aurelia Voice Stylist';
     const rawVoice = url.searchParams.get('voice') || 'Zephyr';
@@ -671,12 +746,16 @@ async function startServer() {
     let liveSession: Awaited<ReturnType<typeof ai.live.connect>> | null = null;
 
     try {
-      const systemInstruction = buildSystemInstruction({
-        assistantName,
-        personaTone: tone,
-        systemPrompt:
-          'Ini adalah percakapan suara real-time dengan pelanggan butik Bunawan Atelier. Berikan jawaban lisan yang natural, singkat, jelas, dan hangat dalam bahasa Indonesia.',
-      });
+      const systemInstruction = buildSystemInstruction(
+        {
+          assistantName,
+          personaTone: tone,
+          systemPrompt:
+            'Ini adalah percakapan suara real-time dengan pelanggan butik Bunawan Atelier. Berikan jawaban lisan yang natural, singkat, jelas, dan hangat dalam bahasa Indonesia.',
+        },
+        undefined,
+        authedUserLabel
+      );
 
       liveSession = await ai.live.connect({
         model: 'gemini-3.8-live',

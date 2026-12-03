@@ -158,24 +158,24 @@ export function HomeShowcaseScreen() {
   };
 
   return (
-    <div className="relative w-full min-h-screen md:min-h-[calc(100vh-64px)] overflow-hidden bg-glass-surface text-on-glass-surface flex flex-col justify-between">
+    <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100vh-64px)] overflow-hidden bg-glass-surface text-on-glass-surface flex flex-col justify-between">
       {/* Full-bleed Fantasy Scene (Portrait on Mobile, Landscape on Desktop) */}
-      <div className="absolute inset-0">
-        <div className="md:hidden w-full h-full">
+      <div className="absolute inset-0 w-full h-full">
+        <div className="md:hidden relative w-full h-full overflow-hidden">
           <AtelierImage
             src={IMAGES.hero}
             alt="Bunawan Atelier Interactive Showcase"
-            className="w-full h-full object-cover object-center"
+            className="w-[110%] h-full max-w-none object-cover object-top"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-glass-surface/65 via-glass-surface/15 to-glass-surface/90 pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-b from-glass-surface/25 via-transparent to-glass-surface/65 pointer-events-none" />
         </div>
-        <div className="hidden md:block w-full h-full">
+        <div className="hidden md:block relative w-full h-full overflow-hidden">
           <AtelierImage
             src={IMAGES.heroDesktop}
             alt="Bunawan Atelier Desktop Interactive Showcase"
-            className="w-full h-full object-cover object-center"
+            className="w-full h-full object-cover object-[78%_20%] lg:object-[72%_center]"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-glass-surface/80 via-glass-surface/20 to-transparent pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-r from-glass-surface/55 via-glass-surface/15 to-transparent pointer-events-none" />
         </div>
       </div>
 
@@ -511,21 +511,21 @@ export function HomeShowcaseScreen() {
       )}
 
       {/* ==================== MOBILE STAGE (< md) ==================== */}
-      <main className="md:hidden relative z-20 flex-1 w-full min-h-[420px] mt-[64px]">
-        <div className="mx-3 mt-2.5 p-2.5 rounded-xl bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/20 max-w-[172px] shadow-xl">
-          <h1 className="font-display text-display-lg-mobile italic text-champagne-cream drop-shadow-md text-balance">
+      <main className="md:hidden relative z-20 flex-1 w-full min-h-[420px] mt-[60px]">
+        <div className="mx-2.5 mt-1.5 p-2.5 rounded-xl bg-glass-surface/35 backdrop-blur-[2px] border border-on-glass-surface/20 max-w-[152px] shadow-md">
+          <h1 className="font-display text-[19px] leading-[23px] sm:text-[21px] sm:leading-[25px] font-bold italic text-champagne-cream drop-shadow-[0_2px_6px_rgba(36,16,24,0.85)] text-balance">
             Unleash Your Imagination
           </h1>
-          <p className="font-body text-label-lg text-on-glass-surface mt-1">
+          <p className="font-body text-[11px] leading-tight font-medium text-on-glass-surface/95 mt-1 drop-shadow-sm">
             Shop · Explore · Enjoy
           </p>
           <button
             type="button"
             onClick={() => navigate('etalase', { cat: 'all' })}
-            className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
+            className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
           >
-            <span className="font-body text-label-lg">Start Shopping</span>
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+            <span className="font-body text-[11px] font-semibold leading-none">Start Shopping</span>
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               arrow_forward
             </span>
           </button>
@@ -635,7 +635,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'tas')}
             aria-label="Pilih Tas"
-            className="absolute top-[52%] left-[12%] flex flex-row-reverse items-center gap-1.5 group whitespace-nowrap"
+            className="absolute top-[50%] left-2.5 flex flex-row-reverse items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -644,7 +644,7 @@ export function HomeShowcaseScreen() {
                 className="w-full h-full rounded-full object-cover"
               />
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
+            <span className="px-2 py-0.5 rounded-full bg-glass-surface/80 font-body text-[11px] text-on-glass-surface">
               Tas
             </span>
           </button>
@@ -747,21 +747,21 @@ export function HomeShowcaseScreen() {
       </main>
 
       {/* ==================== TABLET & DESKTOP STAGE ==================== */}
-      <main className="hidden md:grid relative z-20 flex-1 w-full max-w-7xl mx-auto px-5 lg:px-8 py-5 lg:py-8 grid-cols-12 items-center gap-5 lg:gap-8">
+      <main className="hidden md:grid relative z-20 flex-1 w-full max-w-7xl mx-auto px-5 lg:px-8 py-4 lg:py-7 grid-cols-12 items-center gap-4 lg:gap-8">
         {/* Left Editorial Hero Card */}
         <section
           aria-label="Bunawan Atelier Hero"
-          className="col-span-5 p-5 lg:p-8 rounded-xl bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/25 shadow-2xl flex flex-col gap-3.5 lg:gap-4"
+          className="col-span-5 xl:col-span-4 p-4 lg:p-7 rounded-xl bg-glass-surface/45 backdrop-blur-sm border border-on-glass-surface/25 shadow-2xl flex flex-col gap-3 lg:gap-4"
         >
-          <p className="font-body text-label-sm text-champagne-cream tracking-wide">
+          <p className="font-body text-label-sm text-champagne-cream tracking-wide drop-shadow-sm">
             Koleksi Kurasi · Jastip Resmi · Atelier Boutique
           </p>
 
-          <h1 className="font-display text-[28px] leading-[34px] lg:text-display-lg italic text-champagne-cream drop-shadow-md text-balance">
+          <h1 className="font-display text-[24px] leading-[30px] lg:text-display-lg italic text-champagne-cream drop-shadow-[0_2px_8px_rgba(36,16,24,0.8)] text-balance">
             Unleash Your Imagination
           </h1>
 
-          <p className="font-body text-body-md text-on-glass-surface/90 text-pretty">
+          <p className="font-body text-label-lg lg:text-body-md text-on-glass-surface/95 drop-shadow-sm text-pretty">
             Jelajahi etalase interaktif Bunawan Atelier, koleksi preloved terkurasi, jasa titip Tokyo–Seoul–Paris, hingga ruang hiburan streaming.
           </p>
 
@@ -890,7 +890,7 @@ export function HomeShowcaseScreen() {
         </section>
 
         {/* Right Interactive Hotspots Stage */}
-        <div className="col-span-7 relative h-[440px] lg:h-[540px] flex items-center justify-center">
+        <div className="col-span-7 xl:col-span-8 relative h-[440px] lg:h-[540px] flex items-center justify-center">
           {/* Tablet & Desktop Stage View Toggle */}
           <button
             type="button"
@@ -912,13 +912,13 @@ export function HomeShowcaseScreen() {
               labelsVisible ? 'opacity-100' : 'opacity-20'
             }`}
           >
-            {/* Aksesoris Lainnya — di depan topi tanpa menutupi objek wanita */}
+            {/* Aksesoris Lainnya — di samping topi tanpa menutupi objek wanita */}
             <button
               type="button"
               onClick={() => handleHotspot('wanita', 'topi')}
-              className="absolute top-[10%] right-[8%] lg:right-[15%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+              className="absolute top-[8%] right-2 lg:right-4 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-9 h-9 lg:w-11 lg:h-11 rounded-full bg-glass-surface/85 border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={IMAGES.sunhat}
                   alt="Aksesoris Lainnya"
@@ -930,13 +930,13 @@ export function HomeShowcaseScreen() {
               </span>
             </button>
 
-            {/* Kecantikan — di depan wajah tanpa menutupi wajah wanita */}
+            {/* Kecantikan — di pinggir kanan tanpa menutupi wajah wanita */}
             <button
               type="button"
               onClick={() => handleHotspot('wanita', 'kecantikan')}
-              className="absolute top-[25%] right-[2%] lg:right-[7%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+              className="absolute top-[22%] right-1 lg:right-3 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={IMAGES.beauty}
                   alt="Kecantikan"
@@ -948,13 +948,13 @@ export function HomeShowcaseScreen() {
               </span>
             </button>
 
-            {/* Pakaian & Gaun — di samping gaun tanpa menutupi wanita */}
+            {/* Pakaian & Gaun — di samping kanan tanpa menutupi wanita */}
             <button
               type="button"
               onClick={() => handleHotspot('wanita', 'pakaian')}
-              className="absolute top-[41%] right-[1%] lg:right-[4%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+              className="absolute top-[38%] right-1 lg:right-3 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={IMAGES.dress}
                   alt="Pakaian & Gaun"
@@ -966,13 +966,13 @@ export function HomeShowcaseScreen() {
               </span>
             </button>
 
-            {/* Tas & Clutch — tepat di tas tanpa menutupi wanita */}
+            {/* Tas & Clutch — di sisi kiri tanpa menutupi wajah atau gaun wanita */}
             <button
               type="button"
               onClick={() => handleHotspot('wanita', 'tas')}
-              className="absolute top-[50%] left-[4%] md:left-[6%] lg:left-[14%] flex flex-row-reverse items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+              className="absolute top-[54%] left-[4%] lg:left-[8%] flex flex-row-reverse items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={IMAGES.bag}
                   alt="Tas & Clutch"
@@ -988,9 +988,9 @@ export function HomeShowcaseScreen() {
             <button
               type="button"
               onClick={() => handleHotspot('wanita', 'sepatu')}
-              className="absolute top-[66%] right-[4%] lg:right-[10%] flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+              className="absolute top-[68%] right-2 lg:right-4 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-9 h-9 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={IMAGES.heels}
                   alt="Sepatu"

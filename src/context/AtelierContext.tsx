@@ -87,19 +87,61 @@ function migrateTrips(rawTrips?: JastipTrip[]): JastipTrip[] {
   });
 }
 
+function isExpiredAidaUrl(url?: string): boolean {
+  return Boolean(url && url.includes('lh3.googleusercontent.com/aida/'));
+}
+
 function migrateProducts(rawProducts?: Product[]): Product[] {
   if (!rawProducts?.length) return INITIAL_PRODUCTS;
-  return rawProducts.map((p) => ({
-    ...p,
-    availability: p.availability || (p.catId === 'jastip-pony' ? 'preorder' : 'ready'),
-  }));
+  return rawProducts.map((p, idx) => {
+    const seedMatch = INITIAL_PRODUCTS.find((ip) => ip.id === p.id) || INITIAL_PRODUCTS[idx % INITIAL_PRODUCTS.length];
+    return {
+      ...p,
+      img: !p.img || isExpiredAidaUrl(p.img) ? seedMatch?.img || IMAGES.bag : p.img,
+      availability: p.availability || (p.catId === 'jastip-pony' ? 'preorder' : 'ready'),
+    };
+  });
+}
+
+function migratePreloved(rawPreloved?: PrelovedItem[]): PrelovedItem[] {
+  if (!rawPreloved?.length) return INITIAL_PRELOVED;
+  return rawPreloved.map((p, idx) => {
+    const seedMatch = INITIAL_PRELOVED.find((ip) => ip.id === p.id) || INITIAL_PRELOVED[idx % INITIAL_PRELOVED.length];
+    return {
+      ...p,
+      img: !p.img || isExpiredAidaUrl(p.img) ? seedMatch?.img || IMAGES.bag : p.img,
+    };
+  });
 }
 
 function migrateMovies(rawMovies?: MovieItem[]): MovieItem[] {
   if (!rawMovies?.length) return INITIAL_MOVIES;
-  return rawMovies.map((m, idx) => ({
-    ...m,
-    streamUrl: m.streamUrl || INITIAL_MOVIES[idx]?.streamUrl,
+  return rawMovies.map((m, idx) => {
+    const seedMatch = INITIAL_MOVIES.find((im) => im.id === m.id) || INITIAL_MOVIES[idx % INITIAL_MOVIES.length];
+    return {
+      ...m,
+      poster: !m.poster || isExpiredAidaUrl(m.poster) ? seedMatch?.poster || IMAGES.hero : m.poster,
+      streamUrl: m.streamUrl || INITIAL_MOVIES[idx]?.streamUrl,
+    };
+  });
+}
+
+function migrateHotCategories(rawCats?: HotCategoryConfig[]): HotCategoryConfig[] {
+  if (!rawCats?.length) return INITIAL_HOT_CATEGORIES;
+  return rawCats.map((hc) => {
+    const seedMatch = INITIAL_HOT_CATEGORIES.find((ihc) => ihc.id === hc.id);
+    return {
+      ...hc,
+      img: !hc.img || isExpiredAidaUrl(hc.img) ? seedMatch?.img || IMAGES.bag : hc.img,
+    };
+  });
+}
+
+function migrateTvChannels(rawChannels?: TvChannelItem[]): TvChannelItem[] {
+  if (!rawChannels?.length) return INITIAL_TV_CHANNELS;
+  return rawChannels.map((c, idx) => ({
+    ...c,
+    logo: !c.logo || isExpiredAidaUrl(c.logo) ? INITIAL_TV_CHANNELS[idx % INITIAL_TV_CHANNELS.length]?.logo || IMAGES.hero : c.logo,
   }));
 }
 
@@ -108,21 +150,30 @@ function loadInitialState(): PersistedState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
+      const mergedProfile = { ...INITIAL_ADMIN_PROFILE, ...(parsed.adminProfile || {}) };
+      if (!mergedProfile.avatarUrl || isExpiredAidaUrl(mergedProfile.avatarUrl)) {
+        mergedProfile.avatarUrl = INITIAL_ADMIN_PROFILE.avatarUrl;
+      }
       return {
         products: migrateProducts(parsed.products),
-        preloved: parsed.preloved?.length ? parsed.preloved : INITIAL_PRELOVED,
-        cart: Array.isArray(parsed.cart) ? parsed.cart : INITIAL_CART,
+        preloved: migratePreloved(parsed.preloved),
+        cart: Array.isArray(parsed.cart)
+          ? parsed.cart.map((c) => ({
+              ...c,
+              img: !c.img || isExpiredAidaUrl(c.img) ? IMAGES.bag : c.img,
+            }))
+          : INITIAL_CART,
         orders: parsed.orders?.length ? parsed.orders : INITIAL_ORDERS,
         trips: migrateTrips(parsed.trips),
         movies: migrateMovies(parsed.movies),
-        tvChannels: parsed.tvChannels?.length ? parsed.tvChannels : INITIAL_TV_CHANNELS,
+        tvChannels: migrateTvChannels(parsed.tvChannels),
         commentsByItem: parsed.commentsByItem || INITIAL_COMMENTS,
-        hotCategories: parsed.hotCategories?.length ? parsed.hotCategories : INITIAL_HOT_CATEGORIES,
+        hotCategories: migrateHotCategories(parsed.hotCategories),
         paymentSettings: parsed.paymentSettings || INITIAL_PAYMENT_SETTINGS,
         mapSettings: { ...INITIAL_MAP_SETTINGS, ...(parsed.mapSettings || {}) },
         wsSettings: { ...INITIAL_WS_SETTINGS, ...(parsed.wsSettings || {}) },
         movieApiSettings: { ...INITIAL_MOVIE_API_SETTINGS, ...(parsed.movieApiSettings || {}) },
-        adminProfile: { ...INITIAL_ADMIN_PROFILE, ...(parsed.adminProfile || {}) },
+        adminProfile: mergedProfile,
         aiSettings: { ...INITIAL_AI_ASSISTANT_SETTINGS, ...(parsed.aiSettings || {}) },
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
         promoCode: parsed.promoCode || '',

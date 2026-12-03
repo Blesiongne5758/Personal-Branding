@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
-import { GoogleMapsView } from '../components/GoogleMapsView';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import {
@@ -1347,7 +1346,7 @@ export function DasborAdminScreen() {
                 </button>
               </div>
 
-              <GoogleMapsView
+              <OpenSourceMap
                 trips={trips}
                 pickPinCoords={newPinCoords}
                 onPickLocation={(lat, lng) => setNewPinCoords({ lat, lng })}

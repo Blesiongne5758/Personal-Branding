@@ -3,6 +3,7 @@ import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock
 import { useAtelier } from '../context/AtelierContext';
 import { useAuth } from '../context/AuthContext';
 import { formatRp } from '../data/initialData';
+import { generateStylistViaGoogleAuth, transcribeViaGoogleAuth } from '../lib/firebaseAiStylist';
 import { AiChatMessage } from '../types/atelier';
 
 type AiMode = 'text' | 'live';
@@ -90,7 +91,7 @@ export function MyAiAssistantScreen() {
     paymentSettings,
     showToast,
   } = useAtelier();
-  const { user, getIdToken, signInWithGoogle } = useAuth();
+  const { user, authError, signingIn, getIdToken, signInWithGoogle } = useAuth();
 
   const [mode, setMode] = useState<AiMode>('text');
   const [messages, setMessages] = useState<AiChatMessage[]>(() => [
@@ -249,6 +250,9 @@ export function MyAiAssistantScreen() {
         ttsAudioRef.current.pause();
         ttsAudioRef.current = null;
       }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       if (recordStreamRef.current) {
         recordStreamRef.current.getTracks().forEach((t) => t.stop());
         recordStreamRef.current = null;
@@ -317,6 +321,12 @@ export function MyAiAssistantScreen() {
     const clean = (textOverride ?? input).trim();
     if (!clean || loading || !aiSettings.enabled) return;
 
+    if (!user) {
+      showToast('Masuk dengan akun Google untuk mulai berbicara dengan AI Stylist');
+      await signInWithGoogle();
+      return;
+    }
+
     const userMsg: AiChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -334,9 +344,17 @@ export function MyAiAssistantScreen() {
         .filter((m) => m.id !== 'welcome-msg' && !m.error)
         .map((m) => ({ role: m.role, text: m.text }));
 
+      const token = await getIdToken();
+      if (!token) {
+        throw new Error('Sesi Google Anda berakhir. Silakan masuk kembali dengan akun Google.');
+      }
+
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
           messages: apiMessages,
           settings: {
@@ -351,12 +369,30 @@ export function MyAiAssistantScreen() {
         }),
       });
 
-      const data = (await res.json()) as { reply?: string; modelUsed?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        reply?: string;
+        modelUsed?: string;
+        code?: string;
+        error?: string;
+      };
 
-      const replyText = data.reply;
-      if (!res.ok || !replyText) {
+      let replyText = data.reply;
+      let modelUsed = data.modelUsed;
+
+      if (res.status === 503 || data.code === 'AI_SERVER_UNCONFIGURED') {
+        const direct = await generateStylistViaGoogleAuth({
+          messages: apiMessages,
+          assistantName: aiSettings.assistantName,
+          personaTone: aiSettings.personaTone,
+          systemPrompt: aiSettings.systemPrompt,
+          catalogSummary,
+          userDisplayName: user.displayName || user.email || undefined,
+        });
+        replyText = direct.reply;
+        modelUsed = direct.modelUsed;
+      } else if (!res.ok || !replyText) {
         const errText =
-          data.error || 'Terjadi kendala saat menghubungi layanan My AI Assistant.';
+          data.error || 'Terjadi kendala saat menghubungi layanan My AI Stylist.';
         setMessages((prev) => [
           ...prev,
           {
@@ -375,17 +411,21 @@ export function MyAiAssistantScreen() {
         role: 'assistant',
         text: replyText,
         time: formatNowTime(),
-        modelUsed: data.modelUsed,
+        modelUsed,
       };
       setMessages((prev) => [...prev, aiMsg]);
       void persistMessagesToCloud([userMsg, aiMsg]);
-    } catch {
+    } catch (err: unknown) {
+      const errText =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Koneksi ke layanan AI Stylist terganggu. Silakan coba lagi sebentar lagi.';
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          text: 'Koneksi ke server AI terputus. Pastikan server berjalan dan periksa jaringan Anda.',
+          text: errText,
           time: formatNowTime(),
           error: true,
         },
@@ -396,6 +436,12 @@ export function MyAiAssistantScreen() {
   };
 
   const handleToggleDictation = async () => {
+    if (!user) {
+      showToast('Masuk dengan akun Google untuk menggunakan dikte suara');
+      await signInWithGoogle();
+      return;
+    }
+
     if (isRecording) {
       mediaRecorderRef.current?.stop();
       setIsRecording(false);
@@ -426,19 +472,40 @@ export function MyAiAssistantScreen() {
         try {
           const buffer = await blob.arrayBuffer();
           const audioBase64 = arrayBufferToBase64(buffer);
+          const token = await getIdToken();
+          if (!token) {
+            showToast('Silakan masuk ulang dengan Google Auth untuk mentranskripsi suara');
+            return;
+          }
+
           const res = await fetch('/api/ai/transcribe', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+            },
             body: JSON.stringify({ audioBase64, mimeType }),
           });
-          const data = (await res.json()) as { transcript?: string; error?: string };
-          if (res.ok && data.transcript) {
+          const data = (await res.json().catch(() => ({}))) as {
+            transcript?: string;
+            code?: string;
+            error?: string;
+          };
+
+          if (res.status === 503 || data.code === 'AI_SERVER_UNCONFIGURED') {
+            const transcript = await transcribeViaGoogleAuth(audioBase64, mimeType.split(';')[0] || 'audio/webm');
+            setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+          } else if (res.ok && data.transcript) {
             setInput((prev) => (prev.trim() ? `${prev.trim()} ${data.transcript}` : data.transcript!));
           } else {
             showToast(data.error || 'Gagal mentranskripsi suara');
           }
-        } catch {
-          showToast('Koneksi transkripsi suara bermasalah');
+        } catch (err: unknown) {
+          showToast(
+            err instanceof Error && err.message
+              ? err.message
+              : 'Koneksi transkripsi suara bermasalah'
+          );
         } finally {
           setIsTranscribing(false);
         }
@@ -452,10 +519,28 @@ export function MyAiAssistantScreen() {
     }
   };
 
+  const speakWithBrowserFallback = (msgId: string, text: string): boolean => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = 'id-ID';
+    utter.rate = 1.0;
+    utter.onend = () => setTtsPlayingId(null);
+    utter.onerror = () => setTtsPlayingId(null);
+    setTtsPlayingId(msgId);
+    window.speechSynthesis.speak(utter);
+    return true;
+  };
+
   const handlePlayTts = async (msgId: string, text: string) => {
-    if (ttsPlayingId === msgId && ttsAudioRef.current) {
-      ttsAudioRef.current.pause();
-      ttsAudioRef.current = null;
+    if (ttsPlayingId === msgId) {
+      if (ttsAudioRef.current) {
+        ttsAudioRef.current.pause();
+        ttsAudioRef.current = null;
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
       setTtsPlayingId(null);
       return;
     }
@@ -463,8 +548,11 @@ export function MyAiAssistantScreen() {
     if (ttsAudioRef.current) {
       ttsAudioRef.current.pause();
       ttsAudioRef.current = null;
-      setTtsPlayingId(null);
     }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setTtsPlayingId(null);
 
     const cached = ttsCacheRef.current[msgId];
     if (cached) {
@@ -478,14 +566,38 @@ export function MyAiAssistantScreen() {
 
     setTtsLoadingId(msgId);
     try {
+      const token = await getIdToken();
+      if (!token) {
+        if (!speakWithBrowserFallback(msgId, text)) {
+          showToast('Silakan masuk dengan akun Google terlebih dahulu');
+        }
+        return;
+      }
+
       const res = await fetch('/api/ai/tts', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({ text, voiceName: 'Kore' }),
       });
-      const data = (await res.json()) as { audioBase64?: string; mimeType?: string; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        audioBase64?: string;
+        mimeType?: string;
+        code?: string;
+        error?: string;
+      };
+      if (res.status === 503 || data.code === 'AI_SERVER_UNCONFIGURED') {
+        if (!speakWithBrowserFallback(msgId, text)) {
+          showToast('Fitur suara perangkat tidak tersedia di browser ini');
+        }
+        return;
+      }
       if (!res.ok || !data.audioBase64) {
-        showToast(data.error || 'Audio suara belum tersedia');
+        if (!speakWithBrowserFallback(msgId, text)) {
+          showToast(data.error || 'Audio suara belum tersedia');
+        }
         return;
       }
       const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
@@ -496,8 +608,9 @@ export function MyAiAssistantScreen() {
       audio.onended = () => setTtsPlayingId(null);
       await audio.play();
     } catch {
-      showToast('Gagal memutar suara asisten');
-      setTtsPlayingId(null);
+      if (!speakWithBrowserFallback(msgId, text)) {
+        showToast('Gagal memutar suara asisten');
+      }
     } finally {
       setTtsLoadingId(null);
     }
@@ -561,10 +674,22 @@ export function MyAiAssistantScreen() {
 
   const startLiveVoice = async () => {
     if (liveStatus === 'connecting' || liveStatus === 'connected') return;
+    if (!user) {
+      setLiveError('Silakan masuk dengan akun Google terlebih dahulu untuk Live Voice Call.');
+      return;
+    }
+
     setLiveError(null);
     setLiveStatus('connecting');
 
     try {
+      const token = await getIdToken();
+      if (!token) {
+        setLiveError('Sesi Google berakhir. Silakan masuk ulang.');
+        setLiveStatus('error');
+        return;
+      }
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
@@ -583,6 +708,7 @@ export function MyAiAssistantScreen() {
         name: aiSettings.assistantName,
         voice: voiceName,
         tone: aiSettings.personaTone,
+        token,
       });
       const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live?${qs.toString()}`);
       liveWsRef.current = ws;
@@ -763,9 +889,9 @@ export function MyAiAssistantScreen() {
                   {aiSettings.assistantName}
                 </h2>
                 <p className="font-body text-label-sm text-champagne-cream truncate">
-                  {aiSettings.model === 'gemini-3.1-flash-lite'
-                    ? 'Gemini 3.1 Flash Lite · Cepat'
-                    : 'Gemini 4 Hydrogen · Cerdas'}
+                  {user
+                    ? `Google Auth · ${user.displayName || user.email || 'Terhubung'}`
+                    : 'Gemini AI Stylist · Google Auth'}
                 </p>
               </div>
             </div>
@@ -782,13 +908,14 @@ export function MyAiAssistantScreen() {
             {!user && (
               <button
                 type="button"
+                disabled={signingIn}
                 onClick={() => void signInWithGoogle()}
-                className="w-full py-2 px-3 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 text-champagne-cream font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full py-2 px-3 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 text-champagne-cream font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
               >
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   login
                 </span>
-                <span>Masuk Google untuk Simpan Riwayat</span>
+                <span>{signingIn ? 'Menghubungkan Google...' : 'Masuk Google untuk AI Stylist'}</span>
               </button>
             )}
           </section>
@@ -803,7 +930,9 @@ export function MyAiAssistantScreen() {
                 <h2 className="font-body text-title-md text-light-on-surface">
                   Saran Pertanyaan Cepat
                 </h2>
-                <span className="font-body text-label-sm text-light-primary">Ketuk tanya</span>
+                <span className="font-body text-label-sm text-light-primary">
+                  {user ? 'Ketuk tanya' : 'Perlu Google Auth'}
+                </span>
               </div>
               <div className="flex flex-col gap-1.5">
                 {aiSettings.quickPrompts.map((prompt, idx) => (
@@ -811,7 +940,7 @@ export function MyAiAssistantScreen() {
                     key={`${idx}-${prompt}`}
                     type="button"
                     disabled={loading}
-                    onClick={() => sendMessage(prompt)}
+                    onClick={() => void sendMessage(prompt)}
                     className="text-left px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-label-sm text-light-on-surface transition-colors flex items-center justify-between gap-2 disabled:opacity-60"
                   >
                     <span className="leading-snug">{prompt}</span>
@@ -928,6 +1057,56 @@ export function MyAiAssistantScreen() {
               >
                 Jelajahi Produk
               </button>
+            </div>
+          ) : !user ? (
+            <div className="flex-1 p-6 md:p-10 flex flex-col items-center justify-center text-center gap-4">
+              <div className="w-16 h-16 rounded-full bg-champagne-cream text-on-champagne-cream flex items-center justify-center shadow-md">
+                <span className="material-symbols-outlined material-symbols-filled text-[30px]" aria-hidden="true">
+                  auto_awesome
+                </span>
+              </div>
+              <div className="max-w-md space-y-2">
+                <h2 className="font-headline text-headline-md text-light-on-surface">
+                  Masuk dengan Akun Google Anda
+                </h2>
+                <p className="font-body text-body-md text-light-on-surface-variant">
+                  Konsultasi outfit, cek stok Ready Stock &amp; Pre-Order, atau tanya jadwal Jastip langsung bersama {aiSettings.assistantName} menggunakan akun Google Anda.
+                </p>
+              </div>
+              {authError && (
+                <div className="max-w-md rounded-xl bg-light-error-container text-light-on-error-container px-4 py-2.5 font-body text-label-sm">
+                  {authError}
+                </div>
+              )}
+              <button
+                type="button"
+                disabled={signingIn}
+                onClick={() => void signInWithGoogle()}
+                className="inline-flex items-center justify-center gap-3 rounded-full bg-white text-[#1f1f1f] border border-[#747775]/40 px-6 py-3 font-body text-label-lg font-medium shadow-sm hover:shadow-md transition-all disabled:opacity-60"
+              >
+                <svg className="w-5 h-5 shrink-0" viewBox="0 0 48 48" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                  />
+                </svg>
+                <span>{signingIn ? 'Membuka Akun Google...' : 'Masuk dengan Google'}</span>
+              </button>
+              <p className="font-body text-label-sm text-light-on-surface-variant max-w-sm">
+                Riwayat percakapan Stylist Anda juga tersimpan aman untuk akun Google yang sama.
+              </p>
             </div>
           ) : mode === 'live' ? (
             <div className="flex-1 flex flex-col justify-between p-4 md:p-5 gap-4 overflow-y-auto">

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { GoogleMapsView } from '../components/GoogleMapsView';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
+import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 
@@ -72,7 +72,7 @@ export function MyTripScreen() {
             </span>
           </div>
 
-          <GoogleMapsView
+          <OpenSourceMap
             trips={trips}
             selectedTripKey={activeFilter}
             onSelectTrip={(key) => setActiveFilter(key)}

@@ -10,6 +10,7 @@ interface AtelierShowroom3DProps {
   modelId: AtelierModelId;
   cameraPreset: CameraPresetId;
   autoRotate: boolean;
+  onWebglError?: () => void;
 }
 
 const CAMERA_PRESETS: Record<
@@ -559,50 +560,84 @@ export function AtelierShowroom3D({
   modelId,
   cameraPreset,
   autoRotate,
+  onWebglError,
 }: AtelierShowroom3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const activePresetRef = useRef<CameraPresetId>(cameraPreset);
   const autoRotateRef = useRef<boolean>(autoRotate);
+  const onWebglErrorRef = useRef(onWebglError);
   const isPresetTransitionRef = useRef<boolean>(false);
   const setModelFnRef = useRef<((id: AtelierModelId) => void) | null>(null);
   const requestRenderFnRef = useRef<(() => void) | null>(null);
 
   activePresetRef.current = cameraPreset;
   autoRotateRef.current = autoRotate;
+  onWebglErrorRef.current = onWebglError;
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    const width = Math.max(container.clientWidth, 320);
-    const height = Math.max(container.clientHeight, 320);
+    const width = Math.max(container.clientWidth, 300);
+    const height = Math.max(container.clientHeight, 300);
+    const computeFov = (w: number, h: number) =>
+      w < h ? Math.min(58, Math.round(40 * Math.max(1, (h / w) * 0.65))) : 40;
 
-    // Probe WebGL context for software rasterizer (SwiftShader / llvmpipe)
+    // Probe WebGL context for software rasterizer and release immediately to save mobile contexts
     const probeCanvas = document.createElement('canvas');
     const probeGl =
       (probeCanvas.getContext('webgl2') as WebGLRenderingContext | null) ||
       (probeCanvas.getContext('webgl') as WebGLRenderingContext | null);
+    if (!probeGl) {
+      onWebglErrorRef.current?.();
+      return;
+    }
+
     let isSoftwareGl = false;
-    if (probeGl) {
+    try {
       const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
       const rendererStr = dbg
         ? String(probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '')
         : String(probeGl.getParameter(probeGl.RENDERER) || '');
       isSoftwareGl = /SwiftShader|llvmpipe|Software/i.test(rendererStr);
+    } catch {
+      isSoftwareGl = false;
+    } finally {
+      try {
+        probeGl.getExtension('WEBGL_lose_context')?.loseContext();
+      } catch {
+        // ignore cleanup failure
+      }
     }
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
-    });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
-    renderer.setSize(width, height);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.06;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    container.appendChild(renderer.domElement);
+    let renderer: THREE.WebGLRenderer;
+    let envTarget: THREE.WebGLRenderTarget;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: isSoftwareGl ? 'low-power' : 'high-performance',
+      });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 2));
+      renderer.setSize(width, height);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.shadowMap.enabled = !isSoftwareGl;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.domElement.style.display = 'block';
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      container.appendChild(renderer.domElement);
+    } catch {
+      onWebglErrorRef.current?.();
+      return;
+    }
+
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      onWebglErrorRef.current?.();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf8f2f4);
@@ -610,12 +645,12 @@ export function AtelierShowroom3D({
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+    envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
     scene.environment = envTarget.texture;
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 60);
+    const camera = new THREE.PerspectiveCamera(computeFov(width, height), width / height, 0.1, 60);
     const initCam = CAMERA_PRESETS[activePresetRef.current];
     camera.position.set(...initCam.pos);
 
@@ -792,8 +827,9 @@ export function AtelierShowroom3D({
 
     const handleResize = () => {
       if (!container) return;
-      const w = Math.max(container.clientWidth, 320);
-      const h = Math.max(container.clientHeight, 320);
+      const w = Math.max(container.clientWidth, 300);
+      const h = Math.max(container.clientHeight, 300);
+      camera.fov = computeFov(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -808,6 +844,7 @@ export function AtelierShowroom3D({
       if (rafId) window.cancelAnimationFrame(rafId);
       resizeObserver.disconnect();
       window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost, false);
       controls.removeEventListener('start', onControlStart);
       controls.removeEventListener('change', requestRender);
       controls.dispose();

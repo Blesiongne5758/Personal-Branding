@@ -47,17 +47,40 @@ export function Atelier3DScreen() {
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('default');
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [dockExpanded, setDockExpanded] = useState<boolean>(true);
+  const [webglError, setWebglError] = useState<boolean>(false);
 
   const activeItem = SHOWROOM_ITEMS.find((item) => item.id === modelId) || SHOWROOM_ITEMS[0];
 
   return (
-    <div className="relative w-full h-screen md:h-[calc(100vh-64px)] overflow-hidden bg-[#F8F2F4] text-light-on-surface select-none">
+    <div className="relative w-full h-[100dvh] md:h-[calc(100vh-64px)] overflow-hidden bg-[#F8F2F4] text-light-on-surface select-none">
       {/* Isolated Full-Viewport WebGL Stage (zero backdrop-filter anywhere in overlay) */}
-      <AtelierShowroom3D
-        modelId={modelId}
-        cameraPreset={cameraPreset}
-        autoRotate={autoRotate}
-      />
+      {webglError ? (
+        <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center gap-3">
+          <span className="material-symbols-outlined text-[42px] text-light-primary" aria-hidden="true">
+            view_in_ar
+          </span>
+          <h2 className="font-headline text-headline-md text-light-on-surface">
+            Pratinjau 3D Tidak Tersedia di Perangkat Ini
+          </h2>
+          <p className="font-body text-body-md text-light-on-surface-variant max-w-sm">
+            Browser perangkat Anda membatasi akselerasi grafis WebGL. Anda tetap dapat menjelajahi koleksi lengkap di Etalase Produk.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate('etalase', { cat: activeItem.catId })}
+            className="px-5 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg"
+          >
+            Buka Etalase Produk
+          </button>
+        </div>
+      ) : (
+        <AtelierShowroom3D
+          modelId={modelId}
+          cameraPreset={cameraPreset}
+          autoRotate={autoRotate}
+          onWebglError={() => setWebglError(true)}
+        />
+      )}
 
       {/* Top Left Back & Title Bar (solid opaque surface, zero blur) */}
       <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">

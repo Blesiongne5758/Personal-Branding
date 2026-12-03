@@ -19,17 +19,17 @@ import {
 } from '../types/atelier';
 
 export const IMAGES = {
-  hero: 'https://lh3.googleusercontent.com/aida/ALJJyrB7cpkwz1R4SP8Onu2tNJRyAvtNPCrl3cxlgZhYNO3Vkl9zcw80T6Dyrvm02BkkEOEeOCrD0h9obJAlXCJ32l_-06p65xkKAqvzVww_COlyTBgopA6Hf5fnfFV73kn5sJwaupxZEJUFbLlmoLU5VXYf2rpuunVUP89JUjtcQzeMBYT68WeLuhANC4hy_uqjVGFmIYlaFgEEzK_GI-ZTV2IMIeRr4E8oJCWK91qnXHuCRKVtca4xVMW3h8oRRsE',
-  heroDesktop: 'https://lh3.googleusercontent.com/aida/ALJJyrAu5Uwr972yz8qoE7gRbD4Qcy4OWBotFos_nmRjMK5NG8ac4x2juRtjSjYu96dChuNgK2DSdbZiT6tXSfa76D1lC9aEFeYOYDhT5PjIPoMC_xPpCBzC9zxjwa5XwmniPZbVOStUL4ImPmrOwGPExciD7XYQg3c9VQvZ3E26uWKWgkx7TUGjsLexRS0_Iotx3lIwrvry_f0Y9S7bgxjAOF-DrL97px29a5ZnikJTM1qyvhTAw5F2RDq5hf8HGzPfif99EKrIP6wZ',
-  avatar: 'https://lh3.googleusercontent.com/aida/ALJJyrApgMe-bEjdcWmGYMdQeiSeJ2ZYur9vaYW2gIr2zWPdoQQMUcgt2_oJcj5y8x31A3Ymn0lRGTvMhKBqs26JayBK9dkAZE_y2AoJb6Zy6OCObxGrpMGS_hamvSI_GFj-C5Q9bGThOWb9o9VXVgsGxMPj2bSwTuG-6aToAYYWLtfomeHY3CHTYJe0oWhGwOa7QfW2bYdZh12rUc42wA6COaL9gaDrP2W1-9DeRDGNz5KdSmFBVfLc74g-BQ',
-  sunhat: 'https://lh3.googleusercontent.com/aida/ALJJyrARoaYavAFGsXm7eyqN4ksnpzhcTa8HQznR1wEVnK-__4pfPRkcj9nvyXWE8tDH0X28sl8bOZwMOH_zXK0-HZtSH65EKfao3Xl6SWt7hPHOuj_79TGidpPVjlWVhmgnP_CeBEMRokphXsiByr7X8VLXJkENPnM_w10cAAqC7IGCYBAjRnF7VLve6UKoY6d1k2A3uyVNX8DEfBBTu3Owgk_Xuzb94bVXF4MX_atoWow8xyvGt3_8',
-  beauty: 'https://lh3.googleusercontent.com/aida/ALJJyrBnJ7sADBBll6rNkWSTTTw42J3clzL4xNVXG5QMLzMjq_x5JXVqW6rU5Ze79w4d0_WQxtLzXlaOvUpYx3zA29q1SWqqmU5lCt3vREBvrpyfjb7wlLo7cUzF-ofU04D51f2CDXkdRr133JsRipc3mTarVPnu8QR987iX8-oyf7CtQlVhG3oeQHHpO5bGNtXV4G2tU0hp8RCrd_dqXrkI47JQfi_hqTznq08og1p-UQ6aWeVdfFk',
-  dress: 'https://lh3.googleusercontent.com/aida/ALJJyrClXn8gDDExZGlullKpi81reOHgk-HX9kCNcSgEYUBtG6-t1ldXS5WMf4CSrJmBjAhP-_ARBTs4ej7RJTRvKwHdi927522DJx0Hu2qJK8CcS6XmT71nOOp8NC2K1rNV5Uu29vpGmOHsjF2dfgsV0oEoOHYrdMQ9CutbA4f3vhCpHS-u74UfMtAK7OG62ZlZ2lGcUgZ5iXoLMP42bju3HcHdrfAHWANXZ42gwp8OKT78xWynS0U',
-  bag: 'https://lh3.googleusercontent.com/aida/ALJJyrC5Q2avSGKY6smCU59ZFIzyacoNDtxRR6tKYxrpj1tGGfeYfQ6-paLOM51hZleTvbb_dh-TcOxLzSfukQgPgAIFxSlXkDimZ7w0S2o01sd_BIVyfuQ5rEu1pC1XR7pFXS4iRel2bCUJgeYUCtR0O-UcRL6bbeId2NieJGESLoP_QyinErnMGID6ZiVKEYTsUmpFVQ0RH9pcBK3pcdNgOTqU_n-0rNaz1e73cFOBrx7CPqJJ',
-  heels: 'https://lh3.googleusercontent.com/aida/ALJJyrAup0ckzlRIq0mUFw4jF0jat0sc7Xw3k8ppzx0aD3MxZsFKoCMs3zQkMSZwsCGFnQreK4vg_UzJfMZqSxpsYaLdN57A1246FoQ4DUhWX6_g4tv7u1s1cWN6lMDuGBpobtgtF1Ft90nBxdkNzYr4JsLHHTxgfxydQlXHbrahnad5uG4kcfr7Jyx-p9rmh5Jk65NQJM164hGH1iL35uyy13-1LZZSoyiwu6zNI4dQ4nF3nYsv4VE',
-  cake: 'https://lh3.googleusercontent.com/aida/ALJJyrCyZDw3Ts54L_AwUiLo1KHsHjxA4Ag0OzIlu7oTRe8RXdiy_7aOe49hq4K91XzF2Yx4XauUXBdlLUCwM5uTzNGZzVxv_ax-OyXVd5dWar4dvR9sHtKxsWNp-p9lX5tGl-ApTRfFfLir809B5XEvYdkf-S_hvWBHLokIn7zFgY1rOkAD0h_zbhgj7RZpQY6OoGwH3ZA3EZ9bOTzFzU8baF_fHgIN3eDHfv9ud1ShuJuSMxhA1g',
-  pony: 'https://lh3.googleusercontent.com/aida/ALJJyrBH03skzF-1HiRnGEWP5BgjXp6_P1ZJvDO3oC6SUPpA4KN-7Lp3_aMZ-ItOilQ7VyllTFg-WEPqOKfI5PUHsSxbStOogli7F83eX1QPLJxscgJBfGP8nZdP4qMB40ni_VIIkzHpLJBVfncE-HET1_LdJlGFbf4Y0AmtL0qvx6kV68D1PAmY1ZbaswQT5Qr6NdHDqcfViuf7ZZooDSVFYfK5Z9doAvdunO9rTNKo3a2EjOmMzg',
-  earrings: 'https://lh3.googleusercontent.com/aida/ALJJyrA62z2-nX_Xs3-1Y96e9FztKdoROnHMj_M4Hns9JGu4L2RwEeVJw306xILe-ylYgcFg7LOa84HB-8lm9bxEmv-m8Ots0mMUaR-JVlkrY4tFvN9m6Yyz4WPPXrvgfldIrVApIcxENPvxpsE68dwPgEHXSpiyFcjkihk305VkE4jI017jdcAoBmvaODTUqWvVN9azVew7mLNihW2qNoIG22wIOSrV3eo1_tSceopyPhLT1M1JtxX2Xm4',
+  hero: '/src/assets/images/hero_mobile_scene_1796284630803.jpg',
+  heroDesktop: '/src/assets/images/hero_desktop_scene_1796284631017.jpg',
+  avatar: '/src/assets/images/atelier_pony_avatar_1796284633129.jpg',
+  sunhat: '/src/assets/images/atelier_bags_hats_1796284631267.jpg',
+  beauty: '/src/assets/images/atelier_cake_beauty_1796284631775.jpg',
+  dress: '/src/assets/images/atelier_dress_heels_1796284630854.jpg',
+  bag: '/src/assets/images/atelier_bags_hats_1796284631267.jpg',
+  heels: '/src/assets/images/atelier_dress_heels_1796284630854.jpg',
+  cake: '/src/assets/images/atelier_cake_beauty_1796284631775.jpg',
+  pony: '/src/assets/images/atelier_pony_avatar_1796284633129.jpg',
+  earrings: '/src/assets/images/atelier_pony_avatar_1796284633129.jpg',
 };
 
 export const CATEGORY_META: Record<CategoryId, { title: string; subs: string[] }> = {
