@@ -1,9 +1,15 @@
 import {
+  AdminJobDeskPreset,
   AdminProfileSettings,
+  AdminTab,
   AiAssistantSettings,
   ApkSettings,
   CategoryId,
   CommentItem,
+  DiaryFilterId,
+  DiaryMusicTrackId,
+  DiaryPost,
+  DiarySettings,
   HotCategoryConfig,
   JastipTrip,
   MapApiSettings,
@@ -299,7 +305,7 @@ export const INITIAL_PRODUCTS: Product[] = [
   {
     id: 13,
     sku: 'SKU-KC-051',
-    name: 'Aurelia Velvet Lip Set',
+    name: 'Atelier Velvet Lip Set',
     catId: 'kecantikan',
     catLabel: 'Kecantikan',
     sub: 'Lipstick',
@@ -479,7 +485,7 @@ export const INITIAL_ORDERS: OrderRecord[] = [
     payment: 'Transfer Bank BCA',
     proof: 'bukti_bca_rania.jpg',
     total: 1099000,
-    items: ['Stiletto Champagne Crystal (1x)', 'Aurelia Velvet Lip Set (1x)'],
+    items: ['Stiletto Champagne Crystal (1x)', 'Atelier Velvet Lip Set (1x)'],
     createdAt: '2 hari lalu',
   },
 ];
@@ -559,7 +565,7 @@ export const INITIAL_TRIPS: JastipTrip[] = [
 export const INITIAL_MOVIES: MovieItem[] = [
   {
     id: 1,
-    title: 'Big Buck Bunny (Open Movie)',
+    title: 'Big Buck Bunny · My Channel 4K',
     genre: 'Animasi',
     year: '2026',
     duration: '9m 56s',
@@ -567,13 +573,13 @@ export const INITIAL_MOVIES: MovieItem[] = [
     rating: '4.9',
     featured: true,
     published: true,
-    poster: IMAGES.hero,
-    streamUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-    desc: 'Film animasi open-source Blender Foundation tentang persahabatan dan petualangan di hutan dongeng.',
+    poster: 'https://i.ytimg.com/vi/YE7VzlLtp-4/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=YE7VzlLtp-4',
+    desc: 'Video streaming YouTube unggulan di My Channel Bunawan Atelier dengan visual sinematik penuh warna.',
   },
   {
     id: 2,
-    title: 'Sintel — Fantasy Quest',
+    title: 'Sintel — Fantasy Short Film',
     genre: 'Fantasi',
     year: '2026',
     duration: '14m 48s',
@@ -581,37 +587,37 @@ export const INITIAL_MOVIES: MovieItem[] = [
     rating: '4.9',
     featured: false,
     published: true,
-    poster: IMAGES.pony,
-    streamUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4',
-    desc: 'Film pendek fantasi open-source tentang perjalanan mencari naga kecil melintasi pegunungan salju.',
+    poster: 'https://i.ytimg.com/vi/eRsGyueVLvQ/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=eRsGyueVLvQ',
+    desc: 'Kisah petualangan epik dari saluran resmi Blender di YouTube untuk menemani waktu santai.',
   },
   {
     id: 3,
-    title: 'Tears of Steel (Open Sci-Fi)',
+    title: 'Tears of Steel — Sci-Fi Featurette',
     genre: 'Romantis',
-    year: '2025',
+    year: '2026',
     duration: '12m 14s',
     totalTime: '00:12:14',
-    rating: '4.7',
-    featured: false,
-    published: true,
-    poster: IMAGES.dress,
-    streamUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4',
-    desc: 'Kisah emosional di Amsterdam dalam produksi film open-source sinematik beresolusi tinggi.',
-  },
-  {
-    id: 4,
-    title: 'Elephants Dream Archive',
-    genre: 'Dokumenter',
-    year: '2026',
-    duration: '10m 53s',
-    totalTime: '00:10:53',
     rating: '4.8',
     featured: false,
     published: true,
-    poster: IMAGES.cake,
-    streamUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
-    desc: 'Film open-source klasik pertama dari Blender Institute dengan visual artistik surealis.',
+    poster: 'https://i.ytimg.com/vi/R6MlUcmOul8/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=R6MlUcmOul8',
+    desc: 'Film pendek sinematik di Amsterdam yang ditayangkan langsung melalui streaming YouTube My Channel.',
+  },
+  {
+    id: 4,
+    title: 'Spring — Animated Nature Story',
+    genre: 'Traveling & Alam',
+    year: '2026',
+    duration: '7m 44s',
+    totalTime: '00:07:44',
+    rating: '4.9',
+    featured: false,
+    published: true,
+    poster: 'https://i.ytimg.com/vi/WhWc3b3KhnY/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=WhWc3b3KhnY',
+    desc: 'Nuansa pegunungan berkabut dan alunan musik lembut dalam tayangan pendek YouTube pilihan kurator.',
   },
 ];
 
@@ -695,7 +701,7 @@ export const INITIAL_TV_CHANNELS: TvChannelItem[] = [
   },
   {
     id: 101,
-    name: 'Aurelia Open Cinema TV',
+    name: 'Bunawan Open Cinema TV',
     category: 'Hiburan',
     country: 'Global',
     streamUrl: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
@@ -784,7 +790,7 @@ export const INITIAL_PAYMENT_SETTINGS: PaymentSettings = {
   bankName: 'BCA',
   rekNo: '5280-4419-88',
   rekHolder: 'Bunawan Atelier',
-  qrisFilename: 'qris_aurelia_2026.png',
+  qrisFilename: 'qris_bunawan_2026.png',
 };
 
 export const MAP_PROVIDER_PRESETS: Record<
@@ -989,13 +995,82 @@ export function hashAdminPassword(raw: string): string {
 }
 
 export const INITIAL_ADMIN_PROFILE: AdminProfileSettings = {
-  displayName: 'Aurelia Bunawan',
-  email: 'admin@aurelia.id',
+  displayName: 'Bunawan',
+  email: 'admin@bunawanatelier.id',
   role: 'Owner & Kurator Utama',
   avatarUrl: IMAGES.avatar,
-  passwordHash: hashAdminPassword('aurelia2026'),
+  passwordHash: hashAdminPassword('bunawan2026'),
   isDefaultPassword: true,
 };
+
+export const ADMIN_PERMISSION_MODULES: Array<{
+  id: Exclude<AdminTab, 'team' | 'profile'>;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'notifications', label: 'Notifikasi', hint: 'Pantau aktivitas & pemberitahuan masuk' },
+  { id: 'orders', label: 'Pesanan', hint: 'Kelola order, booking fitting & validasi lunas' },
+  { id: 'products', label: 'Produk & Hot Kategori', hint: 'Tambah/ubah etalase, stok & status pre-order' },
+  { id: 'preloved', label: 'Preloved', hint: 'Kurasi item preloved & status terjual' },
+  { id: 'jastip', label: 'Jastip & Peta Trip', hint: 'Atur jadwal perjalanan jastip & fee titip' },
+  { id: 'movies', label: 'My Channel & TV', hint: 'Kelola link YouTube My Channel & saluran TV' },
+  { id: 'diary', label: 'My Diary', hint: 'Unggah foto/video, filter & musik backsound' },
+  { id: 'payment', label: 'QRIS & Rekening', hint: 'Atur rekening bank & gambar QRIS toko' },
+  { id: 'apk-apps', label: 'APK & Klien', hint: 'Kelola rilis APK & permintaan aplikasi klien' },
+  { id: 'ai', label: 'My AI Stylist', hint: 'Atur persona, prompt & model My AI' },
+  { id: 'integrations', label: 'API & WebSocket', hint: 'Konfigurasi peta Open Source & koneksi realtime' },
+];
+
+export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
+  {
+    key: 'marketing',
+    label: 'Marketing & Promosi',
+    roleTitle: 'Tim Marketing & Promosi',
+    summary: 'Mengelola etalase produk, preloved, kampanye My Diary, video My Channel, serta My AI Stylist.',
+    icon: 'campaign',
+    defaultTabs: ['notifications', 'products', 'preloved', 'diary', 'movies', 'ai', 'profile'],
+  },
+  {
+    key: 'finance-orders',
+    label: 'Keuangan & Pesanan',
+    roleTitle: 'Admin Keuangan & Validasi',
+    summary: 'Memeriksa bukti transfer, memvalidasi status pembayaran lunas, rekening/QRIS, dan permintaan klien.',
+    icon: 'payments',
+    defaultTabs: ['notifications', 'orders', 'payment', 'apk-apps', 'profile'],
+  },
+  {
+    key: 'catalog-curator',
+    label: 'Kurator Produk & Preloved',
+    roleTitle: 'Kurator Produk & Preloved',
+    summary: 'Mengelola stok etalase, produk unggulan, kategori hot, serta barang kurasi preloved.',
+    icon: 'inventory_2',
+    defaultTabs: ['notifications', 'products', 'preloved', 'profile'],
+  },
+  {
+    key: 'content-media',
+    label: 'Konten, Diary & Channel',
+    roleTitle: 'Admin Konten & Hiburan',
+    summary: 'Mempublikasikan feed & musik backsound My Diary serta daftar video YouTube di My Channel.',
+    icon: 'auto_stories',
+    defaultTabs: ['notifications', 'diary', 'movies', 'profile'],
+  },
+  {
+    key: 'jastip-ops',
+    label: 'Operasional Jastip',
+    roleTitle: 'Koordinator Jastip & Trip',
+    summary: 'Mengatur rute perjalanan jastip, tanggal tutup PO, estimasi tiba, serta pesanan titipan.',
+    icon: 'flight_takeoff',
+    defaultTabs: ['notifications', 'jastip', 'orders', 'profile'],
+  },
+  {
+    key: 'custom',
+    label: 'Custom / Tugas Khusus',
+    roleTitle: 'Staf Tugas Khusus',
+    summary: 'Kombinasi tugas khusus sesuai hak akses modul yang dipilih secara manual oleh Owner.',
+    icon: 'tune',
+    defaultTabs: ['notifications', 'profile'],
+  },
+];
 
 export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
@@ -1007,7 +1082,7 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   welcomeMessage:
     'Halo! Saya My AI Assistant dari Bunawan Atelier. Ada yang ingin ditanyakan seputar padu padan outfit, stok produk Ready/Pre-Order, koleksi Preloved, atau jadwal Jastip Tokyo–Seoul–Paris?',
   systemPrompt:
-    'Bantu pelanggan menemukan produk terbaik dari etalase Bunawan Atelier (Aksesoris Lainnya, Pakaian & Gaun, Tas & Clutch, Sepatu & Heels, Kecantikan, Food & Cake, dan Jastip Little Pony), jelaskan layanan Private Fitting Booking (DP Rp 150.000), ingatkan kode promo AURELIA10 jika relevan, dan jawab dengan ramah.',
+    'Bantu pelanggan menemukan produk terbaik dari etalase Bunawan Atelier (Aksesoris Lainnya, Pakaian & Gaun, Tas & Clutch, Sepatu & Heels, Kecantikan, Food & Cake, dan Jastip Little Pony), jelaskan layanan Private Fitting Booking (DP Rp 150.000), ingatkan kode promo BUNAWAN10 jika relevan, dan jawab dengan ramah.',
   includeCatalogContext: true,
   showFloatingLauncher: false,
   quickPrompts: [
@@ -1072,6 +1147,208 @@ export function isSafeHttpUrl(raw?: string): boolean {
     return false;
   }
 }
+
+export function isSafeMediaUrl(raw?: string): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return true;
+  if (
+    trimmed.startsWith('data:image/jpeg;') ||
+    trimmed.startsWith('data:image/jpg;') ||
+    trimmed.startsWith('data:image/png;') ||
+    trimmed.startsWith('data:image/webp;') ||
+    trimmed.startsWith('data:image/gif;') ||
+    trimmed.startsWith('data:video/mp4;') ||
+    trimmed.startsWith('data:video/webm;') ||
+    trimmed.startsWith('data:video/quicktime;') ||
+    trimmed.startsWith('data:audio/')
+  ) {
+    return true;
+  }
+  return isSafeHttpUrl(trimmed);
+}
+
+export const DIARY_PHOTO_FILTERS: Array<{
+  id: DiaryFilterId;
+  label: string;
+  cssFilter: string;
+  description: string;
+}> = [
+  {
+    id: 'none',
+    label: 'Original',
+    cssFilter: 'none',
+    description: 'Warna natural tanpa efek tambahan',
+  },
+  {
+    id: 'warm-golden',
+    label: 'Golden Hour',
+    cssFilter: 'sepia(0.24) saturate(1.22) brightness(1.04) contrast(1.03)',
+    description: 'Nuansa hangat keemasan matahari sore',
+  },
+  {
+    id: 'rose-atelier',
+    label: 'Rose Atelier',
+    cssFilter: 'sepia(0.14) hue-rotate(-14deg) saturate(1.16) brightness(1.05)',
+    description: 'Sentuhan pastel mawar khas butik',
+  },
+  {
+    id: 'bw-noir',
+    label: 'Monochrome Noir',
+    cssFilter: 'grayscale(1) contrast(1.18) brightness(0.98)',
+    description: 'Hitam putih editorial klasik',
+  },
+  {
+    id: 'vintage-film',
+    label: 'Vintage Film',
+    cssFilter: 'sepia(0.36) contrast(0.95) brightness(1.03) saturate(0.88)',
+    description: 'Estetika kamera analog lembut',
+  },
+  {
+    id: 'cool-mist',
+    label: 'Cool Mist',
+    cssFilter: 'saturate(0.86) brightness(1.04) hue-rotate(8deg) contrast(1.05)',
+    description: 'Tone sejuk bersih ala editorial Tokyo',
+  },
+  {
+    id: 'vivid-glam',
+    label: 'Vivid Glam',
+    cssFilter: 'saturate(1.35) contrast(1.1) brightness(1.03)',
+    description: 'Warna tajam berkilau untuk busana & tas',
+  },
+  {
+    id: 'soft-dream',
+    label: 'Soft Dream',
+    cssFilter: 'brightness(1.08) contrast(0.9) saturate(1.08)',
+    description: 'Cahaya lembut bercahaya romantis',
+  },
+];
+
+export function getDiaryCssFilter(filterId?: DiaryFilterId): string {
+  return DIARY_PHOTO_FILTERS.find((f) => f.id === filterId)?.cssFilter || 'none';
+}
+
+export const FREE_DIARY_MUSIC_TRACKS: Array<{
+  id: DiaryMusicTrackId;
+  title: string;
+  mood: string;
+  durationLabel: string;
+  bpm: number;
+  license: string;
+}> = [
+  {
+    id: 'morning-atelier',
+    title: 'Morning Atelier',
+    mood: 'Piano Lembut · Hangat',
+    durationLabel: 'Loop Gratis',
+    bpm: 72,
+    license: 'Gratis Bebas Royalti',
+  },
+  {
+    id: 'paris-rain-lofi',
+    title: 'Paris Rain Lo-Fi',
+    mood: 'Santai · Akustik Chill',
+    durationLabel: 'Loop Gratis',
+    bpm: 66,
+    license: 'Gratis Bebas Royalti',
+  },
+  {
+    id: 'sakura-breeze',
+    title: 'Sakura Breeze',
+    mood: 'Harpa · Tenang Tokyo',
+    durationLabel: 'Loop Gratis',
+    bpm: 78,
+    license: 'Gratis Bebas Royalti',
+  },
+  {
+    id: 'sunset-terrace',
+    title: 'Sunset Terrace',
+    mood: 'Ambient Pad · Senja',
+    durationLabel: 'Loop Gratis',
+    bpm: 64,
+    license: 'Gratis Bebas Royalti',
+  },
+  {
+    id: 'midnight-velvet',
+    title: 'Midnight Velvet',
+    mood: 'Jazz Malam · Elegan',
+    durationLabel: 'Loop Gratis',
+    bpm: 60,
+    license: 'Gratis Bebas Royalti',
+  },
+  {
+    id: 'happy-stroll',
+    title: 'Sunny Boutique Stroll',
+    mood: 'Ceria · Cerah Pagi',
+    durationLabel: 'Loop Gratis',
+    bpm: 92,
+    license: 'Gratis Bebas Royalti',
+  },
+  {
+    id: 'none',
+    title: 'Tanpa Musik Backsound',
+    mood: 'Hening',
+    durationLabel: '—',
+    bpm: 0,
+    license: 'Silent',
+  },
+];
+
+export const INITIAL_DIARY_SETTINGS: DiarySettings = {
+  headerTitle: 'My Diary · Jurnal Harian.',
+  headerSubtitle:
+    'Catatan harian visual di balik layar Bunawan Atelier: inspirasi gaya, momen perjalanan (Traveling) dan Kisah menjadi Kesan.',
+  defaultMusicTrackId: 'morning-atelier',
+};
+
+export const INITIAL_DIARY_POSTS: DiaryPost[] = [
+  {
+    id: 'diary-seed-1',
+    title: 'Pagi di Atelier: Menata Koleksi Sutra & Topi Pantai',
+    caption:
+      'Memulai minggu ini dengan memilih palet warna champagne dan rose velvet untuk etalase terbaru. Sinar matahari pagi membuat detail bahan terlihat sangat hidup.',
+    mediaType: 'photo',
+    mediaUrl: IMAGES.heroDesktop,
+    filterId: 'warm-golden',
+    musicTrackId: 'morning-atelier',
+    mood: 'Inspirasi Pagi',
+    location: 'Atelier Studio, Jakarta',
+    published: true,
+    createdAt: '04 Des 2026 · 08:30',
+    timestamp: 1733301000000,
+  },
+  {
+    id: 'diary-seed-2',
+    title: 'Catatan Persiapan Rute Jastip Tokyo & Seoul',
+    caption:
+      'Menyusun daftar butik wajib kunjung di Omotesando dan Seongsu-dong agar titipan tas, parfum, serta aksesori terbatas bisa tiba tepat waktu sebelum akhir tahun.',
+    mediaType: 'photo',
+    mediaUrl: IMAGES.bag,
+    filterId: 'rose-atelier',
+    musicTrackId: 'sakura-breeze',
+    mood: 'Travel Notes',
+    location: 'Persiapan Keberangkatan',
+    published: true,
+    createdAt: '02 Des 2026 · 19:15',
+    timestamp: 1733166900000,
+  },
+  {
+    id: 'diary-seed-3',
+    title: 'Di Balik Fitting Gaun Malam & Tea Time',
+    caption:
+      'Momen hangat bersama klien di ruang private fitting, memadukan siluet gaun midi dengan clutch mutiara dan sajian artisan cake sore ini.',
+    mediaType: 'photo',
+    mediaUrl: IMAGES.dress,
+    filterId: 'soft-dream',
+    musicTrackId: 'paris-rain-lofi',
+    mood: 'Boutique Moment',
+    location: 'Private Lounge',
+    published: true,
+    createdAt: '29 Nov 2026 · 16:40',
+    timestamp: 1732898400000,
+  },
+];
 
 export function formatRp(n: number): string {
   return 'Rp ' + Number(n || 0).toLocaleString('id-ID');

@@ -187,6 +187,70 @@ function buildSystemInstruction(
 const ADMIN_TOKEN_SECRET =
   process.env.ADMIN_SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
 
+type ServerAdminTab =
+  | 'notifications'
+  | 'orders'
+  | 'products'
+  | 'preloved'
+  | 'jastip'
+  | 'movies'
+  | 'diary'
+  | 'payment'
+  | 'integrations'
+  | 'apk-apps'
+  | 'ai'
+  | 'team'
+  | 'profile';
+
+type ServerJobDeskKey =
+  | 'owner'
+  | 'marketing'
+  | 'finance-orders'
+  | 'catalog-curator'
+  | 'content-media'
+  | 'jastip-ops'
+  | 'custom';
+
+const ALL_OWNER_TABS: ServerAdminTab[] = [
+  'notifications',
+  'orders',
+  'products',
+  'preloved',
+  'jastip',
+  'movies',
+  'diary',
+  'payment',
+  'integrations',
+  'apk-apps',
+  'ai',
+  'team',
+  'profile',
+];
+
+const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
+  'notifications',
+  'orders',
+  'products',
+  'preloved',
+  'jastip',
+  'movies',
+  'diary',
+  'payment',
+  'integrations',
+  'apk-apps',
+  'ai',
+  'profile',
+]);
+
+const VALID_JOB_DESK_KEYS: ReadonlySet<Exclude<ServerJobDeskKey, 'owner'>> = new Set([
+  'marketing',
+  'finance-orders',
+  'catalog-curator',
+  'content-media',
+  'jastip-ops',
+  'custom',
+]);
+
 interface AdminAuthRecord {
   email: string;
   displayName: string;
@@ -195,6 +259,43 @@ interface AdminAuthRecord {
   scryptSalt: string;
   scryptHash: string;
   isDefaultPassword: boolean;
+}
+
+interface ServerStaffAccount {
+  id: string;
+  displayName: string;
+  email: string;
+  jobDeskKey: Exclude<ServerJobDeskKey, 'owner'>;
+  jobDeskTitle: string;
+  jobDeskSummary: string;
+  allowedTabs: Exclude<ServerAdminTab, 'team'>[];
+  active: boolean;
+  scryptSalt: string;
+  scryptHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface AdminSessionContext {
+  accountType: 'owner' | 'staff';
+  staffId?: string;
+  email: string;
+  displayName: string;
+  role: string;
+  jobDeskKey: ServerJobDeskKey;
+  jobDeskSummary: string;
+  allowedTabs: ServerAdminTab[];
+}
+
+function sanitizeAllowedStaffTabs(rawTabs: unknown): Exclude<ServerAdminTab, 'team'>[] {
+  const list = Array.isArray(rawTabs) ? rawTabs : [];
+  const valid = list.filter(
+    (t): t is Exclude<ServerAdminTab, 'team'> =>
+      typeof t === 'string' && t !== 'team' && STAFF_ASSIGNABLE_TABS.has(t as ServerAdminTab)
+  );
+  if (!valid.includes('profile')) valid.push('profile');
+  if (valid.length === 1 && valid[0] === 'profile') valid.unshift('notifications');
+  return Array.from(new Set(valid));
 }
 
 function hashScryptPassword(password: string, salt?: string): { salt: string; hash: string } {
@@ -214,11 +315,18 @@ function verifyScryptPassword(password: string, salt: string, expectedHash: stri
   }
 }
 
-function signAdminSessionToken(email: string): string {
+function signAdminSessionToken(session: AdminSessionContext): string {
   const payload = Buffer.from(
     JSON.stringify({
-      sub: email,
+      sub: session.email,
       role: 'admin',
+      accountType: session.accountType,
+      staffId: session.staffId,
+      displayName: session.displayName,
+      roleTitle: session.role,
+      jobDeskKey: session.jobDeskKey,
+      jobDeskSummary: session.jobDeskSummary,
+      allowedTabs: session.allowedTabs,
       exp: Date.now() + 1000 * 60 * 60 * 24,
     })
   ).toString('base64url');
@@ -226,7 +334,7 @@ function signAdminSessionToken(email: string): string {
   return `${payload}.${sig}`;
 }
 
-function verifyAdminSessionToken(token: string): { sub: string } | null {
+function verifyAdminSessionToken(token: string): AdminSessionContext | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [payloadB64, sigB64] = parts;
@@ -243,11 +351,32 @@ function verifyAdminSessionToken(token: string): { sub: string } | null {
     const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
       sub?: string;
       role?: string;
+      accountType?: 'owner' | 'staff';
+      staffId?: string;
+      displayName?: string;
+      roleTitle?: string;
+      jobDeskKey?: ServerJobDeskKey;
+      jobDeskSummary?: string;
+      allowedTabs?: ServerAdminTab[];
       exp?: number;
     };
     if (parsed.role !== 'admin' || !parsed.sub || typeof parsed.exp !== 'number') return null;
     if (Date.now() > parsed.exp) return null;
-    return { sub: parsed.sub };
+    const isStaff = parsed.accountType === 'staff';
+    return {
+      accountType: isStaff ? 'staff' : 'owner',
+      staffId: isStaff ? parsed.staffId : undefined,
+      email: parsed.sub,
+      displayName: parsed.displayName || 'Bunawan',
+      role: parsed.roleTitle || (isStaff ? 'Tim Atelier' : 'Owner & Kurator Utama'),
+      jobDeskKey: parsed.jobDeskKey || (isStaff ? 'custom' : 'owner'),
+      jobDeskSummary:
+        parsed.jobDeskSummary ||
+        (isStaff ? 'Akses terbatas sesuai job desk' : 'Akses penuh seluruh modul & manajemen tim.'),
+      allowedTabs: isStaff
+        ? sanitizeAllowedStaffTabs(parsed.allowedTabs)
+        : ALL_OWNER_TABS,
+    };
   } catch {
     return null;
   }
@@ -255,10 +384,39 @@ function verifyAdminSessionToken(token: string): { sub: string } | null {
 
 async function getOrSeedAdminAuthRecord(): Promise<AdminAuthRecord> {
   const existing = (await getStoreSnapshot('admin_auth')) as Partial<AdminAuthRecord> | null;
+  const initialRaw = process.env.ADMIN_PASSCODE?.trim() || 'bunawan2026';
+
   if (existing && typeof existing.email === 'string' && existing.scryptSalt && existing.scryptHash) {
+    const legacyEmailMismatch =
+      existing.email.trim().toLowerCase().endsWith('.id') &&
+      existing.email.trim().toLowerCase().startsWith('admin@') &&
+      !existing.email.trim().toLowerCase().includes('bunawanatelier') &&
+      typeof existing.displayName === 'string' &&
+      existing.displayName.endsWith('Bunawan') &&
+      existing.displayName !== 'Bunawan';
+
+    if (legacyEmailMismatch) {
+      const upgraded: AdminAuthRecord = {
+        email: 'admin@bunawanatelier.id',
+        displayName: 'Bunawan',
+        role: existing.role || 'Owner & Kurator Utama',
+        avatarUrl: existing.avatarUrl || '',
+        scryptSalt: existing.isDefaultPassword ? hashScryptPassword(initialRaw).salt : existing.scryptSalt,
+        scryptHash: existing.isDefaultPassword ? hashScryptPassword(initialRaw).hash : existing.scryptHash,
+        isDefaultPassword: Boolean(existing.isDefaultPassword),
+      };
+      if (existing.isDefaultPassword) {
+        const rehashed = hashScryptPassword(initialRaw);
+        upgraded.scryptSalt = rehashed.salt;
+        upgraded.scryptHash = rehashed.hash;
+      }
+      await upsertStoreSnapshot('admin_auth', upgraded as unknown as Record<string, unknown>);
+      return upgraded;
+    }
+
     return {
       email: existing.email,
-      displayName: existing.displayName || 'Aurelia Bunawan',
+      displayName: existing.displayName || 'Bunawan',
       role: existing.role || 'Owner & Kurator Utama',
       avatarUrl: existing.avatarUrl || '',
       scryptSalt: existing.scryptSalt,
@@ -266,11 +424,10 @@ async function getOrSeedAdminAuthRecord(): Promise<AdminAuthRecord> {
       isDefaultPassword: Boolean(existing.isDefaultPassword),
     };
   }
-  const initialRaw = process.env.ADMIN_PASSCODE?.trim() || 'aurelia2026';
   const { salt, hash } = hashScryptPassword(initialRaw);
   const seeded: AdminAuthRecord = {
-    email: 'admin@aurelia.id',
-    displayName: 'Aurelia Bunawan',
+    email: 'admin@bunawanatelier.id',
+    displayName: 'Bunawan',
     role: 'Owner & Kurator Utama',
     avatarUrl: '',
     scryptSalt: salt,
@@ -281,16 +438,66 @@ async function getOrSeedAdminAuthRecord(): Promise<AdminAuthRecord> {
   return seeded;
 }
 
-async function verifyAdminAuthHeader(authHeader?: string): Promise<string | null> {
+async function listStaffAccounts(): Promise<ServerStaffAccount[]> {
+  const snap = (await getStoreSnapshot('admin_staff_accounts')) as {
+    accounts?: ServerStaffAccount[];
+  } | null;
+  if (!snap || !Array.isArray(snap.accounts)) return [];
+  return snap.accounts.filter((a) => a && typeof a.id === 'string' && typeof a.email === 'string');
+}
+
+function toPublicStaffView(acc: ServerStaffAccount) {
+  return {
+    id: acc.id,
+    displayName: acc.displayName,
+    email: acc.email,
+    jobDeskKey: acc.jobDeskKey,
+    jobDeskTitle: acc.jobDeskTitle,
+    jobDeskSummary: acc.jobDeskSummary,
+    allowedTabs: sanitizeAllowedStaffTabs(acc.allowedTabs),
+    active: Boolean(acc.active),
+    createdAt: acc.createdAt,
+    updatedAt: acc.updatedAt,
+  };
+}
+
+async function verifyAdminAuthHeader(authHeader?: string): Promise<AdminSessionContext | null> {
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) return null;
   const session = verifyAdminSessionToken(token);
-  if (session) return session.sub;
+  if (session) {
+    if (session.accountType === 'staff') {
+      const accounts = await listStaffAccounts();
+      const found = accounts.find(
+        (acc) => acc.id === session.staffId || acc.email.toLowerCase() === session.email.toLowerCase()
+      );
+      if (!found || !found.active) return null;
+      return {
+        accountType: 'staff',
+        staffId: found.id,
+        email: found.email,
+        displayName: found.displayName,
+        role: found.jobDeskTitle,
+        jobDeskKey: found.jobDeskKey,
+        jobDeskSummary: found.jobDeskSummary,
+        allowedTabs: sanitizeAllowedStaffTabs(found.allowedTabs),
+      };
+    }
+    return session;
+  }
   try {
     const decoded = await adminAuth.verifyIdToken(token);
     if (decoded.email === 'cs.bursalimbah@gmail.com' && decoded.email_verified) {
-      return decoded.email;
+      return {
+        accountType: 'owner',
+        email: decoded.email,
+        displayName: 'Bunawan',
+        role: 'Owner & Kurator Utama',
+        jobDeskKey: 'owner',
+        jobDeskSummary: 'Akses penuh seluruh modul & manajemen tim.',
+        allowedTabs: ALL_OWNER_TABS,
+      };
     }
   } catch {
     // Not a Firebase admin token
@@ -332,6 +539,31 @@ function sanitizeSafeHttpUrl(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   const trimmed = raw.trim().slice(0, 800);
   if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid URL
+  }
+  return '';
+}
+
+function sanitizeSafeMediaUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed.slice(0, 500);
+  }
+  if (
+    /^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed) ||
+    /^data:video\/(mp4|webm|quicktime);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed) ||
+    /^data:audio\/(mpeg|mp3|wav|ogg|webm|mp4|aac|x-m4a);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
@@ -968,15 +1200,15 @@ async function startServer() {
     try {
       const [publicCatalog, authRec] = await Promise.all([
         getStoreSnapshot('public_catalog'),
-        getStoreSnapshot('admin_auth'),
+        getOrSeedAdminAuthRecord(),
       ]);
 
       const safeAdminMeta = authRec
         ? {
-            displayName: typeof authRec.displayName === 'string' ? authRec.displayName : 'Aurelia Bunawan',
-            email: typeof authRec.email === 'string' ? authRec.email : 'admin@aurelia.id',
-            role: typeof authRec.role === 'string' ? authRec.role : 'Owner & Kurator Utama',
-            avatarUrl: typeof authRec.avatarUrl === 'string' ? authRec.avatarUrl : '',
+            displayName: authRec.displayName || 'Bunawan',
+            email: authRec.email || 'admin@bunawanatelier.id',
+            role: authRec.role || 'Owner & Kurator Utama',
+            avatarUrl: authRec.avatarUrl || '',
             isDefaultPassword: Boolean(authRec.isDefaultPassword),
           }
         : null;
@@ -1192,26 +1424,86 @@ async function startServer() {
     const password = typeof body?.password === 'string' ? body.password : '';
 
     if (!cleanId || !password) {
-      res.status(400).json({ error: 'Email dan kata sandi wajib diisi.' });
+      res.status(400).json({ error: 'Email / username dan kata sandi wajib diisi.' });
       return;
     }
 
     try {
       const record = await getOrSeedAdminAuthRecord();
       const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-      const emailMatches = cleanId === record.email.trim().toLowerCase();
-      const passMatches = envPasscode
-        ? password === envPasscode
-        : verifyScryptPassword(password, record.scryptSalt, record.scryptHash);
+      const isOwnerEmail = cleanId === record.email.trim().toLowerCase();
 
-      if (!emailMatches || !passMatches) {
-        res.status(401).json({ error: 'Email atau kata sandi admin tidak sesuai.' });
+      if (isOwnerEmail) {
+        const ownerPassMatches = envPasscode
+          ? password === envPasscode
+          : verifyScryptPassword(password, record.scryptSalt, record.scryptHash);
+
+        if (!ownerPassMatches) {
+          res.status(401).json({ error: 'Email atau kata sandi admin tidak sesuai.' });
+          return;
+        }
+
+        const ownerSession: AdminSessionContext = {
+          accountType: 'owner',
+          email: record.email,
+          displayName: record.displayName,
+          role: record.role,
+          jobDeskKey: 'owner',
+          jobDeskSummary: 'Akses penuh seluruh modul manajemen butik & tim.',
+          allowedTabs: ALL_OWNER_TABS,
+        };
+        const token = signAdminSessionToken(ownerSession);
+        res.json({
+          token,
+          session: ownerSession,
+          adminMeta: {
+            displayName: record.displayName,
+            email: record.email,
+            role: record.role,
+            avatarUrl: record.avatarUrl,
+            isDefaultPassword: record.isDefaultPassword,
+          },
+        });
         return;
       }
 
-      const token = signAdminSessionToken(record.email);
+      const staffList = await listStaffAccounts();
+      const matchedStaff = staffList.find((acc) => acc.email.trim().toLowerCase() === cleanId);
+      if (!matchedStaff) {
+        res.status(401).json({ error: 'Email / username atau kata sandi tidak sesuai.' });
+        return;
+      }
+      if (!matchedStaff.active) {
+        res.status(403).json({
+          error: 'Akun tugas ini sedang dinonaktifkan oleh Owner. Hubungi pengelola utama.',
+        });
+        return;
+      }
+
+      const staffPassMatches = verifyScryptPassword(
+        password,
+        matchedStaff.scryptSalt,
+        matchedStaff.scryptHash
+      );
+      if (!staffPassMatches) {
+        res.status(401).json({ error: 'Email / username atau kata sandi tidak sesuai.' });
+        return;
+      }
+
+      const staffSession: AdminSessionContext = {
+        accountType: 'staff',
+        staffId: matchedStaff.id,
+        email: matchedStaff.email,
+        displayName: matchedStaff.displayName,
+        role: matchedStaff.jobDeskTitle,
+        jobDeskKey: matchedStaff.jobDeskKey,
+        jobDeskSummary: matchedStaff.jobDeskSummary,
+        allowedTabs: sanitizeAllowedStaffTabs(matchedStaff.allowedTabs),
+      };
+      const token = signAdminSessionToken(staffSession);
       res.json({
         token,
+        session: staffSession,
         adminMeta: {
           displayName: record.displayName,
           email: record.email,
@@ -1227,25 +1519,50 @@ async function startServer() {
   });
 
   app.get('/api/admin/bootstrap', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
       return;
     }
     try {
-      const [publicCatalog, adminPrivate, authRec, adminNotifications, appRequests] =
+      const isOwner = adminSession.accountType === 'owner';
+      const [publicCatalog, adminPrivate, authRec, adminNotifications, appRequests, staffList] =
         await Promise.all([
           getStoreSnapshot('public_catalog'),
           getStoreSnapshot('admin_private'),
           getOrSeedAdminAuthRecord(),
-          listAdminNotifications(),
-          listAppRequests(),
+          adminSession.allowedTabs.includes('notifications') || isOwner
+            ? listAdminNotifications()
+            : Promise.resolve([]),
+          adminSession.allowedTabs.includes('apk-apps') || isOwner
+            ? listAppRequests()
+            : Promise.resolve([]),
+          isOwner ? listStaffAccounts() : Promise.resolve([]),
         ]);
+
+      const scopedPrivate =
+        adminPrivate && typeof adminPrivate === 'object'
+          ? {
+              ...(isOwner || adminSession.allowedTabs.includes('orders')
+                ? { orders: (adminPrivate as Record<string, unknown>).orders }
+                : {}),
+              ...(isOwner || adminSession.allowedTabs.includes('integrations')
+                ? {
+                    wsSettings: (adminPrivate as Record<string, unknown>).wsSettings,
+                    mapApiKey: (adminPrivate as Record<string, unknown>).mapApiKey,
+                    movieApiKey: (adminPrivate as Record<string, unknown>).movieApiKey,
+                  }
+                : {}),
+            }
+          : null;
+
       res.json({
+        session: adminSession,
         publicCatalog,
-        adminPrivate,
+        adminPrivate: scopedPrivate,
         adminNotifications,
         appRequests,
+        staffAccounts: isOwner ? staffList.map(toPublicStaffView) : [],
         adminMeta: {
           displayName: authRec.displayName,
           email: authRec.email,
@@ -1260,10 +1577,234 @@ async function startServer() {
     }
   });
 
+  app.get('/api/admin/staff', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession || adminSession.accountType !== 'owner') {
+      res.status(403).json({ error: 'Hanya Owner utama yang dapat mengelola akun tim & job desk.' });
+      return;
+    }
+    try {
+      const accounts = await listStaffAccounts();
+      res.json({ staffAccounts: accounts.map(toPublicStaffView) });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal memuat daftar akun tim.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/admin/staff', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession || adminSession.accountType !== 'owner') {
+      res.status(403).json({ error: 'Hanya Owner utama yang dapat menambah akun tim.' });
+      return;
+    }
+    const body = req.body as {
+      displayName?: string;
+      email?: string;
+      password?: string;
+      jobDeskKey?: string;
+      jobDeskTitle?: string;
+      jobDeskSummary?: string;
+      allowedTabs?: string[];
+      active?: boolean;
+    };
+
+    const displayName = typeof body?.displayName === 'string' ? body.displayName.trim().slice(0, 80) : '';
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
+    const password = typeof body?.password === 'string' ? body.password : '';
+    const rawKey = typeof body?.jobDeskKey === 'string' ? body.jobDeskKey : 'marketing';
+    const jobDeskKey: Exclude<ServerJobDeskKey, 'owner'> = VALID_JOB_DESK_KEYS.has(
+      rawKey as Exclude<ServerJobDeskKey, 'owner'>
+    )
+      ? (rawKey as Exclude<ServerJobDeskKey, 'owner'>)
+      : 'custom';
+    const jobDeskTitle =
+      typeof body?.jobDeskTitle === 'string' && body.jobDeskTitle.trim()
+        ? body.jobDeskTitle.trim().slice(0, 80)
+        : 'Tim Marketing & Promosi';
+    const jobDeskSummary =
+      typeof body?.jobDeskSummary === 'string' ? body.jobDeskSummary.trim().slice(0, 280) : '';
+    const allowedTabs = sanitizeAllowedStaffTabs(body?.allowedTabs);
+    const active = body?.active !== false;
+
+    if (!displayName || !email || email.length < 3 || password.length < 6) {
+      res.status(400).json({
+        error: 'Nama lengkap, email/username login (min. 3 karakter), dan kata sandi (min. 6 karakter) wajib diisi.',
+      });
+      return;
+    }
+
+    try {
+      const [ownerRec, existingStaff] = await Promise.all([
+        getOrSeedAdminAuthRecord(),
+        listStaffAccounts(),
+      ]);
+      if (email === ownerRec.email.trim().toLowerCase()) {
+        res.status(409).json({ error: 'Email/username tersebut sudah dipakai akun Owner utama.' });
+        return;
+      }
+      if (existingStaff.some((s) => s.email.trim().toLowerCase() === email)) {
+        res.status(409).json({ error: 'Email/username sudah terdaftar pada akun tugas lain.' });
+        return;
+      }
+
+      const { salt, hash } = hashScryptPassword(password);
+      const nowIso = new Date().toISOString();
+      const newStaff: ServerStaffAccount = {
+        id: `staff-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        displayName,
+        email,
+        jobDeskKey,
+        jobDeskTitle,
+        jobDeskSummary,
+        allowedTabs,
+        active,
+        scryptSalt: salt,
+        scryptHash: hash,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      const updatedList = [newStaff, ...existingStaff].slice(0, 50);
+      await upsertStoreSnapshot('admin_staff_accounts', { accounts: updatedList });
+      res.status(201).json({ staffAccounts: updatedList.map(toPublicStaffView) });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal membuat akun tim baru.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.patch('/api/admin/staff/:id', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession || adminSession.accountType !== 'owner') {
+      res.status(403).json({ error: 'Hanya Owner utama yang dapat memperbarui akun tim.' });
+      return;
+    }
+    const targetId = String(req.params.id || '').trim().slice(0, 80);
+    if (!targetId) {
+      res.status(400).json({ error: 'ID akun tim tidak valid.' });
+      return;
+    }
+
+    const body = req.body as {
+      displayName?: string;
+      email?: string;
+      password?: string;
+      jobDeskKey?: string;
+      jobDeskTitle?: string;
+      jobDeskSummary?: string;
+      allowedTabs?: string[];
+      active?: boolean;
+    };
+
+    try {
+      const [ownerRec, existingStaff] = await Promise.all([
+        getOrSeedAdminAuthRecord(),
+        listStaffAccounts(),
+      ]);
+      const target = existingStaff.find((s) => s.id === targetId);
+      if (!target) {
+        res.status(404).json({ error: 'Akun tim tidak ditemukan.' });
+        return;
+      }
+
+      const nextEmail =
+        typeof body?.email === 'string' && body.email.trim()
+          ? body.email.trim().toLowerCase().slice(0, 120)
+          : target.email;
+
+      if (nextEmail === ownerRec.email.trim().toLowerCase()) {
+        res.status(409).json({ error: 'Email/username sudah digunakan Owner utama.' });
+        return;
+      }
+      if (existingStaff.some((s) => s.id !== targetId && s.email.trim().toLowerCase() === nextEmail)) {
+        res.status(409).json({ error: 'Email/username sudah dipakai akun tim lainnya.' });
+        return;
+      }
+
+      if (typeof body?.password === 'string' && body.password.length > 0 && body.password.length < 6) {
+        res.status(400).json({ error: 'Kata sandi baru minimal 6 karakter.' });
+        return;
+      }
+
+      const rawKey = typeof body?.jobDeskKey === 'string' ? body.jobDeskKey : target.jobDeskKey;
+      const nextJobDeskKey: Exclude<ServerJobDeskKey, 'owner'> = VALID_JOB_DESK_KEYS.has(
+        rawKey as Exclude<ServerJobDeskKey, 'owner'>
+      )
+        ? (rawKey as Exclude<ServerJobDeskKey, 'owner'>)
+        : target.jobDeskKey;
+
+      let nextSalt = target.scryptSalt;
+      let nextHash = target.scryptHash;
+      if (typeof body?.password === 'string' && body.password.length >= 6) {
+        const hashed = hashScryptPassword(body.password);
+        nextSalt = hashed.salt;
+        nextHash = hashed.hash;
+      }
+
+      const updatedStaff: ServerStaffAccount = {
+        ...target,
+        displayName:
+          typeof body?.displayName === 'string' && body.displayName.trim()
+            ? body.displayName.trim().slice(0, 80)
+            : target.displayName,
+        email: nextEmail,
+        jobDeskKey: nextJobDeskKey,
+        jobDeskTitle:
+          typeof body?.jobDeskTitle === 'string' && body.jobDeskTitle.trim()
+            ? body.jobDeskTitle.trim().slice(0, 80)
+            : target.jobDeskTitle,
+        jobDeskSummary:
+          typeof body?.jobDeskSummary === 'string'
+            ? body.jobDeskSummary.trim().slice(0, 280)
+            : target.jobDeskSummary,
+        allowedTabs: Array.isArray(body?.allowedTabs)
+          ? sanitizeAllowedStaffTabs(body.allowedTabs)
+          : target.allowedTabs,
+        active: typeof body?.active === 'boolean' ? body.active : target.active,
+        scryptSalt: nextSalt,
+        scryptHash: nextHash,
+        updatedAt: new Date().toISOString(),
+      };
+
+      const nextList = existingStaff.map((s) => (s.id === targetId ? updatedStaff : s));
+      await upsertStoreSnapshot('admin_staff_accounts', { accounts: nextList });
+      res.json({ staffAccounts: nextList.map(toPublicStaffView) });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal memperbarui akun tim.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/admin/staff/:id', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession || adminSession.accountType !== 'owner') {
+      res.status(403).json({ error: 'Hanya Owner utama yang dapat menghapus akun tim.' });
+      return;
+    }
+    const targetId = String(req.params.id || '').trim().slice(0, 80);
+    if (!targetId) {
+      res.status(400).json({ error: 'ID akun tim tidak valid.' });
+      return;
+    }
+    try {
+      const existing = await listStaffAccounts();
+      const updated = existing.filter((s) => s.id !== targetId);
+      await upsertStoreSnapshot('admin_staff_accounts', { accounts: updated });
+      res.json({ staffAccounts: updated.map(toPublicStaffView) });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal menghapus akun tim.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
   app.get('/api/admin/app-requests', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('apk-apps')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke modul APK & Klien.' });
       return;
     }
     try {
@@ -1276,9 +1817,13 @@ async function startServer() {
   });
 
   app.patch('/api/admin/app-requests/:id', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('apk-apps')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke modul APK & Klien.' });
       return;
     }
     const targetId = String(req.params.id || '').trim().slice(0, 64);
@@ -1304,9 +1849,13 @@ async function startServer() {
   });
 
   app.delete('/api/admin/app-requests/:id', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('apk-apps')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke modul APK & Klien.' });
       return;
     }
     const targetId = String(req.params.id || '').trim().slice(0, 64);
@@ -1326,9 +1875,13 @@ async function startServer() {
   });
 
   app.get('/api/admin/notifications', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('notifications')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke notifikasi.' });
       return;
     }
     try {
@@ -1341,9 +1894,13 @@ async function startServer() {
   });
 
   app.post('/api/admin/notifications/read', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('notifications')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke notifikasi.' });
       return;
     }
     const body = req.body as { ids?: string[]; all?: boolean };
@@ -1362,9 +1919,13 @@ async function startServer() {
   });
 
   app.delete('/api/admin/notifications', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('notifications')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke notifikasi.' });
       return;
     }
     const mode = req.query.mode === 'all' ? 'all' : 'read';
@@ -1380,11 +1941,14 @@ async function startServer() {
   });
 
   app.put('/api/admin/store-sync', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
       return;
     }
+
+    const isOwner = adminSession.accountType === 'owner';
+    const canTab = (tab: ServerAdminTab) => isOwner || adminSession.allowedTabs.includes(tab);
 
     const body = req.body as {
       publicCatalog?: Record<string, unknown>;
@@ -1400,23 +1964,113 @@ async function startServer() {
     try {
       if (body.publicCatalog && typeof body.publicCatalog === 'object') {
         const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
-        const nextPublic: Record<string, unknown> = { ...body.publicCatalog };
-        if (nextPublic.apkSettings && typeof nextPublic.apkSettings === 'object') {
-          const rawApk = nextPublic.apkSettings as Record<string, unknown>;
+        const incoming = body.publicCatalog;
+        const nextPublic: Record<string, unknown> = { ...existingPublic };
+
+        if (canTab('products')) {
+          if ('products' in incoming) nextPublic.products = incoming.products;
+          if ('hotCategories' in incoming) nextPublic.hotCategories = incoming.hotCategories;
+          if ('publicNotifications' in incoming) {
+            nextPublic.publicNotifications = incoming.publicNotifications;
+          }
+        }
+        if (canTab('preloved') && 'preloved' in incoming) {
+          nextPublic.preloved = incoming.preloved;
+        }
+        if (canTab('jastip')) {
+          if ('trips' in incoming) nextPublic.trips = incoming.trips;
+          if ('publicNotifications' in incoming) {
+            nextPublic.publicNotifications = incoming.publicNotifications;
+          }
+        }
+        if (canTab('movies')) {
+          if ('movies' in incoming) nextPublic.movies = incoming.movies;
+          if ('tvChannels' in incoming) nextPublic.tvChannels = incoming.tvChannels;
+          if ('movieApiSettings' in incoming) nextPublic.movieApiSettings = incoming.movieApiSettings;
+        }
+        if (canTab('payment') && 'paymentSettings' in incoming) {
+          nextPublic.paymentSettings = incoming.paymentSettings;
+        }
+        if (canTab('integrations') && 'mapSettings' in incoming) {
+          nextPublic.mapSettings = incoming.mapSettings;
+        }
+        if (canTab('ai') && 'aiSettings' in incoming) {
+          nextPublic.aiSettings = incoming.aiSettings;
+        }
+        if (canTab('orders') && 'publicOrders' in incoming) {
+          nextPublic.publicOrders = incoming.publicOrders;
+        }
+        if (canTab('apk-apps') && incoming.apkSettings && typeof incoming.apkSettings === 'object') {
+          const rawApk = incoming.apkSettings as Record<string, unknown>;
           nextPublic.apkSettings = {
             ...rawApk,
             apkUrl: sanitizeSafeHttpUrl(rawApk.apkUrl),
           };
         }
-        if (existingPublic.publicComments && !nextPublic.publicComments) {
+        if (canTab('diary') && Array.isArray(incoming.diaryPosts)) {
+          nextPublic.diaryPosts = incoming.diaryPosts
+            .slice(0, 100)
+            .map((rawPost) => {
+              if (!rawPost || typeof rawPost !== 'object') return null;
+              const p = rawPost as Record<string, unknown>;
+              const safeMedia = sanitizeSafeMediaUrl(p.mediaUrl);
+              const safeCustomAudio = sanitizeSafeMediaUrl(p.customMusicUrl);
+              return {
+                ...p,
+                title: typeof p.title === 'string' ? p.title.slice(0, 160) : 'Catatan Atelier',
+                caption: typeof p.caption === 'string' ? p.caption.slice(0, 2000) : '',
+                mood: typeof p.mood === 'string' ? p.mood.slice(0, 60) : undefined,
+                location: typeof p.location === 'string' ? p.location.slice(0, 100) : undefined,
+                mediaUrl: safeMedia || undefined,
+                customMusicUrl: safeCustomAudio || undefined,
+              };
+            })
+            .filter(Boolean);
+        }
+        if (
+          canTab('diary') &&
+          incoming.diarySettings &&
+          typeof incoming.diarySettings === 'object'
+        ) {
+          const rawSettings = incoming.diarySettings as Record<string, unknown>;
+          nextPublic.diarySettings = {
+            headerTitle:
+              typeof rawSettings.headerTitle === 'string'
+                ? rawSettings.headerTitle.slice(0, 120)
+                : 'My Diary · Jurnal Harian.',
+            headerSubtitle:
+              typeof rawSettings.headerSubtitle === 'string'
+                ? rawSettings.headerSubtitle.slice(0, 400)
+                : '',
+            defaultMusicTrackId:
+              typeof rawSettings.defaultMusicTrackId === 'string'
+                ? rawSettings.defaultMusicTrackId
+                : 'morning-atelier',
+          };
+        }
+        if (existingPublic.publicComments) {
           nextPublic.publicComments = existingPublic.publicComments;
         }
         await upsertStoreSnapshot('public_catalog', nextPublic);
       }
+
       if (body.adminPrivate && typeof body.adminPrivate === 'object') {
-        await upsertStoreSnapshot('admin_private', body.adminPrivate);
+        const existingPrivate = (await getStoreSnapshot('admin_private')) || {};
+        const incomingPriv = body.adminPrivate;
+        const nextPrivate: Record<string, unknown> = { ...existingPrivate };
+
+        if (canTab('orders') && 'orders' in incomingPriv) {
+          nextPrivate.orders = incomingPriv.orders;
+        }
+        if (canTab('integrations')) {
+          if ('wsSettings' in incomingPriv) nextPrivate.wsSettings = incomingPriv.wsSettings;
+          if ('mapApiKey' in incomingPriv) nextPrivate.mapApiKey = incomingPriv.mapApiKey;
+          if ('movieApiKey' in incomingPriv) nextPrivate.movieApiKey = incomingPriv.movieApiKey;
+        }
+        await upsertStoreSnapshot('admin_private', nextPrivate);
       }
-      if (body.adminMeta && typeof body.adminMeta === 'object') {
+
+      if (body.adminMeta && typeof body.adminMeta === 'object' && isOwner) {
         const currentAuth = await getOrSeedAdminAuthRecord();
         const nextAuth: AdminAuthRecord = {
           ...currentAuth,
@@ -1447,8 +2101,8 @@ async function startServer() {
   });
 
   app.post('/api/admin/change-password', async (req: Request, res: Response) => {
-    const adminEmail = await verifyAdminAuthHeader(req.headers.authorization);
-    if (!adminEmail) {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
       res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
       return;
     }
@@ -1466,6 +2120,37 @@ async function startServer() {
     }
 
     try {
+      if (adminSession.accountType === 'staff') {
+        const staffList = await listStaffAccounts();
+        const target = staffList.find(
+          (acc) =>
+            acc.id === adminSession.staffId ||
+            acc.email.trim().toLowerCase() === adminSession.email.trim().toLowerCase()
+        );
+        if (!target) {
+          res.status(404).json({ error: 'Akun tugas tidak ditemukan.' });
+          return;
+        }
+        const matchesStaffCurrent = verifyScryptPassword(
+          currentPassword,
+          target.scryptSalt,
+          target.scryptHash
+        );
+        if (!matchesStaffCurrent) {
+          res.status(403).json({ error: 'Kata sandi saat ini tidak sesuai.' });
+          return;
+        }
+        const { salt, hash } = hashScryptPassword(newPassword);
+        const nextList = staffList.map((s) =>
+          s.id === target.id
+            ? { ...s, scryptSalt: salt, scryptHash: hash, updatedAt: new Date().toISOString() }
+            : s
+        );
+        await upsertStoreSnapshot('admin_staff_accounts', { accounts: nextList });
+        res.json({ ok: true });
+        return;
+      }
+
       const record = await getOrSeedAdminAuthRecord();
       const envPasscode = process.env.ADMIN_PASSCODE?.trim();
       const matchesCurrent = envPasscode
@@ -1541,7 +2226,7 @@ async function startServer() {
     }
     const ai = gemini.client;
 
-    const assistantName = url.searchParams.get('name') || 'Aurelia Voice Stylist';
+    const assistantName = url.searchParams.get('name') || 'Bunawan Voice Stylist';
     const rawVoice = url.searchParams.get('voice') || 'Zephyr';
     const voiceName = ALLOWED_VOICES.has(rawVoice) ? rawVoice : 'Zephyr';
     const tone = url.searchParams.get('tone') || 'ramah-butik';

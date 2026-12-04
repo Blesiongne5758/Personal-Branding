@@ -56,7 +56,7 @@ export function DetailProdukScreen() {
             </div>
           </div>
         </header>
-        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-32">
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-48 md:pb-12">
           <span className="material-symbols-outlined text-[42px] text-light-primary" aria-hidden="true">
             inventory_2
           </span>
@@ -158,7 +158,7 @@ export function DetailProdukScreen() {
       </header>
 
       {/* Main Product Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-52 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
         {/* Product Showcase Media */}
         <div className="md:col-span-6 relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm">
           <AtelierImage

@@ -128,7 +128,7 @@ export function KolomKomentarScreen() {
             </div>
           </div>
         </header>
-        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-32">
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-48 md:pb-12">
           <span className="material-symbols-outlined text-[42px] text-light-primary" aria-hidden="true">
             forum
           </span>
@@ -182,7 +182,7 @@ export function KolomKomentarScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-48 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
         <div className="md:col-span-5 flex flex-col gap-4">
         {/* TOP FRAME: Produk Showcase */}
         <section

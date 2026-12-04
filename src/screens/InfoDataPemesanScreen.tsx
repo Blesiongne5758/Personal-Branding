@@ -87,7 +87,7 @@ export function InfoDataPemesanScreen() {
       </header>
 
       {/* Customer Info Form */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 flex flex-col gap-4">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-52 md:pb-12 flex flex-col gap-4">
         {/* Confirmation Banner */}
         {submittedOrderId && (
           <div className="rounded-lg bg-light-primary text-light-on-primary p-3.5 flex items-start gap-2.5 shadow-md">

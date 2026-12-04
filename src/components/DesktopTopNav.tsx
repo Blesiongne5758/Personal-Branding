@@ -15,6 +15,7 @@ const LINKS: DesktopNavLink[] = [
   { id: 'preloved', label: 'Preloved' },
   { id: 'jastip', label: 'Jastip' },
   { id: 'mytrip', label: 'My Trip' },
+  { id: 'my-diary', label: 'My Diary' },
   { id: '3d-showroom', label: 'Atelier 3D' },
   { id: 'komentar', label: 'Komentar' },
   { id: 'hiburan', label: 'Hiburan' },
@@ -57,12 +58,12 @@ export function DesktopTopNav() {
           : 'bg-light-surface/95 text-light-on-surface border-light-outline-variant/40'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-3 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-2 lg:gap-5">
+      <div className="max-w-7xl mx-auto px-2.5 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-2 lg:gap-4">
         {/* Zone 1: Brand Title */}
         <button
           type="button"
           onClick={() => navigate('home')}
-          className={`font-display italic text-base lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
+          className={`font-display italic text-[15px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
             isHome ? 'text-champagne-cream' : 'text-light-primary'
           }`}
         >
@@ -70,7 +71,7 @@ export function DesktopTopNav() {
         </button>
 
         {/* Zone 2: Single-line Navigation Links */}
-        <nav aria-label="Navigasi Desktop" className="flex items-center gap-2 lg:gap-4">
+        <nav aria-label="Navigasi Desktop" className="flex items-center gap-1.5 lg:gap-3 xl:gap-4">
           {LINKS.map((link) => {
             const active = screen === link.id;
             return (
@@ -94,33 +95,8 @@ export function DesktopTopNav() {
           })}
         </nav>
 
-        {/* Zone 3: Actions (Download APK + My AI + Cart + Admin Profile) */}
+        {/* Zone 3: Actions (My AI + Cart + Admin Profile) */}
         <div className="flex items-center gap-1 lg:gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => navigate('download-apk')}
-            aria-label="Download APK Android"
-            title="Download Aplikasi Android (APK)"
-            className={`inline-flex items-center gap-1 px-2 lg:px-3 py-1 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 border transition-colors ${
-              screen === 'download-apk'
-                ? 'bg-emerald-600 text-white border-emerald-500 shadow-sm'
-                : isHome
-                  ? 'bg-emerald-500/20 text-champagne-cream border-emerald-400/60 hover:bg-emerald-500/35'
-                  : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-            }`}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="currentColor"
-              aria-hidden="true"
-              className="w-4 h-4 shrink-0"
-            >
-              <path d="M17.6 9.48l1.84-3.18a.49.49 0 0 0-.18-.67.49.49 0 0 0-.67.18l-1.87 3.23A11.43 11.43 0 0 0 12 8c-1.73 0-3.36.38-4.72 1.04L5.41 5.81a.49.49 0 0 0-.67-.18.49.49 0 0 0-.18.67L6.4 9.48A10.78 10.78 0 0 0 1 18h22a10.78 10.78 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z" />
-            </svg>
-            <span className="hidden xl:inline">Download APK</span>
-            <span className="xl:hidden">APK</span>
-          </button>
-
           {aiSettings.enabled && (
             <button
               type="button"

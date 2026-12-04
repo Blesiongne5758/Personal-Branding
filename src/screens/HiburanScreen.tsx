@@ -9,8 +9,8 @@ import { PowPetGame } from '../components/games/PowPetGame';
 import { TetrisGame } from '../components/games/TetrisGame';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
+import { isYouTubeUrl, toYouTubeEmbedUrl, toYouTubeThumbnailUrl } from '../utils/youtube';
 
-const GENRES = ['Semua', 'Fantasi', 'Animasi', 'Romantis', 'Dokumenter'] as const;
 const TV_CATEGORIES = ['Semua', 'Indonesia', 'Hiburan', 'Berita', 'Sains & Edukasi', 'Musik', 'Animasi', 'Lifestyle'] as const;
 
 export function HiburanScreen() {
@@ -54,6 +54,13 @@ export function HiburanScreen() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
 
+  const channelCategories = useMemo(() => {
+    const unique = Array.from(
+      new Set(publishedMovies.map((m) => m.genre.trim()).filter(Boolean))
+    );
+    return ['Semua', ...unique];
+  }, [publishedMovies]);
+
   const activeMovie = useMemo(
     () => publishedMovies.find((m) => m.id === activeMovieId) || publishedMovies[0],
     [publishedMovies, activeMovieId]
@@ -67,13 +74,17 @@ export function HiburanScreen() {
   const resolvedMovieUrl = useMemo(() => {
     const raw = activeMovie?.streamUrl?.trim();
     if (!raw) return null;
+    const ytEmbed = toYouTubeEmbedUrl(raw, movieApiSettings.autoPlay);
+    if (ytEmbed) return ytEmbed;
     if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
     const base = movieApiSettings.baseUrl.replace(/\/$/, '');
     const keyParam = movieApiSettings.apiKey
       ? `?api_key=${encodeURIComponent(movieApiSettings.apiKey)}`
       : '';
     return `${base}/${raw.replace(/^\//, '')}${keyParam}`;
-  }, [activeMovie?.streamUrl, movieApiSettings.baseUrl, movieApiSettings.apiKey]);
+  }, [activeMovie?.streamUrl, movieApiSettings.baseUrl, movieApiSettings.apiKey, movieApiSettings.autoPlay]);
+
+  const activeMovieIsYouTube = isYouTubeUrl(activeMovie?.streamUrl);
 
   const activeMedia =
     mode === 'tv'
@@ -86,6 +97,7 @@ export function HiburanScreen() {
             url: activeChannel.streamUrl,
             protocol: activeChannel.protocol,
             badge: 'LIVE TV',
+            isYouTube: false,
           }
         : null
       : activeMovie
@@ -93,14 +105,17 @@ export function HiburanScreen() {
             title: activeMovie.title,
             subtitle: `${activeMovie.genre} • ${activeMovie.year} • ${activeMovie.duration}`,
             desc: activeMovie.desc,
-            poster: activeMovie.poster,
+            poster: toYouTubeThumbnailUrl(activeMovie.streamUrl) || activeMovie.poster,
             url: resolvedMovieUrl,
-            protocol: resolvedMovieUrl?.includes('.m3u8')
-              ? 'hls'
-              : /\.(mp4|webm|ogg|mov)(\?|$)/i.test(resolvedMovieUrl || '')
-                ? 'mp4'
-                : movieApiSettings.protocol,
-            badge: `★ ${activeMovie.rating}`,
+            protocol: activeMovieIsYouTube
+              ? ('embed' as const)
+              : resolvedMovieUrl?.includes('.m3u8')
+                ? ('hls' as const)
+                : /\.(mp4|webm|ogg|mov)(\?|$)/i.test(resolvedMovieUrl || '')
+                  ? ('mp4' as const)
+                  : movieApiSettings.protocol,
+            badge: activeMovieIsYouTube ? 'YouTube' : `★ ${activeMovie.rating}`,
+            isYouTube: activeMovieIsYouTube,
           }
         : null;
 
@@ -194,7 +209,7 @@ export function HiburanScreen() {
               </span>
             </button>
             <div className="min-w-0">
-              <p className="font-body text-label-sm text-light-primary">Aurelia Cinema &amp; TV</p>
+              <p className="font-body text-label-sm text-light-primary">Bunawan My Channel &amp; TV</p>
               <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
                 Hiburan &amp; Streaming
               </h1>
@@ -214,15 +229,15 @@ export function HiburanScreen() {
               <span>3D</span>
             </button>
             <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
-              {mode === 'games' ? 'Game 4 Fun' : movieApiSettings.defaultQuality}
+              {mode === 'games' ? 'Game 4 Fun' : mode === 'movies' ? 'YouTube HD' : movieApiSettings.defaultQuality}
             </span>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
-        {/* Top Mode Switcher: Movie Streaming / Free TV Live / Game 4 Fun */}
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-48 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+        {/* Top Mode Switcher: My Channel / Free TV Live / Game 4 Fun */}
         <div className="md:col-span-12">
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 rounded-full bg-light-surface-container-high max-w-2xl">
             {canMovies && (
@@ -236,9 +251,9 @@ export function HiburanScreen() {
                 }`}
               >
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  movie
+                  smart_display
                 </span>
-                <span>Movie Streaming</span>
+                <span>My Channel</span>
               </button>
             )}
             {canTv && (
@@ -344,7 +359,8 @@ export function HiburanScreen() {
                   src={activeMedia.url}
                   title={activeMedia.title}
                   className="w-full h-full border-0"
-                  allow="autoplay; fullscreen"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  referrerPolicy="strict-origin-when-cross-origin"
                   allowFullScreen
                 />
               ) : activeMedia.url ? (
@@ -376,7 +392,11 @@ export function HiburanScreen() {
                       : 'bg-champagne-cream text-on-champagne-cream'
                   }`}
                 >
-                  {mode === 'tv' ? '● LIVE FREE TV' : 'OPEN STREAM'}
+                  {mode === 'tv'
+                    ? '● LIVE FREE TV'
+                    : activeMedia.isYouTube
+                      ? '▶ MY CHANNEL YOUTUBE'
+                      : '▶ MY CHANNEL'}
                 </span>
                 <button
                   type="button"
@@ -427,12 +447,12 @@ export function HiburanScreen() {
         <div className="md:col-span-5 xl:col-span-4 flex flex-col gap-3.5">
         {mode === 'movies' ? (
           <>
-            {/* Genre Filter Chips */}
+            {/* Channel Category Filter Chips */}
             <section
-              aria-label="Filter Genre Film"
+              aria-label="Filter Kategori My Channel"
               className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
             >
-              {GENRES.map((genre) => {
+              {channelCategories.map((genre) => {
                 const isAct = genre === activeGenre;
                 return (
                   <button
@@ -451,11 +471,11 @@ export function HiburanScreen() {
               })}
             </section>
 
-            {/* Movie Catalog Grid */}
-            <section aria-label="Daftar Film Streaming" className="flex flex-col gap-2.5">
+            {/* My Channel YouTube Video Grid */}
+            <section aria-label="Daftar Video My Channel YouTube" className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-body text-title-md text-light-on-surface">
-                  Koleksi Free Movie &amp; Video
+                  Daftar Video My Channel (YouTube)
                 </h2>
                 <span className="font-body text-label-sm text-light-on-surface-variant">
                   Ketuk untuk putar
@@ -464,6 +484,7 @@ export function HiburanScreen() {
               <div className="grid grid-cols-2 gap-3">
                 {filteredMovies.map((m) => {
                   const isAct = m.id === activeMovie?.id;
+                  const cardThumb = m.poster || toYouTubeThumbnailUrl(m.streamUrl) || '';
                   return (
                     <button
                       key={m.id}
@@ -477,7 +498,7 @@ export function HiburanScreen() {
                     >
                       <div className="relative w-full h-28 bg-light-surface-container-low">
                         <AtelierImage
-                          src={m.poster}
+                          src={cardThumb}
                           alt={m.title}
                           className="w-full h-full object-cover"
                         />

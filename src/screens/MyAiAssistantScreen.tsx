@@ -365,7 +365,7 @@ export function MyAiAssistantScreen() {
       'JADWAL JASTIP:',
       ...tripLines,
       '',
-      `PEMBAYARAN: Transfer Bank ${paymentSettings.bankName} atau QRIS (${paymentSettings.rekHolder}). Kode promo: AURELIA10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
+      `PEMBAYARAN: Transfer Bank ${paymentSettings.bankName} atau QRIS (${paymentSettings.rekHolder}). Kode promo: BUNAWAN10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
     ].join('\n');
   }, [aiSettings.includeCatalogContext, products, preloved, trips, paymentSettings]);
 
@@ -958,7 +958,7 @@ export function MyAiAssistantScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-48 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
         {/* Left Sidebar: Assistant Identity & Quick Prompts */}
         <aside className="md:col-span-5 lg:col-span-4 flex flex-col gap-3.5">
           <section className="rounded-xl bg-glass-surface text-on-glass-surface p-4 shadow-md flex flex-col gap-3">

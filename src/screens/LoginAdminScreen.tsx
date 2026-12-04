@@ -2,19 +2,37 @@ import React, { useEffect, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { useAtelier } from '../context/AtelierContext';
 
+type LoginPortalRole = 'owner' | 'staff';
+
 export function LoginAdminScreen() {
   const { navigate, setIsAdminAuthed, showToast, adminProfile, verifyAdminLogin } = useAtelier();
+  const [portalRole, setPortalRole] = useState<LoginPortalRole>('owner');
   const [username, setUsername] = useState(adminProfile.email);
   const [password, setPassword] = useState(
-    adminProfile.isDefaultPassword ? 'aurelia2026' : ''
+    adminProfile.isDefaultPassword ? 'bunawan2026' : ''
   );
 
   useEffect(() => {
-    setUsername((prev) => (prev === 'admin@aurelia.id' || !prev ? adminProfile.email : prev));
-    if (!adminProfile.isDefaultPassword) {
-      setPassword((prev) => (prev === 'aurelia2026' ? '' : prev));
+    if (portalRole === 'owner') {
+      setUsername((prev) => (!prev ? adminProfile.email : prev));
+      if (!adminProfile.isDefaultPassword) {
+        setPassword((prev) => (prev === 'bunawan2026' ? '' : prev));
+      }
     }
-  }, [adminProfile.email, adminProfile.isDefaultPassword]);
+  }, [portalRole, adminProfile.email, adminProfile.isDefaultPassword]);
+
+  const handleSelectPortalRole = (role: LoginPortalRole) => {
+    setPortalRole(role);
+    setErrorMsg(null);
+    if (role === 'owner') {
+      setUsername(adminProfile.email);
+      setPassword(adminProfile.isDefaultPassword ? 'bunawan2026' : '');
+    } else {
+      setUsername('');
+      setPassword('');
+    }
+  };
+
   const [showPass, setShowPass] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -26,7 +44,7 @@ export function LoginAdminScreen() {
     try {
       const res = await verifyAdminLogin(username, password);
       if (!res.ok) {
-        setErrorMsg(res.error || 'Email atau kata sandi admin wajib diisi dengan benar.');
+        setErrorMsg(res.error || 'Email / username atau kata sandi wajib diisi dengan benar.');
         return;
       }
       setErrorMsg(null);
@@ -57,7 +75,7 @@ export function LoginAdminScreen() {
             <div className="min-w-0">
               <p className="font-body text-label-sm text-light-primary">Akses Internal</p>
               <h1 className="font-headline text-headline-md text-light-on-surface truncate">
-                Login Admin
+                Login Admin &amp; Tim
               </h1>
             </div>
           </div>
@@ -85,11 +103,14 @@ export function LoginAdminScreen() {
               Bunawan Atelier Admin
             </h2>
             <p className="font-body text-body-md text-on-glass-surface/85 text-pretty max-w-xs">
-              Masuk untuk mengelola pesanan, validasi pembayaran, produk, jastip, hiburan, dan profil admin.
+              Portal masuk terpadu untuk Owner, Tim Marketing, Keuangan, Kurator Produk, Admin Konten, dan Koordinator Jastip.
             </p>
-            <div className="pt-2 border-t border-on-glass-surface/15 w-full max-w-xs">
+            <div className="pt-2 border-t border-on-glass-surface/15 w-full max-w-xs flex flex-col gap-1.5">
               <p className="font-body text-label-sm text-champagne-cream">
                 {adminProfile.displayName} · {adminProfile.role}
+              </p>
+              <p className="font-body text-label-sm text-on-glass-surface/70">
+                Hak akses modul otomatis menyesuaikan Job Desk akun Anda.
               </p>
             </div>
           </section>
@@ -100,16 +121,65 @@ export function LoginAdminScreen() {
             aria-label="Formulir Login Admin"
             className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-5 md:p-6 shadow-sm flex flex-col justify-center gap-4"
           >
+            {/* Pilihan Jenis Akun */}
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-light-surface-container-high">
+              <button
+                type="button"
+                onClick={() => handleSelectPortalRole('owner')}
+                className={`py-2 px-2.5 rounded-lg font-body text-label-sm flex items-center justify-center gap-1.5 transition-colors ${
+                  portalRole === 'owner'
+                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  shield_person
+                </span>
+                <span>Owner Utama</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectPortalRole('staff')}
+                className={`py-2 px-2.5 rounded-lg font-body text-label-sm flex items-center justify-center gap-1.5 transition-colors ${
+                  portalRole === 'staff'
+                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  badge
+                </span>
+                <span>Marketing / Tim</span>
+              </button>
+            </div>
+
+            {portalRole === 'staff' && (
+              <div className="rounded-lg bg-champagne-cream/40 border border-light-outline-variant/60 px-3 py-2 flex items-start gap-2">
+                <span className="material-symbols-outlined text-[16px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">
+                  campaign
+                </span>
+                <p className="font-body text-label-sm text-light-on-surface-variant">
+                  Masuk menggunakan email/username &amp; kata sandi akun{' '}
+                  <strong className="text-light-on-surface">Marketing</strong> atau divisi tugas yang dibuat Owner di tab{' '}
+                  <strong className="text-light-on-surface">Akun &amp; Job Desk</strong>.
+                </p>
+              </div>
+            )}
+
             <div className="flex flex-col gap-1">
               <label htmlFor="admin-user" className="font-body text-label-lg text-light-on-surface">
-                Username / Email Admin
+                {portalRole === 'owner' ? 'Username / Email Owner' : 'Email / Username Akun Tugas'}
               </label>
               <input
                 id="admin-user"
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder={adminProfile.email}
+                placeholder={
+                  portalRole === 'owner'
+                    ? adminProfile.email
+                    : 'Contoh: marketing@bunawanatelier.id'
+                }
                 className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
               />
             </div>
@@ -154,13 +224,21 @@ export function LoginAdminScreen() {
               <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                 login
               </span>
-              <span>{submitting ? 'Memverifikasi...' : 'Masuk ke Dasbor Admin'}</span>
+              <span>
+                {submitting
+                  ? 'Memverifikasi...'
+                  : portalRole === 'staff'
+                    ? 'Masuk Sesuai Job Desk'
+                    : 'Masuk ke Dasbor Admin'}
+              </span>
             </button>
 
             <p className="text-center font-body text-label-sm text-light-on-surface-variant">
-              {adminProfile.isDefaultPassword
-                ? 'Akses khusus pengelola toko Bunawan Atelier'
-                : 'Gunakan kata sandi terbaru yang telah Anda atur di Profil Admin'}
+              {portalRole === 'staff'
+                ? 'Marketing · Keuangan · Kurator · Konten · Jastip'
+                : adminProfile.isDefaultPassword
+                  ? 'Akses khusus pengelola toko Bunawan Atelier'
+                  : 'Gunakan kata sandi terbaru yang telah Anda atur di Profil Admin'}
             </p>
           </form>
         </div>

@@ -14,6 +14,7 @@ export type ScreenId =
   | '3d-showroom'
   | 'ai-assistant'
   | 'download-apk'
+  | 'my-diary'
   | 'login-admin'
   | 'admin';
 
@@ -124,7 +125,7 @@ export interface JastipTrip {
 export interface MovieItem {
   id: number;
   title: string;
-  genre: 'Fantasi' | 'Animasi' | 'Romantis' | 'Dokumenter';
+  genre: string;
   year: string;
   duration: string;
   totalTime: string;
@@ -243,6 +244,63 @@ export interface AdminProfileSettings {
   isDefaultPassword: boolean;
 }
 
+export type AdminTab =
+  | 'notifications'
+  | 'orders'
+  | 'products'
+  | 'preloved'
+  | 'jastip'
+  | 'movies'
+  | 'diary'
+  | 'payment'
+  | 'integrations'
+  | 'apk-apps'
+  | 'ai'
+  | 'team'
+  | 'profile';
+
+export type AdminJobDeskKey =
+  | 'owner'
+  | 'marketing'
+  | 'finance-orders'
+  | 'catalog-curator'
+  | 'content-media'
+  | 'jastip-ops'
+  | 'custom';
+
+export interface AdminJobDeskPreset {
+  key: Exclude<AdminJobDeskKey, 'owner'>;
+  label: string;
+  roleTitle: string;
+  summary: string;
+  icon: string;
+  defaultTabs: Exclude<AdminTab, 'team'>[];
+}
+
+export interface AdminStaffAccount {
+  id: string;
+  displayName: string;
+  email: string;
+  jobDeskKey: Exclude<AdminJobDeskKey, 'owner'>;
+  jobDeskTitle: string;
+  jobDeskSummary: string;
+  allowedTabs: Exclude<AdminTab, 'team'>[];
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ActiveAdminSession {
+  accountType: 'owner' | 'staff';
+  staffId?: string;
+  email: string;
+  displayName: string;
+  role: string;
+  jobDeskKey: AdminJobDeskKey;
+  jobDeskSummary: string;
+  allowedTabs: AdminTab[];
+}
+
 export type AiAssistantModel = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
 
 export type AiAssistantTone = 'ramah-butik' | 'profesional' | 'playful-kawaii' | 'ringkas';
@@ -329,4 +387,48 @@ export interface AppPurchaseRequest {
   packageChoice: string;
   notes: string;
   createdAt: string;
+}
+
+export type DiaryFilterId =
+  | 'none'
+  | 'warm-golden'
+  | 'rose-atelier'
+  | 'bw-noir'
+  | 'vintage-film'
+  | 'cool-mist'
+  | 'vivid-glam'
+  | 'soft-dream';
+
+export type DiaryMusicTrackId =
+  | 'none'
+  | 'morning-atelier'
+  | 'paris-rain-lofi'
+  | 'sakura-breeze'
+  | 'sunset-terrace'
+  | 'midnight-velvet'
+  | 'happy-stroll'
+  | 'custom';
+
+export type DiaryMediaType = 'photo' | 'video' | 'text';
+
+export interface DiaryPost {
+  id: string;
+  title: string;
+  caption: string;
+  mediaType: DiaryMediaType;
+  mediaUrl?: string;
+  filterId: DiaryFilterId;
+  musicTrackId: DiaryMusicTrackId;
+  customMusicUrl?: string;
+  mood?: string;
+  location?: string;
+  published: boolean;
+  createdAt: string;
+  timestamp: number;
+}
+
+export interface DiarySettings {
+  headerTitle: string;
+  headerSubtitle: string;
+  defaultMusicTrackId: DiaryMusicTrackId;
 }

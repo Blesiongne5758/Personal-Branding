@@ -114,7 +114,7 @@ export function EtalaseScreen() {
               </span>
             </button>
             <div className="min-w-0">
-              <p className="font-body text-label-sm text-light-primary">Etalase Aurelia</p>
+              <p className="font-body text-label-sm text-light-primary">Etalase Bunawan Atelier</p>
               <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
                 {headerTitle}
               </h1>
@@ -138,7 +138,7 @@ export function EtalaseScreen() {
       </header>
 
       {/* Main Scrollable Storefront */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-40 md:pb-12 flex flex-col gap-3.5 md:gap-5">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-60 md:pb-12 flex flex-col gap-3.5 md:gap-5">
         {/* Product Search Filter Bar */}
         <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-sm focus-within:border-light-primary">
           <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">

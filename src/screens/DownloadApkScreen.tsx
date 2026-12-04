@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { SharedBottomNav } from '../components/SharedBottomNav';
+import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { isSafeHttpUrl } from '../data/initialData';
 import { AppPurchaseRequest } from '../types/atelier';
@@ -122,7 +122,7 @@ export function DownloadApkScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-7 pb-32 md:pb-14 flex flex-col gap-6">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-7 pb-48 md:pb-14 flex flex-col gap-6">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
           {/* Card 1: Download APK Android */}
           <section className="lg:col-span-7 rounded-2xl bg-glass-surface text-on-glass-surface border border-champagne-cream/35 p-5 md:p-7 shadow-xl flex flex-col gap-5 relative overflow-hidden">
@@ -510,14 +510,8 @@ export function DownloadApkScreen() {
         )}
       </main>
 
-      {/* Mobile Floating Bottom Navigation */}
-      <div className="md:hidden fixed bottom-4 inset-x-3 z-40 flex justify-center pointer-events-none">
-        <SharedBottomNav
-          activeScreen="download-apk"
-          variant="store"
-          className="w-full max-w-md pointer-events-auto"
-        />
-      </div>
+      {/* Mobile Floating Bottom Navigation Above Footer */}
+      <MobileFloatingFooterDock activeScreen="download-apk" variant="store" />
     </div>
   );
 }

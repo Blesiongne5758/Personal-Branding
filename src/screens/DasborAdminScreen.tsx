@@ -3,18 +3,32 @@ import { AtelierImage } from '../components/AtelierImage';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import {
+  ADMIN_JOB_DESK_PRESETS,
+  ADMIN_PERMISSION_MODULES,
+  DIARY_PHOTO_FILTERS,
   formatRp,
+  FREE_DIARY_MUSIC_TRACKS,
+  getDiaryCssFilter,
+  IMAGES,
   INITIAL_ADMIN_PROFILE,
   isSafeHttpUrl,
+  isSafeMediaUrl,
   MAP_PROVIDER_PRESETS,
   STREAMING_PROVIDER_PRESETS,
 } from '../data/initialData';
 import {
+  AdminJobDeskKey,
   AdminNotificationType,
+  AdminStaffAccount,
+  AdminTab,
   AiAssistantModel,
   AiAssistantThinking,
   AiAssistantTone,
   AppRequestStatus,
+  DiaryFilterId,
+  DiaryMediaType,
+  DiaryMusicTrackId,
+  DiaryPost,
   MapProviderPreset,
   MovieApiSettings,
   MovieItem,
@@ -24,19 +38,9 @@ import {
   StreamProtocol,
   TvCategory,
 } from '../types/atelier';
+import { diaryAudioEngine, DiaryAudioState } from '../utils/diaryAudioPlayer';
+import { extractYouTubeVideoId, toYouTubeThumbnailUrl } from '../utils/youtube';
 
-type AdminTab =
-  | 'notifications'
-  | 'orders'
-  | 'products'
-  | 'preloved'
-  | 'jastip'
-  | 'movies'
-  | 'payment'
-  | 'integrations'
-  | 'apk-apps'
-  | 'ai'
-  | 'profile';
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
 type NotifFilter = 'all' | AdminNotificationType;
 
@@ -144,6 +148,7 @@ export function DasborAdminScreen() {
     toggleTripOpen,
     toggleTripShowcase,
     addMovie,
+    updateMovie,
     deleteMovie,
     toggleMovieFeatured,
     toggleMoviePublished,
@@ -161,18 +166,61 @@ export function DasborAdminScreen() {
     refreshAppRequests,
     updateAppRequestStatus,
     deleteAppRequest,
+    diaryPosts,
+    diarySettings,
+    addDiaryPost,
+    updateDiaryPost,
+    deleteDiaryPost,
+    toggleDiaryPostPublished,
+    updateDiarySettings,
     updateAiSettings,
     resetAiSettings,
     updateAdminProfile,
     changeAdminPassword,
+    activeAdminSession,
+    staffAccounts,
+    createStaffAccount,
+    updateStaffAccount,
+    deleteStaffAccount,
     logoutAdmin,
     saveAllAdminSettings,
   } = useAtelier();
+
+  const isOwnerSession = activeAdminSession?.accountType !== 'staff';
+  const sessionDisplayName = activeAdminSession?.displayName || adminProfile.displayName;
+  const sessionRoleLabel = activeAdminSession?.role || adminProfile.role;
+  const sessionEmailLabel = activeAdminSession?.email || adminProfile.email;
 
   const [activeTab, setActiveTab] = useState<AdminTab>('orders');
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
   const [notifFilter, setNotifFilter] = useState<NotifFilter>('all');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+
+  // Staff / Marketing & Job Desk Management state (Owner-only)
+  const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [staffName, setStaffName] = useState('');
+  const [staffEmail, setStaffEmail] = useState('');
+  const [staffPassword, setStaffPassword] = useState('');
+  const [showStaffPass, setShowStaffPass] = useState(false);
+  const [staffJobDeskKey, setStaffJobDeskKey] =
+    useState<Exclude<AdminJobDeskKey, 'owner'>>('marketing');
+  const [staffJobDeskTitle, setStaffJobDeskTitle] = useState('Tim Marketing & Promosi');
+  const [staffJobDeskSummary, setStaffJobDeskSummary] = useState(
+    'Mengelola etalase produk, preloved, kampanye My Diary, video My Channel, serta My AI Stylist.'
+  );
+  const [staffAllowedTabs, setStaffAllowedTabs] = useState<Exclude<AdminTab, 'team'>[]>([
+    'notifications',
+    'products',
+    'preloved',
+    'diary',
+    'movies',
+    'ai',
+    'profile',
+  ]);
+  const [staffActive, setStaffActive] = useState(true);
+  const [staffSubmitting, setStaffSubmitting] = useState(false);
+  const [staffError, setStaffError] = useState<string | null>(null);
+  const [staffSuccess, setStaffSuccess] = useState<string | null>(null);
 
   // Inline edit product state
   const [editingProdId, setEditingProdId] = useState<number | null>(null);
@@ -216,14 +264,17 @@ export function DasborAdminScreen() {
   const [newJastipEta, setNewJastipEta] = useState('');
   const [newJastipFee, setNewJastipFee] = useState('');
 
-  // Movie & TV form state
+  // My Channel (YouTube) & TV form state
   const [mediaSubTab, setMediaSubTab] = useState<'movie' | 'tv'>('movie');
+  const [editingMovieId, setEditingMovieId] = useState<number | null>(null);
   const [newMovieTitle, setNewMovieTitle] = useState('');
-  const [newMovieGenre, setNewMovieGenre] = useState<MovieItem['genre']>('Fantasi');
+  const [newMovieGenre, setNewMovieGenre] = useState<string>('Vlog Atelier');
   const [newMovieDuration, setNewMovieDuration] = useState('');
   const [newMovieStream, setNewMovieStream] = useState('');
+  const [newMovieDesc, setNewMovieDesc] = useState('');
   const [newMoviePoster, setNewMoviePoster] = useState<string | undefined>(undefined);
-  const [newMoviePosterLabel, setNewMoviePosterLabel] = useState('Upload Poster');
+  const [newMoviePosterLabel, setNewMoviePosterLabel] = useState('Thumbnail Otomatis / Upload');
+  const [newMovieError, setNewMovieError] = useState<string | null>(null);
 
   const [newTvName, setNewTvName] = useState('');
   const [newTvCategory, setNewTvCategory] = useState<TvCategory>('Hiburan');
@@ -321,6 +372,52 @@ export function DasborAdminScreen() {
   const [apkSaved, setApkSaved] = useState(false);
   const [appReqFilter, setAppReqFilter] = useState<'Semua' | AppRequestStatus>('Semua');
 
+  // My Diary form & settings state
+  const [editingDiaryId, setEditingDiaryId] = useState<string | null>(null);
+  const [diaryTitle, setDiaryTitle] = useState('');
+  const [diaryCaption, setDiaryCaption] = useState('');
+  const [diaryMediaType, setDiaryMediaType] = useState<DiaryMediaType>('photo');
+  const [diaryMediaUrl, setDiaryMediaUrl] = useState('');
+  const [diaryMediaLabel, setDiaryMediaLabel] = useState('Belum ada file');
+  const [diaryFilterId, setDiaryFilterId] = useState<DiaryFilterId>('warm-golden');
+  const [diaryMusicTrackId, setDiaryMusicTrackId] =
+    useState<DiaryMusicTrackId>('morning-atelier');
+  const [diaryCustomMusicUrl, setDiaryCustomMusicUrl] = useState('');
+  const [diaryCustomMusicLabel, setDiaryCustomMusicLabel] = useState('Belum ada file audio');
+  const [diaryMood, setDiaryMood] = useState('');
+  const [diaryLocation, setDiaryLocation] = useState('');
+  const [diaryPublished, setDiaryPublished] = useState(true);
+  const [diaryError, setDiaryError] = useState<string | null>(null);
+  const [diaryHeaderTitle, setDiaryHeaderTitle] = useState(diarySettings.headerTitle);
+  const [diaryHeaderSubtitle, setDiaryHeaderSubtitle] = useState(diarySettings.headerSubtitle);
+  const [diaryDefaultMusic, setDiaryDefaultMusic] = useState<DiaryMusicTrackId>(
+    diarySettings.defaultMusicTrackId
+  );
+  const [diarySettingsSaved, setDiarySettingsSaved] = useState(false);
+  const [diaryAudioState, setDiaryAudioState] = useState<DiaryAudioState>(() =>
+    diaryAudioEngine.getState()
+  );
+
+  useEffect(() => {
+    const unsub = diaryAudioEngine.subscribe(setDiaryAudioState);
+    return () => {
+      unsub();
+      diaryAudioEngine.stop();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== 'diary') {
+      diaryAudioEngine.stop();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    setDiaryHeaderTitle(diarySettings.headerTitle);
+    setDiaryHeaderSubtitle(diarySettings.headerSubtitle);
+    setDiaryDefaultMusic(diarySettings.defaultMusicTrackId);
+  }, [diarySettings]);
+
   useEffect(() => {
     setBankName(paymentSettings.bankName);
     setRekNo(paymentSettings.rekNo);
@@ -395,7 +492,7 @@ export function DasborAdminScreen() {
 
   const handleAddProduct = () => {
     addProduct({
-      name: newProdName.trim() || 'Produk Baru Aurelia',
+      name: newProdName.trim() || 'Produk Baru Bunawan',
       catLabel: newProdCat,
       price: Number(newProdPrice) || 299000,
       stock: Number(newProdStock) || 10,
@@ -412,7 +509,7 @@ export function DasborAdminScreen() {
 
   const handleAddPreloved = () => {
     addPreloved({
-      name: newPreName.trim() || 'Barang Preloved Aurelia',
+      name: newPreName.trim() || 'Barang Preloved Bunawan',
       cat: newPreCat,
       cond: newPreCond,
       price: Number(newPrePrice) || 350000,
@@ -441,19 +538,68 @@ export function DasborAdminScreen() {
     setNewJastipFee('');
   };
 
-  const handleAddMovie = () => {
-    addMovie({
-      title: newMovieTitle.trim() || 'Film Baru Aurelia',
-      genre: newMovieGenre,
-      duration: newMovieDuration.trim() || '1j 40m',
-      streamUrl: newMovieStream.trim() || undefined,
-      poster: newMoviePoster,
-    });
+  const resetMovieForm = () => {
+    setEditingMovieId(null);
     setNewMovieTitle('');
+    setNewMovieGenre('Vlog Atelier');
     setNewMovieDuration('');
     setNewMovieStream('');
+    setNewMovieDesc('');
     setNewMoviePoster(undefined);
-    setNewMoviePosterLabel('Upload Poster');
+    setNewMoviePosterLabel('Thumbnail Otomatis / Upload');
+    setNewMovieError(null);
+  };
+
+  const handleSaveMovie = () => {
+    const rawUrl = newMovieStream.trim();
+    if (!rawUrl) {
+      setNewMovieError('Masukkan link video YouTube (mis. https://www.youtube.com/watch?v=... atau https://youtu.be/...).');
+      return;
+    }
+    const ytThumb = toYouTubeThumbnailUrl(rawUrl);
+    if (!ytThumb && !isSafeHttpUrl(rawUrl)) {
+      setNewMovieError('Link video tidak valid. Gunakan URL YouTube atau URL streaming HTTPS.');
+      return;
+    }
+    setNewMovieError(null);
+    const titleVal = newMovieTitle.trim() || 'Video My Channel Atelier';
+    const durationVal = newMovieDuration.trim() || 'YouTube';
+    const resolvedPoster = newMoviePoster || ytThumb || undefined;
+    const descVal = newMovieDesc.trim() || undefined;
+
+    if (editingMovieId !== null) {
+      updateMovie(editingMovieId, {
+        title: titleVal,
+        genre: newMovieGenre,
+        duration: durationVal,
+        streamUrl: rawUrl,
+        ...(resolvedPoster ? { poster: resolvedPoster } : {}),
+        ...(descVal ? { desc: descVal } : {}),
+      });
+    } else {
+      addMovie({
+        title: titleVal,
+        genre: newMovieGenre,
+        duration: durationVal,
+        streamUrl: rawUrl,
+        poster: resolvedPoster,
+        desc: descVal,
+      });
+    }
+    resetMovieForm();
+  };
+
+  const startEditMovie = (m: MovieItem) => {
+    setEditingMovieId(m.id);
+    setNewMovieTitle(m.title);
+    setNewMovieGenre(m.genre || 'Vlog Atelier');
+    setNewMovieDuration(m.duration || '');
+    setNewMovieStream(m.streamUrl || '');
+    setNewMovieDesc(m.desc || '');
+    setNewMoviePoster(m.poster);
+    setNewMoviePosterLabel(m.poster ? 'Thumbnail Aktif' : 'Thumbnail Otomatis / Upload');
+    setNewMovieError(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleAddTvChannel = () => {
@@ -579,7 +725,143 @@ export function DasborAdminScreen() {
     setCurrentPass('');
     setNewPass('');
     setConfirmPass('');
-    setPassSuccess('Kata sandi admin berhasil diperbarui & disimpan ke database.');
+    setPassSuccess('Kata sandi akun berhasil diperbarui & disimpan ke database.');
+  };
+
+  const selectJobDeskPreset = (presetKey: Exclude<AdminJobDeskKey, 'owner'>) => {
+    const preset = ADMIN_JOB_DESK_PRESETS.find((p) => p.key === presetKey);
+    if (!preset) return;
+    setStaffJobDeskKey(preset.key);
+    setStaffJobDeskTitle(preset.roleTitle);
+    setStaffJobDeskSummary(preset.summary);
+    setStaffAllowedTabs([...preset.defaultTabs]);
+    if (!editingStaffId && !staffEmail.trim()) {
+      const slug =
+        preset.key === 'marketing'
+          ? 'marketing'
+          : preset.key === 'finance-orders'
+            ? 'keuangan'
+            : preset.key === 'catalog-curator'
+              ? 'kurator'
+              : preset.key === 'content-media'
+                ? 'konten'
+                : preset.key === 'jastip-ops'
+                  ? 'jastip'
+                  : 'staf';
+      setStaffEmail(`${slug}@bunawanatelier.id`);
+    }
+  };
+
+  const toggleStaffModuleTab = (tabId: Exclude<AdminTab, 'team' | 'profile'>) => {
+    setStaffAllowedTabs((prev) => {
+      const exists = prev.includes(tabId);
+      const next = exists ? prev.filter((t) => t !== tabId) : [...prev, tabId];
+      if (!next.includes('profile')) next.push('profile');
+      return next;
+    });
+  };
+
+  const generateRandomStaffPassword = () => {
+    const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#';
+    const bytes = new Uint8Array(10);
+    window.crypto.getRandomValues(bytes);
+    let generated = '';
+    for (let i = 0; i < bytes.length; i += 1) {
+      generated += charset[bytes[i] % charset.length];
+    }
+    setStaffPassword(generated);
+    setShowStaffPass(true);
+  };
+
+  const resetStaffForm = () => {
+    setEditingStaffId(null);
+    setStaffName('');
+    setStaffEmail('');
+    setStaffPassword('');
+    setShowStaffPass(false);
+    setStaffActive(true);
+    setStaffError(null);
+    selectJobDeskPreset('marketing');
+  };
+
+  const startEditStaff = (acc: AdminStaffAccount) => {
+    setEditingStaffId(acc.id);
+    setStaffName(acc.displayName);
+    setStaffEmail(acc.email);
+    setStaffPassword('');
+    setShowStaffPass(false);
+    setStaffJobDeskKey(acc.jobDeskKey);
+    setStaffJobDeskTitle(acc.jobDeskTitle);
+    setStaffJobDeskSummary(acc.jobDeskSummary);
+    setStaffAllowedTabs(acc.allowedTabs);
+    setStaffActive(acc.active);
+    setStaffError(null);
+    setStaffSuccess(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveStaffAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (staffSubmitting) return;
+    setStaffError(null);
+    setStaffSuccess(null);
+
+    if (!staffName.trim() || !staffEmail.trim()) {
+      setStaffError('Nama lengkap dan email / username login wajib diisi.');
+      return;
+    }
+    if (!editingStaffId && staffPassword.length < 6) {
+      setStaffError('Kata sandi untuk akun baru minimal 6 karakter.');
+      return;
+    }
+    if (editingStaffId && staffPassword.length > 0 && staffPassword.length < 6) {
+      setStaffError('Jika mengganti kata sandi, minimal 6 karakter.');
+      return;
+    }
+
+    setStaffSubmitting(true);
+    try {
+      const normalizedTabs: Exclude<AdminTab, 'team'>[] = Array.from(
+        new Set([...staffAllowedTabs, 'profile' as const])
+      );
+      if (editingStaffId) {
+        const res = await updateStaffAccount(editingStaffId, {
+          displayName: staffName.trim(),
+          email: staffEmail.trim().toLowerCase(),
+          ...(staffPassword ? { password: staffPassword } : {}),
+          jobDeskKey: staffJobDeskKey,
+          jobDeskTitle: staffJobDeskTitle.trim() || 'Staf Atelier',
+          jobDeskSummary: staffJobDeskSummary.trim(),
+          allowedTabs: normalizedTabs,
+          active: staffActive,
+        });
+        if (!res.ok) {
+          setStaffError(res.error || 'Gagal memperbarui akun tim.');
+          return;
+        }
+        setStaffSuccess('Perubahan kredensial & job desk berhasil disimpan.');
+        resetStaffForm();
+      } else {
+        const res = await createStaffAccount({
+          displayName: staffName.trim(),
+          email: staffEmail.trim().toLowerCase(),
+          password: staffPassword,
+          jobDeskKey: staffJobDeskKey,
+          jobDeskTitle: staffJobDeskTitle.trim() || 'Tim Marketing & Promosi',
+          jobDeskSummary: staffJobDeskSummary.trim(),
+          allowedTabs: normalizedTabs,
+          active: staffActive,
+        });
+        if (!res.ok) {
+          setStaffError(res.error || 'Gagal membuat akun tim baru.');
+          return;
+        }
+        setStaffSuccess('Akun baru siap digunakan untuk login di portal admin.');
+        resetStaffForm();
+      }
+    } finally {
+      setStaffSubmitting(false);
+    }
   };
 
   const buildAiPayload = () => ({
@@ -684,19 +966,160 @@ export function DasborAdminScreen() {
       ? appRequests
       : appRequests.filter((r) => r.status === appReqFilter);
 
-  const tabs: { id: AdminTab; label: string; icon: string }[] = [
+  const resetDiaryForm = () => {
+    setEditingDiaryId(null);
+    setDiaryTitle('');
+    setDiaryCaption('');
+    setDiaryMediaType('photo');
+    setDiaryMediaUrl('');
+    setDiaryMediaLabel('Belum ada file');
+    setDiaryFilterId('warm-golden');
+    setDiaryMusicTrackId('morning-atelier');
+    setDiaryCustomMusicUrl('');
+    setDiaryCustomMusicLabel('Belum ada file audio');
+    setDiaryMood('');
+    setDiaryLocation('');
+    setDiaryPublished(true);
+    setDiaryError(null);
+  };
+
+  const handleDiaryVideoUpload = (file: File) => {
+    const maxBytes = 8 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setDiaryError(
+        'Ukuran video melebihi 8 MB untuk unggah langsung. Kompres video <= 8 MB atau tempel tautan URL MP4/WebM HTTPS.'
+      );
+      return;
+    }
+    setDiaryError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setDiaryMediaUrl(reader.result);
+        setDiaryMediaLabel(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleDiaryAudioUpload = (file: File) => {
+    const maxBytes = 4 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setDiaryError('Ukuran file audio/musik maksimal 4 MB.');
+      return;
+    }
+    setDiaryError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setDiaryMusicTrackId('custom');
+        setDiaryCustomMusicUrl(reader.result);
+        setDiaryCustomMusicLabel(file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveDiaryPost = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!diaryTitle.trim() && !diaryCaption.trim()) {
+      setDiaryError('Isi minimal judul atau cerita untuk postingan My Diary.');
+      return;
+    }
+    if (diaryMediaType !== 'text' && diaryMediaUrl.trim() && !isSafeMediaUrl(diaryMediaUrl)) {
+      setDiaryError('URL foto/video tidak valid. Gunakan file upload atau tautan http(s)://.');
+      return;
+    }
+    if (
+      diaryMusicTrackId === 'custom' &&
+      diaryCustomMusicUrl.trim() &&
+      !isSafeMediaUrl(diaryCustomMusicUrl)
+    ) {
+      setDiaryError('URL musik kustom tidak valid.');
+      return;
+    }
+    setDiaryError(null);
+
+    const payload = {
+      title: diaryTitle.trim() || 'Catatan Atelier Hari Ini',
+      caption: diaryCaption.trim(),
+      mediaType: diaryMediaType,
+      mediaUrl: diaryMediaType === 'text' ? undefined : diaryMediaUrl.trim() || undefined,
+      filterId: diaryFilterId,
+      musicTrackId: diaryMusicTrackId,
+      customMusicUrl:
+        diaryMusicTrackId === 'custom' ? diaryCustomMusicUrl.trim() || undefined : undefined,
+      mood: diaryMood.trim() || undefined,
+      location: diaryLocation.trim() || undefined,
+      published: diaryPublished,
+    };
+
+    if (editingDiaryId) {
+      updateDiaryPost(editingDiaryId, payload);
+    } else {
+      addDiaryPost(payload);
+    }
+    resetDiaryForm();
+  };
+
+  const startEditDiaryPost = (post: DiaryPost) => {
+    setEditingDiaryId(post.id);
+    setDiaryTitle(post.title);
+    setDiaryCaption(post.caption);
+    setDiaryMediaType(post.mediaType);
+    setDiaryMediaUrl(post.mediaUrl || '');
+    setDiaryMediaLabel(post.mediaUrl ? 'Media aktif tersimpan' : 'Belum ada file');
+    setDiaryFilterId(post.filterId || 'none');
+    setDiaryMusicTrackId(post.musicTrackId || 'none');
+    setDiaryCustomMusicUrl(post.customMusicUrl || '');
+    setDiaryCustomMusicLabel(post.customMusicUrl ? 'File audio aktif tersimpan' : 'Belum ada file audio');
+    setDiaryMood(post.mood || '');
+    setDiaryLocation(post.location || '');
+    setDiaryPublished(post.published);
+    setDiaryError(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveDiarySettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateDiarySettings({
+      headerTitle: diaryHeaderTitle.trim() || 'My Diary · Jurnal Harian.',
+      headerSubtitle: diaryHeaderSubtitle.trim(),
+      defaultMusicTrackId: diaryDefaultMusic,
+    });
+    setDiarySettingsSaved(true);
+    window.setTimeout(() => setDiarySettingsSaved(false), 2400);
+  };
+
+  const allTabs: { id: AdminTab; label: string; icon: string }[] = [
     { id: 'notifications', label: 'Notifikasi', icon: 'notifications' },
     { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
     { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
     { id: 'jastip', label: 'Jastip', icon: 'flight_takeoff' },
-    { id: 'movies', label: 'Film & TV', icon: 'live_tv' },
+    { id: 'movies', label: 'Channel & TV', icon: 'smart_display' },
+    { id: 'diary', label: 'My Diary', icon: 'auto_stories' },
     { id: 'payment', label: 'QRIS/Rek', icon: 'qr_code_2' },
     { id: 'integrations', label: 'API & WS', icon: 'hub' },
     { id: 'apk-apps', label: 'APK & Klien', icon: 'android' },
     { id: 'ai', label: 'My AI', icon: 'auto_awesome' },
+    { id: 'team', label: 'Akun & Job Desk', icon: 'group_add' },
     { id: 'profile', label: 'Profil', icon: 'manage_accounts' },
   ];
+
+  const tabs = isOwnerSession
+    ? allTabs
+    : allTabs.filter(
+        (t) => t.id !== 'team' && (activeAdminSession?.allowedTabs || ['profile']).includes(t.id)
+      );
+
+  useEffect(() => {
+    if (tabs.length > 0 && !tabs.some((t) => t.id === activeTab)) {
+      setActiveTab(tabs[0].id);
+    }
+  }, [tabs, activeTab]);
+
+  const canAccessTab = (tabId: AdminTab) => tabs.some((t) => t.id === tabId);
 
   const filteredAdminNotifs =
     notifFilter === 'all'
@@ -756,15 +1179,15 @@ export function DasborAdminScreen() {
           >
             <AtelierImage
               src={adminProfile.avatarUrl}
-              alt={adminProfile.displayName}
+              alt={sessionDisplayName}
               className="w-10 h-10 rounded-full object-cover border-2 border-champagne-cream shrink-0"
             />
             <div className="min-w-0 flex-1">
               <p className="font-body text-label-lg text-on-glass-surface truncate">
-                {adminProfile.displayName}
+                {sessionDisplayName}
               </p>
               <p className="font-body text-label-sm text-champagne-cream truncate">
-                {adminProfile.role}
+                {sessionRoleLabel}
               </p>
             </div>
           </button>
@@ -861,7 +1284,7 @@ export function DasborAdminScreen() {
             </button>
             <div className="min-w-0">
               <p className="font-body text-label-sm text-champagne-cream truncate">
-                {adminProfile.displayName}
+                {sessionDisplayName} · {sessionRoleLabel}
               </p>
               <h1 className="font-headline text-headline-md text-on-glass-surface truncate">
                 Dasbor Admin
@@ -870,25 +1293,27 @@ export function DasborAdminScreen() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              aria-label="Pusat Notifikasi Admin"
-              className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
-                activeTab === 'notifications'
-                  ? 'bg-champagne-cream text-on-champagne-cream'
-                  : 'bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                notifications
-              </span>
-              {unreadAdminNotifCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-[10px] flex items-center justify-center tabular-nums">
-                  {unreadAdminNotifCount}
+            {canAccessTab('notifications') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('notifications')}
+                aria-label="Pusat Notifikasi Admin"
+                className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
+                  activeTab === 'notifications'
+                    ? 'bg-champagne-cream text-on-champagne-cream'
+                    : 'bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  notifications
                 </span>
-              )}
-            </button>
+                {unreadAdminNotifCount > 0 && (
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-[10px] flex items-center justify-center tabular-nums">
+                    {unreadAdminNotifCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               disabled={isSyncingAdmin}
@@ -909,7 +1334,7 @@ export function DasborAdminScreen() {
             >
               <AtelierImage
                 src={adminProfile.avatarUrl}
-                alt={adminProfile.displayName}
+                alt={sessionDisplayName}
                 className="w-full h-full object-cover"
               />
             </button>
@@ -934,33 +1359,37 @@ export function DasborAdminScreen() {
         <header className="hidden lg:flex sticky top-0 z-20 bg-light-surface/95 backdrop-blur-md border-b border-light-outline-variant/40 px-8 py-4 items-center justify-between gap-4">
           <div>
             <p className="font-body text-label-sm text-light-primary">
-              Panel Pengelola · Bunawan Atelier
+              {isOwnerSession
+                ? 'Panel Owner Utama · Bunawan Atelier'
+                : `Job Desk Aktif: ${sessionRoleLabel} · Bunawan Atelier`}
             </p>
             <h1 className="font-headline text-headline-lg text-light-on-surface">
               {activeTabLabel}
             </h1>
           </div>
           <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setActiveTab('notifications')}
-              aria-label="Pusat Notifikasi Admin"
-              className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-body text-label-sm transition-colors ${
-                activeTab === 'notifications'
-                  ? 'bg-light-primary text-light-on-primary border-light-primary'
-                  : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant/60 hover:border-light-primary'
-              }`}
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                notifications
-              </span>
-              <span>Notifikasi</span>
-              {unreadAdminNotifCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums">
-                  {unreadAdminNotifCount}
+            {canAccessTab('notifications') && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('notifications')}
+                aria-label="Pusat Notifikasi Admin"
+                className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-body text-label-sm transition-colors ${
+                  activeTab === 'notifications'
+                    ? 'bg-light-primary text-light-on-primary border-light-primary'
+                    : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant/60 hover:border-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  notifications
                 </span>
-              )}
-            </button>
+                <span>Notifikasi</span>
+                {unreadAdminNotifCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums">
+                    {unreadAdminNotifCount}
+                  </span>
+                )}
+              </button>
+            )}
             <button
               type="button"
               disabled={isSyncingAdmin}
@@ -985,11 +1414,11 @@ export function DasborAdminScreen() {
             >
               <AtelierImage
                 src={adminProfile.avatarUrl}
-                alt={adminProfile.displayName}
+                alt={sessionDisplayName}
                 className="w-6 h-6 rounded-full object-cover"
               />
               <span className="font-body text-label-sm text-light-on-surface">
-                {adminProfile.email}
+                {sessionEmailLabel}
               </span>
             </button>
           </div>
@@ -2240,7 +2669,7 @@ export function DasborAdminScreen() {
           </section>
         )}
 
-        {/* TAB 5: Manajemen Film & Open-Source Free TV Streaming */}
+        {/* TAB 5: Manajemen My Channel (YouTube) & Open-Source Free TV Streaming */}
         {activeTab === 'movies' && (
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">
@@ -2254,7 +2683,7 @@ export function DasborAdminScreen() {
                       : 'text-light-on-surface-variant'
                   }`}
                 >
-                  Movie Video
+                  My Channel YouTube ({movies.length})
                 </button>
                 <button
                   type="button"
@@ -2279,44 +2708,114 @@ export function DasborAdminScreen() {
 
             {mediaSubTab === 'movie' ? (
               <>
+                {/* Pengaturan Cepat Tampilan My Channel di Halaman Hiburan */}
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="inline-flex items-center gap-2 font-body text-label-sm text-light-on-surface cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={enableMovies}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setEnableMovies(checked);
+                          updateMovieApiSettings({ ...movieApiSettings, enableMovies: checked });
+                        }}
+                        className="rounded text-light-primary focus:ring-light-primary"
+                      />
+                      <span>Aktifkan Tab My Channel di Hiburan</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 font-body text-label-sm text-light-on-surface cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={movieAutoPlay}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setMovieAutoPlay(checked);
+                          updateMovieApiSettings({ ...movieApiSettings, autoPlay: checked });
+                        }}
+                        className="rounded text-light-primary focus:ring-light-primary"
+                      />
+                      <span>Auto-Play Video YouTube</span>
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('hiburan')}
+                    className="px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm hover:opacity-90"
+                  >
+                    Lihat Halaman Hiburan
+                  </button>
+                </div>
+
+                {/* Form Tambah / Edit Video YouTube My Channel */}
                 <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
-                  <h2 className="font-body text-title-md text-light-on-surface">
-                    Tambah Film / Video Streaming
-                  </h2>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="font-body text-title-md text-light-on-surface flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                        smart_display
+                      </span>
+                      <span>
+                        {editingMovieId !== null
+                          ? 'Edit Video YouTube My Channel'
+                          : 'Tambah Video YouTube ke My Channel'}
+                      </span>
+                    </h2>
+                    {editingMovieId !== null && (
+                      <button
+                        type="button"
+                        onClick={resetMovieForm}
+                        className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                      >
+                        Batal Edit
+                      </button>
+                    )}
+                  </div>
+
+                  {newMovieError && (
+                    <p className="rounded-md bg-light-error-container text-light-on-error-container px-3 py-1.5 font-body text-label-sm">
+                      {newMovieError}
+                    </p>
+                  )}
+
                   <div className="flex flex-col gap-2">
                     <input
                       type="text"
                       value={newMovieTitle}
                       onChange={(e) => setNewMovieTitle(e.target.value)}
-                      placeholder="Judul film (mis. The Enchanted Atelier)"
+                      placeholder="Judul video YouTube (mis. Vlog Traveling & Kurasi Paris)"
                       className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                     />
                     <div className="grid grid-cols-2 gap-2">
                       <select
                         value={newMovieGenre}
-                        onChange={(e) => setNewMovieGenre(e.target.value as MovieItem['genre'])}
+                        onChange={(e) => setNewMovieGenre(e.target.value)}
                         className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                       >
-                        <option value="Fantasi">Fantasi</option>
-                        <option value="Animasi">Animasi</option>
-                        <option value="Romantis">Romantis</option>
+                        <option value="Vlog Atelier">Vlog Atelier</option>
+                        <option value="Traveling & Alam">Traveling &amp; Alam</option>
+                        <option value="Fashion & Gaya">Fashion &amp; Gaya</option>
                         <option value="Dokumenter">Dokumenter</option>
+                        <option value="Musik">Musik</option>
+                        <option value="Animasi">Animasi</option>
+                        <option value="Fantasi">Fantasi</option>
+                        <option value="Romantis">Romantis</option>
+                        <option value="Hiburan">Hiburan</option>
                       </select>
                       <input
                         type="text"
                         value={newMovieDuration}
                         onChange={(e) => setNewMovieDuration(e.target.value)}
-                        placeholder="Durasi (mis. 1j 45m)"
+                        placeholder="Durasi (mis. 12m 30s atau LIVE)"
                         className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-2 items-center">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
                       <input
                         type="text"
                         value={newMovieStream}
                         onChange={(e) => setNewMovieStream(e.target.value)}
-                        placeholder="URL Video (.mp4 / .m3u8)"
-                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                        placeholder="URL YouTube (youtube.com/watch?v=... / youtu.be/...)"
+                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                       />
                       <label
                         htmlFor="new-movie-poster"
@@ -2338,12 +2837,38 @@ export function DasborAdminScreen() {
                         />
                       </label>
                     </div>
+                    <textarea
+                      rows={2}
+                      value={newMovieDesc}
+                      onChange={(e) => setNewMovieDesc(e.target.value)}
+                      placeholder="Deskripsi singkat video YouTube (opsional)"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    {extractYouTubeVideoId(newMovieStream) && (
+                      <div className="flex items-center gap-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2">
+                        <img
+                          src={newMoviePoster || toYouTubeThumbnailUrl(newMovieStream) || ''}
+                          alt="Preview thumbnail YouTube"
+                          className="w-20 h-12 rounded object-cover shrink-0 bg-black"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-body text-label-sm text-light-primary truncate">
+                            ✓ Link YouTube Valid (ID: {extractYouTubeVideoId(newMovieStream)})
+                          </p>
+                          <p className="font-body text-[11px] text-light-on-surface-variant truncate">
+                            Siap ditayangkan langsung di player My Channel
+                          </p>
+                        </div>
+                      </div>
+                    )}
                     <button
                       type="button"
-                      onClick={handleAddMovie}
+                      onClick={handleSaveMovie}
                       className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
                     >
-                      + Tambah Film ke Hiburan
+                      {editingMovieId !== null
+                        ? 'Simpan Perubahan Video My Channel'
+                        : '+ Tambah Video YouTube ke My Channel'}
                     </button>
                   </div>
                 </div>
@@ -2355,7 +2880,7 @@ export function DasborAdminScreen() {
                       className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex items-center gap-2.5"
                     >
                       <AtelierImage
-                        src={m.poster}
+                        src={m.poster || toYouTubeThumbnailUrl(m.streamUrl) || ''}
                         alt={m.title}
                         className="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low"
                       />
@@ -2393,36 +2918,45 @@ export function DasborAdminScreen() {
                           <h4 className="font-body text-title-md text-light-on-surface truncate">
                             {m.title}
                           </h4>
-                          {confirmDeleteKey === `movie-${m.id}` ? (
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  deleteMovie(m.id);
-                                  setConfirmDeleteKey(null);
-                                }}
-                                className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
-                              >
-                                Ya
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteKey(null)}
-                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
-                              >
-                                Batal
-                              </button>
-                            </div>
-                          ) : (
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteKey(`movie-${m.id}`)}
-                              aria-label={`Hapus film ${m.title}`}
-                              className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm shrink-0"
+                              onClick={() => startEditMovie(m)}
+                              className="px-2 py-0.5 rounded-full bg-light-primary-container/30 text-light-primary font-body text-label-sm"
                             >
-                              Hapus
+                              Edit
                             </button>
-                          )}
+                            {confirmDeleteKey === `movie-${m.id}` ? (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    deleteMovie(m.id);
+                                    setConfirmDeleteKey(null);
+                                  }}
+                                  className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                                >
+                                  Ya
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(null)}
+                                  className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(`movie-${m.id}`)}
+                                aria-label={`Hapus video ${m.title}`}
+                                className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm shrink-0"
+                              >
+                                Hapus
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     </article>
@@ -2956,7 +3490,7 @@ export function DasborAdminScreen() {
                     live_tv
                   </span>
                   <h2 className="font-body text-title-md text-light-on-surface truncate">
-                    Free TV &amp; Movie Streaming API
+                    Free TV &amp; My Channel (YouTube) API
                   </h2>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm uppercase shrink-0">
@@ -2966,7 +3500,7 @@ export function DasborAdminScreen() {
 
               <div className="flex flex-col gap-1">
                 <label htmlFor="stream-preset" className="font-body text-label-sm text-light-on-surface-variant">
-                  Sumber Streaming (Open-Source Gratis / Pilihan Lain)
+                  Sumber Streaming (YouTube My Channel &amp; Free TV)
                 </label>
                 <select
                   id="stream-preset"
@@ -2992,7 +3526,7 @@ export function DasborAdminScreen() {
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/70 px-2.5 py-2">
                   <label htmlFor="enable-movies" className="font-body text-label-sm text-light-on-surface">
-                    Movie Video
+                    My Channel
                   </label>
                   <input
                     id="enable-movies"
@@ -3042,7 +3576,7 @@ export function DasborAdminScreen() {
 
               <div className="flex flex-col gap-1">
                 <label htmlFor="movie-api-base" className="font-body text-label-sm text-light-on-surface-variant">
-                  Base URL API Movie / CDN Video
+                  Base URL API Streaming / CDN Cadangan
                 </label>
                 <input
                   id="movie-api-base"
@@ -3056,14 +3590,14 @@ export function DasborAdminScreen() {
 
               <div className="flex flex-col gap-1">
                 <label htmlFor="movie-api-key" className="font-body text-label-sm text-light-on-surface-variant">
-                  API Key Streaming (Opsional — Kosongkan untuk Open-Source Gratis)
+                  API Key Streaming (Opsional — Kosongkan untuk YouTube / Open-Source)
                 </label>
                 <input
                   id="movie-api-key"
                   type="password"
                   value={movieApiKey}
                   onChange={(e) => setMovieApiKey(e.target.value)}
-                  placeholder="Opsional untuk TMDB / Private CDN"
+                  placeholder="Opsional untuk YouTube Data / Private CDN"
                   className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                 />
               </div>
@@ -3081,7 +3615,7 @@ export function DasborAdminScreen() {
                   >
                     <option value="hls">HLS (.m3u8) Free TV</option>
                     <option value="mp4">MP4 / WebM Direct</option>
-                    <option value="embed">Embed Iframe API</option>
+                    <option value="embed">Embed Iframe (YouTube)</option>
                   </select>
                 </div>
                 <div className="flex flex-col gap-1">
@@ -3105,7 +3639,7 @@ export function DasborAdminScreen() {
 
               <div className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2">
                 <label htmlFor="movie-autoplay" className="font-body text-label-sm text-light-on-surface">
-                  Auto-Play Saat Membuka Film / TV
+                  Auto-Play Saat Membuka My Channel / TV
                 </label>
                 <input
                   id="movie-autoplay"
@@ -3121,7 +3655,7 @@ export function DasborAdminScreen() {
                 onClick={handleSaveMovieApi}
                 className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
               >
-                {streamSaved ? '✓ Pengaturan Streaming Tersimpan' : 'Simpan Pengaturan TV & Movie Streaming'}
+                {streamSaved ? '✓ Pengaturan Streaming Tersimpan' : 'Simpan Pengaturan TV & My Channel'}
               </button>
             </div>
           </section>
@@ -3709,133 +4243,1161 @@ export function DasborAdminScreen() {
           </section>
         )}
 
-        {/* TAB 8: Pengaturan Profil Admin (Upload Foto Profil & Ganti Password) */}
-        {activeTab === 'profile' && (
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6 items-start">
-            {/* Card 1: Foto Profil & Identitas Admin */}
+        {/* TAB: Manajemen My Diary (Postingan Foto/Video, Filter Foto, & Musik Backsound Gratis) */}
+        {activeTab === 'diary' && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+            {/* Left Column: Buat / Edit Postingan My Diary */}
             <form
-              onSubmit={handleSaveProfile}
-              className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3.5"
+              onSubmit={handleSaveDiaryPost}
+              className="lg:col-span-6 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[19px] text-light-primary" aria-hidden="true">
+                    auto_stories
+                  </span>
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    {editingDiaryId ? 'Edit Postingan My Diary' : 'Buat Postingan My Diary Baru'}
+                  </h2>
+                </div>
+                {editingDiaryId && (
+                  <button
+                    type="button"
+                    onClick={resetDiaryForm}
+                    className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm hover:text-light-on-surface"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+
+              {diaryError && (
+                <p className="rounded-md bg-light-error-container text-light-on-error-container px-3 py-2 font-body text-label-sm">
+                  {diaryError}
+                </p>
+              )}
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="diary-title" className="font-body text-label-sm text-light-on-surface-variant">
+                  Judul Postingan
+                </label>
+                <input
+                  id="diary-title"
+                  type="text"
+                  value={diaryTitle}
+                  onChange={(e) => setDiaryTitle(e.target.value)}
+                  placeholder="Contoh: Sore Hangat Kurasi Koleksi Paris"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="diary-caption" className="font-body text-label-sm text-light-on-surface-variant">
+                  Cerita / Catatan Diary
+                </label>
+                <textarea
+                  id="diary-caption"
+                  rows={3}
+                  value={diaryCaption}
+                  onChange={(e) => setDiaryCaption(e.target.value)}
+                  placeholder="Bagikan cerita di balik layar, mood harian, atau info kurasi ke halaman My Diary publik..."
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="diary-mood" className="font-body text-label-sm text-light-on-surface-variant">
+                    Mood / Tema
+                  </label>
+                  <input
+                    id="diary-mood"
+                    type="text"
+                    value={diaryMood}
+                    onChange={(e) => setDiaryMood(e.target.value)}
+                    placeholder="Contoh: Inspirasi Pagi"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="diary-location" className="font-body text-label-sm text-light-on-surface-variant">
+                    Lokasi
+                  </label>
+                  <input
+                    id="diary-location"
+                    type="text"
+                    value={diaryLocation}
+                    onChange={(e) => setDiaryLocation(e.target.value)}
+                    placeholder="Contoh: Tokyo / Studio Jakarta"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Media Type Toggle */}
+              <div className="flex flex-col gap-1.5">
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Jenis Media Postingan
+                </span>
+                <div className="grid grid-cols-3 gap-2">
+                  {[
+                    { id: 'photo' as const, label: 'Upload Foto', icon: 'photo_camera' },
+                    { id: 'video' as const, label: 'Upload Video', icon: 'videocam' },
+                    { id: 'text' as const, label: 'Teks Saja', icon: 'notes' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setDiaryMediaType(opt.id)}
+                      className={`py-2 px-2.5 rounded-lg font-body text-label-sm border flex items-center justify-center gap-1.5 transition-colors ${
+                        diaryMediaType === opt.id
+                          ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                          : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:border-light-primary'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        {opt.icon}
+                      </span>
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Photo Upload + Live Filter Preview */}
+              {diaryMediaType === 'photo' && (
+                <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-primary-container/30 text-light-primary font-body text-label-sm cursor-pointer hover:bg-light-primary-container/50 transition-colors">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        upload
+                      </span>
+                      <span>Pilih Foto dari Perangkat</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            readImageFile(file, (url, name) => {
+                              setDiaryMediaUrl(url);
+                              setDiaryMediaLabel(name);
+                              setDiaryError(null);
+                            });
+                          }
+                        }}
+                      />
+                    </label>
+                    <span className="font-body text-[11px] text-light-on-surface-variant truncate max-w-[180px]">
+                      {diaryMediaLabel}
+                    </span>
+                  </div>
+
+                  <input
+                    type="url"
+                    value={diaryMediaUrl.startsWith('data:') ? '' : diaryMediaUrl}
+                    onChange={(e) => {
+                      setDiaryMediaUrl(e.target.value);
+                      setDiaryMediaLabel(e.target.value ? 'URL Foto Eksternal' : 'Belum ada file');
+                    }}
+                    placeholder="Atau tempel URL foto https://..."
+                    className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+
+                  <div className="w-full overflow-hidden rounded-lg bg-light-surface-container-high border border-light-outline-variant/50">
+                    <img
+                      src={
+                        diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
+                          ? diaryMediaUrl
+                          : IMAGES.heroDesktop
+                      }
+                      alt="Preview foto My Diary"
+                      style={{ filter: getDiaryCssFilter(diaryFilterId) }}
+                      className="w-full h-44 object-cover transition-all duration-200"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Video Upload + Live Filter Preview */}
+              {diaryMediaType === 'video' && (
+                <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-primary-container/30 text-light-primary font-body text-label-sm cursor-pointer hover:bg-light-primary-container/50 transition-colors">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        video_file
+                      </span>
+                      <span>Pilih Video (MP4/WebM ≤ 8MB)</span>
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) handleDiaryVideoUpload(file);
+                        }}
+                      />
+                    </label>
+                    <span className="font-body text-[11px] text-light-on-surface-variant truncate max-w-[180px]">
+                      {diaryMediaLabel}
+                    </span>
+                  </div>
+
+                  <input
+                    type="url"
+                    value={diaryMediaUrl.startsWith('data:') ? '' : diaryMediaUrl}
+                    onChange={(e) => {
+                      setDiaryMediaUrl(e.target.value);
+                      setDiaryMediaLabel(e.target.value ? 'URL Video Eksternal' : 'Belum ada file');
+                    }}
+                    placeholder="Atau tempel link URL video https://.../video.mp4"
+                    className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+
+                  {diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl) && (
+                    <div className="w-full overflow-hidden rounded-lg bg-black border border-light-outline-variant/50">
+                      <video
+                        src={diaryMediaUrl}
+                        controls
+                        playsInline
+                        preload="metadata"
+                        style={{ filter: getDiaryCssFilter(diaryFilterId) }}
+                        className="w-full max-h-52 object-contain"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Photo / Video Filter Swatch Picker */}
+              {diaryMediaType !== 'text' && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Pilihan Filter Foto &amp; Video ({DIARY_PHOTO_FILTERS.find((f) => f.id === diaryFilterId)?.label})
+                  </span>
+                  <div className="grid grid-cols-4 gap-2">
+                    {DIARY_PHOTO_FILTERS.map((flt) => {
+                      const active = diaryFilterId === flt.id;
+                      const previewImg =
+                        diaryMediaType === 'photo' && diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
+                          ? diaryMediaUrl
+                          : IMAGES.heroDesktop;
+                      return (
+                        <button
+                          key={flt.id}
+                          type="button"
+                          onClick={() => setDiaryFilterId(flt.id)}
+                          title={flt.description}
+                          className={`rounded-lg overflow-hidden border text-left transition-all ${
+                            active
+                              ? 'border-light-primary ring-2 ring-light-primary/40 bg-light-primary-container/20'
+                              : 'border-light-outline-variant/70 bg-light-surface-container-lowest hover:border-light-primary/60'
+                          }`}
+                        >
+                          <img
+                            src={previewImg}
+                            alt={flt.label}
+                            style={{ filter: flt.cssFilter }}
+                            className="w-full h-11 object-cover"
+                          />
+                          <p className="font-body text-[10px] px-1.5 py-1 truncate text-light-on-surface">
+                            {flt.label}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Admin Backsound Music Selector & Sound/Music File Upload */}
+              <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-body text-label-sm text-light-on-surface flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                      library_music
+                    </span>
+                    <span>Pilih Backsound atau Upload File Sound / Musik</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (diaryAudioState.playing) {
+                        diaryAudioEngine.stop();
+                      } else {
+                        void diaryAudioEngine.play(diaryMusicTrackId, diaryCustomMusicUrl);
+                      }
+                    }}
+                    disabled={
+                      diaryMusicTrackId === 'none' ||
+                      (diaryMusicTrackId === 'custom' && !diaryCustomMusicUrl.trim())
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      {diaryAudioState.playing ? 'stop' : 'play_arrow'}
+                    </span>
+                    <span>{diaryAudioState.playing ? 'Stop Preview' : 'Putar Preview'}</span>
+                  </button>
+                </div>
+
+                <select
+                  value={diaryMusicTrackId}
+                  onChange={(e) => {
+                    const nextId = e.target.value as DiaryMusicTrackId;
+                    setDiaryMusicTrackId(nextId);
+                    if (diaryAudioState.playing) {
+                      if (nextId === 'none' || (nextId === 'custom' && !diaryCustomMusicUrl.trim())) {
+                        diaryAudioEngine.stop();
+                      } else {
+                        void diaryAudioEngine.play(nextId, diaryCustomMusicUrl);
+                      }
+                    }
+                  }}
+                  aria-label="Pilih backsound atau audio kustom untuk postingan"
+                  className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                >
+                  {FREE_DIARY_MUSIC_TRACKS.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title} — {t.mood} ({t.license})
+                    </option>
+                  ))}
+                  <option value="custom">File Sound / Musik Unggahan Admin (MP3/WAV/M4A/OGG)</option>
+                </select>
+
+                {/* Direct Sound / Music File Upload */}
+                <div className="rounded-md bg-light-surface-container-low/70 border border-light-outline-variant/50 p-2.5 flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-primary-container/30 text-light-primary font-body text-label-sm cursor-pointer hover:bg-light-primary-container/50 transition-colors">
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        audio_file
+                      </span>
+                      <span>Upload File Sound / Musik (≤ 4MB)</span>
+                      <input
+                        type="file"
+                        accept="audio/*"
+                        className="sr-only"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) handleDiaryAudioUpload(f);
+                        }}
+                      />
+                    </label>
+                    <span className="font-body text-[11px] text-light-on-surface-variant truncate max-w-[200px]">
+                      {diaryMusicTrackId === 'custom' ? diaryCustomMusicLabel : 'Opsional: unggah MP3/WAV'}
+                    </span>
+                  </div>
+
+                  {diaryMusicTrackId === 'custom' && (
+                    <>
+                      <input
+                        type="url"
+                        value={diaryCustomMusicUrl.startsWith('data:') ? '' : diaryCustomMusicUrl}
+                        onChange={(e) => {
+                          setDiaryCustomMusicUrl(e.target.value);
+                          setDiaryCustomMusicLabel(
+                            e.target.value ? 'URL Audio Eksternal' : 'Belum ada file audio'
+                          );
+                        }}
+                        placeholder="Atau tempel URL file sound / musik https://.../sound.mp3"
+                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                      {diaryCustomMusicUrl && isSafeMediaUrl(diaryCustomMusicUrl) && (
+                        <div className="flex flex-col gap-1.5">
+                          <audio
+                            controls
+                            src={diaryCustomMusicUrl}
+                            className="w-full h-9"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              diaryAudioEngine.stop();
+                              setDiaryCustomMusicUrl('');
+                              setDiaryCustomMusicLabel('Belum ada file audio');
+                              setDiaryMusicTrackId('morning-atelier');
+                            }}
+                            className="self-start font-body text-[11px] text-light-error hover:underline"
+                          >
+                            Hapus file audio unggahan
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 font-body text-label-sm text-light-on-surface cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={diaryPublished}
+                  onChange={(e) => setDiaryPublished(e.target.checked)}
+                  className="rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
+                />
+                <span>Tayangkan langsung di halaman My Diary publik</span>
+              </label>
+
+              <button
+                type="submit"
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+              >
+                {editingDiaryId ? 'Simpan Perubahan Postingan' : 'Publikasikan ke My Diary'}
+              </button>
+            </form>
+
+            {/* Right Column: Pengaturan Halaman My Diary & Daftar Postingan */}
+            <div className="lg:col-span-6 flex flex-col gap-4">
+              {/* Pengaturan Header & Musik Backsound Default */}
+              <form
+                onSubmit={handleSaveDiarySettings}
+                className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Pengaturan Halaman My Diary
+                  </h2>
+                  {diarySettingsSaved && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">
+                      Tersimpan
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="diary-header-title" className="font-body text-label-sm text-light-on-surface-variant">
+                    Judul Tajuk My Diary
+                  </label>
+                  <input
+                    id="diary-header-title"
+                    type="text"
+                    value={diaryHeaderTitle}
+                    onChange={(e) => setDiaryHeaderTitle(e.target.value)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="diary-header-subtitle" className="font-body text-label-sm text-light-on-surface-variant">
+                    Deskripsi Pembuka My Diary
+                  </label>
+                  <textarea
+                    id="diary-header-subtitle"
+                    rows={2}
+                    value={diaryHeaderSubtitle}
+                    onChange={(e) => setDiaryHeaderSubtitle(e.target.value)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                <p className="font-body text-[12px] text-light-on-surface-variant">
+                  Pemilihan foto, video, filter visual, dan upload file backsound dilakukan melalui form di samping sehingga halaman My Diary publik hanya menyajikan hasil feed final.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                  >
+                    Simpan Pengaturan My Diary
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => navigate('my-diary')}
+                    className="py-2 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm hover:opacity-90"
+                  >
+                    Lihat Halaman My Diary
+                  </button>
+                </div>
+              </form>
+
+              {/* Daftar Postingan My Diary */}
+              <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Daftar Postingan My Diary ({diaryPosts.length})
+                  </h2>
+                </div>
+
+                {diaryPosts.length === 0 ? (
+                  <p className="font-body text-label-sm text-light-on-surface-variant py-4 text-center">
+                    Belum ada postingan My Diary. Buat postingan foto atau video pertama Anda di sebelah kiri.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    {diaryPosts.map((post) => {
+                      const filterName =
+                        DIARY_PHOTO_FILTERS.find((f) => f.id === post.filterId)?.label || 'Original';
+                      const trackName =
+                        FREE_DIARY_MUSIC_TRACKS.find((t) => t.id === post.musicTrackId)?.title ||
+                        (post.musicTrackId === 'custom' ? 'Audio Kustom' : 'Tanpa Musik');
+                      const deleteKey = `diary-${post.id}`;
+
+                      return (
+                        <article
+                          key={post.id}
+                          className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex gap-3 items-start"
+                        >
+                          {post.mediaType === 'photo' && post.mediaUrl && isSafeMediaUrl(post.mediaUrl) ? (
+                            <img
+                              src={post.mediaUrl}
+                              alt={post.title}
+                              style={{ filter: getDiaryCssFilter(post.filterId) }}
+                              className="w-16 h-16 rounded-md object-cover shrink-0 border border-light-outline-variant/50"
+                            />
+                          ) : post.mediaType === 'video' ? (
+                            <div className="w-16 h-16 rounded-md bg-glass-surface text-champagne-cream flex flex-col items-center justify-center shrink-0">
+                              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                                videocam
+                              </span>
+                              <span className="font-body text-[10px]">Video</span>
+                            </div>
+                          ) : (
+                            <div className="w-16 h-16 rounded-md bg-light-surface-container-high text-light-primary flex items-center justify-center shrink-0">
+                              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                                notes
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="min-w-0 flex-1 flex flex-col gap-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="font-body text-label-lg text-light-on-surface line-clamp-1">
+                                {post.title}
+                              </h3>
+                              <span className="font-body text-[11px] text-light-primary shrink-0">
+                                {post.published ? 'Tayang' : 'Draft'}
+                              </span>
+                            </div>
+                            <p className="font-body text-[11px] text-light-on-surface-variant line-clamp-2">
+                              {post.caption}
+                            </p>
+                            <p className="font-body text-[11px] text-light-on-surface-variant">
+                              {post.createdAt} · Filter: {filterName} · Musik: {trackName}
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleDiaryPostPublished(post.id)}
+                                className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-[11px] border border-light-outline-variant"
+                              >
+                                {post.published ? 'Jadikan Draft' : 'Tayangkan'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => startEditDiaryPost(post)}
+                                className="px-2.5 py-1 rounded-full bg-light-primary-container/25 text-light-primary font-body text-[11px]"
+                              >
+                                Edit
+                              </button>
+                              {confirmDeleteKey === deleteKey ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      deleteDiaryPost(post.id);
+                                      setConfirmDeleteKey(null);
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-light-error text-light-on-error font-body text-[11px]"
+                                  >
+                                    Hapus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="px-2 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-[11px]"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(deleteKey)}
+                                  className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-body text-[11px]"
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB 8: Akun Marketing & Tim Tugas Khusus (Owner Only) */}
+        {activeTab === 'team' && isOwnerSession && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+            {/* Form Buat / Edit Akun Tim & Job Desk */}
+            <form
+              onSubmit={handleSaveStaffAccount}
+              className="lg:col-span-6 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
-                    account_circle
+                    badge
                   </span>
                   <h2 className="font-body text-title-md text-light-on-surface">
-                    Pengaturan Profil Admin
+                    {editingStaffId ? 'Edit Kredensial & Job Desk' : 'Tambah Akun Marketing / Tim Tugas'}
                   </h2>
                 </div>
-                {profileSaved && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">
-                    Tersimpan
-                  </span>
+                {editingStaffId && (
+                  <button
+                    type="button"
+                    onClick={resetStaffForm}
+                    className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm hover:text-light-on-surface"
+                  >
+                    Batal Edit
+                  </button>
                 )}
               </div>
 
-              {/* Upload Foto Profil */}
-              <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col sm:flex-row sm:items-center gap-3.5">
-                <div className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-champagne-cream shadow-md shrink-0 bg-light-surface-container-low mx-auto sm:mx-0">
-                  <AtelierImage
-                    src={profileAvatar}
-                    alt={profileName}
-                    className="w-full h-full object-cover"
+              <p className="font-body text-label-sm text-light-on-surface-variant">
+                Buat akun login khusus untuk tim Marketing, Keuangan, Kurator Produk, Admin Konten, atau Jastip dengan kredensial dan batas job desk tertentu.
+              </p>
+
+              {/* Pilihan Preset Job Desk */}
+              <div className="flex flex-col gap-1.5">
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Pilih Template Job Desk
+                </span>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {ADMIN_JOB_DESK_PRESETS.map((preset) => {
+                    const selected = staffJobDeskKey === preset.key;
+                    return (
+                      <button
+                        key={preset.key}
+                        type="button"
+                        onClick={() => selectJobDeskPreset(preset.key)}
+                        className={`text-left rounded-lg border p-2.5 flex flex-col gap-1 transition-colors ${
+                          selected
+                            ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                            : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant/70 hover:border-light-primary'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            {preset.icon}
+                          </span>
+                          <span className="font-body text-label-sm truncate">{preset.label}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="staff-name" className="font-body text-label-sm text-light-on-surface-variant">
+                    Nama Lengkap / Tim
+                  </label>
+                  <input
+                    id="staff-name"
+                    type="text"
+                    value={staffName}
+                    onChange={(e) => setStaffName(e.target.value)}
+                    placeholder="Mis. Nadira · Marketing"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   />
                 </div>
-                <div className="flex-1 min-w-0 flex flex-col gap-1.5 text-center sm:text-left">
-                  <p className="font-body text-label-lg text-light-on-surface">
-                    Foto Profil Admin
-                  </p>
-                  <p className="font-body text-label-sm text-light-on-surface-variant truncate">
-                    {profileAvatarName}
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
-                    <label
-                      htmlFor="admin-avatar-upload"
-                      className="cursor-pointer inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                        photo_camera
-                      </span>
-                      <span>Upload Foto Profil</span>
-                    </label>
-                    <input
-                      id="admin-avatar-upload"
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) {
-                          readAvatarFile(file, (url, name) => {
-                            setProfileAvatar(url);
-                            setProfileAvatarName(name);
-                          });
-                        }
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setProfileAvatar(INITIAL_ADMIN_PROFILE.avatarUrl);
-                        setProfileAvatarName('Foto Default Aurelia');
-                      }}
-                      className="px-3 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm hover:text-light-on-surface"
-                    >
-                      Reset Foto
-                    </button>
-                  </div>
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="staff-email" className="font-body text-label-sm text-light-on-surface-variant">
+                    Email / Username Login
+                  </label>
+                  <input
+                    id="staff-email"
+                    type="text"
+                    value={staffEmail}
+                    onChange={(e) => setStaffEmail(e.target.value)}
+                    placeholder="marketing@bunawanatelier.id"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
                 </div>
               </div>
 
               <div className="flex flex-col gap-1">
-                <label htmlFor="admin-prof-name" className="font-body text-label-sm text-light-on-surface-variant">
-                  Nama Tampilan Admin
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="staff-pass" className="font-body text-label-sm text-light-on-surface-variant">
+                    {editingStaffId
+                      ? 'Kata Sandi Baru (kosongkan jika tidak diganti)'
+                      : 'Kata Sandi Akun (Min. 6 karakter)'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={generateRandomStaffPassword}
+                    className="font-body text-label-sm text-light-primary hover:underline inline-flex items-center gap-1"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      password
+                    </span>
+                    <span>Buat Sandi Acak</span>
+                  </button>
+                </div>
+                <div className="relative flex items-center">
+                  <input
+                    id="staff-pass"
+                    type={showStaffPass ? 'text' : 'password'}
+                    value={staffPassword}
+                    onChange={(e) => setStaffPassword(e.target.value)}
+                    placeholder={editingStaffId ? 'Opsional saat edit' : 'Masukkan kata sandi login'}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant pl-3 pr-10 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowStaffPass((v) => !v)}
+                    aria-label="Toggle lihat kata sandi akun tim"
+                    className="absolute right-2.5 text-light-on-surface-variant hover:text-light-primary"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      {showStaffPass ? 'visibility_off' : 'visibility'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="staff-role-title" className="font-body text-label-sm text-light-on-surface-variant">
+                    Nama Jabatan / Peran
+                  </label>
+                  <input
+                    id="staff-role-title"
+                    type="text"
+                    value={staffJobDeskTitle}
+                    onChange={(e) => setStaffJobDeskTitle(e.target.value)}
+                    placeholder="Tim Marketing & Promosi"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <label className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 flex items-center justify-between cursor-pointer">
+                    <span className="font-body text-label-sm text-light-on-surface">
+                      Status Akun Aktif
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={staffActive}
+                      onChange={(e) => setStaffActive(e.target.checked)}
+                      className="rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor="staff-summary" className="font-body text-label-sm text-light-on-surface-variant">
+                  Uraian Job Desk Khusus
                 </label>
-                <input
-                  id="admin-prof-name"
-                  type="text"
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
+                <textarea
+                  id="staff-summary"
+                  rows={2}
+                  value={staffJobDeskSummary}
+                  onChange={(e) => setStaffJobDeskSummary(e.target.value)}
                   className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                 />
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label htmlFor="admin-prof-email" className="font-body text-label-sm text-light-on-surface-variant">
-                  Email / Username Login
-                </label>
-                <input
-                  id="admin-prof-email"
-                  type="email"
-                  value={profileEmail}
-                  onChange={(e) => setProfileEmail(e.target.value)}
-                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
-                />
+              {/* Pilihan Hak Akses Tab Admin */}
+              <div className="flex flex-col gap-2">
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Hak Akses Modul Dasbor Admin ({staffAllowedTabs.filter((t) => t !== 'profile').length} modul dipilih)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-1">
+                  {ADMIN_PERMISSION_MODULES.map((mod) => {
+                    const checked = staffAllowedTabs.includes(mod.id);
+                    return (
+                      <label
+                        key={mod.id}
+                        className={`rounded-md border p-2 flex items-start gap-2 cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-champagne-cream/35 border-light-primary'
+                            : 'bg-light-surface-container-lowest border-light-outline-variant/60'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleStaffModuleTab(mod.id)}
+                          className="mt-0.5 rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-body text-label-sm text-light-on-surface leading-tight">
+                            {mod.label}
+                          </p>
+                          <p className="font-body text-[11px] text-light-on-surface-variant leading-snug">
+                            {mod.hint}
+                          </p>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <label htmlFor="admin-prof-role" className="font-body text-label-sm text-light-on-surface-variant">
-                  Jabatan / Peran
-                </label>
-                <input
-                  id="admin-prof-role"
-                  type="text"
-                  value={profileRole}
-                  onChange={(e) => setProfileRole(e.target.value)}
-                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
-                />
-              </div>
+              {staffError && (
+                <p className="rounded-md bg-light-error-container text-light-on-error-container px-3 py-2 font-body text-label-sm">
+                  {staffError}
+                </p>
+              )}
+              {staffSuccess && (
+                <p className="rounded-md bg-champagne-cream text-on-champagne-cream px-3 py-2 font-body text-label-sm">
+                  {staffSuccess}
+                </p>
+              )}
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                disabled={staffSubmitting}
+                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-60"
               >
-                Simpan Profil Admin
+                {staffSubmitting
+                  ? 'Menyimpan...'
+                  : editingStaffId
+                    ? 'Simpan Perubahan Akun'
+                    : 'Buat Akun Tugas Baru'}
               </button>
             </form>
 
-            {/* Card 2: Ganti Password Admin */}
+            {/* Daftar Akun Marketing & Tim Tugas */}
+            <div className="lg:col-span-6 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                    groups
+                  </span>
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Daftar Akun Tim &amp; Job Desk ({staffAccounts.length})
+                  </h2>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
+                  Owner Only
+                </span>
+              </div>
+
+              {staffAccounts.length === 0 ? (
+                <div className="rounded-lg bg-light-surface-container-lowest border border-dashed border-light-outline-variant p-6 text-center flex flex-col items-center gap-2">
+                  <span className="material-symbols-outlined text-[32px] text-light-primary" aria-hidden="true">
+                    person_add
+                  </span>
+                  <p className="font-body text-body-md text-light-on-surface">
+                    Belum ada akun Marketing atau staf tugas tambahan.
+                  </p>
+                  <p className="font-body text-label-sm text-light-on-surface-variant max-w-sm">
+                    Gunakan formulir di sebelah kiri untuk membuat akun Marketing, Keuangan, Kurator Produk, atau Admin Konten dengan kredensial &amp; batas akses masing-masing.
+                  </p>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  {staffAccounts.map((acc) => {
+                    const confirmKey = `staff-${acc.id}`;
+                    const modLabels = acc.allowedTabs
+                      .filter((t) => t !== 'profile')
+                      .map((t) => ADMIN_PERMISSION_MODULES.find((m) => m.id === t)?.label || t);
+                    return (
+                      <article
+                        key={acc.id}
+                        className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-body text-title-md text-light-on-surface truncate">
+                                {acc.displayName}
+                              </h3>
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-body text-[11px] ${
+                                  acc.active
+                                    ? 'bg-champagne-cream text-on-champagne-cream'
+                                    : 'bg-light-error-container text-light-on-error-container'
+                                }`}
+                              >
+                                {acc.active ? 'Aktif' : 'Nonaktif'}
+                              </span>
+                            </div>
+                            <p className="font-mono text-mono-sm text-light-primary mt-0.5">
+                              {acc.email}
+                            </p>
+                            <p className="font-body text-label-sm text-light-on-surface mt-0.5">
+                              {acc.jobDeskTitle}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void updateStaffAccount(acc.id, { active: !acc.active })
+                              }
+                              className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm hover:bg-champagne-cream"
+                            >
+                              {acc.active ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startEditStaff(acc)}
+                              aria-label={`Edit ${acc.displayName}`}
+                              className="w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface flex items-center justify-center hover:bg-light-primary hover:text-light-on-primary"
+                            >
+                              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                edit
+                              </span>
+                            </button>
+                            {confirmDeleteKey === confirmKey ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void deleteStaffAccount(acc.id);
+                                  setConfirmDeleteKey(null);
+                                }}
+                                className="px-2.5 py-1 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                              >
+                                Hapus?
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(confirmKey)}
+                                aria-label={`Hapus ${acc.displayName}`}
+                                className="w-8 h-8 rounded-full bg-light-error-container text-light-on-error-container flex items-center justify-center"
+                              >
+                                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                  delete
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {acc.jobDeskSummary && (
+                          <p className="font-body text-label-sm text-light-on-surface-variant">
+                            {acc.jobDeskSummary}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap gap-1 pt-1 border-t border-light-outline-variant/40">
+                          {modLabels.map((lbl) => (
+                            <span
+                              key={lbl}
+                              className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-[11px]"
+                            >
+                              {lbl}
+                            </span>
+                          ))}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB 9: Pengaturan Profil & Ganti Password */}
+        {activeTab === 'profile' && (
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-6 items-start">
+            {/* Card 1: Identitas Akun / Profil Owner */}
+            {isOwnerSession ? (
+              <form
+                onSubmit={handleSaveProfile}
+                className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      account_circle
+                    </span>
+                    <h2 className="font-body text-title-md text-light-on-surface">
+                      Pengaturan Profil Owner
+                    </h2>
+                  </div>
+                  {profileSaved && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">
+                      Tersimpan
+                    </span>
+                  )}
+                </div>
+
+                {/* Upload Foto Profil */}
+                <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col sm:flex-row sm:items-center gap-3.5">
+                  <div className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-champagne-cream shadow-md shrink-0 bg-light-surface-container-low mx-auto sm:mx-0">
+                    <AtelierImage
+                      src={profileAvatar}
+                      alt={profileName}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-col gap-1.5 text-center sm:text-left">
+                    <p className="font-body text-label-lg text-light-on-surface">
+                      Foto Profil Admin
+                    </p>
+                    <p className="font-body text-label-sm text-light-on-surface-variant truncate">
+                      {profileAvatarName}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-0.5">
+                      <label
+                        htmlFor="admin-avatar-upload"
+                        className="cursor-pointer inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          photo_camera
+                        </span>
+                        <span>Upload Foto Profil</span>
+                      </label>
+                      <input
+                        id="admin-avatar-upload"
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            readAvatarFile(file, (url, name) => {
+                              setProfileAvatar(url);
+                              setProfileAvatarName(name);
+                            });
+                          }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileAvatar(INITIAL_ADMIN_PROFILE.avatarUrl);
+                          setProfileAvatarName('Foto Default Bunawan');
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm hover:text-light-on-surface"
+                      >
+                        Reset Foto
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="admin-prof-name" className="font-body text-label-sm text-light-on-surface-variant">
+                    Nama Tampilan Admin
+                  </label>
+                  <input
+                    id="admin-prof-name"
+                    type="text"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="admin-prof-email" className="font-body text-label-sm text-light-on-surface-variant">
+                    Email / Username Login
+                  </label>
+                  <input
+                    id="admin-prof-email"
+                    type="email"
+                    value={profileEmail}
+                    onChange={(e) => setProfileEmail(e.target.value)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="admin-prof-role" className="font-body text-label-sm text-light-on-surface-variant">
+                    Jabatan / Peran
+                  </label>
+                  <input
+                    id="admin-prof-role"
+                    type="text"
+                    value={profileRole}
+                    onChange={(e) => setProfileRole(e.target.value)}
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                  >
+                    Simpan Profil Owner
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('team')}
+                    className="px-4 py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm hover:opacity-90 inline-flex items-center justify-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      group_add
+                    </span>
+                    <span>Akun Marketing &amp; Tim</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      badge
+                    </span>
+                    <h2 className="font-body text-title-md text-light-on-surface">
+                      Profil &amp; Job Desk Saya
+                    </h2>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
+                    {sessionRoleLabel}
+                  </span>
+                </div>
+
+                <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-1.5">
+                  <p className="font-body text-label-sm text-light-on-surface-variant">Nama Akun</p>
+                  <p className="font-body text-title-md text-light-on-surface">{sessionDisplayName}</p>
+                  <p className="font-body text-label-sm text-light-on-surface-variant mt-1">Email / Username Login</p>
+                  <p className="font-mono text-mono-sm text-light-primary">{sessionEmailLabel}</p>
+                  {activeAdminSession?.jobDeskSummary && (
+                    <>
+                      <p className="font-body text-label-sm text-light-on-surface-variant mt-1">
+                        Uraian Job Desk
+                      </p>
+                      <p className="font-body text-body-md text-light-on-surface">
+                        {activeAdminSession.jobDeskSummary}
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <p className="font-body text-label-sm text-light-on-surface-variant">
+                    Modul yang Diizinkan untuk Akun Ini:
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(activeAdminSession?.allowedTabs || [])
+                      .filter((t) => t !== 'profile' && t !== 'team')
+                      .map((t) => {
+                        const mod = ADMIN_PERMISSION_MODULES.find((m) => m.id === t);
+                        return (
+                          <span
+                            key={t}
+                            className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm"
+                          >
+                            {mod?.label || t}
+                          </span>
+                        );
+                      })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Card 2: Ganti Password Akun */}
             <form
               onSubmit={handleChangePassword}
               className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3.5"
@@ -3846,7 +5408,7 @@ export function DasborAdminScreen() {
                     key
                   </span>
                   <h2 className="font-body text-title-md text-light-on-surface">
-                    Ganti Password Admin
+                    {isOwnerSession ? 'Ganti Password Owner' : 'Ganti Password Akun Saya'}
                   </h2>
                 </div>
                 <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
@@ -3855,7 +5417,7 @@ export function DasborAdminScreen() {
               </div>
 
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                Perbarui kata sandi akun pengelola secara berkala. Minimal 6 karakter.
+                Perbarui kata sandi akun Anda secara berkala. Minimal 6 karakter.
               </p>
 
               <div className="flex flex-col gap-1">

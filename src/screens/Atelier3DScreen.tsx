@@ -27,7 +27,7 @@ const SHOWROOM_ITEMS: ShowroomItemMeta[] = [
   },
   {
     id: 'perfume',
-    title: 'Aurelia Eau de Parfum',
+    title: 'Bunawan Eau de Parfum',
     cat: 'Kecantikan',
     catId: 'kecantikan',
     subtitle: 'Flakon kristal faset · Plakat gading & tutup emas',
@@ -52,7 +52,7 @@ export function Atelier3DScreen() {
   const activeItem = SHOWROOM_ITEMS.find((item) => item.id === modelId) || SHOWROOM_ITEMS[0];
 
   return (
-    <div className="relative w-full h-[100dvh] md:h-[calc(100vh-64px)] overflow-hidden bg-[#F8F2F4] text-light-on-surface select-none">
+    <div className="relative w-full h-[100dvh] md:h-[calc(100vh-56px)] lg:h-[calc(100vh-64px)] overflow-hidden bg-[#F8F2F4] text-light-on-surface select-none">
       {/* Isolated Full-Viewport WebGL Stage (zero backdrop-filter anywhere in overlay) */}
       {webglError ? (
         <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center gap-3">

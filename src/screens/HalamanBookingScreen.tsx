@@ -86,7 +86,7 @@ export function HalamanBookingScreen() {
       </header>
 
       {/* Booking Form */}
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-52 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start">
         <div className="md:col-span-6 flex flex-col gap-4">
         {/* Booking Service Type */}
         <section className="flex flex-col gap-2">

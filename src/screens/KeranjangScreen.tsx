@@ -21,7 +21,7 @@ export function KeranjangScreen() {
     goBack,
   } = useAtelier();
 
-  const [promoInput, setPromoInput] = useState(promoCode || 'AURELIA10');
+  const [promoInput, setPromoInput] = useState(promoCode || 'BUNAWAN10');
 
   const handleCheckout = () => {
     setCheckoutContext(null);
@@ -59,7 +59,7 @@ export function KeranjangScreen() {
       </header>
 
       {/* Cart Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-36 md:pb-12 flex flex-col gap-3">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-52 md:pb-12 flex flex-col gap-3">
         {cart.length === 0 ? (
           <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-6 text-center flex flex-col items-center gap-3 mt-4">
             <span className="material-symbols-outlined text-[40px] text-light-primary">
@@ -161,7 +161,7 @@ export function KeranjangScreen() {
                 type="text"
                 value={promoInput}
                 onChange={(e) => setPromoInput(e.target.value)}
-                placeholder="Kode promo (coba AURELIA10)..."
+                placeholder="Kode promo (coba BUNAWAN10)..."
                 className="flex-1 min-w-0 bg-transparent border-none p-0 font-mono text-mono-sm text-light-on-surface focus:outline-none focus:ring-0"
               />
               <button

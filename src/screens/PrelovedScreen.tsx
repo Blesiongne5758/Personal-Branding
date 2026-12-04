@@ -35,7 +35,7 @@ export function PrelovedScreen() {
               </span>
             </button>
             <div className="min-w-0">
-              <p className="font-body text-label-sm text-light-primary">Kurasi Pribadi Aurelia</p>
+              <p className="font-body text-label-sm text-light-primary">Kurasi Pribadi Bunawan Atelier</p>
               <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
                 Koleksi Preloved
               </h1>
@@ -59,7 +59,7 @@ export function PrelovedScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-36 md:pb-12 flex flex-col gap-4">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-48 md:pb-12 flex flex-col gap-4">
         {/* Intro Banner */}
         <section className="rounded-xl bg-glass-surface text-on-glass-surface p-3.5 flex items-center gap-3 shadow-md">
           <AtelierImage

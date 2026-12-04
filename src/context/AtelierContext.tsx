@@ -8,6 +8,8 @@ import {
   INITIAL_APK_SETTINGS,
   INITIAL_CART,
   INITIAL_COMMENTS,
+  INITIAL_DIARY_POSTS,
+  INITIAL_DIARY_SETTINGS,
   INITIAL_HOT_CATEGORIES,
   INITIAL_MAP_SETTINGS,
   INITIAL_MOVIE_API_SETTINGS,
@@ -22,8 +24,12 @@ import {
   INITIAL_WS_SETTINGS,
 } from '../data/initialData';
 import {
+  ActiveAdminSession,
+  AdminJobDeskKey,
   AdminNotificationItem,
   AdminProfileSettings,
+  AdminStaffAccount,
+  AdminTab,
   AiAssistantSettings,
   ApkSettings,
   AppPurchaseRequest,
@@ -32,6 +38,11 @@ import {
   CategoryId,
   CheckoutContext,
   CommentItem,
+  DiaryFilterId,
+  DiaryMediaType,
+  DiaryMusicTrackId,
+  DiaryPost,
+  DiarySettings,
   HotCategoryConfig,
   JastipTrip,
   MapApiSettings,
@@ -72,6 +83,8 @@ interface PersistedState {
   adminProfile: AdminProfileSettings;
   aiSettings: AiAssistantSettings;
   apkSettings: ApkSettings;
+  diaryPosts: DiaryPost[];
+  diarySettings: DiarySettings;
   publicNotifications: PublicNotificationItem[];
   readPublicNotificationIds: string[];
   favorites: string[];
@@ -109,8 +122,13 @@ function migrateProducts(rawProducts?: Product[], allowEmpty = false): Product[]
     const seedMatch =
       INITIAL_PRODUCTS.find((ip) => ip.id === p.id) ||
       INITIAL_PRODUCTS[idx % INITIAL_PRODUCTS.length];
+    const cleanName =
+      p.id === 13 && p.name.endsWith('Velvet Lip Set') && p.name !== 'Atelier Velvet Lip Set'
+        ? 'Atelier Velvet Lip Set'
+        : p.name;
     return {
       ...p,
+      name: cleanName,
       img: !p.img || isExpiredAidaUrl(p.img) ? seedMatch?.img || IMAGES.bag : p.img,
       availability: p.availability || (p.catId === 'jastip-pony' ? 'preorder' : 'ready'),
     };
@@ -131,10 +149,72 @@ function migratePreloved(rawPreloved?: PrelovedItem[], allowEmpty = false): Prel
   });
 }
 
+function normalizeDiarySettings(raw?: Partial<DiarySettings> | null): DiarySettings {
+  const merged: DiarySettings = {
+    ...INITIAL_DIARY_SETTINGS,
+    ...(raw || {}),
+  };
+  if (merged.headerTitle.trim() === 'My Diary · Jurnal Kurator') {
+    merged.headerTitle = INITIAL_DIARY_SETTINGS.headerTitle;
+  }
+  if (
+    merged.headerSubtitle.trim() ===
+    'Catatan harian visual di balik layar Bunawan Atelier: inspirasi gaya, momen perjalanan jastip, dan kisah kurasi pilihan.'
+  ) {
+    merged.headerSubtitle = INITIAL_DIARY_SETTINGS.headerSubtitle;
+  }
+  return merged;
+}
+
+const LEGACY_YOUTUBE_UPGRADES: Record<
+  string,
+  { title: string; genre: string; duration: string; poster: string; streamUrl: string; desc: string }
+> = {
+  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4': {
+    title: 'Big Buck Bunny · My Channel 4K',
+    genre: 'Animasi',
+    duration: '9m 56s',
+    poster: 'https://i.ytimg.com/vi/YE7VzlLtp-4/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=YE7VzlLtp-4',
+    desc: 'Video streaming YouTube unggulan di My Channel Bunawan Atelier dengan visual sinematik penuh warna.',
+  },
+  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4': {
+    title: 'Sintel — Fantasy Short Film',
+    genre: 'Fantasi',
+    duration: '14m 48s',
+    poster: 'https://i.ytimg.com/vi/eRsGyueVLvQ/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=eRsGyueVLvQ',
+    desc: 'Kisah petualangan epik dari saluran resmi Blender di YouTube untuk menemani waktu santai.',
+  },
+  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4': {
+    title: 'Tears of Steel — Sci-Fi Featurette',
+    genre: 'Romantis',
+    duration: '12m 14s',
+    poster: 'https://i.ytimg.com/vi/R6MlUcmOul8/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=R6MlUcmOul8',
+    desc: 'Film pendek sinematik di Amsterdam yang ditayangkan langsung melalui streaming YouTube My Channel.',
+  },
+  'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4': {
+    title: 'Spring — Animated Nature Story',
+    genre: 'Traveling & Alam',
+    duration: '7m 44s',
+    poster: 'https://i.ytimg.com/vi/WhWc3b3KhnY/hqdefault.jpg',
+    streamUrl: 'https://www.youtube.com/watch?v=WhWc3b3KhnY',
+    desc: 'Nuansa pegunungan berkabut dan alunan musik lembut dalam tayangan pendek YouTube pilihan kurator.',
+  },
+};
+
 function migrateMovies(rawMovies?: MovieItem[], allowEmpty = false): MovieItem[] {
   if (!rawMovies) return INITIAL_MOVIES;
   if (rawMovies.length === 0) return allowEmpty ? [] : INITIAL_MOVIES;
   return rawMovies.map((m, idx) => {
+    const legacyUpgrade = m.streamUrl ? LEGACY_YOUTUBE_UPGRADES[m.streamUrl] : undefined;
+    if (legacyUpgrade) {
+      return {
+        ...m,
+        ...legacyUpgrade,
+      };
+    }
     const seedMatch =
       INITIAL_MOVIES.find((im) => im.id === m.id) || INITIAL_MOVIES[idx % INITIAL_MOVIES.length];
     return {
@@ -161,6 +241,10 @@ function migrateTvChannels(rawChannels?: TvChannelItem[], allowEmpty = false): T
   if (rawChannels.length === 0) return allowEmpty ? [] : INITIAL_TV_CHANNELS;
   const migrated = rawChannels.map((c, idx) => ({
     ...c,
+    name:
+      c.id === 101 && c.name.endsWith('Open Cinema TV') && c.name !== 'Bunawan Open Cinema TV'
+        ? 'Bunawan Open Cinema TV'
+        : c.name,
     logo:
       !c.logo || isExpiredAidaUrl(c.logo)
         ? INITIAL_TV_CHANNELS[idx % INITIAL_TV_CHANNELS.length]?.logo || IMAGES.hero
@@ -173,12 +257,34 @@ function migrateTvChannels(rawChannels?: TvChannelItem[], allowEmpty = false): T
   return missingIndoChannels.length > 0 ? [...missingIndoChannels, ...migrated] : migrated;
 }
 
+function normalizeAdminProfile(profile: AdminProfileSettings): AdminProfileSettings {
+  const emailLower = (profile.email || '').trim().toLowerCase();
+  const legacyProfile =
+    emailLower.startsWith('admin@') &&
+    emailLower.endsWith('.id') &&
+    !emailLower.includes('bunawanatelier') &&
+    typeof profile.displayName === 'string' &&
+    profile.displayName.endsWith('Bunawan') &&
+    profile.displayName !== 'Bunawan';
+
+  if (!legacyProfile) return profile;
+  return {
+    ...profile,
+    displayName: 'Bunawan',
+    email: 'admin@bunawanatelier.id',
+    passwordHash: profile.isDefaultPassword ? INITIAL_ADMIN_PROFILE.passwordHash : profile.passwordHash,
+  };
+}
+
 function loadInitialState(): PersistedState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedState>;
-      const mergedProfile = { ...INITIAL_ADMIN_PROFILE, ...(parsed.adminProfile || {}) };
+      const mergedProfile = normalizeAdminProfile({
+        ...INITIAL_ADMIN_PROFILE,
+        ...(parsed.adminProfile || {}),
+      });
       if (!mergedProfile.avatarUrl || isExpiredAidaUrl(mergedProfile.avatarUrl)) {
         mergedProfile.avatarUrl = INITIAL_ADMIN_PROFILE.avatarUrl;
       }
@@ -197,13 +303,27 @@ function loadInitialState(): PersistedState {
         tvChannels: migrateTvChannels(parsed.tvChannels, true),
         commentsByItem: parsed.commentsByItem || INITIAL_COMMENTS,
         hotCategories: migrateHotCategories(parsed.hotCategories),
-        paymentSettings: parsed.paymentSettings || INITIAL_PAYMENT_SETTINGS,
+        paymentSettings:
+          parsed.paymentSettings &&
+          parsed.paymentSettings.qrisFilename?.startsWith('qris_') &&
+          parsed.paymentSettings.qrisFilename?.endsWith('_2026.png') &&
+          parsed.paymentSettings.qrisFilename !== 'qris_bunawan_2026.png'
+            ? { ...parsed.paymentSettings, qrisFilename: 'qris_bunawan_2026.png' }
+            : parsed.paymentSettings || INITIAL_PAYMENT_SETTINGS,
         mapSettings: { ...INITIAL_MAP_SETTINGS, ...(parsed.mapSettings || {}) },
         wsSettings: { ...INITIAL_WS_SETTINGS, ...(parsed.wsSettings || {}) },
         movieApiSettings: { ...INITIAL_MOVIE_API_SETTINGS, ...(parsed.movieApiSettings || {}) },
         adminProfile: mergedProfile,
         aiSettings: { ...INITIAL_AI_ASSISTANT_SETTINGS, ...(parsed.aiSettings || {}) },
         apkSettings: { ...INITIAL_APK_SETTINGS, ...(parsed.apkSettings || {}) },
+        diaryPosts: Array.isArray(parsed.diaryPosts)
+          ? parsed.diaryPosts.map((dp) => ({
+              ...dp,
+              mediaUrl:
+                dp.mediaUrl && isExpiredAidaUrl(dp.mediaUrl) ? IMAGES.heroDesktop : dp.mediaUrl,
+            }))
+          : INITIAL_DIARY_POSTS,
+        diarySettings: normalizeDiarySettings(parsed.diarySettings),
         publicNotifications: Array.isArray(parsed.publicNotifications)
           ? parsed.publicNotifications
           : INITIAL_PUBLIC_NOTIFICATIONS,
@@ -234,6 +354,8 @@ function loadInitialState(): PersistedState {
     adminProfile: INITIAL_ADMIN_PROFILE,
     aiSettings: INITIAL_AI_ASSISTANT_SETTINGS,
     apkSettings: INITIAL_APK_SETTINGS,
+    diaryPosts: INITIAL_DIARY_POSTS,
+    diarySettings: INITIAL_DIARY_SETTINGS,
     publicNotifications: INITIAL_PUBLIC_NOTIFICATIONS,
     readPublicNotificationIds: [],
     favorites: [],
@@ -251,6 +373,8 @@ interface AtelierContextValue {
   params: ScreenParams;
   navigate: (screen: ScreenId, params?: ScreenParams) => void;
   goBack: (fallback?: ScreenId) => void;
+  isBottomNavOpen: boolean;
+  setIsBottomNavOpen: React.Dispatch<React.SetStateAction<boolean>>;
 
   products: Product[];
   preloved: PrelovedItem[];
@@ -276,6 +400,8 @@ interface AtelierContextValue {
   adminProfile: AdminProfileSettings;
   aiSettings: AiAssistantSettings;
   apkSettings: ApkSettings;
+  diaryPosts: DiaryPost[];
+  diarySettings: DiarySettings;
   appRequests: AppPurchaseRequest[];
   newAppRequestCount: number;
   publicNotifications: PublicNotificationItem[];
@@ -306,6 +432,33 @@ interface AtelierContextValue {
   setCheckoutContext: (ctx: CheckoutContext | null) => void;
   isAdminAuthed: boolean;
   setIsAdminAuthed: (val: boolean) => void;
+  activeAdminSession: ActiveAdminSession | null;
+  staffAccounts: AdminStaffAccount[];
+  refreshStaffAccounts: () => Promise<void>;
+  createStaffAccount: (payload: {
+    displayName: string;
+    email: string;
+    password: string;
+    jobDeskKey: Exclude<AdminJobDeskKey, 'owner'>;
+    jobDeskTitle: string;
+    jobDeskSummary: string;
+    allowedTabs: Exclude<AdminTab, 'team'>[];
+    active: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  updateStaffAccount: (
+    id: string,
+    payload: {
+      displayName?: string;
+      email?: string;
+      password?: string;
+      jobDeskKey?: Exclude<AdminJobDeskKey, 'owner'>;
+      jobDeskTitle?: string;
+      jobDeskSummary?: string;
+      allowedTabs?: Exclude<AdminTab, 'team'>[];
+      active?: boolean;
+    }
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteStaffAccount: (id: string) => Promise<{ ok: boolean; error?: string }>;
   isSyncingAdmin: boolean;
   lastSavedAt: string | null;
 
@@ -376,7 +529,18 @@ interface AtelierContextValue {
   toggleTripOpen: (id: number) => void;
   toggleTripShowcase: (id: number) => void;
 
-  addMovie: (m: { title: string; genre: MovieItem['genre']; duration: string; streamUrl?: string; poster?: string }) => void;
+  addMovie: (m: {
+    title: string;
+    genre: string;
+    duration: string;
+    streamUrl?: string;
+    poster?: string;
+    desc?: string;
+  }) => void;
+  updateMovie: (
+    id: number,
+    patch: Partial<Pick<MovieItem, 'title' | 'genre' | 'duration' | 'streamUrl' | 'poster' | 'desc'>>
+  ) => void;
   deleteMovie: (id: number) => void;
   toggleMovieFeatured: (id: number) => void;
   toggleMoviePublished: (id: number) => void;
@@ -401,6 +565,25 @@ interface AtelierContextValue {
   updateMovieApiSettings: (settings: MovieApiSettings) => void;
   updateAiSettings: (settings: AiAssistantSettings) => void;
   resetAiSettings: () => void;
+  addDiaryPost: (post: {
+    title: string;
+    caption: string;
+    mediaType: DiaryMediaType;
+    mediaUrl?: string;
+    filterId: DiaryFilterId;
+    musicTrackId: DiaryMusicTrackId;
+    customMusicUrl?: string;
+    mood?: string;
+    location?: string;
+    published?: boolean;
+  }) => DiaryPost;
+  updateDiaryPost: (
+    id: string,
+    patch: Partial<Omit<DiaryPost, 'id' | 'createdAt' | 'timestamp'>>
+  ) => void;
+  deleteDiaryPost: (id: string) => void;
+  toggleDiaryPostPublished: (id: string) => void;
+  updateDiarySettings: (settings: DiarySettings) => void;
   updateAdminProfile: (profile: {
     displayName: string;
     email: string;
@@ -448,6 +631,8 @@ function buildSyncPayloads(next: PersistedState) {
     movieApiSettings: publicMovieSettings,
     aiSettings: next.aiSettings,
     apkSettings: next.apkSettings,
+    diaryPosts: next.diaryPosts,
+    diarySettings: next.diarySettings,
     publicNotifications: next.publicNotifications,
     publicOrders: next.orders.slice(0, 150).map((o) => ({
       id: o.id,
@@ -473,8 +658,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const stateRef = useRef<PersistedState>(state);
   const [history, setHistory] = useState<NavEntry[]>([{ screen: 'home', params: {} }]);
+  const [isBottomNavOpen, setIsBottomNavOpen] = useState(true);
   const [checkoutContext, setCheckoutContext] = useState<CheckoutContext | null>(null);
   const [isAdminAuthed, setIsAdminAuthed] = useState(false);
+  const [activeAdminSession, setActiveAdminSession] = useState<ActiveAdminSession | null>(null);
+  const [staffAccounts, setStaffAccounts] = useState<AdminStaffAccount[]>([]);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>([]);
   const [appRequests, setAppRequests] = useState<AppPurchaseRequest[]>([]);
   const [isSyncingAdmin, setIsSyncingAdmin] = useState(false);
@@ -484,8 +672,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [wsLastEvent, setWsLastEvent] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const adminTokenRef = useRef<string | null>(null);
+  const activeSessionRef = useRef<ActiveAdminSession | null>(null);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
+
+  useEffect(() => {
+    activeSessionRef.current = activeAdminSession;
+  }, [activeAdminSession]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -499,6 +692,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const executeSingleSync = async (next: PersistedState, includeAdminMeta: boolean): Promise<boolean> => {
     const token = adminTokenRef.current;
     if (!token) return false;
+    const isOwnerSession = activeSessionRef.current?.accountType !== 'staff';
     try {
       const { publicCatalog, adminPrivate } = buildSyncPayloads(next);
       const res = await fetch('/api/admin/store-sync', {
@@ -510,7 +704,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({
           publicCatalog,
           adminPrivate,
-          ...(includeAdminMeta
+          ...(includeAdminMeta && isOwnerSession
             ? {
                 adminMeta: {
                   displayName: next.adminProfile.displayName,
@@ -599,7 +793,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         next.hotCategories = migrateHotCategories(catalog.hotCategories as HotCategoryConfig[]);
       }
       if (catalog.paymentSettings && typeof catalog.paymentSettings === 'object') {
-        next.paymentSettings = catalog.paymentSettings as PaymentSettings;
+        const ps = catalog.paymentSettings as PaymentSettings;
+        next.paymentSettings =
+          ps.qrisFilename?.startsWith('qris_') &&
+          ps.qrisFilename?.endsWith('_2026.png') &&
+          ps.qrisFilename !== 'qris_bunawan_2026.png'
+            ? { ...ps, qrisFilename: 'qris_bunawan_2026.png' }
+            : ps;
       }
       if (catalog.mapSettings && typeof catalog.mapSettings === 'object') {
         next.mapSettings = {
@@ -624,6 +824,19 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           ...prev.apkSettings,
           ...(catalog.apkSettings as Partial<ApkSettings>),
         };
+      }
+      if (Array.isArray(catalog.diaryPosts)) {
+        next.diaryPosts = (catalog.diaryPosts as DiaryPost[]).map((dp) => ({
+          ...dp,
+          mediaUrl:
+            dp.mediaUrl && isExpiredAidaUrl(dp.mediaUrl) ? IMAGES.heroDesktop : dp.mediaUrl,
+        }));
+      }
+      if (catalog.diarySettings && typeof catalog.diarySettings === 'object') {
+        next.diarySettings = normalizeDiarySettings({
+          ...prev.diarySettings,
+          ...(catalog.diarySettings as Partial<DiarySettings>),
+        });
       }
       if (Array.isArray(catalog.publicNotifications)) {
         next.publicNotifications = catalog.publicNotifications as PublicNotificationItem[];
@@ -682,7 +895,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         typeof adminMeta.avatarUrl === 'string' && adminMeta.avatarUrl
           ? adminMeta.avatarUrl
           : prev.adminProfile.avatarUrl;
-      next.adminProfile = {
+      next.adminProfile = normalizeAdminProfile({
         ...prev.adminProfile,
         displayName:
           typeof adminMeta.displayName === 'string' && adminMeta.displayName
@@ -701,7 +914,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           typeof adminMeta.isDefaultPassword === 'boolean'
             ? adminMeta.isDefaultPassword
             : prev.adminProfile.isDefaultPassword,
-      };
+      });
     }
 
     return next;
@@ -1049,7 +1262,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   );
 
   const promoDiscount = useMemo(() => {
-    if (state.promoCode.trim().toUpperCase() === 'AURELIA10') {
+    if (state.promoCode.trim().toUpperCase() === 'BUNAWAN10') {
       return Math.round(cartSubtotal * 0.1);
     }
     return 0;
@@ -1101,15 +1314,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const applyPromoCode = (code: string): boolean => {
     const normalized = code.trim().toUpperCase();
     setState((prev) => ({ ...prev, promoCode: normalized }));
-    if (normalized === 'AURELIA10') {
-      showToast('Kode promo AURELIA10 diterapkan (Diskon 10%)');
+    if (normalized === 'BUNAWAN10') {
+      showToast('Kode promo BUNAWAN10 diterapkan (Diskon 10%)');
       return true;
     }
     if (!normalized) {
       showToast('Kode promo dihapus');
       return false;
     }
-    showToast('Kode promo tidak valid. Coba AURELIA10');
+    showToast('Kode promo tidak valid. Coba BUNAWAN10');
     return false;
   };
 
@@ -1522,10 +1735,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const addMovie = (m: {
     title: string;
-    genre: MovieItem['genre'];
+    genre: string;
     duration: string;
     streamUrl?: string;
     poster?: string;
+    desc?: string;
   }) => {
     const newMovie: MovieItem = {
       id: Date.now(),
@@ -1533,16 +1747,27 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       genre: m.genre,
       year: '2026',
       duration: m.duration,
-      totalTime: '01:40:00',
+      totalTime: m.duration || '10:00',
       rating: '4.9',
       featured: false,
       published: true,
       poster: m.poster || INITIAL_MOVIES[0].poster,
       streamUrl: m.streamUrl,
-      desc: `Tayangan eksklusif Bunawan Atelier: ${m.title}.`,
+      desc: m.desc?.trim() || `Video streaming YouTube di My Channel Bunawan Atelier: ${m.title}.`,
     };
     commitAdminState((prev) => ({ ...prev, movies: [newMovie, ...prev.movies] }));
-    showToast(`Film "${m.title}" disimpan ke Hiburan`);
+    showToast(`Video "${m.title}" disimpan ke My Channel`);
+  };
+
+  const updateMovie = (
+    id: number,
+    patch: Partial<Pick<MovieItem, 'title' | 'genre' | 'duration' | 'streamUrl' | 'poster' | 'desc'>>
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      movies: prev.movies.map((m) => (m.id === id ? { ...m, ...patch } : m)),
+    }));
+    showToast('Perubahan video My Channel disimpan');
   };
 
   const deleteMovie = (id: number) => {
@@ -1551,7 +1776,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       movies: prev.movies.filter((m) => m.id !== id),
     }));
-    showToast(`Film "${target?.title || ''}" dihapus`);
+    showToast(`Video "${target?.title || ''}" dihapus dari My Channel`);
   };
 
   const toggleMovieFeatured = (id: number) => {
@@ -1678,7 +1903,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const updateMovieApiSettings = (settings: MovieApiSettings) => {
     commitAdminState((prev) => ({ ...prev, movieApiSettings: settings }));
-    showToast('Pengaturan TV & Movie Streaming API disimpan');
+    showToast('Pengaturan My Channel & Free TV disimpan');
   };
 
   const updateAiSettings = (settings: AiAssistantSettings) => {
@@ -1694,6 +1919,81 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const updateApkSettings = (settings: ApkSettings) => {
     commitAdminState((prev) => ({ ...prev, apkSettings: settings }));
     showToast('Pengaturan & link file APK berhasil disimpan ke Cloud SQL');
+  };
+
+  const addDiaryPost = (post: {
+    title: string;
+    caption: string;
+    mediaType: DiaryMediaType;
+    mediaUrl?: string;
+    filterId: DiaryFilterId;
+    musicTrackId: DiaryMusicTrackId;
+    customMusicUrl?: string;
+    mood?: string;
+    location?: string;
+    published?: boolean;
+  }): DiaryPost => {
+    const now = new Date();
+    const formattedDate = `${now.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    })} · ${now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`;
+    const newPost: DiaryPost = {
+      id: `diary-${Date.now()}`,
+      title: post.title.trim() || 'Catatan Atelier Hari Ini',
+      caption: post.caption.trim(),
+      mediaType: post.mediaType,
+      mediaUrl: post.mediaUrl?.trim() || undefined,
+      filterId: post.filterId || 'none',
+      musicTrackId: post.musicTrackId || 'none',
+      customMusicUrl: post.customMusicUrl?.trim() || undefined,
+      mood: post.mood?.trim() || undefined,
+      location: post.location?.trim() || undefined,
+      published: post.published ?? true,
+      createdAt: formattedDate,
+      timestamp: Date.now(),
+    };
+    commitAdminState((prev) => ({
+      ...prev,
+      diaryPosts: [newPost, ...prev.diaryPosts],
+    }));
+    showToast(`Postingan My Diary "${newPost.title}" disimpan`);
+    return newPost;
+  };
+
+  const updateDiaryPost = (
+    id: string,
+    patch: Partial<Omit<DiaryPost, 'id' | 'createdAt' | 'timestamp'>>
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      diaryPosts: prev.diaryPosts.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+    showToast('Perubahan postingan My Diary disimpan');
+  };
+
+  const deleteDiaryPost = (id: string) => {
+    const target = stateRef.current.diaryPosts.find((p) => p.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      diaryPosts: prev.diaryPosts.filter((p) => p.id !== id),
+    }));
+    showToast(`Postingan "${target?.title || ''}" dihapus`);
+  };
+
+  const toggleDiaryPostPublished = (id: string) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      diaryPosts: prev.diaryPosts.map((p) =>
+        p.id === id ? { ...p, published: !p.published } : p
+      ),
+    }));
+  };
+
+  const updateDiarySettings = (settings: DiarySettings) => {
+    commitAdminState((prev) => ({ ...prev, diarySettings: settings }));
+    showToast('Pengaturan My Diary & backsound default disimpan');
   };
 
   const submitAppPurchaseRequest = async (payload: {
@@ -1781,15 +2081,17 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         if (!res.ok) {
           return { ok: false, error: data.error || 'Gagal mengganti kata sandi di server.' };
         }
-        setState((prev) => ({
-          ...prev,
-          adminProfile: {
-            ...prev.adminProfile,
-            passwordHash: hashAdminPassword(newPassword),
-            isDefaultPassword: false,
-          },
-        }));
-        showToast('Kata sandi admin berhasil diperbarui & disimpan');
+        if (activeSessionRef.current?.accountType !== 'staff') {
+          setState((prev) => ({
+            ...prev,
+            adminProfile: {
+              ...prev.adminProfile,
+              passwordHash: hashAdminPassword(newPassword),
+              isDefaultPassword: false,
+            },
+          }));
+        }
+        showToast('Kata sandi akun berhasil diperbarui & disimpan');
         return { ok: true };
       } catch {
         return { ok: false, error: 'Tidak dapat menghubungi server untuk mengganti kata sandi.' };
@@ -1811,13 +2113,125 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return { ok: true };
   };
 
+  const refreshStaffAccounts = async () => {
+    const token = adminTokenRef.current;
+    if (!token || activeSessionRef.current?.accountType !== 'owner') return;
+    try {
+      const res = await fetch('/api/admin/staff', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { staffAccounts?: AdminStaffAccount[] };
+      if (Array.isArray(data.staffAccounts)) {
+        setStaffAccounts(data.staffAccounts);
+      }
+    } catch {
+      // ignore fetch error
+    }
+  };
+
+  const createStaffAccount = async (payload: {
+    displayName: string;
+    email: string;
+    password: string;
+    jobDeskKey: Exclude<AdminJobDeskKey, 'owner'>;
+    jobDeskTitle: string;
+    jobDeskSummary: string;
+    allowedTabs: Exclude<AdminTab, 'team'>[];
+    active: boolean;
+  }): Promise<{ ok: boolean; error?: string }> => {
+    const token = adminTokenRef.current;
+    if (!token) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
+    try {
+      const res = await fetch('/api/admin/staff', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { staffAccounts?: AdminStaffAccount[]; error?: string };
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Gagal membuat akun tim.' };
+      }
+      if (Array.isArray(data.staffAccounts)) {
+        setStaffAccounts(data.staffAccounts);
+      }
+      showToast(`Akun ${payload.jobDeskTitle} berhasil dibuat`);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Tidak dapat menghubungi server untuk menambah akun tim.' };
+    }
+  };
+
+  const updateStaffAccount = async (
+    id: string,
+    payload: {
+      displayName?: string;
+      email?: string;
+      password?: string;
+      jobDeskKey?: Exclude<AdminJobDeskKey, 'owner'>;
+      jobDeskTitle?: string;
+      jobDeskSummary?: string;
+      allowedTabs?: Exclude<AdminTab, 'team'>[];
+      active?: boolean;
+    }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const token = adminTokenRef.current;
+    if (!token) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
+    try {
+      const res = await fetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as { staffAccounts?: AdminStaffAccount[]; error?: string };
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Gagal memperbarui akun tim.' };
+      }
+      if (Array.isArray(data.staffAccounts)) {
+        setStaffAccounts(data.staffAccounts);
+      }
+      showToast('Kredensial & job desk akun tim diperbarui');
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Tidak dapat menghubungi server untuk memperbarui akun tim.' };
+    }
+  };
+
+  const deleteStaffAccount = async (id: string): Promise<{ ok: boolean; error?: string }> => {
+    const token = adminTokenRef.current;
+    if (!token) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
+    try {
+      const res = await fetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await res.json()) as { staffAccounts?: AdminStaffAccount[]; error?: string };
+      if (!res.ok) {
+        return { ok: false, error: data.error || 'Gagal menghapus akun tim.' };
+      }
+      if (Array.isArray(data.staffAccounts)) {
+        setStaffAccounts(data.staffAccounts);
+      }
+      showToast('Akun tim dihapus');
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Tidak dapat menghubungi server untuk menghapus akun tim.' };
+    }
+  };
+
   const verifyAdminLogin = async (
     identifier: string,
     password: string
   ): Promise<{ ok: boolean; error?: string; displayName?: string }> => {
     const cleanId = identifier.trim().toLowerCase();
     if (!cleanId || !password) {
-      return { ok: false, error: 'Email dan kata sandi wajib diisi.' };
+      return { ok: false, error: 'Email / username dan kata sandi wajib diisi.' };
     }
 
     try {
@@ -1828,6 +2242,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       });
       const data = (await res.json()) as {
         token?: string;
+        session?: ActiveAdminSession;
         adminMeta?: Record<string, unknown>;
         error?: string;
       };
@@ -1837,12 +2252,16 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
 
       adminTokenRef.current = data.token;
+      const loginSession = data.session || null;
+      activeSessionRef.current = loginSession;
+      setActiveAdminSession(loginSession);
       setIsAdminAuthed(true);
 
       let resolvedDisplayName =
-        typeof data.adminMeta?.displayName === 'string' && data.adminMeta.displayName
+        loginSession?.displayName ||
+        (typeof data.adminMeta?.displayName === 'string' && data.adminMeta.displayName
           ? data.adminMeta.displayName
-          : stateRef.current.adminProfile.displayName;
+          : stateRef.current.adminProfile.displayName);
 
       // Hydrate full admin state (including private settings, orders & admin notifications) from Cloud SQL
       const bootRes = await fetch('/api/admin/bootstrap', {
@@ -1850,6 +2269,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       });
       if (bootRes.ok) {
         const boot = (await bootRes.json()) as {
+          session?: ActiveAdminSession;
           publicCatalog?: Record<string, unknown> | null;
           adminPrivate?: {
             orders?: OrderRecord[];
@@ -1859,19 +2279,30 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           } | null;
           adminNotifications?: AdminNotificationItem[];
           appRequests?: AppPurchaseRequest[];
+          staffAccounts?: AdminStaffAccount[];
           adminMeta?: Record<string, unknown> | null;
         };
 
+        if (boot.session) {
+          activeSessionRef.current = boot.session;
+          setActiveAdminSession(boot.session);
+          resolvedDisplayName = boot.session.displayName || resolvedDisplayName;
+        }
+        setStaffAccounts(Array.isArray(boot.staffAccounts) ? boot.staffAccounts : []);
         setAdminNotifications(Array.isArray(boot.adminNotifications) ? boot.adminNotifications : []);
         setAppRequests(Array.isArray(boot.appRequests) ? boot.appRequests : []);
 
-        if (typeof boot.adminMeta?.displayName === 'string' && boot.adminMeta.displayName) {
+        if (
+          !boot.session?.displayName &&
+          typeof boot.adminMeta?.displayName === 'string' &&
+          boot.adminMeta.displayName
+        ) {
           resolvedDisplayName = boot.adminMeta.displayName;
         }
 
         if (boot.publicCatalog || boot.adminPrivate || boot.adminMeta) {
           setState((prev) => {
-            let next = applyServerPublicCatalog(
+            const next = applyServerPublicCatalog(
               prev,
               boot.publicCatalog || null,
               boot.adminMeta || null
@@ -1895,7 +2326,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             }
             return next;
           });
-        } else {
+        } else if (boot.session?.accountType !== 'staff') {
           // First-time DB bootstrap: seed current store catalog into Cloud SQL immediately
           void syncStoreToServer(stateRef.current, true);
         }
@@ -1908,6 +2339,31 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (!emailMatches || !passMatches) {
         return { ok: false, error: 'Email atau kata sandi admin tidak sesuai.' };
       }
+      const fallbackOwnerSession: ActiveAdminSession = {
+        accountType: 'owner',
+        email: state.adminProfile.email,
+        displayName: state.adminProfile.displayName,
+        role: state.adminProfile.role,
+        jobDeskKey: 'owner',
+        jobDeskSummary: 'Akses penuh seluruh modul manajemen butik & tim.',
+        allowedTabs: [
+          'notifications',
+          'orders',
+          'products',
+          'preloved',
+          'jastip',
+          'movies',
+          'diary',
+          'payment',
+          'integrations',
+          'apk-apps',
+          'ai',
+          'team',
+          'profile',
+        ],
+      };
+      activeSessionRef.current = fallbackOwnerSession;
+      setActiveAdminSession(fallbackOwnerSession);
       setIsAdminAuthed(true);
       return { ok: true, displayName: stateRef.current.adminProfile.displayName };
     }
@@ -1915,6 +2371,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const logoutAdmin = () => {
     adminTokenRef.current = null;
+    activeSessionRef.current = null;
+    setActiveAdminSession(null);
+    setStaffAccounts([]);
     setAdminNotifications([]);
     setAppRequests([]);
     setIsAdminAuthed(false);
@@ -1946,6 +2405,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         params: current.params,
         navigate,
         goBack,
+        isBottomNavOpen,
+        setIsBottomNavOpen,
         products: state.products,
         preloved: state.preloved,
         cart: state.cart,
@@ -1970,6 +2431,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         adminProfile: state.adminProfile,
         aiSettings: state.aiSettings,
         apkSettings: state.apkSettings,
+        diaryPosts: state.diaryPosts,
+        diarySettings: state.diarySettings,
         appRequests,
         newAppRequestCount: appRequests.filter((r) => r.status === 'Baru').length,
         publicNotifications: state.publicNotifications,
@@ -2023,6 +2486,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         toggleTripOpen,
         toggleTripShowcase,
         addMovie,
+        updateMovie,
         deleteMovie,
         toggleMovieFeatured,
         toggleMoviePublished,
@@ -2038,6 +2502,17 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         updateMovieApiSettings,
         updateAiSettings,
         resetAiSettings,
+        addDiaryPost,
+        updateDiaryPost,
+        deleteDiaryPost,
+        toggleDiaryPostPublished,
+        updateDiarySettings,
+        activeAdminSession,
+        staffAccounts,
+        refreshStaffAccounts,
+        createStaffAccount,
+        updateStaffAccount,
+        deleteStaffAccount,
         updateAdminProfile,
         changeAdminPassword,
         verifyAdminLogin,

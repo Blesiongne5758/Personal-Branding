@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
@@ -141,9 +141,45 @@ export function HomeShowcaseScreen() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [labelsVisible, setLabelsVisible] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [hotCatsOpen, setHotCatsOpen] = useState(true);
+  const [hotCatsPaused, setHotCatsPaused] = useState(false);
+  const [hotCatsActivityTick, setHotCatsActivityTick] = useState(0);
+  const hotCatTouchStartXRef = useRef<number | null>(null);
 
   const currentMenu = OBJECT_MENUS[activeObject];
   const radialData = activeRadial ? PART_SUBMENUS[activeRadial] : null;
+
+  useEffect(() => {
+    if (!hotCatsOpen || hotCatsPaused) return;
+    const timer = window.setTimeout(() => {
+      setHotCatsOpen(false);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [hotCatsOpen, hotCatsPaused, hotCatsActivityTick]);
+
+  const bumpHotCatsActivity = () => {
+    setHotCatsActivityTick((n) => n + 1);
+  };
+
+  const handleHotCatsTouchStart = (e: React.TouchEvent) => {
+    hotCatTouchStartXRef.current = e.touches[0]?.clientX ?? null;
+    bumpHotCatsActivity();
+  };
+
+  const handleHotCatsTouchEnd = (e: React.TouchEvent) => {
+    if (hotCatTouchStartXRef.current === null) return;
+    const endX = e.changedTouches[0]?.clientX;
+    if (typeof endX === 'number') {
+      const deltaX = endX - hotCatTouchStartXRef.current;
+      if (deltaX < -32 && hotCatsOpen) {
+        setHotCatsOpen(false);
+      } else if (deltaX > 24 && !hotCatsOpen) {
+        setHotCatsOpen(true);
+        bumpHotCatsActivity();
+      }
+    }
+    hotCatTouchStartXRef.current = null;
+  };
 
   const handleHotspot = (obj: ObjectKey, part: PartKey) => {
     setActiveObject(obj);
@@ -156,7 +192,7 @@ export function HomeShowcaseScreen() {
   };
 
   return (
-    <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100vh-64px)] overflow-hidden bg-glass-surface text-on-glass-surface flex flex-col justify-between">
+    <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100vh-56px)] lg:min-h-[calc(100vh-64px)] overflow-x-clip bg-glass-surface text-on-glass-surface flex flex-col justify-between">
       {/* Full-bleed Fantasy Scene (Portrait on Mobile, Landscape on Desktop) */}
       <div className="absolute inset-0 w-full h-full">
         <div className="md:hidden relative w-full h-full overflow-hidden">
@@ -186,7 +222,7 @@ export function HomeShowcaseScreen() {
             setNotifOpen(false);
             setQuickMenuOpen(false);
           }}
-          aria-label="Profil Aurelia"
+          aria-label="Profil Bunawan Atelier"
           className="flex items-center gap-1 shrink-0"
         >
           <AtelierImage
@@ -486,6 +522,19 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => {
               setQuickMenuOpen(false);
+              navigate('my-diary');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              auto_stories
+            </span>
+            <span>My Diary</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
               navigate('3d-showroom');
             }}
             className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
@@ -540,8 +589,8 @@ export function HomeShowcaseScreen() {
       )}
 
       {/* ==================== MOBILE STAGE (< md) ==================== */}
-      <main className="md:hidden relative z-20 flex-1 w-full min-h-[420px] mt-[60px]">
-        <div className="mx-2.5 mt-1.5 p-2.5 rounded-xl bg-glass-surface/35 backdrop-blur-[2px] border border-on-glass-surface/20 max-w-[152px] shadow-md">
+      <main className="md:hidden relative z-20 flex-1 w-full min-h-[400px] mt-[68px] mb-2">
+        <div className="relative z-30 mx-2.5 mt-1.5 p-2.5 rounded-xl bg-glass-surface/45 backdrop-blur-[3px] border border-on-glass-surface/25 max-w-[156px] shadow-md">
           <h1 className="font-display text-[19px] leading-[23px] sm:text-[21px] sm:leading-[25px] font-bold italic text-champagne-cream drop-shadow-[0_2px_6px_rgba(36,16,24,0.85)] text-balance">
             Unleash Your Imagination
           </h1>
@@ -550,10 +599,10 @@ export function HomeShowcaseScreen() {
           </p>
           <button
             type="button"
-            onClick={() => navigate('etalase', { cat: 'all' })}
-            className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
+            onClick={() => navigate('my-diary')}
+            className="mt-2 cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
           >
-            <span className="font-body text-[11px] font-semibold leading-none">Start Shopping</span>
+            <span className="font-body text-[11px] font-semibold leading-none">My Diary</span>
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               arrow_forward
             </span>
@@ -598,7 +647,7 @@ export function HomeShowcaseScreen() {
 
         {/* Mobile Interactive Object Hotspots */}
         <div
-          className={`absolute inset-0 transition-opacity duration-200 ${
+          className={`absolute inset-0 z-20 pointer-events-none transition-opacity duration-200 ${
             labelsVisible ? 'opacity-100' : 'opacity-20'
           }`}
         >
@@ -607,7 +656,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'topi')}
             aria-label="Pilih Aksesoris Lainnya"
-            className="absolute top-[3%] right-3 flex items-center gap-1.5 group whitespace-nowrap"
+            className="pointer-events-auto absolute top-[3%] right-3 flex items-center gap-1.5 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/85 backdrop-blur-md border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -626,7 +675,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'kecantikan')}
             aria-label="Pilih Kecantikan"
-            className="absolute top-[14%] right-3 flex items-center gap-1 group whitespace-nowrap"
+            className="pointer-events-auto absolute top-[14%] right-3 flex items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -645,7 +694,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'pakaian')}
             aria-label="Pilih Pakaian"
-            className="absolute top-[40%] right-3 flex items-center gap-1 group whitespace-nowrap"
+            className="pointer-events-auto absolute top-[40%] right-3 flex items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -664,7 +713,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'tas')}
             aria-label="Pilih Tas"
-            className="absolute top-[50%] left-2.5 flex flex-row-reverse items-center gap-1 group whitespace-nowrap"
+            className="pointer-events-auto absolute top-[50%] left-2.5 flex flex-row-reverse items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -683,7 +732,7 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => handleHotspot('wanita', 'sepatu')}
             aria-label="Pilih Sepatu"
-            className="absolute top-[70%] right-4 flex items-center gap-1 group whitespace-nowrap"
+            className="pointer-events-auto absolute top-[70%] right-4 flex items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
@@ -702,7 +751,7 @@ export function HomeShowcaseScreen() {
             <button
               type="button"
               onClick={() => handleHotspot('cake', 'cake')}
-              className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
+              className="pointer-events-auto -translate-y-11 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
             >
               <AtelierImage
                 src={IMAGES.cake}
@@ -732,7 +781,7 @@ export function HomeShowcaseScreen() {
 
           {radialData && (
             <div
-              className={`absolute z-40 p-2.5 rounded-xl bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/70 shadow-2xl ${radialData.pos}`}
+              className={`pointer-events-auto absolute z-40 p-2.5 rounded-xl bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/70 shadow-2xl ${radialData.pos}`}
             >
               <div className="flex items-center justify-between gap-2 mb-2 px-1">
                 <span className="font-body text-label-lg text-champagne-cream">
@@ -884,6 +933,19 @@ export function HomeShowcaseScreen() {
                 forum
               </span>
               <span>Komentar Showcase</span>
+            </button>
+            <span aria-hidden="true" className="text-on-glass-surface/40">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('my-diary')}
+              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                auto_stories
+              </span>
+              <span>My Diary</span>
             </button>
             <span aria-hidden="true" className="text-on-glass-surface/40">
               ·
@@ -1123,133 +1185,217 @@ export function HomeShowcaseScreen() {
       </main>
 
       {/* ==================== BOTTOM HOT CATEGORIES DOCK ==================== */}
-      <footer className="relative z-30 w-full max-w-7xl mx-auto px-3 md:px-5 lg:px-8 pb-[calc(env(safe-area-inset-bottom,0px)+28px)] md:pb-4 lg:pb-5 flex flex-col gap-2.5">
-        {/* Tablet & Desktop Hot Categories Bar */}
-        <section
-          aria-label="Hot Categories Desktop"
-          className="hidden md:flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-3 rounded-xl bg-glass-surface/85 backdrop-blur-md border border-on-glass-surface/25 px-3.5 lg:px-4 py-2.5 shadow-2xl"
+      <footer className="relative z-30 w-full max-w-7xl mx-auto px-3 md:px-5 lg:px-8 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] md:pb-4 lg:pb-5 flex flex-col gap-2">
+        {/* Auto-Slide-Hide Left / Slide-Open Right Container */}
+        <div
+          onMouseEnter={() => setHotCatsPaused(true)}
+          onMouseLeave={() => {
+            setHotCatsPaused(false);
+            bumpHotCatsActivity();
+          }}
+          onTouchStart={handleHotCatsTouchStart}
+          onTouchEnd={handleHotCatsTouchEnd}
+          className="relative w-full overflow-hidden flex flex-col items-start"
         >
-          <div className="flex items-center justify-between lg:justify-start gap-3 shrink-0">
-            <div className="flex items-center gap-2">
-              <span
-                className="material-symbols-outlined material-symbols-filled text-[18px] text-champagne-cream"
-                aria-hidden="true"
-              >
-                local_fire_department
-              </span>
-              <div className="leading-tight">
-                <h2 className="font-body text-title-md text-on-glass-surface leading-tight">
-                  Hot Categories
-                </h2>
-                <span className="font-body text-[11px] text-champagne-cream">
-                  {currentMenu.badge}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1 p-1 rounded-lg bg-on-glass-surface/10">
-              {(['wanita', 'cake', 'pony'] as ObjectKey[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setActiveObject(key);
-                    setActiveRadial(null);
-                  }}
-                  className={`px-2.5 py-1 rounded-md font-body text-[11px] transition-colors whitespace-nowrap shrink-0 ${
-                    activeObject === key
-                      ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
-                      : 'text-on-glass-surface/80 hover:text-on-glass-surface'
-                  }`}
-                >
-                  {OBJECT_MENUS[key].shortTab}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar">
-            {currentMenu.categories.map((cat) => (
-              <button
-                key={`${cat.id}-${cat.label}`}
-                type="button"
-                onClick={() => navigate('etalase', { cat: cat.id })}
-                className="shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-glass-surface/75 border border-on-glass-surface/30 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
-              >
-                <AtelierImage
-                  src={cat.img}
-                  alt={cat.label}
-                  className="w-7 h-7 rounded-sm object-cover shrink-0"
-                />
-                <span className="font-body text-label-sm lg:text-label-lg whitespace-nowrap">
-                  {cat.label}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
-            className="self-end lg:self-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm lg:text-label-lg shrink-0 hover:opacity-95 whitespace-nowrap"
+          {/* Left-Corner Handle Tab when Hot Categories Slid Left (Hidden) */}
+          <div
+            className={`transition-all duration-500 ease-out ${
+              !hotCatsOpen
+                ? 'translate-x-0 opacity-100 max-h-14 pointer-events-auto'
+                : '-translate-x-full opacity-0 max-h-0 pointer-events-none overflow-hidden'
+            }`}
+            aria-hidden={hotCatsOpen}
           >
-            <span>Lihat Semua</span>
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              arrow_forward
-            </span>
-          </button>
-        </section>
-
-        {/* Mobile Hot Categories Dock */}
-        <section
-          aria-label="Hot Categories Mobile"
-          className="md:hidden rounded-xl bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/30 p-2 shadow-xl"
-        >
-          <div className="flex items-center justify-between mb-1.5 px-1">
-            <div className="flex items-center gap-1.5">
-              <span
-                className="material-symbols-outlined material-symbols-filled text-[15px] text-champagne-cream"
-                aria-hidden="true"
-              >
-                local_fire_department
-              </span>
-              <h2 className="font-body text-label-lg text-on-glass-surface">Hot Categories</h2>
-              <span className="font-body text-[11px] text-champagne-cream">
-                · {currentMenu.badge}
-              </span>
-            </div>
             <button
               type="button"
-              onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
-              className="inline-flex items-center gap-0.5 font-body text-[11px] text-champagne-cream hover:underline whitespace-nowrap shrink-0"
+              onClick={() => {
+                setHotCatsOpen(true);
+                bumpHotCatsActivity();
+              }}
+              aria-label="Buka Hot Categories ke kanan"
+              title="Hot Categories"
+              className="w-10 h-10 rounded-r-full rounded-l-lg bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/55 text-champagne-cream shadow-xl hover:bg-light-primary-container transition-colors flex items-center justify-center"
             >
-              <span>See All</span>
-              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                arrow_forward
+              <span
+                className="material-symbols-outlined material-symbols-filled text-[20px]"
+                aria-hidden="true"
+              >
+                local_fire_department
               </span>
             </button>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            {currentMenu.categories.map((cat) => (
-              <button
-                key={`${cat.id}-${cat.label}`}
-                type="button"
-                onClick={() => navigate('etalase', { cat: cat.id })}
-                className="shrink-0 w-[72px] min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+          {/* Expandable / Slide-Right Open Hot Categories Bar */}
+          <div
+            className={`w-full transition-all duration-500 ease-out origin-left ${
+              hotCatsOpen
+                ? 'translate-x-0 opacity-100 max-h-[260px] pointer-events-auto'
+                : '-translate-x-full opacity-0 max-h-0 pointer-events-none overflow-hidden'
+            }`}
+            aria-hidden={!hotCatsOpen}
+          >
+            {/* Tablet & Desktop Hot Categories Bar */}
+            <section
+              aria-label="Hot Categories Desktop"
+              className="hidden md:flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-3 rounded-xl bg-glass-surface/85 backdrop-blur-md border border-on-glass-surface/25 px-3.5 lg:px-4 py-2.5 shadow-2xl"
+            >
+              <div className="flex items-center justify-between lg:justify-start gap-3 shrink-0">
+                <div className="flex items-center gap-2">
+                  <span
+                    className="material-symbols-outlined material-symbols-filled text-[18px] text-champagne-cream"
+                    aria-hidden="true"
+                  >
+                    local_fire_department
+                  </span>
+                  <div className="leading-tight">
+                    <h2 className="font-body text-title-md text-on-glass-surface leading-tight">
+                      Hot Categories
+                    </h2>
+                    <span className="font-body text-[11px] text-champagne-cream">
+                      {currentMenu.badge}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 p-1 rounded-lg bg-on-glass-surface/10">
+                  {(['wanita', 'cake', 'pony'] as ObjectKey[]).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setActiveObject(key);
+                        setActiveRadial(null);
+                        bumpHotCatsActivity();
+                      }}
+                      className={`px-2.5 py-1 rounded-md font-body text-[11px] transition-colors whitespace-nowrap shrink-0 ${
+                        activeObject === key
+                          ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
+                          : 'text-on-glass-surface/80 hover:text-on-glass-surface'
+                      }`}
+                    >
+                      {OBJECT_MENUS[key].shortTab}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                onScroll={bumpHotCatsActivity}
+                className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar"
               >
-                <AtelierImage
-                  src={cat.img}
-                  alt={cat.label}
-                  className="w-9 h-9 rounded-sm object-cover"
-                />
-                <span className="font-body text-[10px] text-center leading-tight truncate w-full">
-                  {cat.label}
-                </span>
-              </button>
-            ))}
+                {currentMenu.categories.map((cat) => (
+                  <button
+                    key={`${cat.id}-${cat.label}`}
+                    type="button"
+                    onClick={() => navigate('etalase', { cat: cat.id })}
+                    className="shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-glass-surface/75 border border-on-glass-surface/30 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+                  >
+                    <AtelierImage
+                      src={cat.img}
+                      alt={cat.label}
+                      className="w-7 h-7 rounded-sm object-cover shrink-0"
+                    />
+                    <span className="font-body text-label-sm lg:text-label-lg whitespace-nowrap">
+                      {cat.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="self-end lg:self-auto flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm lg:text-label-lg hover:opacity-95 whitespace-nowrap"
+                >
+                  <span>Lihat Semua</span>
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    arrow_forward
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHotCatsOpen(false)}
+                  aria-label="Sembunyikan Hot Categories ke pojok kiri"
+                  title="Sembunyikan ke kiri"
+                  className="w-8 h-8 rounded-full bg-on-glass-surface/15 text-champagne-cream hover:bg-on-glass-surface/25 flex items-center justify-center transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    chevron_left
+                  </span>
+                </button>
+              </div>
+            </section>
+
+            {/* Mobile Hot Categories Dock */}
+            <section
+              aria-label="Hot Categories Mobile"
+              className="md:hidden rounded-xl bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/30 p-2 shadow-xl"
+            >
+              <div className="flex items-center justify-between mb-1.5 px-1 gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="material-symbols-outlined material-symbols-filled text-[15px] text-champagne-cream shrink-0"
+                    aria-hidden="true"
+                  >
+                    local_fire_department
+                  </span>
+                  <h2 className="font-body text-label-lg text-on-glass-surface truncate">
+                    Hot Categories
+                  </h2>
+                  <span className="font-body text-[11px] text-champagne-cream truncate">
+                    · {currentMenu.badge}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
+                    className="inline-flex items-center gap-0.5 font-body text-[11px] text-champagne-cream hover:underline whitespace-nowrap"
+                  >
+                    <span>See All</span>
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      arrow_forward
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHotCatsOpen(false)}
+                    aria-label="Sembunyikan Hot Categories ke pojok kiri"
+                    className="w-6 h-6 rounded-full bg-on-glass-surface/15 text-champagne-cream flex items-center justify-center"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      chevron_left
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div
+                onScroll={bumpHotCatsActivity}
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
+              >
+                {currentMenu.categories.map((cat) => (
+                  <button
+                    key={`${cat.id}-${cat.label}`}
+                    type="button"
+                    onClick={() => navigate('etalase', { cat: cat.id })}
+                    className="shrink-0 w-[72px] min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+                  >
+                    <AtelierImage
+                      src={cat.img}
+                      alt={cat.label}
+                      className="w-9 h-9 rounded-sm object-cover"
+                    />
+                    <span className="font-body text-[10px] text-center leading-tight truncate w-full">
+                      {cat.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
           </div>
-        </section>
+        </div>
 
         {/* Mobile Floating Bottom Navigation (Below Hot Categories Footer) */}
         <div className="md:hidden flex justify-center">

@@ -15,6 +15,7 @@ import { KeranjangScreen } from './screens/KeranjangScreen';
 import { KolomKomentarScreen } from './screens/KolomKomentarScreen';
 import { LoginAdminScreen } from './screens/LoginAdminScreen';
 import { MyAiAssistantScreen } from './screens/MyAiAssistantScreen';
+import { MyDiaryScreen } from './screens/MyDiaryScreen';
 import { MyTripScreen } from './screens/MyTripScreen';
 import { PemesananJastipScreen } from './screens/PemesananJastipScreen';
 import { PrelovedScreen } from './screens/PrelovedScreen';
@@ -61,6 +62,8 @@ function AtelierStage() {
         return <Atelier3DScreen />;
       case 'ai-assistant':
         return <MyAiAssistantScreen />;
+      case 'my-diary':
+        return <MyDiaryScreen />;
       case 'download-apk':
         return <DownloadApkScreen />;
       case 'login-admin':
