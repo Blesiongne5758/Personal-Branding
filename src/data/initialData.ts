@@ -23,12 +23,18 @@ import {
   PublicNotificationItem,
   StreamingProviderPreset,
   TvChannelItem,
+  WebappThemeId,
+  WebappThemePreset,
   WebSocketSettings,
 } from '../types/atelier';
 
 export const IMAGES = {
   hero: '/src/assets/images/hero_mobile_scene_1796284630803.jpg',
   heroDesktop: '/src/assets/images/hero_desktop_scene_1796284631017.jpg',
+  heroKebayaJogloMobile: '/src/assets/images/kebaya_joglo_mobile_1796501012970.jpg',
+  heroKebayaJogloDesktop: '/src/assets/images/kebaya_joglo_desktop_1796501012857.jpg',
+  heroHijabLuxuryMobile: '/src/assets/images/hijab_luxury_mobile_1796501935183.jpg',
+  heroHijabLuxuryDesktop: '/src/assets/images/hijab_luxury_desktop_1796501935316.jpg',
   avatar: '/src/assets/images/atelier_pony_avatar_1796284633129.jpg',
   sunhat: '/src/assets/images/atelier_bags_hats_1796284631267.jpg',
   beauty: '/src/assets/images/atelier_cake_beauty_1796284631775.jpg',
@@ -1015,6 +1021,7 @@ export const ADMIN_PERMISSION_MODULES: Array<{
   { id: 'payment', label: 'QRIS & Rekening', hint: 'Atur rekening bank & gambar QRIS toko' },
   { id: 'apk-apps', label: 'APK & Klien', hint: 'Kelola rilis APK & permintaan aplikasi klien' },
   { id: 'ai', label: 'My AI Stylist', hint: 'Atur persona, prompt & model My AI' },
+  { id: 'theme', label: 'Tema Webapp', hint: 'Pilih & ganti tema warna serta latar showcase publik' },
   { id: 'integrations', label: 'API & WebSocket', hint: 'Konfigurasi peta Open Source & koneksi realtime' },
 ];
 
@@ -1023,9 +1030,9 @@ export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
     key: 'marketing',
     label: 'Marketing & Promosi',
     roleTitle: 'Tim Marketing & Promosi',
-    summary: 'Mengelola etalase produk, preloved, kampanye My Diary, video My Channel, serta My AI Stylist.',
+    summary: 'Mengelola etalase produk, preloved, kampanye My Diary, video My Channel, tema webapp, serta My AI Stylist.',
     icon: 'campaign',
-    defaultTabs: ['notifications', 'products', 'preloved', 'diary', 'movies', 'ai', 'profile'],
+    defaultTabs: ['notifications', 'products', 'preloved', 'diary', 'movies', 'ai', 'theme', 'profile'],
   },
   {
     key: 'finance-orders',
@@ -1315,6 +1322,76 @@ export const INITIAL_DIARY_POSTS: DiaryPost[] = [
     timestamp: 1732898400000,
   },
 ];
+
+export const INITIAL_THEME_ID: WebappThemeId = 'kebaya-joglo-pink';
+
+export const WEBAPP_THEMES: Record<WebappThemeId, WebappThemePreset> = {
+  'kebaya-joglo-pink': {
+    id: 'kebaya-joglo-pink',
+    name: 'Kebaya Modern Joglo · Pink Blossom',
+    subtitle: 'Tradisional Elegan · Palet Pink Butik',
+    description:
+      'Wanita berkebaya modern elegan di halaman luar rumah Joglo tradisional dengan nuansa bunga bougainvillea dan palet webapp serba pink.',
+    badge: 'Tema Pilihan Baru',
+    heroMobile: IMAGES.heroKebayaJogloMobile,
+    heroDesktop: IMAGES.heroKebayaJogloDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_20%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[72%_25%] lg:object-center',
+    swatches: ['#FFF2F7', '#C8236E', '#751744', '#FFD6E7'],
+  },
+  'sakura-blush-pink': {
+    id: 'sakura-blush-pink',
+    name: 'Sakura Blush Pink',
+    subtitle: 'Romantis Pastel · Latar Butik Klasik',
+    description:
+      'Mengubah seluruh antarmuka webapp ke nuansa pink sakura lembut dengan latar ilustrasi butik klasik Bunawan Atelier.',
+    badge: 'Pink Pastel',
+    heroMobile: IMAGES.hero,
+    heroDesktop: IMAGES.heroDesktop,
+    heroMobileObjClass: 'w-[110%] h-full max-w-none object-cover object-top',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[78%_20%] lg:object-[72%_center]',
+    swatches: ['#FFF4F8', '#DB3B82', '#821D4C', '#FFE0EC'],
+  },
+  'royal-atelier': {
+    id: 'royal-atelier',
+    name: 'Royal Atelier Klasik',
+    subtitle: 'Burgundy & Champagne · Tema Bawaan',
+    description:
+      'Palet maroon-burgundy mewah berpadu aksen champagne cream dengan ilustrasi showcase klasik Bunawan Atelier.',
+    badge: 'Klasik',
+    heroMobile: IMAGES.hero,
+    heroDesktop: IMAGES.heroDesktop,
+    heroMobileObjClass: 'w-[110%] h-full max-w-none object-cover object-top',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[78%_20%] lg:object-[72%_center]',
+    swatches: ['#FFF8F8', '#981652', '#5A1134', '#F5DFBB'],
+  },
+  'kebaya-joglo-champagne': {
+    id: 'kebaya-joglo-champagne',
+    name: 'Kebaya Joglo · Champagne Heritage',
+    subtitle: 'Ukiran Jati & Emas · Nuansa Pendopo',
+    description:
+      'Latar wanita kebaya modern di rumah Joglo tradisional dipadukan palet hangat kayu jati dan champagne keemasan.',
+    badge: 'Heritage',
+    heroMobile: IMAGES.heroKebayaJogloMobile,
+    heroDesktop: IMAGES.heroKebayaJogloDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_20%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[72%_25%] lg:object-center',
+    swatches: ['#FCF7F1', '#8B5229', '#4A2B18', '#F5DFBB'],
+  },
+  'hijab-modern-luxury': {
+    id: 'hijab-modern-luxury',
+    name: 'Hijab Modern Elegan · Grand Salon',
+    subtitle: 'Modest Couture · Marmer & Chandelier',
+    description:
+      'Wanita berbusana hijab modern elegan bernuansa pearl-champagne di dalam salon butik marmer mewah bermandikan cahaya chandelier dan taman mawar.',
+    badge: 'Modest Couture',
+    heroMobile: IMAGES.heroHijabLuxuryMobile,
+    heroDesktop: IMAGES.heroHijabLuxuryDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_22%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[74%_25%] lg:object-center',
+    swatches: ['#FCF7F5', '#9E4259', '#52212E', '#F6DFC6'],
+  },
+};
 
 export function formatRp(n: number): string {
   return 'Rp ' + Number(n || 0).toLocaleString('id-ID');

@@ -19,10 +19,12 @@ import {
   INITIAL_PRELOVED,
   INITIAL_PRODUCTS,
   INITIAL_PUBLIC_NOTIFICATIONS,
+  INITIAL_THEME_ID,
   INITIAL_TRIPS,
   INITIAL_TV_CHANNELS,
   INITIAL_WS_SETTINGS,
   isSafeHttpUrl,
+  WEBAPP_THEMES,
 } from '../data/initialData';
 import {
   ActiveAdminSession,
@@ -60,6 +62,8 @@ import {
   StreamProtocol,
   TvCategory,
   TvChannelItem,
+  WebappThemeId,
+  WebappThemePreset,
   WebSocketSettings,
 } from '../types/atelier';
 
@@ -90,6 +94,13 @@ function mergeMissingById<T extends { id: string | number }>(current: T[], seeds
   return [...current, ...missing];
 }
 
+function normalizeThemeId(raw?: unknown): WebappThemeId {
+  if (typeof raw === 'string' && raw in WEBAPP_THEMES) {
+    return raw as WebappThemeId;
+  }
+  return INITIAL_THEME_ID;
+}
+
 export type WsConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
 interface PersistedState {
@@ -116,6 +127,7 @@ interface PersistedState {
   favorites: string[];
   promoCode: string;
   demoDataEnabled: boolean;
+  themeId: WebappThemeId;
 }
 
 const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
@@ -383,6 +395,7 @@ function loadInitialState(): PersistedState {
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
         promoCode: parsed.promoCode || '',
         demoDataEnabled: typeof parsed.demoDataEnabled === 'boolean' ? parsed.demoDataEnabled : true,
+        themeId: normalizeThemeId(parsed.themeId),
       };
     }
   } catch {
@@ -419,6 +432,7 @@ function loadInitialState(): PersistedState {
     favorites: [],
     promoCode: '',
     demoDataEnabled: true,
+    themeId: INITIAL_THEME_ID,
   };
 }
 
@@ -471,6 +485,9 @@ interface AtelierContextValue {
   clearPublicNotifications: () => void;
   demoDataEnabled: boolean;
   setDemoDataEnabled: (enabled: boolean) => void;
+  themeId: WebappThemeId;
+  activeTheme: WebappThemePreset;
+  updateThemeId: (id: WebappThemeId) => void;
   adminNotifications: AdminNotificationItem[];
   unreadAdminNotifCount: number;
   refreshAdminNotifications: () => Promise<void>;
@@ -698,6 +715,7 @@ function buildSyncPayloads(next: PersistedState) {
     diarySettings: next.diarySettings,
     publicNotifications: next.publicNotifications,
     demoDataEnabled: next.demoDataEnabled,
+    themeId: next.themeId,
     publicOrders: next.orders.slice(0, 150).map((o) => ({
       id: o.id,
       status: o.status,
@@ -752,6 +770,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       // ignore storage quota errors
     }
   }, [state]);
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-atelier-theme', state.themeId);
+    }
+  }, [state.themeId]);
 
   const executeSingleSync = async (next: PersistedState, includeAdminMeta: boolean): Promise<boolean> => {
     const token = adminTokenRef.current;
@@ -904,6 +928,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
       if (typeof catalog.demoDataEnabled === 'boolean') {
         next.demoDataEnabled = catalog.demoDataEnabled;
+      }
+      if (typeof catalog.themeId === 'string' && catalog.themeId in WEBAPP_THEMES) {
+        next.themeId = catalog.themeId as WebappThemeId;
       }
       if (Array.isArray(catalog.publicNotifications)) {
         next.publicNotifications = (
@@ -2652,6 +2679,18 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast('Data demo berhasil direset ke kondisi awal');
   };
 
+  const updateThemeId = (id: WebappThemeId) => {
+    const resolved = normalizeThemeId(id);
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-atelier-theme', resolved);
+    }
+    commitAdminState((prev) => ({
+      ...prev,
+      themeId: resolved,
+    }));
+    showToast(`Tema webapp diubah ke "${WEBAPP_THEMES[resolved].name}"`);
+  };
+
   return (
     <AtelierContext.Provider
       value={{
@@ -2697,6 +2736,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         clearPublicNotifications,
         demoDataEnabled: state.demoDataEnabled,
         setDemoDataEnabled,
+        themeId: state.themeId,
+        activeTheme: WEBAPP_THEMES[state.themeId] || WEBAPP_THEMES[INITIAL_THEME_ID],
+        updateThemeId,
         adminNotifications,
         unreadAdminNotifCount,
         refreshAdminNotifications,

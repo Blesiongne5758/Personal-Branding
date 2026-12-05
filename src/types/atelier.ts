@@ -257,6 +257,7 @@ export type AdminTab =
   | 'integrations'
   | 'apk-apps'
   | 'ai'
+  | 'theme'
   | 'team'
   | 'profile';
 
@@ -433,3 +434,24 @@ export interface DiarySettings {
   headerSubtitle: string;
   defaultMusicTrackId: DiaryMusicTrackId;
 }
+
+export type WebappThemeId =
+  | 'royal-atelier'
+  | 'kebaya-joglo-pink'
+  | 'sakura-blush-pink'
+  | 'kebaya-joglo-champagne'
+  | 'hijab-modern-luxury';
+
+export interface WebappThemePreset {
+  id: WebappThemeId;
+  name: string;
+  subtitle: string;
+  description: string;
+  badge: string;
+  heroMobile: string;
+  heroDesktop: string;
+  heroMobileObjClass: string;
+  heroDesktopObjClass: string;
+  swatches: [string, string, string, string];
+}
+

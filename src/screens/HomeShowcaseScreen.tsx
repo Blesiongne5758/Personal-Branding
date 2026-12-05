@@ -88,7 +88,7 @@ const PART_SUBMENUS: Record<
   },
   tas: {
     title: 'Tas & Clutch',
-    pos: 'top-44 left-3',
+    pos: 'top-44 right-3',
     items: [
       { label: 'Quilted Cream', img: IMAGES.bag, cat: 'tas', sub: 'Quilted Bag' },
       { label: 'Mini Chain', img: IMAGES.bag, cat: 'tas', sub: 'Mini Chain' },
@@ -132,6 +132,7 @@ export function HomeShowcaseScreen() {
     isAdminAuthed,
     adminProfile,
     aiSettings,
+    activeTheme,
   } = useAtelier();
   const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
   const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
@@ -196,17 +197,17 @@ export function HomeShowcaseScreen() {
       <div className="absolute inset-0 w-full h-full">
         <div className="md:hidden relative w-full h-full overflow-hidden">
           <AtelierImage
-            src={IMAGES.hero}
-            alt="Bunawan Atelier Interactive Showcase"
-            className="w-[110%] h-full max-w-none object-cover object-top"
+            src={activeTheme.heroMobile}
+            alt={`Bunawan Atelier · ${activeTheme.name}`}
+            className={activeTheme.heroMobileObjClass}
           />
           <div className="absolute inset-0 bg-gradient-to-b from-glass-surface/25 via-transparent to-glass-surface/65 pointer-events-none" />
         </div>
         <div className="hidden md:block relative w-full h-full overflow-hidden">
           <AtelierImage
-            src={IMAGES.heroDesktop}
-            alt="Bunawan Atelier Desktop Interactive Showcase"
-            className="w-full h-full object-cover object-[78%_20%] lg:object-[72%_center]"
+            src={activeTheme.heroDesktop}
+            alt={`Bunawan Atelier · ${activeTheme.name}`}
+            className={activeTheme.heroDesktopObjClass}
           />
           <div className="absolute inset-0 bg-gradient-to-r from-glass-surface/55 via-glass-surface/15 to-transparent pointer-events-none" />
         </div>
@@ -696,12 +697,12 @@ export function HomeShowcaseScreen() {
             </span>
           </button>
 
-          {/* Tas — tepat di tas sebelah kiri tanpa menutupi wanita */}
+          {/* Tas — digeser ke kanan jauh tanpa bertumpuk dengan Pakaian atau My AI */}
           <button
             type="button"
             onClick={() => handleHotspot('wanita', 'tas')}
             aria-label="Pilih Tas"
-            className="pointer-events-auto absolute top-[50%] left-2.5 flex flex-row-reverse items-center gap-1 group whitespace-nowrap"
+            className="pointer-events-auto absolute top-[50%] right-16 flex items-center gap-1 group whitespace-nowrap"
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage

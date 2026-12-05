@@ -201,6 +201,7 @@ type ServerAdminTab =
   | 'integrations'
   | 'apk-apps'
   | 'ai'
+  | 'theme'
   | 'team'
   | 'profile';
 
@@ -225,6 +226,7 @@ const ALL_OWNER_TABS: ServerAdminTab[] = [
   'integrations',
   'apk-apps',
   'ai',
+  'theme',
   'team',
   'profile',
 ];
@@ -241,6 +243,7 @@ const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
   'integrations',
   'apk-apps',
   'ai',
+  'theme',
   'profile',
 ]);
 
@@ -2069,6 +2072,19 @@ async function startServer() {
         }
         if (isOwner && typeof incoming.demoDataEnabled === 'boolean') {
           nextPublic.demoDataEnabled = incoming.demoDataEnabled;
+        }
+        if (
+          canTab('theme') &&
+          typeof incoming.themeId === 'string' &&
+          [
+            'royal-atelier',
+            'kebaya-joglo-pink',
+            'sakura-blush-pink',
+            'kebaya-joglo-champagne',
+            'hijab-modern-luxury',
+          ].includes(incoming.themeId)
+        ) {
+          nextPublic.themeId = incoming.themeId;
         }
         if ((isOwner || canTab('products') || canTab('jastip')) && 'publicNotifications' in incoming) {
           nextPublic.publicNotifications = incoming.publicNotifications;

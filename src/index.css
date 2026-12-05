@@ -145,10 +145,159 @@
 @layer base {
   body {
     font-family: var(--font-body);
-    background-color: #1B1013;
-    color: #24181C;
+    background-color: var(--color-light-surface);
+    color: var(--color-light-on-surface);
     -webkit-font-smoothing: antialiased;
+    transition: background-color 200ms ease, color 200ms ease;
   }
+}
+
+:root[data-atelier-theme="kebaya-joglo-pink"] {
+  --color-champagne-cream: #FFD6E7;
+  --color-on-champagne-cream: #4A0D29;
+  --color-royal-glow: #FF85BC;
+  --color-glass-surface: #751744;
+  --color-on-glass-surface: #FFFFFF;
+
+  --color-light-primary: #C8236E;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #E5498F;
+  --color-light-on-primary-container: #FFF0F6;
+  --color-light-secondary: #8F3D62;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #FFD0E3;
+  --color-light-on-secondary-container: #5C1436;
+  --color-light-tertiary: #9D2B7B;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #BA4A97;
+  --color-light-on-tertiary-container: #FFE8F6;
+  --color-light-background: #FFF2F7;
+  --color-light-on-background: #2B121D;
+  --color-light-surface: #FFF2F7;
+  --color-light-surface-dim: #F4D4E1;
+  --color-light-surface-bright: #FFF8FB;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #FFE8F1;
+  --color-light-surface-container: #FFDCEB;
+  --color-light-surface-container-high: #FAD0E1;
+  --color-light-surface-container-highest: #F5C4D8;
+  --color-light-on-surface: #2B121D;
+  --color-light-surface-variant: #FCD7E6;
+  --color-light-on-surface-variant: #6B394F;
+  --color-light-outline: #A66A84;
+  --color-light-outline-variant: #EDC2D3;
+  --color-light-inverse-surface: #421B2D;
+  --color-light-inverse-on-surface: #FFEBF2;
+  --color-light-inverse-primary: #FF9EC7;
+}
+
+:root[data-atelier-theme="sakura-blush-pink"] {
+  --color-champagne-cream: #FFE0EC;
+  --color-on-champagne-cream: #450F28;
+  --color-royal-glow: #FF94C4;
+  --color-glass-surface: #821D4C;
+  --color-on-glass-surface: #FFFFFF;
+
+  --color-light-primary: #DB3B82;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #F062A2;
+  --color-light-on-primary-container: #FFF2F7;
+  --color-light-secondary: #914164;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #FFD9E9;
+  --color-light-on-secondary-container: #5A1837;
+  --color-light-background: #FFF4F8;
+  --color-light-on-background: #2D131E;
+  --color-light-surface: #FFF4F8;
+  --color-light-surface-dim: #F3D7E3;
+  --color-light-surface-bright: #FFF9FB;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #FFEBF2;
+  --color-light-surface-container: #FFE0EB;
+  --color-light-surface-container-high: #FAD4E3;
+  --color-light-surface-container-highest: #F4C8DA;
+  --color-light-on-surface: #2D131E;
+  --color-light-surface-variant: #FBD9E7;
+  --color-light-on-surface-variant: #6E3E53;
+  --color-light-outline: #A86E87;
+  --color-light-outline-variant: #ECC5D5;
+  --color-light-inverse-surface: #421D2E;
+  --color-light-inverse-on-surface: #FFECF3;
+  --color-light-inverse-primary: #FFA6CD;
+}
+
+:root[data-atelier-theme="kebaya-joglo-champagne"] {
+  --color-champagne-cream: #F5DFBB;
+  --color-on-champagne-cream: #2B1A08;
+  --color-royal-glow: #E8B478;
+  --color-glass-surface: #4A2B18;
+  --color-on-glass-surface: #FFFFFF;
+
+  --color-light-primary: #8B5229;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #AB6D3E;
+  --color-light-on-primary-container: #FFF3E6;
+  --color-light-secondary: #6D5037;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #F6DEC2;
+  --color-light-on-secondary-container: #422813;
+  --color-light-background: #FCF7F1;
+  --color-light-on-background: #261A12;
+  --color-light-surface: #FCF7F1;
+  --color-light-surface-dim: #EAE0D5;
+  --color-light-surface-bright: #FFFBF7;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F8EFE5;
+  --color-light-surface-container: #F2E6D8;
+  --color-light-surface-container-high: #ECE0D0;
+  --color-light-surface-container-highest: #E5D7C6;
+  --color-light-on-surface: #261A12;
+  --color-light-surface-variant: #EFE2D4;
+  --color-light-on-surface-variant: #5C4737;
+  --color-light-outline: #8D7563;
+  --color-light-outline-variant: #D8C5B4;
+  --color-light-inverse-surface: #38271C;
+  --color-light-inverse-on-surface: #FAF0E6;
+  --color-light-inverse-primary: #E9BA8D;
+}
+
+:root[data-atelier-theme="hijab-modern-luxury"] {
+  --color-champagne-cream: #F6DFC6;
+  --color-on-champagne-cream: #3A1A22;
+  --color-royal-glow: #F29AB2;
+  --color-glass-surface: #52212E;
+  --color-on-glass-surface: #FFFFFF;
+
+  --color-light-primary: #9E4259;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #BD5C73;
+  --color-light-on-primary-container: #FFF2F5;
+  --color-light-secondary: #7E5649;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #F5DDD2;
+  --color-light-on-secondary-container: #492820;
+  --color-light-tertiary: #7A4B6E;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #9B678D;
+  --color-light-on-tertiary-container: #FCECF8;
+  --color-light-background: #FCF7F5;
+  --color-light-on-background: #28171B;
+  --color-light-surface: #FCF7F5;
+  --color-light-surface-dim: #ECE0DC;
+  --color-light-surface-bright: #FFFBF9;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #F8EFEC;
+  --color-light-surface-container: #F4E8E4;
+  --color-light-surface-container-high: #EDE0DC;
+  --color-light-surface-container-highest: #E6D7D3;
+  --color-light-on-surface: #28171B;
+  --color-light-surface-variant: #F1E3DF;
+  --color-light-on-surface-variant: #5E434A;
+  --color-light-outline: #94727A;
+  --color-light-outline-variant: #DFC8C3;
+  --color-light-inverse-surface: #3C2229;
+  --color-light-inverse-on-surface: #FBF0ED;
+  --color-light-inverse-primary: #F2ADBE;
 }
 
 .material-symbols-outlined {

@@ -15,6 +15,7 @@ import {
   isSafeMediaUrl,
   MAP_PROVIDER_PRESETS,
   STREAMING_PROVIDER_PRESETS,
+  WEBAPP_THEMES,
 } from '../data/initialData';
 import {
   AdminJobDeskKey,
@@ -37,6 +38,7 @@ import {
   StreamingProviderPreset,
   StreamProtocol,
   TvCategory,
+  WebappThemeId,
 } from '../types/atelier';
 import { diaryAudioEngine, DiaryAudioState } from '../utils/diaryAudioPlayer';
 import { extractYouTubeVideoId, toYouTubeThumbnailUrl } from '../utils/youtube';
@@ -190,6 +192,9 @@ export function DasborAdminScreen() {
     resetDemoData,
     clearPublicNotifications,
     publicNotifications,
+    themeId,
+    activeTheme,
+    updateThemeId,
   } = useAtelier();
 
   const isOwnerSession = activeAdminSession?.accountType !== 'staff';
@@ -1147,6 +1152,7 @@ export function DasborAdminScreen() {
     { id: 'integrations', label: 'API & WS', icon: 'hub' },
     { id: 'apk-apps', label: 'APK & Klien', icon: 'android' },
     { id: 'ai', label: 'My AI', icon: 'auto_awesome' },
+    { id: 'theme', label: 'Tema Webapp', icon: 'palette' },
     { id: 'team', label: 'Akun & Job Desk', icon: 'group_add' },
     { id: 'profile', label: 'Profil', icon: 'manage_accounts' },
   ];
@@ -5411,6 +5417,127 @@ export function DasborAdminScreen() {
                   })}
                 </div>
               )}
+            </div>
+          </section>
+        )}
+
+        {/* TAB: Pilihan Tema Webapp */}
+        {activeTab === 'theme' && (
+          <section className="flex flex-col gap-5">
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <div className="flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[20px] text-light-primary" aria-hidden="true">
+                    palette
+                  </span>
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Pilihan Tema &amp; Nuansa Webapp
+                  </h2>
+                </div>
+                <p className="font-body text-label-sm text-light-on-surface-variant">
+                  Tema aktif saat ini:{' '}
+                  <strong className="text-light-primary">{activeTheme.name}</strong> ·{' '}
+                  {activeTheme.subtitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate('home')}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  open_in_new
+                </span>
+                <span>Lihat Tampilan Beranda</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5">
+              {(Object.keys(WEBAPP_THEMES) as WebappThemeId[]).map((key) => {
+                const preset = WEBAPP_THEMES[key];
+                const isSelected = themeId === preset.id;
+                return (
+                  <article
+                    key={preset.id}
+                    className={`rounded-lg border overflow-hidden flex flex-col justify-between transition-all ${
+                      isSelected
+                        ? 'bg-light-surface-container-low border-light-primary shadow-md'
+                        : 'bg-light-surface-container-lowest border-light-outline-variant/80 hover:border-light-primary/60'
+                    }`}
+                  >
+                    <div>
+                      {/* Preview Desktop & Portrait Inset */}
+                      <div className="relative aspect-[16/9] w-full overflow-hidden bg-glass-surface">
+                        <AtelierImage
+                          src={preset.heroDesktop}
+                          alt={`Pratinjau ${preset.name}`}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+
+                        {/* Mini Mobile Portrait Preview Inset */}
+                        <div className="absolute right-3 bottom-3 w-12 h-20 rounded-md overflow-hidden border-2 border-white/85 shadow-lg bg-black/40">
+                          <AtelierImage
+                            src={preset.heroMobile}
+                            alt={`Tampilan Mobile ${preset.name}`}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+
+                        <div className="absolute left-3.5 bottom-3 right-18 text-white">
+                          <p className="font-body text-[11px] text-white/80">
+                            {preset.badge} · {preset.subtitle}
+                          </p>
+                          <h3 className="font-headline text-title-md text-white leading-snug">
+                            {preset.name}
+                          </h3>
+                        </div>
+                      </div>
+
+                      <div className="p-4 flex flex-col gap-3">
+                        <p className="font-body text-body-md text-light-on-surface-variant leading-relaxed">
+                          {preset.description}
+                        </p>
+
+                        {/* Swatches */}
+                        <div className="flex items-center justify-between gap-3 pt-1">
+                          <span className="font-body text-label-sm text-light-on-surface-variant">
+                            Palet Warna Tema
+                          </span>
+                          <div className="flex items-center gap-1.5" aria-label={`Palet warna ${preset.name}`}>
+                            {preset.swatches.map((hex) => (
+                              <span
+                                key={hex}
+                                title={hex}
+                                style={{ backgroundColor: hex }}
+                                className="w-5 h-5 rounded-full border border-light-outline-variant shadow-xs"
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="px-4 pb-4">
+                      <button
+                        type="button"
+                        onClick={() => updateThemeId(preset.id)}
+                        disabled={isSelected}
+                        className={`w-full py-2.5 px-4 rounded-full font-body text-label-lg transition-colors inline-flex items-center justify-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-champagne-cream text-on-champagne-cream cursor-default'
+                            : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                          {isSelected ? 'check_circle' : 'palette'}
+                        </span>
+                        <span>{isSelected ? 'Tema Sedang Aktif' : 'Terapkan Tema Ini'}</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </section>
         )}
