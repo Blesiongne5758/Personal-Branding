@@ -266,9 +266,11 @@ export function DesktopTopNav() {
             <span className="material-symbols-outlined text-[18px] lg:text-[19px]" aria-hidden="true">
               shopping_bag
             </span>
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-primary text-light-on-primary font-mono text-[10px] flex items-center justify-center tabular-nums">
-              {cartCount}
-            </span>
+            {cartCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-primary text-light-on-primary font-mono text-[10px] flex items-center justify-center tabular-nums">
+                {cartCount}
+              </span>
+            )}
           </button>
 
           <button

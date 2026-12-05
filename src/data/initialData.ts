@@ -780,11 +780,7 @@ export const INITIAL_COMMENTS: Record<string, CommentItem[]> = {
   ],
 };
 
-export const INITIAL_CART = [
-  { id: 'cart-1', productId: 1, name: 'Topi Pantai Floral Lavender', variant: 'Pita Lavender', price: 349000, qty: 1, img: IMAGES.sunhat },
-  { id: 'cart-2', productId: 15, name: '3-Tier Royal Berry Cake', variant: 'Ukuran Medium', price: 580000, qty: 1, img: IMAGES.cake },
-  { id: 'cart-3', productId: 17, name: 'Pegasus Tiara Collectible', variant: 'Jastip Jepang', price: 495000, qty: 1, img: IMAGES.pony },
-];
+export const INITIAL_CART: import('../types/atelier').CartItem[] = [];
 
 export const INITIAL_PAYMENT_SETTINGS: PaymentSettings = {
   bankName: 'BCA',
@@ -1094,38 +1090,7 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   ],
 };
 
-export const INITIAL_PUBLIC_NOTIFICATIONS: PublicNotificationItem[] = [
-  {
-    id: 'pub-prod-17',
-    type: 'new_product',
-    title: 'Produk Baru di Etalase',
-    message: 'Pegasus Tiara Collectible — Koleksi terbatas Jastip Pony (Rp 495.000)',
-    createdAt: 'Baru ditambahkan',
-    timestamp: 1733200000000,
-    targetScreen: 'detail',
-    targetParams: { productId: 17 },
-  },
-  {
-    id: 'pub-trip-tokyo',
-    type: 'new_trip',
-    title: 'Perjalanan Baru Dibuka',
-    message: 'Jepang (Tokyo) • 10 – 18 Des 2026 (Tutup PO 12 Des)',
-    createdAt: 'Jadwal terbaru',
-    timestamp: 1733190000000,
-    targetScreen: 'mytrip',
-    targetParams: { tripKey: 'tokyo' },
-  },
-  {
-    id: 'pub-trip-seoul',
-    type: 'new_trip',
-    title: 'Perjalanan Baru Dibuka',
-    message: 'Korea (Seoul) • 18 – 26 Des 2026 (Tutup PO 20 Des)',
-    createdAt: 'Jadwal terbaru',
-    timestamp: 1733180000000,
-    targetScreen: 'mytrip',
-    targetParams: { tripKey: 'seoul' },
-  },
-];
+export const INITIAL_PUBLIC_NOTIFICATIONS: PublicNotificationItem[] = [];
 
 export const INITIAL_APK_SETTINGS: ApkSettings = {
   appName: 'Bunawan Atelier Android',

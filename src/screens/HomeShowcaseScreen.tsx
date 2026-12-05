@@ -130,7 +130,6 @@ export function HomeShowcaseScreen() {
     markPublicNotificationRead,
     markAllPublicNotificationsRead,
     isAdminAuthed,
-    resetDemoData,
     adminProfile,
     aiSettings,
   } = useAtelier();
@@ -286,9 +285,11 @@ export function HomeShowcaseScreen() {
             <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
               shopping_bag
             </span>
-            <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
-              {cartCount}
-            </span>
+            {cartCount > 0 && (
+              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
+                {cartCount}
+              </span>
+            )}
           </button>
 
           <button
@@ -352,19 +353,6 @@ export function HomeShowcaseScreen() {
               admin_panel_settings
             </span>
             <span>Panel Admin</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              resetDemoData();
-              setProfileOpen(false);
-            }}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-sm text-on-glass-surface/80"
-          >
-            <span className="material-symbols-outlined text-[15px] text-champagne-cream">
-              restart_alt
-            </span>
-            <span>Reset Data Demo</span>
           </button>
         </div>
       )}

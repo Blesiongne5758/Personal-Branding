@@ -185,6 +185,11 @@ export function DasborAdminScreen() {
     deleteStaffAccount,
     logoutAdmin,
     saveAllAdminSettings,
+    demoDataEnabled,
+    setDemoDataEnabled,
+    resetDemoData,
+    clearPublicNotifications,
+    publicNotifications,
   } = useAtelier();
 
   const isOwnerSession = activeAdminSession?.accountType !== 'staff';
@@ -196,6 +201,7 @@ export function DasborAdminScreen() {
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
   const [notifFilter, setNotifFilter] = useState<NotifFilter>('all');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [confirmResetDemo, setConfirmResetDemo] = useState(false);
 
   // Staff / Marketing & Job Desk Management state (Owner-only)
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
@@ -5723,6 +5729,147 @@ export function DasborAdminScreen() {
                 Simpan Password Baru
               </button>
             </form>
+
+            {/* Card 3: Pengaturan & Reset Data Demo + Notifikasi Publik (Owner-only) */}
+            {isOwnerSession && (
+              <div className="md:col-span-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      database
+                    </span>
+                    <h2 className="font-body text-title-md text-light-on-surface">
+                      Pengaturan Data Demo &amp; Publik
+                    </h2>
+                  </div>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full font-body text-label-sm ${
+                      demoDataEnabled
+                        ? 'bg-champagne-cream text-on-champagne-cream'
+                        : 'bg-light-primary text-light-on-primary'
+                    }`}
+                  >
+                    {demoDataEnabled ? 'Data Demo Aktif' : 'Mode Produksi · Demo Nonaktif'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                  {/* Toggle Aktif / Nonaktif Data Demo */}
+                  <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 flex flex-col justify-between gap-3">
+                    <div className="flex flex-col gap-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-body text-label-lg text-light-on-surface">
+                          Status Data Demo
+                        </p>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={demoDataEnabled}
+                          aria-label="Toggle aktifkan atau nonaktifkan data demo"
+                          onClick={() => {
+                            setConfirmResetDemo(false);
+                            setDemoDataEnabled(!demoDataEnabled);
+                          }}
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                            demoDataEnabled ? 'bg-light-primary' : 'bg-light-outline-variant'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                              demoDataEnabled ? 'translate-x-6' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                      <p className="font-body text-label-sm text-light-on-surface-variant leading-relaxed">
+                        Nonaktifkan data demo saat toko siap live agar item contoh terhapus tanpa menghilangkan data asli/kustom yang sudah Anda input.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmResetDemo(false);
+                        setDemoDataEnabled(!demoDataEnabled);
+                      }}
+                      className={`w-full py-2 rounded-full font-body text-label-sm transition-colors ${
+                        demoDataEnabled
+                          ? 'bg-light-surface-container-high text-light-on-surface hover:bg-light-outline-variant/40'
+                          : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
+                      }`}
+                    >
+                      {demoDataEnabled ? 'Nonaktifkan Data Demo' : 'Aktifkan Data Demo'}
+                    </button>
+                  </div>
+
+                  {/* Kosongkan Notifikasi Publik */}
+                  <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 flex flex-col justify-between gap-3">
+                    <div className="flex flex-col gap-1">
+                      <p className="font-body text-label-lg text-light-on-surface">
+                        Notifikasi Publik ({publicNotifications.length})
+                      </p>
+                      <p className="font-body text-label-sm text-light-on-surface-variant leading-relaxed">
+                        Hapus seluruh riwayat pengumuman &amp; lonceng notifikasi pada halaman pengunjung publik.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={publicNotifications.length === 0}
+                      onClick={clearPublicNotifications}
+                      className="w-full py-2 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm hover:bg-light-outline-variant/40 disabled:opacity-45 disabled:cursor-not-allowed transition-colors inline-flex items-center justify-center gap-1.5"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        notifications_off
+                      </span>
+                      <span>Kosongkan Notifikasi Publik</span>
+                    </button>
+                  </div>
+
+                  {/* Reset Data Demo */}
+                  <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 flex flex-col justify-between gap-3">
+                    <div className="flex flex-col gap-1">
+                      <p className="font-body text-label-lg text-light-on-surface">
+                        Reset Data Demo
+                      </p>
+                      <p className="font-body text-label-sm text-light-on-surface-variant leading-relaxed">
+                        Pulihkan katalog, trip jastip, video, dan pesanan contoh ke setelan awal tanpa mengubah akun &amp; API Anda.
+                      </p>
+                    </div>
+                    {!confirmResetDemo ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetDemo(true)}
+                        className="w-full py-2 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-1.5"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          restart_alt
+                        </span>
+                        <span>Reset Data Demo</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetDemoData();
+                            setConfirmResetDemo(false);
+                          }}
+                          className="flex-1 py-2 rounded-full bg-light-error text-white font-body text-label-sm hover:opacity-90 transition-opacity"
+                        >
+                          Ya, Reset Sekarang
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmResetDemo(false)}
+                          className="px-3.5 py-2 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm hover:text-light-on-surface"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
         )}
         </main>

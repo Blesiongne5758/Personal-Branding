@@ -1200,10 +1200,27 @@ async function startServer() {
   // ---------------- Public Store Catalog & Settings Hydration ----------------
   app.get('/api/store/public', async (_req: Request, res: Response) => {
     try {
-      const [publicCatalog, authRec] = await Promise.all([
+      const [rawPublicCatalog, authRec] = await Promise.all([
         getStoreSnapshot('public_catalog'),
         getOrSeedAdminAuthRecord(),
       ]);
+
+      let publicCatalog = rawPublicCatalog;
+      if (publicCatalog && publicCatalog.publicCleanupV1 !== true) {
+        const legacyDemoNotifIds = new Set(['pub-prod-17', 'pub-trip-tokyo', 'pub-trip-seoul']);
+        const existingNotifs = Array.isArray(publicCatalog.publicNotifications)
+          ? (publicCatalog.publicNotifications as Array<{ id?: string }>)
+          : [];
+        const cleanedNotifs = existingNotifs.filter(
+          (n) => n && typeof n.id === 'string' && !legacyDemoNotifIds.has(n.id)
+        );
+        publicCatalog = {
+          ...publicCatalog,
+          publicNotifications: cleanedNotifs,
+          publicCleanupV1: true,
+        };
+        await upsertStoreSnapshot('public_catalog', publicCatalog);
+      }
 
       const safeAdminMeta = authRec
         ? {
@@ -2050,9 +2067,16 @@ async function startServer() {
                 : 'morning-atelier',
           };
         }
+        if (isOwner && typeof incoming.demoDataEnabled === 'boolean') {
+          nextPublic.demoDataEnabled = incoming.demoDataEnabled;
+        }
+        if ((isOwner || canTab('products') || canTab('jastip')) && 'publicNotifications' in incoming) {
+          nextPublic.publicNotifications = incoming.publicNotifications;
+        }
         if (existingPublic.publicComments) {
           nextPublic.publicComments = existingPublic.publicComments;
         }
+        nextPublic.publicCleanupV1 = true;
         await upsertStoreSnapshot('public_catalog', nextPublic);
       }
 

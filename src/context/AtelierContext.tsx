@@ -64,6 +64,31 @@ import {
 } from '../types/atelier';
 
 const STORAGE_KEY = 'bunawan_atelier_state_v1';
+const PUBLIC_CLEAN_V1_KEY = 'bunawan_public_clean_v1';
+
+const LEGACY_DEMO_PUBLIC_NOTIF_IDS = new Set([
+  'pub-prod-17',
+  'pub-trip-tokyo',
+  'pub-trip-seoul',
+]);
+const DEMO_PRODUCT_IDS = new Set(INITIAL_PRODUCTS.map((p) => p.id));
+const DEMO_PRELOVED_IDS = new Set(INITIAL_PRELOVED.map((p) => p.id));
+const DEMO_ORDER_IDS = new Set(INITIAL_ORDERS.map((o) => o.id));
+const DEMO_TRIP_IDS = new Set(INITIAL_TRIPS.map((t) => t.id));
+const DEMO_MOVIE_IDS = new Set(INITIAL_MOVIES.map((m) => m.id));
+const DEMO_TV_IDS = new Set(INITIAL_TV_CHANNELS.map((c) => c.id));
+const DEMO_DIARY_IDS = new Set(INITIAL_DIARY_POSTS.map((d) => d.id));
+const DEMO_COMMENT_IDS = new Set(
+  Object.values(INITIAL_COMMENTS)
+    .flat()
+    .map((c) => c.id)
+);
+
+function mergeMissingById<T extends { id: string | number }>(current: T[], seeds: T[]): T[] {
+  const existingIds = new Set(current.map((item) => item.id));
+  const missing = seeds.filter((seed) => !existingIds.has(seed.id));
+  return [...current, ...missing];
+}
 
 export type WsConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error';
 
@@ -90,6 +115,7 @@ interface PersistedState {
   readPublicNotificationIds: string[];
   favorites: string[];
   promoCode: string;
+  demoDataEnabled: boolean;
 }
 
 const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
@@ -278,6 +304,13 @@ function normalizeAdminProfile(profile: AdminProfileSettings): AdminProfileSetti
 }
 
 function loadInitialState(): PersistedState {
+  let needsPublicCleanV1 = false;
+  try {
+    needsPublicCleanV1 = localStorage.getItem(PUBLIC_CLEAN_V1_KEY) !== '1';
+  } catch {
+    needsPublicCleanV1 = false;
+  }
+
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
@@ -289,15 +322,35 @@ function loadInitialState(): PersistedState {
       if (!mergedProfile.avatarUrl || isExpiredAidaUrl(mergedProfile.avatarUrl)) {
         mergedProfile.avatarUrl = INITIAL_ADMIN_PROFILE.avatarUrl;
       }
+
+      let nextCart = Array.isArray(parsed.cart)
+        ? parsed.cart.map((c) => ({
+            ...c,
+            img: !c.img || isExpiredAidaUrl(c.img) ? IMAGES.bag : c.img,
+          }))
+        : INITIAL_CART;
+      let nextPublicNotifs = Array.isArray(parsed.publicNotifications)
+        ? parsed.publicNotifications.filter((n) => n && !LEGACY_DEMO_PUBLIC_NOTIF_IDS.has(n.id))
+        : INITIAL_PUBLIC_NOTIFICATIONS;
+      let nextReadNotifIds = Array.isArray(parsed.readPublicNotificationIds)
+        ? parsed.readPublicNotificationIds
+        : [];
+
+      if (needsPublicCleanV1) {
+        nextCart = [];
+        nextPublicNotifs = [];
+        nextReadNotifIds = [];
+        try {
+          localStorage.setItem(PUBLIC_CLEAN_V1_KEY, '1');
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+
       return {
         products: migrateProducts(parsed.products, true),
         preloved: migratePreloved(parsed.preloved, true),
-        cart: Array.isArray(parsed.cart)
-          ? parsed.cart.map((c) => ({
-              ...c,
-              img: !c.img || isExpiredAidaUrl(c.img) ? IMAGES.bag : c.img,
-            }))
-          : INITIAL_CART,
+        cart: nextCart,
         orders: Array.isArray(parsed.orders) ? parsed.orders : INITIAL_ORDERS,
         trips: migrateTrips(parsed.trips, true),
         movies: migrateMovies(parsed.movies, true),
@@ -325,19 +378,23 @@ function loadInitialState(): PersistedState {
             }))
           : INITIAL_DIARY_POSTS,
         diarySettings: normalizeDiarySettings(parsed.diarySettings),
-        publicNotifications: Array.isArray(parsed.publicNotifications)
-          ? parsed.publicNotifications
-          : INITIAL_PUBLIC_NOTIFICATIONS,
-        readPublicNotificationIds: Array.isArray(parsed.readPublicNotificationIds)
-          ? parsed.readPublicNotificationIds
-          : [],
+        publicNotifications: nextPublicNotifs,
+        readPublicNotificationIds: nextReadNotifIds,
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
         promoCode: parsed.promoCode || '',
+        demoDataEnabled: typeof parsed.demoDataEnabled === 'boolean' ? parsed.demoDataEnabled : true,
       };
     }
   } catch {
     // Fallback to initial seed data
   }
+
+  try {
+    localStorage.setItem(PUBLIC_CLEAN_V1_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+
   return {
     products: INITIAL_PRODUCTS,
     preloved: INITIAL_PRELOVED,
@@ -361,6 +418,7 @@ function loadInitialState(): PersistedState {
     readPublicNotificationIds: [],
     favorites: [],
     promoCode: '',
+    demoDataEnabled: true,
   };
 }
 
@@ -410,6 +468,9 @@ interface AtelierContextValue {
   unreadPublicNotifCount: number;
   markPublicNotificationRead: (id: string) => void;
   markAllPublicNotificationsRead: () => void;
+  clearPublicNotifications: () => void;
+  demoDataEnabled: boolean;
+  setDemoDataEnabled: (enabled: boolean) => void;
   adminNotifications: AdminNotificationItem[];
   unreadAdminNotifCount: number;
   refreshAdminNotifications: () => Promise<void>;
@@ -636,6 +697,7 @@ function buildSyncPayloads(next: PersistedState) {
     diaryPosts: next.diaryPosts,
     diarySettings: next.diarySettings,
     publicNotifications: next.publicNotifications,
+    demoDataEnabled: next.demoDataEnabled,
     publicOrders: next.orders.slice(0, 150).map((o) => ({
       id: o.id,
       status: o.status,
@@ -840,8 +902,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           ...(catalog.diarySettings as Partial<DiarySettings>),
         });
       }
+      if (typeof catalog.demoDataEnabled === 'boolean') {
+        next.demoDataEnabled = catalog.demoDataEnabled;
+      }
       if (Array.isArray(catalog.publicNotifications)) {
-        next.publicNotifications = catalog.publicNotifications as PublicNotificationItem[];
+        next.publicNotifications = (
+          catalog.publicNotifications as PublicNotificationItem[]
+        ).filter((n) => n && !LEGACY_DEMO_PUBLIC_NOTIF_IDS.has(n.id));
       }
       if (catalog.publicComments && typeof catalog.publicComments === 'object') {
         const remoteComments = catalog.publicComments as Record<string, CommentItem[]>;
@@ -858,6 +925,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           nextMap[k] = merged;
         }
         next.commentsByItem = nextMap;
+      }
+      if (next.demoDataEnabled === false) {
+        const cleanedComments: Record<string, CommentItem[]> = {};
+        for (const [k, list] of Object.entries(next.commentsByItem)) {
+          const filtered = list.filter((c) => !DEMO_COMMENT_IDS.has(c.id));
+          if (filtered.length > 0) cleanedComments[k] = filtered;
+        }
+        next.commentsByItem = cleanedComments;
       }
       if (Array.isArray(catalog.publicOrders)) {
         const publicList = catalog.publicOrders as Array<{
@@ -1371,6 +1446,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         ])
       ).slice(-80),
     }));
+  };
+
+  const clearPublicNotifications = () => {
+    commitAdminState((prev) => ({
+      ...prev,
+      publicNotifications: [],
+      readPublicNotificationIds: [],
+    }));
+    showToast('Notifikasi publik berhasil dikosongkan');
   };
 
   const submitOrder = (customer: {
@@ -2490,13 +2574,82 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return ok;
   };
 
+  const setDemoDataEnabled = (enabled: boolean) => {
+    if (!enabled) {
+      commitAdminState((prev) => {
+        const cleanedComments: Record<string, CommentItem[]> = {};
+        for (const [key, list] of Object.entries(prev.commentsByItem)) {
+          const remaining = list.filter((c) => !DEMO_COMMENT_IDS.has(c.id));
+          if (remaining.length > 0) cleanedComments[key] = remaining;
+        }
+        return {
+          ...prev,
+          products: prev.products.filter((p) => !DEMO_PRODUCT_IDS.has(p.id)),
+          preloved: prev.preloved.filter((p) => !DEMO_PRELOVED_IDS.has(p.id)),
+          orders: prev.orders.filter((o) => !DEMO_ORDER_IDS.has(o.id)),
+          trips: prev.trips.filter((t) => !DEMO_TRIP_IDS.has(t.id)),
+          movies: prev.movies.filter((m) => !DEMO_MOVIE_IDS.has(m.id)),
+          tvChannels: prev.tvChannels.filter((c) => !DEMO_TV_IDS.has(c.id)),
+          diaryPosts: prev.diaryPosts.filter((d) => !DEMO_DIARY_IDS.has(d.id)),
+          commentsByItem: cleanedComments,
+          cart: [],
+          publicNotifications: [],
+          readPublicNotificationIds: [],
+          demoDataEnabled: false,
+        };
+      });
+      showToast('Data demo dinonaktifkan. Hanya data asli & kustom yang tampil.');
+      return;
+    }
+
+    commitAdminState((prev) => {
+      const mergedComments: Record<string, CommentItem[]> = { ...prev.commentsByItem };
+      for (const [key, seedList] of Object.entries(INITIAL_COMMENTS)) {
+        const existing = mergedComments[key] || [];
+        const existingIds = new Set(existing.map((c) => c.id));
+        const missing = seedList.filter((c) => !existingIds.has(c.id));
+        mergedComments[key] = [...existing, ...missing];
+      }
+      return {
+        ...prev,
+        products: mergeMissingById(prev.products, INITIAL_PRODUCTS),
+        preloved: mergeMissingById(prev.preloved, INITIAL_PRELOVED),
+        orders: mergeMissingById(prev.orders, INITIAL_ORDERS),
+        trips: mergeMissingById(prev.trips, INITIAL_TRIPS),
+        movies: mergeMissingById(prev.movies, INITIAL_MOVIES),
+        tvChannels: mergeMissingById(prev.tvChannels, INITIAL_TV_CHANNELS),
+        diaryPosts: mergeMissingById(prev.diaryPosts, INITIAL_DIARY_POSTS),
+        commentsByItem: mergedComments,
+        demoDataEnabled: true,
+      };
+    });
+    showToast('Data demo berhasil diaktifkan kembali');
+  };
+
   const resetDemoData = () => {
-    localStorage.removeItem(STORAGE_KEY);
-    const fresh = loadInitialState();
-    stateRef.current = fresh;
-    setState(fresh);
-    void syncStoreToServer(fresh, true);
-    showToast('Data demo berhasil direset');
+    const current = stateRef.current;
+    const next: PersistedState = {
+      ...current,
+      products: INITIAL_PRODUCTS,
+      preloved: INITIAL_PRELOVED,
+      orders: INITIAL_ORDERS,
+      trips: INITIAL_TRIPS,
+      movies: INITIAL_MOVIES,
+      tvChannels: INITIAL_TV_CHANNELS,
+      commentsByItem: INITIAL_COMMENTS,
+      hotCategories: INITIAL_HOT_CATEGORIES,
+      diaryPosts: INITIAL_DIARY_POSTS,
+      cart: [],
+      publicNotifications: [],
+      readPublicNotificationIds: [],
+      favorites: [],
+      promoCode: '',
+      demoDataEnabled: true,
+    };
+    stateRef.current = next;
+    setState(next);
+    void syncStoreToServer(next, true);
+    showToast('Data demo berhasil direset ke kondisi awal');
   };
 
   return (
@@ -2541,6 +2694,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         unreadPublicNotifCount,
         markPublicNotificationRead,
         markAllPublicNotificationsRead,
+        clearPublicNotifications,
+        demoDataEnabled: state.demoDataEnabled,
+        setDemoDataEnabled,
         adminNotifications,
         unreadAdminNotifCount,
         refreshAdminNotifications,
