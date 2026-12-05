@@ -840,7 +840,7 @@ export function HomeShowcaseScreen() {
           </h1>
 
           <p className="font-body text-label-lg lg:text-body-md text-on-glass-surface/95 drop-shadow-sm text-pretty">
-            Jelajahi etalase interaktif Bunawan Atelier, koleksi preloved terkurasi, jasa titip Tokyo–Seoul–Paris, hingga ruang hiburan streaming.
+            Jelajahi etalase interaktif Bunawan Atelier, koleksi preloved terkurasi, jasa titip ke Mancanegara, hingga ruang hiburan streaming.
           </p>
 
           {/* Quick Product Search */}
@@ -1070,11 +1070,11 @@ export function HomeShowcaseScreen() {
               </span>
             </button>
 
-            {/* Tas & Clutch — di sisi kiri tanpa menutupi wajah atau gaun wanita */}
+            {/* Tas & Clutch — di ujung kanan sejajar dengan hotspot kanan lainnya */}
             <button
               type="button"
               onClick={() => handleHotspot('wanita', 'tas')}
-              className="absolute top-[54%] left-[4%] lg:left-[8%] flex flex-row-reverse items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
+              className="absolute top-[54%] right-1 lg:right-3 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
               <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
@@ -1111,7 +1111,7 @@ export function HomeShowcaseScreen() {
               <button
                 type="button"
                 onClick={() => handleHotspot('cake', 'cake')}
-                className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+                className="pointer-events-auto -translate-y-32 lg:-translate-y-44 xl:-translate-y-48 -translate-x-2 lg:-translate-x-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
               >
                 <AtelierImage
                   src={IMAGES.cake}
@@ -1126,7 +1126,7 @@ export function HomeShowcaseScreen() {
               <button
                 type="button"
                 onClick={() => handleHotspot('pony', 'pony')}
-                className="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+                className="pointer-events-auto -translate-x-28 lg:-translate-x-52 xl:-translate-x-72 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
               >
                 <AtelierImage
                   src={IMAGES.pony}
