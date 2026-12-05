@@ -155,6 +155,7 @@ export function DasborAdminScreen() {
     addTvChannel,
     deleteTvChannel,
     toggleTvChannelPublished,
+    importM3uContent,
     importM3uPlaylist,
     updatePaymentSettings,
     updateMapSettings,
@@ -312,6 +313,9 @@ export function DasborAdminScreen() {
   );
   const [enableMovies, setEnableMovies] = useState(movieApiSettings.enableMovies);
   const [enableLiveTv, setEnableLiveTv] = useState(movieApiSettings.enableLiveTv);
+  const [enableStreamRelay, setEnableStreamRelay] = useState(
+    Boolean(movieApiSettings.enableStreamRelay)
+  );
   const [movieBaseUrl, setMovieBaseUrl] = useState(movieApiSettings.baseUrl);
   const [tvPlaylistUrl, setTvPlaylistUrl] = useState(movieApiSettings.tvPlaylistUrl);
   const [movieApiKey, setMovieApiKey] = useState(movieApiSettings.apiKey);
@@ -321,6 +325,7 @@ export function DasborAdminScreen() {
   );
   const [movieAutoPlay, setMovieAutoPlay] = useState(movieApiSettings.autoPlay);
   const [importingM3u, setImportingM3u] = useState(false);
+  const [m3uUploadFeedback, setM3uUploadFeedback] = useState<string | null>(null);
   const [mapSaved, setMapSaved] = useState(false);
   const [wsSaved, setWsSaved] = useState(false);
   const [streamSaved, setStreamSaved] = useState(false);
@@ -448,6 +453,7 @@ export function DasborAdminScreen() {
     setStreamProvider(movieApiSettings.provider);
     setEnableMovies(movieApiSettings.enableMovies);
     setEnableLiveTv(movieApiSettings.enableLiveTv);
+    setEnableStreamRelay(Boolean(movieApiSettings.enableStreamRelay));
     setMovieBaseUrl(movieApiSettings.baseUrl);
     setTvPlaylistUrl(movieApiSettings.tvPlaylistUrl);
     setMovieApiKey(movieApiSettings.apiKey);
@@ -679,6 +685,7 @@ export function DasborAdminScreen() {
       provider: streamProvider,
       enableMovies,
       enableLiveTv,
+      enableStreamRelay,
       baseUrl: movieBaseUrl.trim() || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample',
       tvPlaylistUrl: tvPlaylistUrl.trim(),
       apiKey: movieApiKey.trim(),
@@ -693,8 +700,39 @@ export function DasborAdminScreen() {
   const handleImportM3u = async () => {
     if (!tvPlaylistUrl.trim()) return;
     setImportingM3u(true);
-    await importM3uPlaylist(tvPlaylistUrl);
+    setM3uUploadFeedback(null);
+    const added = await importM3uPlaylist(tvPlaylistUrl);
+    if (added > 0) {
+      setM3uUploadFeedback(`${added} saluran IPTV otomatis ditambahkan dari URL M3U.`);
+    }
     setImportingM3u(false);
+  };
+
+  const handleUploadM3uFile = async (file: File) => {
+    if (file.size > 3 * 1024 * 1024) {
+      setM3uUploadFeedback('Ukuran file .m3u maksimal 3 MB.');
+      return;
+    }
+    setImportingM3u(true);
+    setM3uUploadFeedback(null);
+    try {
+      const content = await file.text();
+      const sourceLabel = file.name.replace(/\.(m3u8?|txt)$/i, '') || 'Playlist M3U';
+      const added = importM3uContent(content, sourceLabel);
+      if (added > 0) {
+        setM3uUploadFeedback(
+          `File "${file.name}" diproses: ${added} saluran IPTV otomatis ditambahkan ke Free TV Live.`
+        );
+      } else {
+        setM3uUploadFeedback(
+          `File "${file.name}" tidak memiliki saluran stream HTTP/HTTPS baru yang valid.`
+        );
+      }
+    } catch {
+      setM3uUploadFeedback(`Gagal membaca file "${file.name}". Pastikan format teks .m3u/.m3u8.`);
+    } finally {
+      setImportingM3u(false);
+    }
   };
 
   const handleSaveProfile = (e: React.FormEvent) => {
@@ -1428,18 +1466,37 @@ export function DasborAdminScreen() {
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 pt-3 lg:pt-6 pb-10 flex flex-col gap-4">
           {/* Summary Metrics */}
           <section aria-label="Ringkasan Admin" className="grid grid-cols-3 md:grid-cols-4 gap-2.5 lg:gap-4">
-            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
-              <p className="font-body text-label-sm text-light-on-surface-variant">Booking</p>
-              <p className="font-body text-headline-md text-light-tertiary tabular-nums mt-0.5">
-                {bookingCount}
-              </p>
-            </div>
-            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
-              <p className="font-body text-label-sm text-light-on-surface-variant">Lunas</p>
-              <p className="font-body text-headline-md text-light-primary tabular-nums mt-0.5">
-                {lunasCount}
-              </p>
-            </div>
+            {canAccessTab('orders') ? (
+              <>
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
+                  <p className="font-body text-label-sm text-light-on-surface-variant">Booking</p>
+                  <p className="font-body text-headline-md text-light-tertiary tabular-nums mt-0.5">
+                    {bookingCount}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
+                  <p className="font-body text-label-sm text-light-on-surface-variant">Lunas</p>
+                  <p className="font-body text-headline-md text-light-primary tabular-nums mt-0.5">
+                    {lunasCount}
+                  </p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
+                  <p className="font-body text-label-sm text-light-on-surface-variant">My Diary</p>
+                  <p className="font-body text-headline-md text-light-tertiary tabular-nums mt-0.5">
+                    {diaryPosts.length}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
+                  <p className="font-body text-label-sm text-light-on-surface-variant">Channel &amp; TV</p>
+                  <p className="font-body text-headline-md text-light-primary tabular-nums mt-0.5">
+                    {movies.length + tvChannels.length}
+                  </p>
+                </div>
+              </>
+            )}
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
               <p className="font-body text-label-sm text-light-on-surface-variant">Produk</p>
               <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-0.5">
@@ -1447,9 +1504,13 @@ export function DasborAdminScreen() {
               </p>
             </div>
             <div className="hidden md:block rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
-              <p className="font-body text-label-sm text-light-on-surface-variant">Trip &amp; Media</p>
-              <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-0.5">
-                {trips.length} Trip · {movies.length + tvChannels.length} Stream
+              <p className="font-body text-label-sm text-light-on-surface-variant">
+                {canAccessTab('orders') ? 'Trip & Media' : 'Job Desk'}
+              </p>
+              <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-0.5 truncate">
+                {canAccessTab('orders')
+                  ? `${trips.length} Trip · ${movies.length + tvChannels.length} Stream`
+                  : sessionRoleLabel}
               </p>
             </div>
           </section>
@@ -2965,9 +3026,110 @@ export function DasborAdminScreen() {
               </>
             ) : (
               <>
+                {/* Impor Otomatis Playlist .m3u / .m3u8 IPTV */}
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-body text-title-md text-light-on-surface flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                          playlist_add
+                        </span>
+                        <span>Impor Playlist .M3U / .M3U8 Otomatis</span>
+                      </h2>
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Unggah file playlist <code className="font-mono">.m3u</code> atau masukkan URL IPTV untuk memasukkan saluran TV otomatis lengkap dengan logo &amp; kategori.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="inline-flex items-center gap-2 font-body text-label-sm text-light-on-surface cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={enableLiveTv}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setEnableLiveTv(checked);
+                            updateMovieApiSettings({ ...movieApiSettings, enableLiveTv: checked });
+                          }}
+                          className="rounded text-light-primary focus:ring-light-primary"
+                        />
+                        <span>Aktifkan Free TV Live</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 font-body text-label-sm text-light-primary cursor-pointer font-medium">
+                        <input
+                          type="checkbox"
+                          checked={enableStreamRelay}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setEnableStreamRelay(checked);
+                            updateMovieApiSettings({
+                              ...movieApiSettings,
+                              enableStreamRelay: checked,
+                            });
+                          }}
+                          className="rounded text-light-primary focus:ring-light-primary"
+                        />
+                        <span>Server Stream Relay (Bypass CORS)</span>
+                      </label>
+                    </div>
+                  </div>
+                  <p className="font-body text-[11px] text-light-on-surface-variant">
+                    Saat <strong>Server Stream Relay</strong> aktif, siaran Free TV Live (.m3u8 / MP4) diteruskan melalui server aplikasi untuk melewati blokir CORS browser (khusus pemutaran di dalam aplikasi).
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <label
+                      htmlFor="upload-tv-m3u-file"
+                      className="cursor-pointer rounded-lg border border-dashed border-light-primary/70 bg-light-surface-container-lowest hover:bg-light-surface-container-high px-3 py-2.5 flex items-center justify-center gap-2 font-body text-label-lg text-light-primary transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                        upload_file
+                      </span>
+                      <span>{importingM3u ? 'Memproses Playlist...' : 'Upload File .M3U / .M3U8'}</span>
+                      <input
+                        id="upload-tv-m3u-file"
+                        type="file"
+                        accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl"
+                        disabled={importingM3u}
+                        className="hidden"
+                        onChange={(e) => {
+                          const f = e.target.files?.[0];
+                          if (f) {
+                            void handleUploadM3uFile(f);
+                            e.target.value = '';
+                          }
+                        }}
+                      />
+                    </label>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={tvPlaylistUrl}
+                        onChange={(e) => setTvPlaylistUrl(e.target.value)}
+                        placeholder="https://iptv-org.github.io/iptv/countries/id.m3u"
+                        className="flex-1 min-w-0 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-2 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={importingM3u}
+                        onClick={handleImportM3u}
+                        className="px-3 py-2 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90 disabled:opacity-50"
+                      >
+                        {importingM3u ? '...' : 'Impor URL'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {m3uUploadFeedback && (
+                    <p className="rounded-md bg-light-surface-container-high border border-light-outline-variant/60 px-3 py-1.5 font-body text-label-sm text-light-on-surface">
+                      {m3uUploadFeedback}
+                    </p>
+                  )}
+                </div>
+
                 <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
                   <h2 className="font-body text-title-md text-light-on-surface">
-                    Tambah Saluran TV Streaming Gratis
+                    Tambah Saluran TV Manual
                   </h2>
                   <div className="flex flex-col gap-2">
                     <input
@@ -3550,18 +3712,18 @@ export function DasborAdminScreen() {
                 </div>
               </div>
 
-              <div className="flex flex-col gap-1">
+              <div className="flex flex-col gap-1.5">
                 <label htmlFor="tv-m3u-url" className="font-body text-label-sm text-light-on-surface-variant">
-                  URL Playlist M3U Open-Source Free TV (IPTV-org / Free-TV)
+                  URL atau Upload File Playlist .M3U Open-Source Free TV (IPTV-org / Free-TV)
                 </label>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   <input
                     id="tv-m3u-url"
                     type="text"
                     value={tvPlaylistUrl}
                     onChange={(e) => setTvPlaylistUrl(e.target.value)}
                     placeholder="https://iptv-org.github.io/iptv/languages/eng.m3u"
-                    className="flex-1 min-w-0 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                    className="flex-1 min-w-[200px] rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                   />
                   <button
                     type="button"
@@ -3569,9 +3731,35 @@ export function DasborAdminScreen() {
                     onClick={handleImportM3u}
                     className="px-3 py-1.5 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90 disabled:opacity-50"
                   >
-                    {importingM3u ? '...' : 'Impor M3U'}
+                    {importingM3u ? '...' : 'Impor URL'}
                   </button>
+                  <label
+                    htmlFor="upload-tv-m3u-file-api"
+                    className="cursor-pointer px-3 py-1.5 rounded-md bg-light-primary text-light-on-primary font-body text-label-sm shrink-0 hover:bg-light-primary-container inline-flex items-center gap-1"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      upload_file
+                    </span>
+                    <span>Upload .M3U</span>
+                    <input
+                      id="upload-tv-m3u-file-api"
+                      type="file"
+                      accept=".m3u,.m3u8,.txt,audio/x-mpegurl,application/vnd.apple.mpegurl"
+                      disabled={importingM3u}
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) {
+                          void handleUploadM3uFile(f);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                  </label>
                 </div>
+                {m3uUploadFeedback && (
+                  <p className="font-body text-label-sm text-light-primary">{m3uUploadFeedback}</p>
+                )}
               </div>
 
               <div className="flex flex-col gap-1">
@@ -3647,6 +3835,24 @@ export function DasborAdminScreen() {
                   checked={movieAutoPlay}
                   onChange={(e) => setMovieAutoPlay(e.target.checked)}
                   className="rounded text-light-primary focus:ring-light-primary"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2">
+                <div className="min-w-0">
+                  <label htmlFor="movie-stream-relay" className="font-body text-label-sm text-light-on-surface block">
+                    Server Stream Relay / Proxy (Khusus Di Dalam Aplikasi)
+                  </label>
+                  <span className="font-body text-[11px] text-light-on-surface-variant block">
+                    Teruskan stream .m3u / .m3u8 Free TV Live melalui server untuk mengatasi blokir CORS browser.
+                  </span>
+                </div>
+                <input
+                  id="movie-stream-relay"
+                  type="checkbox"
+                  checked={enableStreamRelay}
+                  onChange={(e) => setEnableStreamRelay(e.target.checked)}
+                  className="rounded text-light-primary focus:ring-light-primary shrink-0"
                 />
               </div>
 

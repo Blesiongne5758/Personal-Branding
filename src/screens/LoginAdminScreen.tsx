@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { useAtelier } from '../context/AtelierContext';
 
@@ -11,10 +11,14 @@ export function LoginAdminScreen() {
   const [password, setPassword] = useState(
     adminProfile.isDefaultPassword ? 'bunawan2026' : ''
   );
+  const lastOwnerEmailRef = useRef(adminProfile.email);
 
   useEffect(() => {
     if (portalRole === 'owner') {
-      setUsername((prev) => (!prev ? adminProfile.email : prev));
+      if (lastOwnerEmailRef.current !== adminProfile.email) {
+        setUsername(adminProfile.email);
+        lastOwnerEmailRef.current = adminProfile.email;
+      }
       if (!adminProfile.isDefaultPassword) {
         setPassword((prev) => (prev === 'bunawan2026' ? '' : prev));
       }

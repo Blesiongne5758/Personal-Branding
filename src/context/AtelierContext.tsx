@@ -22,6 +22,7 @@ import {
   INITIAL_TRIPS,
   INITIAL_TV_CHANNELS,
   INITIAL_WS_SETTINGS,
+  isSafeHttpUrl,
 } from '../data/initialData';
 import {
   ActiveAdminSession,
@@ -555,6 +556,7 @@ interface AtelierContextValue {
   }) => void;
   deleteTvChannel: (id: number) => void;
   toggleTvChannelPublished: (id: number) => void;
+  importM3uContent: (rawText: string, sourceLabel?: string) => number;
   importM3uPlaylist: (playlistUrl: string) => Promise<number>;
 
   updatePaymentSettings: (settings: PaymentSettings) => void;
@@ -1838,50 +1840,149 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const importM3uPlaylist = async (playlistUrl: string): Promise<number> => {
-    try {
-      const res = await fetch(playlistUrl.trim());
-      if (!res.ok) throw new Error('HTTP error');
-      const text = await res.text();
-      const lines = text.split(/\r?\n/);
-      const parsed: TvChannelItem[] = [];
-      let pendingName = '';
+  const mapGroupTitleToTvCategory = (groupRaw: string): TvCategory => {
+    const g = groupRaw.toLowerCase();
+    if (/news|berita|cnn|bbc|al\s*jazeera|cnbc|kompas|tvone|metro/.test(g)) return 'Berita';
+    if (/music|musik|radio|mtv|concert|hits/.test(g)) return 'Musik';
+    if (/kids|animasi|cartoon|anime|anak|family/.test(g)) return 'Animasi';
+    if (/edu|science|sains|doc|documentary|history|nature|knowledge/.test(g)) {
+      return 'Sains & Edukasi';
+    }
+    if (/life|travel|food|fashion|cooking|sport|wellness|culture/.test(g)) return 'Lifestyle';
+    return 'Hiburan';
+  };
 
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line) continue;
-        if (line.startsWith('#EXTINF')) {
-          const commaIdx = line.lastIndexOf(',');
-          pendingName = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : 'Live TV Channel';
-        } else if (line.startsWith('https://') && line.includes('.m3u8')) {
-          parsed.push({
-            id: Date.now() + parsed.length + 1,
-            name: pendingName || `Open TV ${parsed.length + 1}`,
-            category: 'Hiburan',
-            country: 'IPTV-org',
-            streamUrl: line,
-            protocol: 'hls',
-            logo: IMAGES.hero,
-            live: true,
-            published: true,
-          });
-          pendingName = '';
-          if (parsed.length >= 6) break;
+  const parseM3uAttr = (extinfLine: string, attrName: string): string => {
+    const re = new RegExp(`${attrName}="([^"]*)"`, 'i');
+    const match = extinfLine.match(re);
+    return match?.[1]?.trim() || '';
+  };
+
+  const importM3uContent = (rawText: string, sourceLabel = 'Playlist M3U'): number => {
+    const lines = rawText.split(/\r?\n/);
+    const existingUrls = new Set(
+      stateRef.current.tvChannels.map((c) => c.streamUrl.trim().toLowerCase())
+    );
+    const seenInBatch = new Set<string>();
+    const parsed: TvChannelItem[] = [];
+
+    let pendingName = '';
+    let pendingGroup = '';
+    let pendingCountry = '';
+    let pendingLogo = '';
+
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (!line) continue;
+      if (line.startsWith('#EXTM3U')) continue;
+
+      if (line.startsWith('#EXTINF')) {
+        const commaIdx = line.lastIndexOf(',');
+        pendingName = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : '';
+        pendingGroup = parseM3uAttr(line, 'group-title');
+        pendingCountry = parseM3uAttr(line, 'tvg-country') || parseM3uAttr(line, 'tvg-language');
+        const rawLogo = parseM3uAttr(line, 'tvg-logo');
+        pendingLogo = isSafeHttpUrl(rawLogo) ? rawLogo : '';
+        continue;
+      }
+
+      if (line.startsWith('#')) {
+        if (line.startsWith('#EXTGRP:') && !pendingGroup) {
+          pendingGroup = line.slice(8).trim();
         }
+        continue;
       }
 
-      if (parsed.length > 0) {
-        commitAdminState((prev) => ({
-          ...prev,
-          tvChannels: [...parsed, ...prev.tvChannels],
-        }));
-        showToast(`${parsed.length} saluran dari M3U berhasil diimpor & disimpan`);
-        return parsed.length;
+      if (!isSafeHttpUrl(line)) {
+        pendingName = '';
+        pendingGroup = '';
+        pendingCountry = '';
+        pendingLogo = '';
+        continue;
       }
-      showToast('Tidak ditemukan stream HTTPS .m3u8 pada playlist');
+
+      const normUrl = line.toLowerCase();
+      if (existingUrls.has(normUrl) || seenInBatch.has(normUrl)) {
+        pendingName = '';
+        pendingGroup = '';
+        pendingCountry = '';
+        pendingLogo = '';
+        continue;
+      }
+
+      seenInBatch.add(normUrl);
+      const isDirectVideo = /\.(mp4|webm|ogg|mov)(\?|$)/i.test(line);
+      const category = pendingGroup ? mapGroupTitleToTvCategory(pendingGroup) : 'Hiburan';
+
+      parsed.push({
+        id: Date.now() + parsed.length + 1,
+        name: (pendingName || `IPTV Channel ${parsed.length + 1}`).slice(0, 80),
+        category,
+        country: (pendingCountry || sourceLabel || 'IPTV').slice(0, 36),
+        streamUrl: line,
+        protocol: isDirectVideo ? 'mp4' : 'hls',
+        logo: pendingLogo || IMAGES.hero,
+        live: true,
+        published: true,
+      });
+
+      pendingName = '';
+      pendingGroup = '';
+      pendingCountry = '';
+      pendingLogo = '';
+
+      if (parsed.length >= 60) break;
+    }
+
+    if (parsed.length > 0) {
+      commitAdminState((prev) => ({
+        ...prev,
+        tvChannels: [...parsed, ...prev.tvChannels],
+      }));
+      showToast(`${parsed.length} saluran TV baru dari ${sourceLabel} otomatis ditambahkan`);
+      return parsed.length;
+    }
+
+    showToast('Tidak ada saluran stream baru yang valid pada file/URL M3U tersebut');
+    return 0;
+  };
+
+  const importM3uPlaylist = async (playlistUrl: string): Promise<number> => {
+    const cleanUrl = playlistUrl.trim();
+    if (!isSafeHttpUrl(cleanUrl)) {
+      showToast('URL playlist M3U harus diawali http:// atau https://');
       return 0;
+    }
+    try {
+      let text: string | null = null;
+      try {
+        const directRes = await fetch(cleanUrl);
+        if (directRes.ok) {
+          text = await directRes.text();
+        }
+      } catch {
+        text = null;
+      }
+
+      if (text === null) {
+        const token = adminTokenRef.current;
+        const headers: Record<string, string> = {};
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const proxyRes = await fetch(
+          `/api/stream-proxy?raw=1&url=${encodeURIComponent(cleanUrl)}`,
+          { headers }
+        );
+        if (!proxyRes.ok) {
+          throw new Error('HTTP error');
+        }
+        text = await proxyRes.text();
+      }
+
+      return importM3uContent(text, 'IPTV-org');
     } catch {
-      showToast('Gagal mengimpor playlist M3U (cek CORS atau URL)');
+      showToast('Gagal mengimpor playlist M3U (cek URL, atau unggah file .m3u langsung)');
       return 0;
     }
   };
@@ -2493,6 +2594,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         addTvChannel,
         deleteTvChannel,
         toggleTvChannelPublished,
+        importM3uContent,
         importM3uPlaylist,
         updatePaymentSettings,
         updateMapSettings,

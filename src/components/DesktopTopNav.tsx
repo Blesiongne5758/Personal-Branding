@@ -32,6 +32,7 @@ export function DesktopTopNav() {
     markPublicNotificationRead,
     markAllPublicNotificationsRead,
     isAdminAuthed,
+    activeAdminSession,
     adminProfile,
     aiSettings,
   } = useAtelier();
@@ -281,17 +282,15 @@ export function DesktopTopNav() {
           >
             <AtelierImage
               src={adminProfile.avatarUrl}
-              alt={adminProfile.displayName}
+              alt={isAdminAuthed ? activeAdminSession?.displayName || adminProfile.displayName : adminProfile.displayName}
               className="w-5 h-5 lg:w-6 lg:h-6 rounded-full object-cover border border-white/40"
             />
-            <span>
-              {isAdminAuthed ? (
-                <>
-                  <span className="hidden lg:inline">Dasbor </span>Admin
-                </>
-              ) : (
-                'Admin'
-              )}
+            <span className="max-w-[130px] truncate">
+              {isAdminAuthed
+                ? activeAdminSession?.accountType === 'staff'
+                  ? activeAdminSession.displayName
+                  : 'Dasbor Admin'
+                : 'Admin'}
             </span>
           </button>
         </div>

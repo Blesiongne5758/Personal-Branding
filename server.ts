@@ -5,7 +5,9 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import http from 'node:http';
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -2174,6 +2176,311 @@ async function startServer() {
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal memperbarui kata sandi admin.';
       res.status(500).json({ error: msg });
+    }
+  });
+
+  // SSRF-safe Stream Relay / CORS Proxy for Free TV Live (.m3u / .m3u8 / media streams)
+  const isPrivateOrReservedIpv4 = (ip: string): boolean => {
+    const parts = ip.split('.').map((p) => Number.parseInt(p, 10));
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+      return true;
+    }
+    const [a, b, c] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true;
+    return false;
+  };
+
+  const isDisallowedIp = (rawIp: string): boolean => {
+    const ip = rawIp.trim().toLowerCase();
+    if (!ip) return true;
+    if (ip.startsWith('::ffff:')) {
+      const mapped = ip.slice(7);
+      if (net.isIPv4(mapped)) return isPrivateOrReservedIpv4(mapped);
+      const hexMatch = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+      if (hexMatch) {
+        const hi = Number.parseInt(hexMatch[1], 16);
+        const lo = Number.parseInt(hexMatch[2], 16);
+        const v4 = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+        return isPrivateOrReservedIpv4(v4);
+      }
+      return true;
+    }
+    if (net.isIPv4(ip)) return isPrivateOrReservedIpv4(ip);
+    if (net.isIPv6(ip)) {
+      if (ip === '::' || ip === '::1' || ip === '0:0:0:0:0:0:0:1' || ip === '0:0:0:0:0:0:0:0') {
+        return true;
+      }
+      if (ip.startsWith('fc') || ip.startsWith('fd')) return true;
+      if (/^fe[89ab]/.test(ip)) return true;
+      if (ip.startsWith('ff')) return true;
+      return false;
+    }
+    return true;
+  };
+
+  const resolveSafePublicStreamUrl = async (rawUrl: string): Promise<URL> => {
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.length > 2048) {
+      throw new Error('URL stream tidak valid.');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error('Format URL stream tidak valid.');
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      throw new Error('Hanya URL http:// atau https:// yang diizinkan.');
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error('Kredensial di dalam URL tidak diizinkan.');
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host.endsWith('.localdomain')
+    ) {
+      throw new Error('Host jaringan lokal tidak diizinkan.');
+    }
+    if (net.isIP(host)) {
+      if (isDisallowedIp(host)) {
+        throw new Error('Alamat IP privat atau lokal tidak diizinkan.');
+      }
+      return parsed;
+    }
+    const records = await dns.lookup(host, { all: true, verbatim: true });
+    if (!Array.isArray(records) || records.length === 0) {
+      throw new Error('Domain stream tidak dapat ditemukan.');
+    }
+    for (const rec of records) {
+      if (isDisallowedIp(rec.address)) {
+        throw new Error('Tujuan stream mengarah ke alamat privat yang diblokir.');
+      }
+    }
+    return parsed;
+  };
+
+  const toProxiedStreamPath = (absUrl: string): string =>
+    `/api/stream-proxy?url=${encodeURIComponent(absUrl)}`;
+
+  const rewriteHlsManifest = (manifestText: string, baseUrl: string): string => {
+    const resolveToProxy = (ref: string): string => {
+      const cleaned = ref.trim();
+      if (!cleaned) return ref;
+      try {
+        const abs = new URL(cleaned, baseUrl);
+        if (abs.protocol === 'http:' || abs.protocol === 'https:') {
+          return toProxiedStreamPath(abs.toString());
+        }
+      } catch {
+        // leave unparseable URI untouched
+      }
+      return ref;
+    };
+
+    return manifestText
+      .split(/\r?\n/)
+      .map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/gi, (_full, uriVal: string) => {
+            return `URI="${resolveToProxy(uriVal)}"`;
+          });
+        }
+        return resolveToProxy(trimmed);
+      })
+      .join('\n');
+  };
+
+  app.get('/api/stream-proxy', async (req: Request, res: Response) => {
+    const rawTarget = typeof req.query.url === 'string' ? req.query.url : '';
+    const wantRawPlaylist = req.query.raw === '1';
+
+    try {
+      const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+      const catalog = (await getStoreSnapshot('public_catalog')) || {};
+      const movieApiSettings =
+        catalog.movieApiSettings && typeof catalog.movieApiSettings === 'object'
+          ? (catalog.movieApiSettings as { enableStreamRelay?: boolean })
+          : undefined;
+      const relayEnabled = Boolean(movieApiSettings?.enableStreamRelay);
+
+      if (!relayEnabled && !adminSession) {
+        res.status(403).json({
+          error: 'Server Stream Relay sedang dinonaktifkan oleh Admin.',
+        });
+        return;
+      }
+
+      if (wantRawPlaylist && !adminSession) {
+        res.status(403).json({ error: 'Akses raw playlist khusus Admin.' });
+        return;
+      }
+
+      let currentUrl = await resolveSafePublicStreamUrl(rawTarget);
+      let upstream: globalThis.Response | null = null;
+      const rangeHeader =
+        typeof req.headers.range === 'string' && /^bytes=\d+-\d*$/i.test(req.headers.range.trim())
+          ? req.headers.range.trim()
+          : undefined;
+
+      for (let hop = 0; hop < 4; hop += 1) {
+        const reqHeaders: Record<string, string> = {
+          'User-Agent': 'BunawanAtelierMediaRelay/1.0',
+          Accept: 'application/vnd.apple.mpegurl, application/x-mpegurl, video/*, audio/*, */*',
+        };
+        if (rangeHeader) {
+          reqHeaders.Range = rangeHeader;
+        }
+
+        const resp = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          headers: reqHeaders,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(12000),
+        });
+
+        if (resp.status >= 300 && resp.status < 400) {
+          const location = resp.headers.get('location');
+          await resp.body?.cancel().catch(() => {});
+          if (!location) {
+            throw new Error('Redirect stream tidak memiliki tujuan.');
+          }
+          const nextResolved = new URL(location, currentUrl);
+          currentUrl = await resolveSafePublicStreamUrl(nextResolved.toString());
+          continue;
+        }
+
+        upstream = resp;
+        break;
+      }
+
+      if (!upstream) {
+        res.status(502).json({ error: 'Terlalu banyak pengalihan pada sumber stream.' });
+        return;
+      }
+
+      if (!upstream.ok && upstream.status !== 206) {
+        await upstream.body?.cancel().catch(() => {});
+        res.status(upstream.status === 404 ? 404 : 502).json({
+          error: `Sumber stream mengembalikan status ${upstream.status}.`,
+        });
+        return;
+      }
+
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      const pathnameLower = currentUrl.pathname.toLowerCase();
+      const looksLikePlaylist =
+        pathnameLower.endsWith('.m3u8') ||
+        pathnameLower.endsWith('.m3u') ||
+        contentType.includes('mpegurl') ||
+        contentType.includes('m3u');
+
+      const looksLikeHtmlPage = contentType.includes('text/html') || contentType.includes('xhtml');
+      if (looksLikeHtmlPage && !looksLikePlaylist) {
+        await upstream.body?.cancel().catch(() => {});
+        res.status(415).json({ error: 'Tipe konten HTML tidak didukung oleh Stream Relay.' });
+        return;
+      }
+
+      const isAllowedMediaType =
+        looksLikePlaylist ||
+        !contentType ||
+        contentType.startsWith('video/') ||
+        contentType.startsWith('audio/') ||
+        contentType.includes('application/octet-stream') ||
+        contentType.includes('application/mp4') ||
+        contentType.includes('application/vnd.') ||
+        contentType.startsWith('text/plain');
+
+      if (!isAllowedMediaType) {
+        await upstream.body?.cancel().catch(() => {});
+        res.status(415).json({ error: 'Format media sumber tidak diizinkan oleh Stream Relay.' });
+        return;
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      if (looksLikePlaylist) {
+        const text = await upstream.text();
+        if (text.length > 3 * 1024 * 1024) {
+          res.status(413).json({ error: 'Ukuran playlist melebihi batas 3 MB.' });
+          return;
+        }
+        const outText =
+          wantRawPlaylist && adminSession
+            ? text
+            : rewriteHlsManifest(text, currentUrl.toString());
+        res.status(200);
+        res.setHeader(
+          'Content-Type',
+          pathnameLower.endsWith('.m3u')
+            ? 'audio/x-mpegurl; charset=utf-8'
+            : 'application/vnd.apple.mpegurl; charset=utf-8'
+        );
+        res.send(outText);
+        return;
+      }
+
+      res.status(upstream.status === 206 ? 206 : 200);
+      res.setHeader('Content-Type', contentType || 'application/octet-stream');
+      const passthroughHeaders = ['content-range', 'accept-ranges', 'content-length'] as const;
+      for (const h of passthroughHeaders) {
+        const val = upstream.headers.get(h);
+        if (val) res.setHeader(h, val);
+      }
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+
+      const reader = upstream.body.getReader();
+      let streamedBytes = 0;
+      const maxStreamBytes = 25 * 1024 * 1024;
+      req.on('close', () => {
+        reader.cancel().catch(() => {});
+      });
+
+      while (true) {
+        if (res.destroyed || res.writableEnded) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          streamedBytes += value.byteLength;
+          if (streamedBytes > maxStreamBytes) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          res.write(Buffer.from(value));
+        }
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal meneruskan stream.';
+      if (!res.headersSent) {
+        res.status(400).json({ error: msg });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
     }
   });
 

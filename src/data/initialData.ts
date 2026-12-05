@@ -972,6 +972,7 @@ export const INITIAL_MOVIE_API_SETTINGS: MovieApiSettings = {
   provider: 'opensource-tv-iptv',
   enableMovies: true,
   enableLiveTv: true,
+  enableStreamRelay: false,
   baseUrl: STREAMING_PROVIDER_PRESETS['opensource-tv-iptv'].baseUrl,
   tvPlaylistUrl: STREAMING_PROVIDER_PRESETS['opensource-tv-iptv'].tvPlaylistUrl,
   apiKey: '',

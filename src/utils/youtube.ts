@@ -51,17 +51,29 @@ export function isYouTubeUrl(rawInput?: string | null): boolean {
   return Boolean(extractYouTubeVideoId(rawInput));
 }
 
-export function toYouTubeEmbedUrl(rawInput?: string | null, autoPlay = false): string | null {
+export function toYouTubeEmbedUrl(
+  rawInput?: string | null,
+  autoPlay = false,
+  mute = false
+): string | null {
   const id = extractYouTubeVideoId(rawInput);
   if (!id) return null;
   const params = new URLSearchParams({
     rel: '0',
     modestbranding: '1',
     playsinline: '1',
+    enablejsapi: '1',
   });
   if (autoPlay) {
     params.set('autoplay', '1');
+  }
+  if (mute) {
     params.set('mute', '1');
+  } else {
+    params.set('mute', '0');
+  }
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    params.set('origin', window.location.origin);
   }
   return `https://www.youtube.com/embed/${id}?${params.toString()}`;
 }

@@ -227,6 +227,7 @@ export interface MovieApiSettings {
   provider: StreamingProviderPreset;
   enableMovies: boolean;
   enableLiveTv: boolean;
+  enableStreamRelay?: boolean;
   baseUrl: string;
   tvPlaylistUrl: string;
   apiKey: string;

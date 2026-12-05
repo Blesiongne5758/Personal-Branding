@@ -8,8 +8,9 @@ import { OthelloGame } from '../components/games/OthelloGame';
 import { PowPetGame } from '../components/games/PowPetGame';
 import { TetrisGame } from '../components/games/TetrisGame';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
+import { YouTubeChannelPlayer } from '../components/YouTubeChannelPlayer';
 import { useAtelier } from '../context/AtelierContext';
-import { isYouTubeUrl, toYouTubeEmbedUrl, toYouTubeThumbnailUrl } from '../utils/youtube';
+import { extractYouTubeVideoId, isYouTubeUrl, toYouTubeThumbnailUrl } from '../utils/youtube';
 
 const TV_CATEGORIES = ['Semua', 'Indonesia', 'Hiburan', 'Berita', 'Sains & Edukasi', 'Musik', 'Animasi', 'Lifestyle'] as const;
 
@@ -50,6 +51,8 @@ export function HiburanScreen() {
   const [activeTvCat, setActiveTvCat] = useState<string>('Semua');
   const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [userStartedPlayback, setUserStartedPlayback] = useState<boolean>(false);
+  const [videoNeedsUnmute, setVideoNeedsUnmute] = useState<boolean>(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -60,119 +63,6 @@ export function HiburanScreen() {
     );
     return ['Semua', ...unique];
   }, [publishedMovies]);
-
-  const activeMovie = useMemo(
-    () => publishedMovies.find((m) => m.id === activeMovieId) || publishedMovies[0],
-    [publishedMovies, activeMovieId]
-  );
-
-  const activeChannel = useMemo(
-    () => publishedChannels.find((c) => c.id === activeChannelId) || publishedChannels[0],
-    [publishedChannels, activeChannelId]
-  );
-
-  const resolvedMovieUrl = useMemo(() => {
-    const raw = activeMovie?.streamUrl?.trim();
-    if (!raw) return null;
-    const ytEmbed = toYouTubeEmbedUrl(raw, movieApiSettings.autoPlay);
-    if (ytEmbed) return ytEmbed;
-    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
-    const base = movieApiSettings.baseUrl.replace(/\/$/, '');
-    const keyParam = movieApiSettings.apiKey
-      ? `?api_key=${encodeURIComponent(movieApiSettings.apiKey)}`
-      : '';
-    return `${base}/${raw.replace(/^\//, '')}${keyParam}`;
-  }, [activeMovie?.streamUrl, movieApiSettings.baseUrl, movieApiSettings.apiKey, movieApiSettings.autoPlay]);
-
-  const activeMovieIsYouTube = isYouTubeUrl(activeMovie?.streamUrl);
-
-  const activeMedia =
-    mode === 'tv'
-      ? activeChannel
-        ? {
-            title: activeChannel.name,
-            subtitle: `${activeChannel.category} • ${activeChannel.country} • LIVE TV`,
-            desc: 'Siaran Open-Source Free TV Streaming (HLS / Publik).',
-            poster: activeChannel.logo,
-            url: activeChannel.streamUrl,
-            protocol: activeChannel.protocol,
-            badge: 'LIVE TV',
-            isYouTube: false,
-          }
-        : null
-      : activeMovie
-        ? {
-            title: activeMovie.title,
-            subtitle: `${activeMovie.genre} • ${activeMovie.year} • ${activeMovie.duration}`,
-            desc: activeMovie.desc,
-            poster: toYouTubeThumbnailUrl(activeMovie.streamUrl) || activeMovie.poster,
-            url: resolvedMovieUrl,
-            protocol: activeMovieIsYouTube
-              ? ('embed' as const)
-              : resolvedMovieUrl?.includes('.m3u8')
-                ? ('hls' as const)
-                : /\.(mp4|webm|ogg|mov)(\?|$)/i.test(resolvedMovieUrl || '')
-                  ? ('mp4' as const)
-                  : movieApiSettings.protocol,
-            badge: activeMovieIsYouTube ? 'YouTube' : `★ ${activeMovie.rating}`,
-            isYouTube: activeMovieIsYouTube,
-          }
-        : null;
-
-  // Attach HLS.js or direct MP4 playback cleanly
-  useEffect(() => {
-    setStreamError(null);
-    if (hlsRef.current) {
-      hlsRef.current.destroy();
-      hlsRef.current = null;
-    }
-
-    if (mode === 'games') return;
-
-    const videoEl = videoRef.current;
-    const url = activeMedia?.url;
-    if (!videoEl || !url || activeMedia?.protocol === 'embed') return;
-
-    const isHls = activeMedia?.protocol === 'hls' || url.includes('.m3u8');
-
-    if (isHls) {
-      if (Hls.isSupported()) {
-        const hls = new Hls({ enableWorker: true });
-        hlsRef.current = hls;
-        hls.loadSource(url);
-        hls.attachMedia(videoEl);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (movieApiSettings.autoPlay) {
-            videoEl.play().catch(() => {});
-          }
-        });
-        hls.on(Hls.Events.ERROR, (_evt, data) => {
-          if (data.fatal) {
-            setStreamError('Stream HLS tidak dapat dimuat (blokir CORS/jaringan). Coba saluran lain.');
-          }
-        });
-      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-        videoEl.src = url;
-        if (movieApiSettings.autoPlay) {
-          videoEl.play().catch(() => {});
-        }
-      } else {
-        setStreamError('Browser tidak mendukung pemutaran HLS.');
-      }
-    } else {
-      videoEl.src = url;
-      if (movieApiSettings.autoPlay) {
-        videoEl.play().catch(() => {});
-      }
-    }
-
-    return () => {
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-    };
-  }, [mode, activeMedia?.url, activeMedia?.protocol, movieApiSettings.autoPlay]);
 
   const filteredMovies = useMemo(
     () =>
@@ -191,6 +81,207 @@ export function HiburanScreen() {
           : publishedChannels.filter((c) => c.category === activeTvCat),
     [publishedChannels, activeTvCat]
   );
+
+  useEffect(() => {
+    if (filteredMovies.length > 0 && !filteredMovies.some((m) => m.id === activeMovieId)) {
+      setActiveMovieId(filteredMovies[0].id);
+    }
+  }, [filteredMovies, activeMovieId]);
+
+  useEffect(() => {
+    if (filteredChannels.length > 0 && !filteredChannels.some((c) => c.id === activeChannelId)) {
+      setActiveChannelId(filteredChannels[0].id);
+    }
+  }, [filteredChannels, activeChannelId]);
+
+  const activeMovie = useMemo(
+    () =>
+      filteredMovies.find((m) => m.id === activeMovieId) ||
+      publishedMovies.find((m) => m.id === activeMovieId) ||
+      filteredMovies[0] ||
+      publishedMovies[0],
+    [filteredMovies, publishedMovies, activeMovieId]
+  );
+
+  const activeChannel = useMemo(
+    () =>
+      filteredChannels.find((c) => c.id === activeChannelId) ||
+      publishedChannels.find((c) => c.id === activeChannelId) ||
+      filteredChannels[0] ||
+      publishedChannels[0],
+    [filteredChannels, publishedChannels, activeChannelId]
+  );
+
+  const activePlaylist = filteredMovies.length > 0 ? filteredMovies : publishedMovies;
+
+  const handleAdvanceMovie = (step: 1 | -1 = 1) => {
+    if (activePlaylist.length === 0) return;
+    setUserStartedPlayback(true);
+    const currentIndex = activePlaylist.findIndex((m) => m.id === activeMovie?.id);
+    const safeIdx = currentIndex >= 0 ? currentIndex : 0;
+    const nextIndex = (safeIdx + step + activePlaylist.length) % activePlaylist.length;
+    setActiveMovieId(activePlaylist[nextIndex].id);
+  };
+
+  const resolvedMovieUrl = useMemo(() => {
+    const raw = activeMovie?.streamUrl?.trim();
+    if (!raw) return null;
+    const ytId = extractYouTubeVideoId(raw);
+    if (ytId) return raw;
+    if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+    const base = movieApiSettings.baseUrl.replace(/\/$/, '');
+    const keyParam = movieApiSettings.apiKey
+      ? `?api_key=${encodeURIComponent(movieApiSettings.apiKey)}`
+      : '';
+    return `${base}/${raw.replace(/^\//, '')}${keyParam}`;
+  }, [activeMovie?.streamUrl, movieApiSettings.baseUrl, movieApiSettings.apiKey]);
+
+  const activeMovieIsYouTube = isYouTubeUrl(activeMovie?.streamUrl);
+
+  const isStreamRelayActive = Boolean(movieApiSettings.enableStreamRelay);
+
+  const toPlaybackUrl = (rawStreamUrl?: string | null, isEmbed = false): string | null => {
+    if (!rawStreamUrl) return null;
+    const clean = rawStreamUrl.trim();
+    if (!clean) return null;
+    if (isEmbed || clean.startsWith('/api/stream-proxy')) return clean;
+    if (isStreamRelayActive && (clean.startsWith('http://') || clean.startsWith('https://'))) {
+      return `/api/stream-proxy?url=${encodeURIComponent(clean)}`;
+    }
+    return clean;
+  };
+
+  const activeMedia =
+    mode === 'tv'
+      ? activeChannel
+        ? {
+            title: activeChannel.name,
+            subtitle: `${activeChannel.category} • ${activeChannel.country} • LIVE TV`,
+            desc: isStreamRelayActive
+              ? 'Siaran Open-Source Free TV diputar melalui Server Stream Relay (anti-CORS).'
+              : 'Siaran Open-Source Free TV Streaming (HLS / Publik).',
+            poster: activeChannel.logo,
+            url: toPlaybackUrl(
+              activeChannel.streamUrl,
+              activeChannel.protocol === 'embed'
+            ),
+            protocol: activeChannel.protocol,
+            badge: 'LIVE TV',
+            isYouTube: false,
+          }
+        : null
+      : activeMovie
+        ? (() => {
+            const directProto = activeMovieIsYouTube
+              ? ('embed' as const)
+              : resolvedMovieUrl?.includes('.m3u8')
+                ? ('hls' as const)
+                : /\.(mp4|webm|ogg|mov)(\?|$)/i.test(resolvedMovieUrl || '')
+                  ? ('mp4' as const)
+                  : movieApiSettings.protocol;
+            return {
+              title: activeMovie.title,
+              subtitle: `${activeMovie.genre} • ${activeMovie.year} • ${activeMovie.duration}`,
+              desc: activeMovie.desc,
+              poster: toYouTubeThumbnailUrl(activeMovie.streamUrl) || activeMovie.poster,
+              url: toPlaybackUrl(
+                resolvedMovieUrl,
+                activeMovieIsYouTube || directProto === 'embed'
+              ),
+              protocol: directProto,
+              badge: activeMovieIsYouTube ? 'YouTube' : `★ ${activeMovie.rating}`,
+              isYouTube: activeMovieIsYouTube,
+            };
+          })()
+        : null;
+
+  // Attach HLS.js or direct MP4 playback cleanly with unmuted preference
+  useEffect(() => {
+    setStreamError(null);
+    setVideoNeedsUnmute(false);
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    if (mode === 'games') return;
+
+    const videoEl = videoRef.current;
+    const url = activeMedia?.url;
+    if (!videoEl || !url || activeMedia?.protocol === 'embed') return;
+
+    const shouldAutoPlay = movieApiSettings.autoPlay || userStartedPlayback;
+
+    const tryPlayUnmutedFirst = () => {
+      if (!shouldAutoPlay) return;
+      videoEl.muted = false;
+      videoEl.volume = 1;
+      videoEl
+        .play()
+        .then(() => {
+          setVideoNeedsUnmute(false);
+        })
+        .catch(() => {
+          // If browser policy rejects unmuted autoplay on initial load, retry muted cleanly and offer unmute button
+          videoEl.muted = true;
+          videoEl
+            .play()
+            .then(() => {
+              setVideoNeedsUnmute(true);
+            })
+            .catch(() => {});
+        });
+    };
+
+    const isHls =
+      activeMedia?.protocol === 'hls' ||
+      url.includes('.m3u8') ||
+      (activeChannel?.streamUrl?.includes('.m3u8') ?? false);
+
+    if (isHls) {
+      if (Hls.isSupported()) {
+        const hls = new Hls({ enableWorker: true });
+        hlsRef.current = hls;
+        hls.loadSource(url);
+        hls.attachMedia(videoEl);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          tryPlayUnmutedFirst();
+        });
+        hls.on(Hls.Events.ERROR, (_evt, data) => {
+          if (data.fatal) {
+            setStreamError(
+              isStreamRelayActive
+                ? 'Stream HLS tidak merespons dari sumber aslinya. Coba saluran lain.'
+                : 'Stream HLS terblokir CORS/jaringan. Aktifkan Server Stream Relay di Admin atau coba saluran lain.'
+            );
+          }
+        });
+      } else if (videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+        videoEl.src = url;
+        tryPlayUnmutedFirst();
+      } else {
+        setStreamError('Browser tidak mendukung pemutaran HLS.');
+      }
+    } else {
+      videoEl.src = url;
+      tryPlayUnmutedFirst();
+    }
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, [
+    mode,
+    activeMedia?.url,
+    activeMedia?.protocol,
+    activeChannel?.streamUrl,
+    movieApiSettings.autoPlay,
+    userStartedPlayback,
+    isStreamRelayActive,
+  ]);
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
@@ -354,7 +445,17 @@ export function HiburanScreen() {
                 fullscreen ? 'h-72 md:h-[380px] lg:h-[500px]' : 'h-48 sm:h-64 md:h-[290px] lg:h-[400px]'
               }`}
             >
-              {activeMedia.url && activeMedia.protocol === 'embed' ? (
+              {activeMedia.url && activeMedia.isYouTube ? (
+                <YouTubeChannelPlayer
+                  videoUrlOrId={activeMedia.url}
+                  title={activeMedia.title}
+                  autoPlay={movieApiSettings.autoPlay || userStartedPlayback}
+                  onEnded={() => handleAdvanceMovie(1)}
+                  onError={() =>
+                    setStreamError('Video YouTube tidak tersedia atau dibatasi embed. Mencoba video lain.')
+                  }
+                />
+              ) : activeMedia.url && activeMedia.protocol === 'embed' ? (
                 <iframe
                   src={activeMedia.url}
                   title={activeMedia.title}
@@ -364,17 +465,47 @@ export function HiburanScreen() {
                   allowFullScreen
                 />
               ) : activeMedia.url ? (
-                <video
-                  ref={videoRef}
-                  poster={activeMedia.poster}
-                  controls
-                  playsInline
-                  muted={movieApiSettings.autoPlay}
-                  onError={() =>
-                    setStreamError('Gagal memutar stream video/TV. Pilih judul atau saluran lain.')
-                  }
-                  className="w-full h-full object-cover bg-black"
-                />
+                <>
+                  <video
+                    ref={videoRef}
+                    poster={activeMedia.poster}
+                    controls
+                    playsInline
+                    onEnded={() => {
+                      if (mode === 'movies') {
+                        handleAdvanceMovie(1);
+                      }
+                    }}
+                    onVolumeChange={() => {
+                      if (videoRef.current && !videoRef.current.muted) {
+                        setVideoNeedsUnmute(false);
+                      }
+                    }}
+                    onError={() =>
+                      setStreamError('Gagal memutar stream video/TV. Pilih judul atau saluran lain.')
+                    }
+                    className="w-full h-full object-cover bg-black"
+                  />
+                  {videoNeedsUnmute && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (videoRef.current) {
+                          videoRef.current.muted = false;
+                          videoRef.current.volume = 1;
+                          videoRef.current.play().catch(() => {});
+                        }
+                        setVideoNeedsUnmute(false);
+                      }}
+                      className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shadow-lg hover:opacity-95"
+                    >
+                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                        volume_up
+                      </span>
+                      <span>Aktifkan Suara</span>
+                    </button>
+                  )}
+                </>
               ) : (
                 <AtelierImage
                   src={activeMedia.poster}
@@ -385,19 +516,37 @@ export function HiburanScreen() {
 
               {/* Top Overlay Badges */}
               <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2 pointer-events-none">
-                <span
-                  className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold ${
-                    mode === 'tv'
-                      ? 'bg-light-error text-light-on-error'
-                      : 'bg-champagne-cream text-on-champagne-cream'
-                  }`}
-                >
-                  {mode === 'tv'
-                    ? '● LIVE FREE TV'
-                    : activeMedia.isYouTube
-                      ? '▶ MY CHANNEL YOUTUBE'
-                      : '▶ MY CHANNEL'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold ${
+                      mode === 'tv'
+                        ? 'bg-light-error text-light-on-error'
+                        : 'bg-champagne-cream text-on-champagne-cream'
+                    }`}
+                  >
+                    {mode === 'tv'
+                      ? '● LIVE FREE TV'
+                      : activeMedia.isYouTube
+                        ? '▶ MY CHANNEL YOUTUBE'
+                        : '▶ MY CHANNEL'}
+                  </span>
+                  {mode === 'movies' && activePlaylist.length > 1 && (
+                    <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-glass-surface/85 text-champagne-cream font-body text-[10px]">
+                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                        autorenew
+                      </span>
+                      <span>Auto-Next + Audio Aktif</span>
+                    </span>
+                  )}
+                  {mode === 'tv' && isStreamRelayActive && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-[10px] font-semibold">
+                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                        shield
+                      </span>
+                      <span>Relay Proxy Aktif</span>
+                    </span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setFullscreen((f) => !f)}
@@ -429,9 +578,35 @@ export function HiburanScreen() {
                 <h2 className="font-headline text-headline-md text-on-glass-surface truncate">
                   {activeMedia.title}
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-on-glass-surface/15 text-champagne-cream font-body text-label-sm shrink-0">
-                  {activeMedia.badge}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {mode === 'movies' && activePlaylist.length > 1 && (
+                    <div className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => handleAdvanceMovie(-1)}
+                        aria-label="Video sebelumnya"
+                        className="w-7 h-7 rounded-full bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25 flex items-center justify-center transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          skip_previous
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleAdvanceMovie(1)}
+                        aria-label="Video berikutnya"
+                        className="w-7 h-7 rounded-full bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25 flex items-center justify-center transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          skip_next
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                  <span className="px-2 py-0.5 rounded-full bg-on-glass-surface/15 text-champagne-cream font-body text-label-sm shrink-0">
+                    {activeMedia.badge}
+                  </span>
+                </div>
               </div>
               <p className="font-body text-label-sm text-champagne-cream">
                 {activeMedia.subtitle}
@@ -489,7 +664,10 @@ export function HiburanScreen() {
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => setActiveMovieId(m.id)}
+                      onClick={() => {
+                        setUserStartedPlayback(true);
+                        setActiveMovieId(m.id);
+                      }}
                       className={`text-left rounded-lg bg-light-surface-container-lowest border overflow-hidden shadow-sm flex flex-col h-full ${
                         isAct
                           ? 'border-light-primary ring-1 ring-light-primary'
@@ -568,7 +746,10 @@ export function HiburanScreen() {
                     <button
                       key={ch.id}
                       type="button"
-                      onClick={() => setActiveChannelId(ch.id)}
+                      onClick={() => {
+                        setUserStartedPlayback(true);
+                        setActiveChannelId(ch.id);
+                      }}
                       className={`text-left rounded-lg bg-light-surface-container-lowest border p-2.5 shadow-sm flex items-center gap-3 transition-colors ${
                         isAct
                           ? 'border-light-primary ring-1 ring-light-primary bg-light-surface-container-low'
