@@ -9,14 +9,17 @@ interface DesktopNavLink {
   params?: { cat?: string };
 }
 
-const LINKS: DesktopNavLink[] = [
+const PRIMARY_LINKS: DesktopNavLink[] = [
   { id: 'home', label: 'Home' },
   { id: 'etalase', label: 'Shop', params: { cat: 'all' } },
   { id: 'preloved', label: 'Preloved' },
   { id: 'jastip', label: 'Jastip' },
-  { id: 'mytrip', label: 'My Trip' },
   { id: 'my-diary', label: 'My Diary' },
   { id: 'kalender', label: 'Kalender' },
+];
+
+const SECONDARY_LINKS: DesktopNavLink[] = [
+  { id: 'mytrip', label: 'My Trip' },
   { id: '3d-showroom', label: 'Atelier 3D' },
   { id: 'komentar', label: 'Komentar' },
   { id: 'hiburan', label: 'Hiburan' },
@@ -38,19 +41,27 @@ export function DesktopTopNav() {
     aiSettings,
   } = useAtelier();
   const [notifOpen, setNotifOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const isHome = screen === 'home';
 
   useEffect(() => {
-    if (!notifOpen) return;
+    if (!notifOpen && !moreMenuOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
-      if (notifContainerRef.current && !notifContainerRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (notifOpen && notifContainerRef.current && !notifContainerRef.current.contains(target)) {
         setNotifOpen(false);
+      }
+      if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(target)) {
+        setMoreMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [notifOpen]);
+  }, [notifOpen, moreMenuOpen]);
+
+  const isSecondaryActive = SECONDARY_LINKS.some((l) => l.id === screen);
 
   return (
     <header
@@ -60,28 +71,28 @@ export function DesktopTopNav() {
           : 'bg-light-surface/95 text-light-on-surface border-light-outline-variant/40'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-2.5 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-2 lg:gap-4">
+      <div className="max-w-7xl mx-auto px-3 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-2 lg:gap-6">
         {/* Zone 1: Brand Title */}
         <button
           type="button"
           onClick={() => navigate('home')}
-          className={`font-display italic text-[15px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
+          className={`font-display italic text-[16px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
             isHome ? 'text-champagne-cream' : 'text-light-primary'
           }`}
         >
           Bunawan Atelier
         </button>
 
-        {/* Zone 2: Single-line Navigation Links */}
-        <nav aria-label="Navigasi Desktop" className="flex items-center gap-1.5 lg:gap-3 xl:gap-4">
-          {LINKS.map((link) => {
+        {/* Zone 2: Single-line Navigation Links (auto-collapses secondary links below xl so preview panes never overflow) */}
+        <nav aria-label="Navigasi Desktop" className="flex items-center gap-2 lg:gap-3.5 xl:gap-4 min-w-0">
+          {PRIMARY_LINKS.map((link) => {
             const active = screen === link.id;
             return (
               <button
                 key={link.id}
                 type="button"
                 onClick={() => navigate(link.id, link.params)}
-                className={`font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                className={`font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   active
                     ? isHome
                       ? 'text-champagne-cream border-champagne-cream'
@@ -95,10 +106,89 @@ export function DesktopTopNav() {
               </button>
             );
           })}
+
+          {SECONDARY_LINKS.map((link) => {
+            const active = screen === link.id;
+            return (
+              <button
+                key={link.id}
+                type="button"
+                onClick={() => navigate(link.id, link.params)}
+                className={`hidden xl:inline-flex font-body text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                  active
+                    ? isHome
+                      ? 'text-champagne-cream border-champagne-cream'
+                      : 'text-light-primary border-light-primary'
+                    : isHome
+                      ? 'text-on-glass-surface/85 border-transparent hover:text-on-glass-surface hover:border-on-glass-surface/30'
+                      : 'text-light-on-surface-variant border-transparent hover:text-light-on-surface hover:border-light-outline-variant'
+                }`}
+              >
+                {link.label}
+              </button>
+            );
+          })}
+
+          <div ref={moreMenuRef} className="relative xl:hidden shrink-0">
+            <button
+              type="button"
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              aria-expanded={moreMenuOpen}
+              className={`inline-flex items-center gap-0.5 font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                isSecondaryActive
+                  ? isHome
+                    ? 'text-champagne-cream border-champagne-cream'
+                    : 'text-light-primary border-light-primary'
+                  : isHome
+                    ? 'text-on-glass-surface/85 border-transparent hover:text-on-glass-surface'
+                    : 'text-light-on-surface-variant border-transparent hover:text-light-on-surface'
+              }`}
+            >
+              <span>Lainnya</span>
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                {moreMenuOpen ? 'expand_less' : 'expand_more'}
+              </span>
+            </button>
+
+            {moreMenuOpen && (
+              <div
+                className={`absolute left-0 mt-2 w-44 rounded-xl shadow-2xl border p-1.5 z-50 flex flex-col gap-0.5 ${
+                  isHome
+                    ? 'bg-glass-surface/95 backdrop-blur-md border-champagne-cream/50 text-on-glass-surface'
+                    : 'bg-light-surface border-light-outline-variant text-light-on-surface'
+                }`}
+              >
+                {SECONDARY_LINKS.map((link) => {
+                  const active = screen === link.id;
+                  return (
+                    <button
+                      key={link.id}
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        navigate(link.id, link.params);
+                      }}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg font-body text-label-sm transition-colors whitespace-nowrap ${
+                        active
+                          ? isHome
+                            ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
+                            : 'bg-light-primary text-light-on-primary font-semibold'
+                          : isHome
+                            ? 'hover:bg-on-glass-surface/15'
+                            : 'hover:bg-light-surface-container-high'
+                      }`}
+                    >
+                      {link.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </nav>
 
         {/* Zone 3: Actions (My AI + Cart + Admin Profile) */}
-        <div className="flex items-center gap-1 lg:gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
           {aiSettings.enabled && (
             <button
               type="button"

@@ -194,6 +194,7 @@ type ServerAdminTab =
   | 'analytics'
   | 'orders'
   | 'products'
+  | 'kasir-qr'
   | 'preloved'
   | 'jastip'
   | 'movies'
@@ -221,6 +222,7 @@ const ALL_OWNER_TABS: ServerAdminTab[] = [
   'analytics',
   'orders',
   'products',
+  'kasir-qr',
   'preloved',
   'jastip',
   'movies',
@@ -240,6 +242,7 @@ const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
   'analytics',
   'orders',
   'products',
+  'kasir-qr',
   'preloved',
   'jastip',
   'movies',
@@ -3355,10 +3358,15 @@ async function startServer() {
     }
   });
 
+  const httpServer = http.createServer(app);
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -3375,7 +3383,6 @@ async function startServer() {
     });
   }
 
-  const httpServer = http.createServer(app);
   const liveWss = new WebSocketServer({ noServer: true });
 
   httpServer.on('upgrade', (request, socket, head) => {

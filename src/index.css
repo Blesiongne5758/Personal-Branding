@@ -345,3 +345,26 @@
   background: rgba(255, 248, 248, 0.85) !important;
   color: #574147 !important;
 }
+
+#bunawan-print-portal {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 10mm;
+  }
+
+  body.printing-bunawan-sheet {
+    background: #ffffff !important;
+    color: #111827 !important;
+  }
+
+  body.printing-bunawan-sheet #root {
+    display: none !important;
+  }
+
+  body.printing-bunawan-sheet #bunawan-print-portal {
+    display: block !important;
+  }
+}

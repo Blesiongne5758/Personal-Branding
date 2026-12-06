@@ -649,13 +649,22 @@ interface AtelierContextValue {
   }) => void;
   updateProduct: (
     id: number,
-    patch: Partial<Pick<Product, 'name' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
+    patch: Partial<Pick<Product, 'name' | 'sku' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
   ) => void;
   deleteProduct: (id: number) => void;
   toggleProductActive: (id: number) => void;
   toggleProductShowcase: (id: number) => void;
   setProductAvailability: (id: number, availability: ProductAvailability) => void;
   updateProductStock: (id: number, delta: number) => void;
+  recordKasirSale: (sale: {
+    customerName: string;
+    customerWa?: string;
+    paymentMethod: 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit/EDC';
+    cashReceived?: number;
+    discountAmount?: number;
+    notes?: string;
+    items: Array<{ productId: number; sku: string; name: string; price: number; qty: number }>;
+  }) => OrderRecord;
 
   addPreloved: (p: { name: string; cat: PrelovedItem['cat']; cond: string; price: number; img?: string }) => void;
   updatePreloved: (
@@ -834,7 +843,45 @@ function buildSyncPayloads(next: PersistedState) {
 export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PersistedState>(loadInitialState);
   const stateRef = useRef<PersistedState>(state);
-  const [history, setHistory] = useState<NavEntry[]>([{ screen: 'home', params: {} }]);
+  const initialQueryTarget = (() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const pid = qs.get('pid') || qs.get('productId') || qs.get('id');
+      const sku = qs.get('sku');
+      if (!pid && !sku) return null;
+      return {
+        pid: pid ? pid.trim() : null,
+        sku: sku ? sku.trim().toLowerCase() : null,
+      };
+    } catch {
+      return null;
+    }
+  })();
+
+  const [history, setHistory] = useState<NavEntry[]>(() => {
+    if (initialQueryTarget) {
+      const matched = state.products.find(
+        (p) =>
+          (initialQueryTarget.pid && String(p.id) === initialQueryTarget.pid) ||
+          (initialQueryTarget.sku && p.sku.trim().toLowerCase() === initialQueryTarget.sku)
+      );
+      if (matched) {
+        return [
+          { screen: 'home', params: {} },
+          { screen: 'detail', params: { productId: matched.id } },
+        ];
+      }
+      if (initialQueryTarget.pid && Number.isFinite(Number(initialQueryTarget.pid))) {
+        return [
+          { screen: 'home', params: {} },
+          { screen: 'detail', params: { productId: Number(initialQueryTarget.pid) } },
+        ];
+      }
+    }
+    return [{ screen: 'home', params: {} }];
+  });
+  const pendingQrDeepLinkRef = useRef(initialQueryTarget);
   const [isBottomNavOpen, setIsBottomNavOpen] = useState(true);
   const [checkoutContext, setCheckoutContext] = useState<CheckoutContext | null>(null);
   const [isAdminAuthed, setIsAdminAuthed] = useState(false);
@@ -1144,7 +1191,34 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
         if (cancelled) return;
         if (data.catalog || data.adminMeta) {
-          setState((prev) => applyServerPublicCatalog(prev, data.catalog || null, data.adminMeta || null));
+          const updatedState = applyServerPublicCatalog(
+            stateRef.current,
+            data.catalog || null,
+            data.adminMeta || null
+          );
+          setState(updatedState);
+
+          const qrTarget = pendingQrDeepLinkRef.current;
+          if (qrTarget) {
+            const matched = updatedState.products.find(
+              (p) =>
+                (qrTarget.pid && String(p.id) === qrTarget.pid) ||
+                (qrTarget.sku && p.sku.trim().toLowerCase() === qrTarget.sku)
+            );
+            if (matched) {
+              pendingQrDeepLinkRef.current = null;
+              setHistory((prev) => {
+                const top = prev[prev.length - 1];
+                if (top?.screen === 'detail' && top.params?.productId === matched.id) {
+                  return prev;
+                }
+                return [
+                  { screen: 'home', params: {} },
+                  { screen: 'detail', params: { productId: matched.id } },
+                ];
+              });
+            }
+          }
         }
       } catch {
         // Offline / fallback to localStorage state
@@ -1600,12 +1674,35 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     };
   }, [current.screen]);
 
+  const clearQrSearchParamsIfPresent = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (
+        url.searchParams.has('pid') ||
+        url.searchParams.has('productId') ||
+        url.searchParams.has('sku')
+      ) {
+        url.searchParams.delete('pid');
+        url.searchParams.delete('productId');
+        url.searchParams.delete('sku');
+        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+    } catch {
+      // ignore history errors
+    }
+  };
+
   const navigate = (screen: ScreenId, params: ScreenParams = {}) => {
+    pendingQrDeepLinkRef.current = null;
+    clearQrSearchParamsIfPresent();
     setHistory((prev) => [...prev.slice(-18), { screen, params }]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const goBack = (fallback: ScreenId = 'home') => {
+    pendingQrDeepLinkRef.current = null;
+    clearQrSearchParamsIfPresent();
     setHistory((prev) => {
       if (prev.length > 1) return prev.slice(0, -1);
       return [{ screen: fallback, params: {} }];
@@ -1941,7 +2038,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const updateProduct = (
     id: number,
-    patch: Partial<Pick<Product, 'name' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
+    patch: Partial<Pick<Product, 'name' | 'sku' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
   ) => {
     commitAdminState((prev) => ({
       ...prev,
@@ -2001,6 +2098,90 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         p.id === id && p.stock + delta >= 0 ? { ...p, stock: p.stock + delta } : p
       ),
     }));
+  };
+
+  const recordKasirSale = (sale: {
+    customerName: string;
+    customerWa?: string;
+    paymentMethod: 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit/EDC';
+    cashReceived?: number;
+    discountAmount?: number;
+    notes?: string;
+    items: Array<{ productId: number; sku: string; name: string; price: number; qty: number }>;
+  }): OrderRecord => {
+    const subtotal = sale.items.reduce((sum, it) => sum + it.price * it.qty, 0);
+    const discount = Math.max(0, Math.min(subtotal, Math.round(sale.discountAmount || 0)));
+    const netTotal = Math.max(0, subtotal - discount);
+    const now = new Date();
+    const timeLabel = `${now.toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    })} · ${now.toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    })}`;
+    const invoiceId = `POS-${now.getFullYear()}-${String(now.getHours()).padStart(2, '0')}${String(
+      now.getMinutes()
+    ).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}-${Math.floor(
+      10 + Math.random() * 89
+    )}`;
+    const qtyByProdId = new Map<number, number>();
+    sale.items.forEach((it) => {
+      qtyByProdId.set(it.productId, (qtyByProdId.get(it.productId) || 0) + it.qty);
+    });
+    const cashierName = activeAdminSession?.displayName || 'Kasir Bunawan';
+    const changeAmt =
+      sale.paymentMethod === 'Tunai' && typeof sale.cashReceived === 'number'
+        ? Math.max(0, sale.cashReceived - netTotal)
+        : 0;
+    const proofParts = [
+      `Struk Kasir Digital (${cashierName})`,
+      discount > 0 ? `Diskon ${formatRp(discount)}` : '',
+      sale.paymentMethod === 'Tunai' && typeof sale.cashReceived === 'number'
+        ? `Tunai ${formatRp(sale.cashReceived)} · Kembali ${formatRp(changeAmt)}`
+        : '',
+      sale.notes?.trim() ? `Catatan: ${sale.notes.trim()}` : '',
+    ].filter(Boolean);
+
+    const newOrder: OrderRecord = {
+      id: invoiceId,
+      status: 'Lunas',
+      orderType: 'cart',
+      name: sale.customerName.trim() || 'Pelanggan Walk-In',
+      wa: sale.customerWa?.trim() || '-',
+      email: 'kasir@bunawanatelier.id',
+      address: 'Transaksi Langsung di Butik (Kasir Bunawan Digital)',
+      payment: `Kasir · ${sale.paymentMethod}`,
+      proof: proofParts.join(' · '),
+      total: netTotal,
+      items: sale.items.map(
+        (it) => `${it.name} [${it.sku}] (${it.qty}x @ ${formatRp(it.price)})`
+      ),
+      createdAt: timeLabel,
+    };
+
+    commitAdminState((prev) => ({
+      ...prev,
+      orders: [newOrder, ...prev.orders],
+      products: prev.products.map((p) => {
+        const boughtQty = qtyByProdId.get(p.id) || 0;
+        if (boughtQty <= 0) return p;
+        return {
+          ...p,
+          stock: Math.max(0, p.stock - boughtQty),
+        };
+      }),
+    }));
+
+    recordAdminActivity(
+      'order',
+      'Transaksi Kasir Digital',
+      `${invoiceId} (${sale.paymentMethod}) senilai ${formatRp(netTotal)} untuk ${newOrder.name}.`,
+      invoiceId
+    );
+    showToast(`Transaksi ${invoiceId} (${formatRp(netTotal)}) tersimpan & stok diperbarui`);
+    return newOrder;
   };
 
   const addPreloved = (p: {
@@ -3194,6 +3375,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         toggleProductShowcase,
         setProductAvailability,
         updateProductStock,
+        recordKasirSale,
         addPreloved,
         updatePreloved,
         deletePreloved,

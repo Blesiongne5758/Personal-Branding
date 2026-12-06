@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { KasirQrPosModule } from '../components/KasirQrPosModule';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import {
@@ -45,6 +46,7 @@ import {
   WebappThemeId,
 } from '../types/atelier';
 import { diaryAudioEngine, DiaryAudioState } from '../utils/diaryAudioPlayer';
+import { generateFallbackQrisDataUrl } from '../utils/qrisExport';
 import { extractYouTubeVideoId, toYouTubeThumbnailUrl } from '../utils/youtube';
 
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
@@ -225,6 +227,8 @@ export function DasborAdminScreen() {
   const sessionEmailLabel = activeAdminSession?.email || adminProfile.email;
 
   const [activeTab, setActiveTab] = useState<AdminTab>('orders');
+  const mobileTabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [qrPreselectProdId, setQrPreselectProdId] = useState<number | null>(null);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
   const [expandedOrderMapId, setExpandedOrderMapId] = useState<string | null>(null);
   const [notifFilter, setNotifFilter] = useState<NotifFilter>('all');
@@ -331,6 +335,10 @@ export function DasborAdminScreen() {
   const [qrisFilename, setQrisFilename] = useState(paymentSettings.qrisFilename);
   const [qrisImageUrl, setQrisImageUrl] = useState<string | undefined>(paymentSettings.qrisImageUrl);
   const [paySaved, setPaySaved] = useState(false);
+  const [qrisPreviewOpen, setQrisPreviewOpen] = useState(false);
+  const [diaryPhotoBroken, setDiaryPhotoBroken] = useState(false);
+  const [themePreviewId, setThemePreviewId] = useState<WebappThemeId>(themeId);
+  const [themePreviewViewport, setThemePreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
 
   // Open-source Map API form state
   const [mapProvider, setMapProvider] = useState<MapProviderPreset>(mapSettings.provider);
@@ -509,6 +517,10 @@ export function DasborAdminScreen() {
     setQrisFilename(paymentSettings.qrisFilename);
     setQrisImageUrl(paymentSettings.qrisImageUrl);
   }, [paymentSettings]);
+
+  useEffect(() => {
+    setThemePreviewId(themeId);
+  }, [themeId]);
 
   useEffect(() => {
     setMapProvider(mapSettings.provider);
@@ -1296,6 +1308,7 @@ export function DasborAdminScreen() {
     { id: 'analytics', label: 'Analitik & Log', icon: 'monitoring' },
     { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
+    { id: 'kasir-qr', label: 'Kasir & QR', icon: 'qr_code_scanner' },
     { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
     { id: 'jastip', label: 'Jastip', icon: 'flight_takeoff' },
     { id: 'movies', label: 'Channel & TV', icon: 'smart_display' },
@@ -1321,6 +1334,13 @@ export function DasborAdminScreen() {
       setActiveTab(tabs[0].id);
     }
   }, [tabs, activeTab]);
+
+  useEffect(() => {
+    const activeBtn = mobileTabButtonRefs.current[activeTab];
+    if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+  }, [activeTab]);
 
   const canAccessTab = (tabId: AdminTab) => tabs.some((t) => t.id === tabId);
 
@@ -1495,7 +1515,7 @@ export function DasborAdminScreen() {
                 {sessionDisplayName} · {sessionRoleLabel}
               </p>
               <h1 className="font-headline text-headline-md text-on-glass-surface truncate">
-                Dasbor Admin
+                {activeTabLabel}
               </h1>
             </div>
           </div>
@@ -1633,7 +1653,7 @@ export function DasborAdminScreen() {
         </header>
 
         {/* Admin Content */}
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 lg:px-8 pt-3 lg:pt-6 pb-10 flex flex-col gap-4">
+        <main className="flex-1 min-w-0 w-full max-w-6xl mx-auto px-3.5 sm:px-4 lg:px-8 pt-3 lg:pt-6 pb-10 flex flex-col gap-4">
           {/* Summary Metrics */}
           <section aria-label="Ringkasan Admin" className="grid grid-cols-3 md:grid-cols-4 gap-2.5 lg:gap-4">
             {canAccessTab('orders') ? (
@@ -1688,21 +1708,27 @@ export function DasborAdminScreen() {
           {/* Mobile Section Tabs */}
           <nav
             aria-label="Menu Dasbor Admin"
-            className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar p-1 rounded-full bg-light-surface-container-high"
+            className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x p-1.5 rounded-xl bg-light-surface-container-high border border-light-outline-variant/60"
           >
             {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <button
                   key={tab.id}
+                  ref={(el) => {
+                    mobileTabButtonRefs.current[tab.id] = el;
+                  }}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`shrink-0 py-1.5 px-3 rounded-full font-body text-label-sm text-center transition-colors duration-state-change whitespace-nowrap inline-flex items-center gap-1.5 ${
+                  className={`shrink-0 snap-center min-h-[40px] py-2 px-3 rounded-lg font-body text-label-sm font-medium text-center transition-colors duration-state-change whitespace-nowrap inline-flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
-                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-lowest/60'
                   }`}
                 >
+                  <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
+                    {tab.icon}
+                  </span>
                   <span>{tab.label}</span>
                   {tab.id === 'notifications' && unreadAdminNotifCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums">
@@ -2982,13 +3008,27 @@ export function DasborAdminScreen() {
               </div>
             </div>
 
-            <div className="flex items-center justify-between px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <h3 className="font-body text-title-md text-light-on-surface">
                 Semua Produk ({products.length})
               </h3>
-              <span className="font-body text-label-sm text-light-on-surface-variant">
-                Ready / Pre-order &amp; Stok
-              </span>
+              <div className="flex items-center gap-2">
+                {canAccessTab('kasir-qr') && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('kasir-qr')}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold hover:opacity-95 whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      qr_code_scanner
+                    </span>
+                    <span>Kasir &amp; Cetak QR</span>
+                  </button>
+                )}
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Ready / Pre-order &amp; Stok
+                </span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -3164,6 +3204,22 @@ export function DasborAdminScreen() {
                       </div>
 
                       <div className="flex items-center gap-1.5">
+                        {canAccessTab('kasir-qr') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQrPreselectProdId(p.id);
+                              setActiveTab('kasir-qr');
+                            }}
+                            aria-label={`Buat & Cetak QR ${p.name}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-champagne-cream/70 text-on-champagne-cream font-body text-label-sm hover:opacity-90 whitespace-nowrap"
+                          >
+                            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                              qr_code_2
+                            </span>
+                            <span>QR</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -3219,6 +3275,15 @@ export function DasborAdminScreen() {
               })}
             </div>
           </section>
+        )}
+
+        {/* TAB 2B: Kasir Bunawan Digital (Scan QR) & Pencetak QR Produk */}
+        {activeTab === 'kasir-qr' && (
+          <KasirQrPosModule
+            initialSubMode={qrPreselectProdId ? 'printer' : 'kasir'}
+            preselectedProductId={qrPreselectProdId}
+            onConsumePreselect={() => setQrPreselectProdId(null)}
+          />
         )}
 
         {/* TAB 3: Manajemen Produk Preloved */}
@@ -3837,9 +3902,10 @@ export function DasborAdminScreen() {
                     />
                     {extractYouTubeVideoId(newMovieStream) && (
                       <div className="flex items-center gap-2.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2">
-                        <img
+                        <AtelierImage
                           src={newMoviePoster || toYouTubeThumbnailUrl(newMovieStream) || ''}
                           alt="Preview thumbnail YouTube"
+                          fallbackIcon="smart_display"
                           className="w-20 h-12 rounded object-cover shrink-0 bg-black"
                         />
                         <div className="min-w-0">
@@ -4205,32 +4271,48 @@ export function DasborAdminScreen() {
                 )}
               </div>
 
-              <div className="flex items-center gap-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5">
-                <div className="w-16 h-16 rounded-md bg-light-surface-container-high flex items-center justify-center shrink-0 overflow-hidden">
-                  {qrisImageUrl ? (
-                    <img
-                      src={qrisImageUrl}
-                      alt="Pratinjau QRIS Toko"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span className="material-symbols-outlined text-[36px] text-light-primary" aria-hidden="true">
-                      qr_code_2
-                    </span>
-                  )}
-                </div>
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5">
+                <button
+                  type="button"
+                  onClick={() => setQrisPreviewOpen(true)}
+                  aria-label="Perbesar Pratinjau QRIS Toko"
+                  className="w-20 h-20 rounded-md bg-white border border-light-outline-variant/80 p-1 flex items-center justify-center shrink-0 overflow-hidden hover:border-light-primary transition-colors"
+                >
+                  <img
+                    src={
+                      qrisImageUrl ||
+                      generateFallbackQrisDataUrl({
+                        rekHolder: rekHolder || 'Bunawan Atelier',
+                        qrisFilename: qrisFilename || 'qris_bunawan_2026.png',
+                      })
+                    }
+                    alt="Pratinjau QRIS Toko"
+                    className="w-full h-full object-contain"
+                  />
+                </button>
                 <div className="flex-1 min-w-0">
-                  <p className="font-body text-label-lg text-light-on-surface">Gambar QRIS Toko</p>
+                  <p className="font-body text-label-lg text-light-on-surface">
+                    {qrisImageUrl ? 'Gambar QRIS Kustom Toko' : 'QRIS Otomatis Bunawan Atelier'}
+                  </p>
                   <p className="font-body text-label-sm text-light-on-surface-variant truncate">
-                    {qrisFilename}
+                    {qrisFilename} · Klik gambar untuk perbesar
                   </p>
                 </div>
-                <label
-                  htmlFor="admin-qris-upload"
-                  className="cursor-pointer px-3 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0"
-                >
-                  Upload QRIS
-                </label>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setQrisPreviewOpen(true)}
+                    className="px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary whitespace-nowrap"
+                  >
+                    Pratinjau
+                  </button>
+                  <label
+                    htmlFor="admin-qris-upload"
+                    className="cursor-pointer px-3 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 whitespace-nowrap"
+                  >
+                    Upload QRIS
+                  </label>
+                </div>
                 <input
                   id="admin-qris-upload"
                   type="file"
@@ -5535,6 +5617,7 @@ export function DasborAdminScreen() {
                     value={diaryMediaUrl.startsWith('data:') ? '' : diaryMediaUrl}
                     onChange={(e) => {
                       setDiaryMediaUrl(e.target.value);
+                      setDiaryPhotoBroken(false);
                       setDiaryMediaLabel(e.target.value ? 'URL Foto Eksternal' : 'Belum ada file');
                     }}
                     placeholder="Atau tempel URL foto https://..."
@@ -5544,14 +5627,21 @@ export function DasborAdminScreen() {
                   <div className="w-full overflow-hidden rounded-lg bg-light-surface-container-high border border-light-outline-variant/50">
                     <img
                       src={
-                        diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
+                        !diaryPhotoBroken && diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
                           ? diaryMediaUrl
                           : IMAGES.heroDesktop
                       }
                       alt="Preview foto My Diary"
+                      onLoad={() => setDiaryPhotoBroken(false)}
+                      onError={() => setDiaryPhotoBroken(true)}
                       style={{ filter: getDiaryCssFilter(diaryFilterId) }}
                       className="w-full h-44 object-cover transition-all duration-200"
                     />
+                    {diaryPhotoBroken && diaryMediaUrl && (
+                      <p className="px-2.5 py-1 bg-light-error-container text-light-on-error-container font-body text-[11px]">
+                        URL foto tidak dapat dimuat sebagai gambar — menampilkan pratinjau contoh.
+                      </p>
+                    )}
                   </div>
                 </div>
               )}
@@ -5616,7 +5706,10 @@ export function DasborAdminScreen() {
                     {DIARY_PHOTO_FILTERS.map((flt) => {
                       const active = diaryFilterId === flt.id;
                       const previewImg =
-                        diaryMediaType === 'photo' && diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
+                        !diaryPhotoBroken &&
+                        diaryMediaType === 'photo' &&
+                        diaryMediaUrl &&
+                        isSafeMediaUrl(diaryMediaUrl)
                           ? diaryMediaUrl
                           : IMAGES.heroDesktop;
                       return (
@@ -6760,8 +6853,13 @@ export function DasborAdminScreen() {
           </section>
         )}
 
-        {/* TAB: Pilihan Tema Webapp */}
-        {activeTab === 'theme' && (
+        {/* TAB: Pilihan Tema & Pratinjau Webapp */}
+        {activeTab === 'theme' && (() => {
+          const previewPreset = WEBAPP_THEMES[themePreviewId] || activeTheme;
+          const isPreviewActive = previewPreset.id === themeId;
+          const [bgHex, primaryHex, glassHex, accentHex] = previewPreset.swatches;
+
+          return (
           <section className="flex flex-col gap-5">
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-col gap-1">
@@ -6770,11 +6868,11 @@ export function DasborAdminScreen() {
                     palette
                   </span>
                   <h2 className="font-body text-title-md text-light-on-surface">
-                    Pilihan Tema &amp; Nuansa Webapp
+                    Pilihan Tema &amp; Pratinjau Webapp Langsung
                   </h2>
                 </div>
                 <p className="font-body text-label-sm text-light-on-surface-variant">
-                  Tema aktif saat ini:{' '}
+                  Tema aktif publik saat ini:{' '}
                   <strong className="text-light-primary">{activeTheme.name}</strong> ·{' '}
                   {activeTheme.subtitle}
                 </p>
@@ -6787,8 +6885,255 @@ export function DasborAdminScreen() {
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   open_in_new
                 </span>
-                <span>Lihat Tampilan Beranda</span>
+                <span>Buka Beranda Webapp</span>
               </button>
+            </div>
+
+            {/* Interactive Desktop & Mobile Webapp Pratinjau Frame */}
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/80 p-4 flex flex-col gap-4 shadow-sm">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Pratinjau Langsung:
+                  </span>
+                  {(Object.keys(WEBAPP_THEMES) as WebappThemeId[]).map((key) => {
+                    const p = WEBAPP_THEMES[key];
+                    const selected = themePreviewId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setThemePreviewId(p.id)}
+                        className={`px-3 py-1 rounded-full font-body text-label-sm transition-colors whitespace-nowrap shrink-0 ${
+                          selected
+                            ? 'bg-light-primary text-light-on-primary'
+                            : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                        }`}
+                      >
+                        {p.name.split('·')[0].trim()}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-1.5 p-1 rounded-lg bg-light-surface-container-high self-start lg:self-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setThemePreviewViewport('desktop')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
+                      themePreviewViewport === 'desktop'
+                        ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
+                        : 'text-light-on-surface-variant'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      desktop_windows
+                    </span>
+                    <span>Desktop</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setThemePreviewViewport('mobile')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
+                      themePreviewViewport === 'mobile'
+                        ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
+                        : 'text-light-on-surface-variant'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      smartphone
+                    </span>
+                    <span>Mobile</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Simulated Browser / Mobile Viewport Frame */}
+              <div className="rounded-xl bg-light-surface-container-low/70 border border-light-outline-variant/60 p-3 md:p-5 flex justify-center">
+                {themePreviewViewport === 'desktop' ? (
+                  <div
+                    className="w-full max-w-4xl rounded-xl overflow-hidden border border-light-outline-variant shadow-lg flex flex-col"
+                    style={{ backgroundColor: glassHex }}
+                  >
+                    {/* Browser Chrome + Desktop Top Nav */}
+                    <div className="bg-neutral-900/90 px-3 py-1.5 flex items-center justify-between gap-3 text-white/75 text-[11px]">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-300" />
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                      </div>
+                      <span className="font-mono text-[10px] truncate opacity-80">
+                        {typeof window !== 'undefined' ? window.location.origin : 'https://bunawan-atelier.app'}
+                      </span>
+                      <span className="font-body text-[10px] text-white/60">1440px</span>
+                    </div>
+
+                    <div
+                      className="px-4 py-2 flex items-center justify-between gap-4 border-b border-white/15"
+                      style={{ backgroundColor: glassHex, color: '#FFFFFF' }}
+                    >
+                      <span className="font-display italic text-sm" style={{ color: accentHex }}>
+                        Bunawan Atelier
+                      </span>
+                      <div className="hidden sm:flex items-center gap-3 text-[11px] opacity-90">
+                        <span className="border-b border-current pb-0.5">Home</span>
+                        <span>Shop</span>
+                        <span>Preloved</span>
+                        <span>Jastip</span>
+                        <span>Kalender</span>
+                      </div>
+                      <span
+                        className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
+                        style={{ backgroundColor: accentHex, color: '#24181C' }}
+                      >
+                        Dasbor
+                      </span>
+                    </div>
+
+                    <div className="relative aspect-[16/9] w-full overflow-hidden">
+                      <AtelierImage
+                        src={previewPreset.heroDesktop}
+                        alt={`Pratinjau Desktop ${previewPreset.name}`}
+                        className={previewPreset.heroDesktopObjClass}
+                      />
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          background: `linear-gradient(90deg, ${glassHex}CC 0%, ${glassHex}44 45%, transparent 100%)`,
+                        }}
+                      />
+                      <div className="absolute left-4 sm:left-6 top-1/2 -translate-y-1/2 max-w-[260px] rounded-xl p-3.5 backdrop-blur-sm border border-white/25 text-white shadow-xl"
+                        style={{ backgroundColor: `${glassHex}85` }}
+                      >
+                        <p className="text-[9px] tracking-wide" style={{ color: accentHex }}>
+                          Koleksi Kurasi · Jastip Resmi
+                        </p>
+                        <p className="font-display italic text-lg leading-tight mt-0.5" style={{ color: accentHex }}>
+                          Unleash Your Imagination
+                        </p>
+                        <p className="text-[10px] text-white/85 mt-1">
+                          {previewPreset.subtitle}
+                        </p>
+                        <div className="mt-2.5 flex items-center gap-1.5">
+                          <span
+                            className="px-2.5 py-1 rounded-full text-[10px] font-semibold"
+                            style={{ backgroundColor: accentHex, color: '#24181C' }}
+                          >
+                            Start Shopping
+                          </span>
+                          <span
+                            className="px-2.5 py-1 rounded-full text-[10px] border text-white"
+                            style={{ borderColor: accentHex }}
+                          >
+                            My Trip
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    className="w-[260px] rounded-[28px] p-2 bg-neutral-900 shadow-2xl border-2 border-neutral-700"
+                  >
+                    <div
+                      className="relative aspect-[9/16] w-full rounded-[20px] overflow-hidden flex flex-col justify-between"
+                      style={{ backgroundColor: glassHex }}
+                    >
+                      <AtelierImage
+                        src={previewPreset.heroMobile}
+                        alt={`Pratinjau Mobile ${previewPreset.name}`}
+                        className={`absolute inset-0 ${previewPreset.heroMobileObjClass}`}
+                      />
+                      <div
+                        className="absolute inset-0 pointer-events-none"
+                        style={{
+                          background: `linear-gradient(180deg, ${glassHex}55 0%, transparent 45%, ${glassHex}CC 100%)`,
+                        }}
+                      />
+                      <div
+                        className="relative z-10 m-2.5 px-2.5 py-1.5 rounded-full border border-white/30 flex items-center justify-between text-white text-[10px]"
+                        style={{ backgroundColor: `${glassHex}CC` }}
+                      >
+                        <span className="font-display italic" style={{ color: accentHex }}>
+                          Atelier
+                        </span>
+                        <span className="opacity-80">Cari produk...</span>
+                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                          shopping_bag
+                        </span>
+                      </div>
+
+                      <div className="relative z-10 mx-2.5 p-2 rounded-lg border border-white/25 max-w-[138px]"
+                        style={{ backgroundColor: `${glassHex}85` }}
+                      >
+                        <p className="font-display italic text-xs leading-tight" style={{ color: accentHex }}>
+                          Unleash Your Imagination
+                        </p>
+                        <span
+                          className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[9px] font-semibold"
+                          style={{ backgroundColor: accentHex, color: '#24181C' }}
+                        >
+                          My Diary ›
+                        </span>
+                      </div>
+
+                      <div className="relative z-10 m-2.5 flex flex-col gap-1.5">
+                        <div
+                          className="rounded-lg px-2 py-1.5 border border-white/25 text-white text-[10px] flex items-center justify-between"
+                          style={{ backgroundColor: `${glassHex}D0` }}
+                        >
+                          <span>Hot Categories</span>
+                          <span style={{ color: accentHex }}>Lihat ›</span>
+                        </div>
+                        <div
+                          className="rounded-full px-3 py-1.5 border border-white/30 flex items-center justify-around text-white text-[9px]"
+                          style={{ backgroundColor: `${glassHex}E6` }}
+                        >
+                          <span style={{ color: accentHex }}>Home</span>
+                          <span>Shop</span>
+                          <span>Preloved</span>
+                          <span>Hiburan</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1" title="Palet warna tema pratinjau">
+                    {[bgHex, primaryHex, glassHex, accentHex].map((hex) => (
+                      <span
+                        key={hex}
+                        style={{ backgroundColor: hex }}
+                        className="w-4 h-4 rounded-full border border-light-outline-variant"
+                      />
+                    ))}
+                  </div>
+                  <p className="font-body text-label-sm text-light-on-surface">
+                    <strong>{previewPreset.name}</strong>
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => updateThemeId(previewPreset.id)}
+                    disabled={isPreviewActive}
+                    className={`px-4 py-1.5 rounded-full font-body text-label-sm transition-colors inline-flex items-center gap-1.5 ${
+                      isPreviewActive
+                        ? 'bg-champagne-cream text-on-champagne-cream cursor-default'
+                        : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      {isPreviewActive ? 'check_circle' : 'palette'}
+                    </span>
+                    <span>{isPreviewActive ? 'Sudah Aktif di Webapp' : 'Terapkan Tema Pratinjau'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5">
@@ -6810,7 +7155,7 @@ export function DasborAdminScreen() {
                         <AtelierImage
                           src={preset.heroDesktop}
                           alt={`Pratinjau ${preset.name}`}
-                          className="w-full h-full object-cover"
+                          className={preset.heroDesktopObjClass}
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
 
@@ -6819,7 +7164,7 @@ export function DasborAdminScreen() {
                           <AtelierImage
                             src={preset.heroMobile}
                             alt={`Tampilan Mobile ${preset.name}`}
-                            className="w-full h-full object-cover"
+                            className={preset.heroMobileObjClass}
                           />
                         </div>
 
@@ -6857,12 +7202,19 @@ export function DasborAdminScreen() {
                       </div>
                     </div>
 
-                    <div className="px-4 pb-4">
+                    <div className="px-4 pb-4 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setThemePreviewId(preset.id)}
+                        className="px-3.5 py-2.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors whitespace-nowrap shrink-0"
+                      >
+                        Pratinjau
+                      </button>
                       <button
                         type="button"
                         onClick={() => updateThemeId(preset.id)}
                         disabled={isSelected}
-                        className={`w-full py-2.5 px-4 rounded-full font-body text-label-lg transition-colors inline-flex items-center justify-center gap-1.5 ${
+                        className={`flex-1 py-2.5 px-4 rounded-full font-body text-label-lg transition-colors inline-flex items-center justify-center gap-1.5 ${
                           isSelected
                             ? 'bg-champagne-cream text-on-champagne-cream cursor-default'
                             : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
@@ -6879,7 +7231,8 @@ export function DasborAdminScreen() {
               })}
             </div>
           </section>
-        )}
+          );
+        })()}
 
         {/* TAB 9: Pengaturan Profil & Ganti Password */}
         {activeTab === 'profile' && (
@@ -7340,6 +7693,62 @@ export function DasborAdminScreen() {
         )}
         </main>
       </div>
+
+      {/* Modal Pratinjau QRIS Toko */}
+      {qrisPreviewOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pratinjau QRIS Toko Bunawan Atelier"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-white text-neutral-900 shadow-2xl border border-neutral-200 overflow-hidden flex flex-col">
+            <div className="px-4 py-3 bg-glass-surface text-white flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-body text-[11px] opacity-85">Pratinjau QRIS Toko</p>
+                <h3 className="font-headline text-title-md truncate">
+                  {rekHolder || 'Bunawan Atelier'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrisPreviewOpen(false)}
+                aria-label="Tutup pratinjau QRIS"
+                className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+            <div className="p-5 flex flex-col items-center gap-3 bg-neutral-50">
+              <div className="w-full max-w-[260px] rounded-xl bg-white border border-neutral-200 p-3 shadow-sm">
+                <img
+                  src={
+                    qrisImageUrl ||
+                    generateFallbackQrisDataUrl({
+                      rekHolder: rekHolder || 'Bunawan Atelier',
+                      qrisFilename: qrisFilename || 'qris_bunawan_2026.png',
+                    })
+                  }
+                  alt="Pratinjau Besar QRIS Toko"
+                  className="w-full h-auto object-contain"
+                />
+              </div>
+              <p className="font-mono text-xs text-neutral-600 text-center">
+                {qrisFilename || 'qris_bunawan_2026.png'}
+              </p>
+              <button
+                type="button"
+                onClick={() => setQrisPreviewOpen(false)}
+                className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg"
+              >
+                Tutup Pratinjau
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

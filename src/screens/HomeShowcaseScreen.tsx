@@ -1122,11 +1122,11 @@ export function HomeShowcaseScreen() {
             </button>
 
             {/* Non-overlapping Bottom Row for Food & Cake + Jastip Pony */}
-            <div className="absolute bottom-3 inset-x-4 flex items-center justify-between gap-4 pointer-events-none">
+            <div className="absolute bottom-3 inset-x-4 flex items-center justify-between gap-3 pointer-events-none">
               <button
                 type="button"
                 onClick={() => handleHotspot('cake', 'cake')}
-                className="pointer-events-auto -translate-y-32 lg:-translate-y-44 xl:-translate-y-48 -translate-x-2 lg:-translate-x-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+                className="pointer-events-auto -translate-y-12 md:-translate-y-16 lg:-translate-y-40 xl:-translate-y-48 -translate-x-1 lg:-translate-x-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
               >
                 <AtelierImage
                   src={IMAGES.cake}
@@ -1141,7 +1141,7 @@ export function HomeShowcaseScreen() {
               <button
                 type="button"
                 onClick={() => handleHotspot('pony', 'pony')}
-                className="pointer-events-auto -translate-x-28 lg:-translate-x-52 xl:-translate-x-72 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+                className="pointer-events-auto -translate-x-2 md:-translate-x-6 lg:-translate-x-44 xl:-translate-x-72 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
               >
                 <AtelierImage
                   src={IMAGES.pony}

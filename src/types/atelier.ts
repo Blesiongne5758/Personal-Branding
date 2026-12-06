@@ -256,6 +256,7 @@ export type AdminTab =
   | 'analytics'
   | 'orders'
   | 'products'
+  | 'kasir-qr'
   | 'preloved'
   | 'jastip'
   | 'movies'
