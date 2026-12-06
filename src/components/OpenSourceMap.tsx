@@ -10,6 +10,7 @@ interface OpenSourceMapProps {
   onSelectTrip?: (tripKey: string) => void;
   showRoutes?: boolean;
   pickPinCoords?: { lat: number; lng: number } | null;
+  pickPinLabel?: string;
   onPickLocation?: (lat: number, lng: number) => void;
   heightClass?: string;
   hideLayerSwitcher?: boolean;
@@ -30,6 +31,7 @@ export function OpenSourceMap({
   onSelectTrip,
   showRoutes = false,
   pickPinCoords = null,
+  pickPinLabel = 'Pin Baru',
   onPickLocation,
   heightClass = 'h-48',
   hideLayerSwitcher = false,
@@ -71,8 +73,8 @@ export function OpenSourceMap({
     map.on('click', (evt: L.LeafletMouseEvent) => {
       if (onPickRef.current) {
         onPickRef.current(
-          Number(evt.latlng.lat.toFixed(4)),
-          Number(evt.latlng.lng.toFixed(4))
+          Number(evt.latlng.lat.toFixed(6)),
+          Number(evt.latlng.lng.toFixed(6))
         );
       }
     });
@@ -187,22 +189,32 @@ export function OpenSourceMap({
     });
 
     if (pickPinCoords) {
+      const safePinLabel = pickPinLabel.replace(/[<>&"']/g, '');
       const pickIcon = L.divIcon({
         className: 'atelier-new-pin',
         html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%)">
           <div style="width:26px;height:26px;border-radius:9999px;background:#F5DFBB;color:#981652;border:2px solid #981652;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,0.28)">+</div>
-          <span style="margin-top:2px;padding:1px 5px;border-radius:4px;background:#5A1134;color:#FFFFFF;font-size:9px;font-weight:600;white-space:nowrap">Pin Baru</span>
+          <span style="margin-top:2px;padding:1px 5px;border-radius:4px;background:#5A1134;color:#FFFFFF;font-size:9px;font-weight:600;white-space:nowrap">${safePinLabel}</span>
         </div>`,
         iconSize: [0, 0],
       });
       L.marker([pickPinCoords.lat, pickPinCoords.lng], { icon: pickIcon }).addTo(group);
     }
-  }, [trips, selectedTripKey, showRoutes, pickPinCoords]);
+  }, [trips, selectedTripKey, showRoutes, pickPinCoords, pickPinLabel]);
 
-  // Smooth pan/fit when selected trip changes
+  // Smooth pan/fit when selected trip or standalone GPS pin changes
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || trips.length === 0) return;
+    if (!map) return;
+
+    if (trips.length === 0) {
+      if (pickPinCoords) {
+        map.flyTo([pickPinCoords.lat, pickPinCoords.lng], 16, { duration: 0.5 });
+      } else {
+        map.setView(JAKARTA_COORDS, 12);
+      }
+      return;
+    }
 
     if (selectedTripKey && selectedTripKey !== 'all') {
       const target = trips.find((t) => t.key === selectedTripKey);
@@ -219,7 +231,7 @@ export function OpenSourceMap({
         map.fitBounds(bounds, { padding: [26, 26], maxZoom: 4 });
       }
     }
-  }, [selectedTripKey, trips.length, showRoutes]);
+  }, [selectedTripKey, trips.length, showRoutes, pickPinCoords?.lat, pickPinCoords?.lng]);
 
   const currentLayerId = overrideLayer || mapSettings.provider;
 

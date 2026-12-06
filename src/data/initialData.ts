@@ -1012,6 +1012,7 @@ export const ADMIN_PERMISSION_MODULES: Array<{
   hint: string;
 }> = [
   { id: 'notifications', label: 'Notifikasi', hint: 'Pantau aktivitas & pemberitahuan masuk' },
+  { id: 'analytics', label: 'Analitik & Log', hint: 'Monitoring pengunjung live, trafik & log aktivitas' },
   { id: 'orders', label: 'Pesanan', hint: 'Kelola order, booking fitting & validasi lunas' },
   { id: 'products', label: 'Produk & Hot Kategori', hint: 'Tambah/ubah etalase, stok & status pre-order' },
   { id: 'preloved', label: 'Preloved', hint: 'Kurasi item preloved & status terjual' },
@@ -1030,9 +1031,9 @@ export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
     key: 'marketing',
     label: 'Marketing & Promosi',
     roleTitle: 'Tim Marketing & Promosi',
-    summary: 'Mengelola etalase produk, preloved, kampanye My Diary, video My Channel, tema webapp, serta My AI Stylist.',
+    summary: 'Mengelola etalase produk, preloved, kampanye My Diary, video My Channel, tema webapp, analitik, serta My AI Stylist.',
     icon: 'campaign',
-    defaultTabs: ['notifications', 'products', 'preloved', 'diary', 'movies', 'ai', 'theme', 'profile'],
+    defaultTabs: ['notifications', 'analytics', 'products', 'preloved', 'diary', 'movies', 'ai', 'theme', 'profile'],
   },
   {
     key: 'finance-orders',

@@ -28,6 +28,7 @@ import {
 } from '../data/initialData';
 import {
   ActiveAdminSession,
+  ActivityLogCategory,
   AdminJobDeskKey,
   AdminNotificationItem,
   AdminProfileSettings,
@@ -62,6 +63,7 @@ import {
   StreamProtocol,
   TvCategory,
   TvChannelItem,
+  VisitorAnalyticsData,
   WebappThemeId,
   WebappThemePreset,
   WebSocketSettings,
@@ -69,6 +71,31 @@ import {
 
 const STORAGE_KEY = 'bunawan_atelier_state_v1';
 const PUBLIC_CLEAN_V1_KEY = 'bunawan_public_clean_v1';
+const VISITOR_ID_STORAGE_KEY = 'bunawan_visitor_id_v1';
+
+function getOrCreateVisitorId(): string {
+  if (typeof window === 'undefined') return 'anon-ssr';
+  try {
+    const existing = localStorage.getItem(VISITOR_ID_STORAGE_KEY);
+    if (existing && existing.trim()) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `vis-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(VISITOR_ID_STORAGE_KEY, generated);
+    return generated;
+  } catch {
+    return `vis-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+}
+
+function detectDeviceType(): 'mobile' | 'tablet' | 'desktop' {
+  if (typeof window === 'undefined') return 'desktop';
+  const w = window.innerWidth;
+  if (w < 640) return 'mobile';
+  if (w < 1024) return 'tablet';
+  return 'desktop';
+}
 
 const LEGACY_DEMO_PUBLIC_NOTIF_IDS = new Set([
   'pub-prod-17',
@@ -493,6 +520,26 @@ interface AtelierContextValue {
   refreshAdminNotifications: () => Promise<void>;
   markAdminNotificationsRead: (ids?: string[], all?: boolean) => Promise<void>;
   clearAdminNotifications: (mode?: 'read' | 'all') => Promise<void>;
+  analyticsData: VisitorAnalyticsData | null;
+  loadingAnalytics: boolean;
+  refreshAnalytics: () => Promise<void>;
+  clearAnalyticsData: (target: 'logs' | 'visitors') => Promise<void>;
+  trackVisitorEvent: (
+    eventType:
+      | 'pageview'
+      | 'heartbeat'
+      | 'product_view'
+      | 'cart_add'
+      | 'checkout_start'
+      | 'ai_chat'
+      | 'search',
+    opts?: {
+      screen?: ScreenId;
+      label?: string;
+      productId?: number;
+      productName?: string;
+    }
+  ) => void;
   submitAppPurchaseRequest: (payload: {
     clientName: string;
     brandName: string;
@@ -555,6 +602,11 @@ interface AtelierContextValue {
     wa: string;
     email: string;
     address: string;
+    locationLat?: number;
+    locationLng?: number;
+    locationAccuracy?: number;
+    locationCapturedAt?: string;
+    locationSource?: 'gps' | 'map';
     payment: string;
     proof: string;
   }) => OrderRecord;
@@ -747,6 +799,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [staffAccounts, setStaffAccounts] = useState<AdminStaffAccount[]>([]);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>([]);
   const [appRequests, setAppRequests] = useState<AppPurchaseRequest[]>([]);
+  const [analyticsData, setAnalyticsData] = useState<VisitorAnalyticsData | null>(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [isSyncingAdmin, setIsSyncingAdmin] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -757,6 +811,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const activeSessionRef = useRef<ActiveAdminSession | null>(null);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
+  const visitorIdRef = useRef<string>(getOrCreateVisitorId());
 
   useEffect(() => {
     activeSessionRef.current = activeAdminSession;
@@ -1128,6 +1183,105 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const trackVisitorEvent = (
+    eventType:
+      | 'pageview'
+      | 'heartbeat'
+      | 'product_view'
+      | 'cart_add'
+      | 'checkout_start'
+      | 'ai_chat'
+      | 'search',
+    opts?: {
+      screen?: ScreenId;
+      label?: string;
+      productId?: number;
+      productName?: string;
+    }
+  ) => {
+    const targetScreen = opts?.screen || history[history.length - 1]?.screen || 'home';
+    if (targetScreen === 'admin' || targetScreen === 'login-admin') return;
+    void fetch('/api/analytics/track', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        visitorId: visitorIdRef.current,
+        eventType,
+        screen: targetScreen,
+        label: opts?.label,
+        productId: opts?.productId,
+        productName: opts?.productName,
+        deviceType: detectDeviceType(),
+      }),
+    }).catch(() => {});
+  };
+
+  const recordAdminActivity = (
+    category: ActivityLogCategory,
+    action: string,
+    detail: string,
+    target?: string
+  ) => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    void fetch('/api/admin/activity-log', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ category, action, detail, target }),
+    }).catch(() => {});
+  };
+
+  const refreshAnalytics = async (): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    const sess = activeSessionRef.current;
+    if (sess && sess.accountType === 'staff' && !sess.allowedTabs.includes('analytics')) {
+      return;
+    }
+    setLoadingAnalytics(true);
+    try {
+      const res = await fetch('/api/admin/analytics', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as VisitorAnalyticsData;
+      if (data && data.summary) {
+        setAnalyticsData(data);
+      }
+    } catch {
+      // Ignore transient fetch errors
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  };
+
+  const clearAnalyticsData = async (target: 'logs' | 'visitors'): Promise<void> => {
+    const token = adminTokenRef.current;
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/admin/analytics/logs?target=${target}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        showToast('Gagal membersihkan data analitik');
+        return;
+      }
+      await refreshAnalytics();
+      showToast(
+        target === 'visitors'
+          ? 'Statistik & riwayat kunjungan pengunjung berhasil direset'
+          : 'Log aktivitas berhasil dibersihkan'
+      );
+    } catch {
+      showToast('Tidak dapat menghubungi server untuk membersihkan log');
+    }
+  };
+
   const refreshAppRequests = async (): Promise<void> => {
     const token = adminTokenRef.current;
     if (!token) return;
@@ -1342,6 +1496,58 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const current = history[history.length - 1];
 
+  useEffect(() => {
+    const activeScreen = current.screen;
+    if (activeScreen === 'admin' || activeScreen === 'login-admin') return;
+
+    trackVisitorEvent('pageview', { screen: activeScreen });
+
+    if (activeScreen === 'detail' && typeof current.params?.productId === 'number') {
+      const prod = stateRef.current.products.find((p) => p.id === current.params.productId);
+      if (prod) {
+        trackVisitorEvent('product_view', {
+          screen: 'detail',
+          productId: prod.id,
+          productName: prod.name,
+          label: `Melihat produk ${prod.name}`,
+        });
+      }
+    } else if (activeScreen === 'checkout') {
+      trackVisitorEvent('checkout_start', {
+        screen: 'checkout',
+        label: 'Membuka halaman Checkout',
+      });
+    } else if (activeScreen === 'etalase' && current.params?.query?.trim()) {
+      trackVisitorEvent('search', {
+        screen: 'etalase',
+        label: `Cari: "${current.params.query.trim().slice(0, 60)}"`,
+      });
+    }
+  }, [current.screen, current.params?.productId, current.params?.query]);
+
+  useEffect(() => {
+    const activeScreen = current.screen;
+    if (activeScreen === 'admin' || activeScreen === 'login-admin') return;
+
+    const sendHeartbeat = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        trackVisitorEvent('heartbeat', { screen: activeScreen });
+      }
+    };
+
+    const intervalId = window.setInterval(sendHeartbeat, 30000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [current.screen]);
+
   const navigate = (screen: ScreenId, params: ScreenParams = {}) => {
     setHistory((prev) => [...prev.slice(-18), { screen, params }]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1395,6 +1601,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           { ...item, id: `cart-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` },
         ],
       };
+    });
+    trackVisitorEvent('cart_add', {
+      screen: history[history.length - 1]?.screen || 'etalase',
+      productName: item.name,
+      label: `Tambah ${item.name} (${item.qty}x)`,
     });
     showToast(`${item.name} ditambahkan ke tas`);
   };
@@ -1481,6 +1692,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       publicNotifications: [],
       readPublicNotificationIds: [],
     }));
+    recordAdminActivity(
+      'admin',
+      'Mengosongkan Notifikasi Publik',
+      'Seluruh notifikasi showcase publik telah dikosongkan oleh admin.'
+    );
     showToast('Notifikasi publik berhasil dikosongkan');
   };
 
@@ -1489,6 +1705,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     wa: string;
     email: string;
     address: string;
+    locationLat?: number;
+    locationLng?: number;
+    locationAccuracy?: number;
+    locationCapturedAt?: string;
+    locationSource?: 'gps' | 'map';
     payment: string;
     proof: string;
   }): OrderRecord => {
@@ -1501,6 +1722,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     const orderTotal = activeCtx ? activeCtx.total : cartTotal;
 
     const nextNumber = state.orders.length + 10;
+    const hasCoords =
+      typeof customer.locationLat === 'number' &&
+      Number.isFinite(customer.locationLat) &&
+      typeof customer.locationLng === 'number' &&
+      Number.isFinite(customer.locationLng);
     const newOrder: OrderRecord = {
       id: `ORD-2026-0${nextNumber}-${Math.floor(10 + Math.random() * 89)}`,
       status: 'Booking',
@@ -1509,6 +1735,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       wa: customer.wa,
       email: customer.email,
       address: customer.address,
+      ...(hasCoords
+        ? {
+            locationLat: customer.locationLat,
+            locationLng: customer.locationLng,
+            locationAccuracy: customer.locationAccuracy,
+            locationCapturedAt: customer.locationCapturedAt,
+            locationSource: customer.locationSource,
+          }
+        : {}),
       payment: customer.payment,
       proof: customer.proof || 'bukti_bayar.jpg',
       total: orderTotal,
@@ -1580,6 +1815,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       orders: prev.orders.map((o) => (o.id === id ? { ...o, status: 'Lunas' } : o)),
     }));
+    recordAdminActivity(
+      'order',
+      'Validasi Pembayaran Lunas',
+      `Pesanan ${id} divalidasi menjadi status Lunas.`,
+      id
+    );
     showToast(`Pesanan ${id} divalidasi menjadi Lunas`);
   };
 
@@ -1588,6 +1829,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       orders: prev.orders.filter((o) => o.id !== id),
     }));
+    recordAdminActivity(
+      'order',
+      'Hapus Data Pesanan',
+      `Catatan pesanan ${id} dihapus oleh admin.`,
+      id
+    );
     showToast(`Pesanan ${id} berhasil dihapus`);
   };
 
@@ -2544,6 +2791,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (
+        !loginSession ||
+        loginSession.accountType === 'owner' ||
+        loginSession.allowedTabs.includes('analytics')
+      ) {
+        void refreshAnalytics();
+      }
+
       return { ok: true, displayName: resolvedDisplayName };
     } catch {
       const emailMatches = cleanId === state.adminProfile.email.trim().toLowerCase();
@@ -2560,6 +2815,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         jobDeskSummary: 'Akses penuh seluruh modul manajemen butik & tim.',
         allowedTabs: [
           'notifications',
+          'analytics',
           'orders',
           'products',
           'preloved',
@@ -2570,6 +2826,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           'integrations',
           'apk-apps',
           'ai',
+          'theme',
           'team',
           'profile',
         ],
@@ -2588,6 +2845,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     setStaffAccounts([]);
     setAdminNotifications([]);
     setAppRequests([]);
+    setAnalyticsData(null);
     setIsAdminAuthed(false);
   };
 
@@ -2625,6 +2883,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           demoDataEnabled: false,
         };
       });
+      recordAdminActivity(
+        'catalog',
+        'Data Demo Dinonaktifkan',
+        'Data demo bawaan disembunyikan agar hanya katalog asli yang tampil.'
+      );
       showToast('Data demo dinonaktifkan. Hanya data asli & kustom yang tampil.');
       return;
     }
@@ -2650,6 +2913,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         demoDataEnabled: true,
       };
     });
+    recordAdminActivity(
+      'catalog',
+      'Data Demo Diaktifkan',
+      'Katalog dan data demo bawaan diaktifkan kembali ke etalase.'
+    );
     showToast('Data demo berhasil diaktifkan kembali');
   };
 
@@ -2676,6 +2944,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     stateRef.current = next;
     setState(next);
     void syncStoreToServer(next, true);
+    recordAdminActivity(
+      'admin',
+      'Reset Data Demo',
+      'Seluruh katalog demo & keranjang/notifikasi publik direset ke kondisi awal.'
+    );
     showToast('Data demo berhasil direset ke kondisi awal');
   };
 
@@ -2744,6 +3017,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         refreshAdminNotifications,
         markAdminNotificationsRead,
         clearAdminNotifications,
+        analyticsData,
+        loadingAnalytics,
+        refreshAnalytics,
+        clearAnalyticsData,
+        trackVisitorEvent,
         submitAppPurchaseRequest,
         updateApkSettings,
         refreshAppRequests,

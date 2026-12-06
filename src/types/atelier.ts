@@ -88,6 +88,11 @@ export interface OrderRecord {
   wa: string;
   email: string;
   address: string;
+  locationLat?: number;
+  locationLng?: number;
+  locationAccuracy?: number;
+  locationCapturedAt?: string;
+  locationSource?: 'gps' | 'map';
   payment: string;
   proof: string;
   total: number;
@@ -247,6 +252,7 @@ export interface AdminProfileSettings {
 
 export type AdminTab =
   | 'notifications'
+  | 'analytics'
   | 'orders'
   | 'products'
   | 'preloved'
@@ -454,4 +460,90 @@ export interface WebappThemePreset {
   heroDesktopObjClass: string;
   swatches: [string, string, string, string];
 }
+
+export type ActivityLogCategory = 'admin' | 'order' | 'catalog' | 'visitor' | 'team';
+
+export interface ActivityLogEntry {
+  id: string;
+  category: ActivityLogCategory;
+  actor: string;
+  actorRole: string;
+  action: string;
+  detail: string;
+  target?: string;
+  createdAt: string;
+  timestamp: number;
+}
+
+export interface ActiveVisitorSession {
+  visitorCode: string;
+  screen: string;
+  screenLabel: string;
+  deviceType: 'mobile' | 'tablet' | 'desktop';
+  browserLabel: string;
+  pagesViewed: number;
+  connectedAtLabel: string;
+  lastSeenAgoSec: number;
+}
+
+export interface DailyAnalyticsPoint {
+  date: string;
+  label: string;
+  pageviews: number;
+  uniqueVisitors: number;
+  orders: number;
+  revenue: number;
+}
+
+export interface VisitorVisitEntry {
+  id: string;
+  visitorCode: string;
+  eventType: string;
+  screen: string;
+  screenLabel: string;
+  detail: string;
+  deviceType: 'mobile' | 'tablet' | 'desktop';
+  browserLabel: string;
+  createdAt: string;
+  timestamp: number;
+}
+
+export interface VisitorAnalyticsData {
+  summary: {
+    activeVisitorsNow: number;
+    todayPageviews: number;
+    todayUniqueVisitors: number;
+    totalPageviews: number;
+    totalUniqueVisitors: number;
+    productViewsTotal: number;
+    cartAddsTotal: number;
+    totalOrders: number;
+    totalRevenue: number;
+    conversionRatePct: number;
+    lunasCount: number;
+    bookingCount: number;
+  };
+  activeVisitors: ActiveVisitorSession[];
+  dailySeries: DailyAnalyticsPoint[];
+  topScreens: Array<{
+    screen: string;
+    label: string;
+    count: number;
+    sharePct: number;
+  }>;
+  topProducts: Array<{
+    productId: number;
+    name: string;
+    views: number;
+    cartAdds: number;
+  }>;
+  deviceBreakdown: {
+    mobile: number;
+    tablet: number;
+    desktop: number;
+  };
+  recentVisits: VisitorVisitEntry[];
+  activityLogs: ActivityLogEntry[];
+}
+
 

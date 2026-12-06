@@ -191,6 +191,7 @@ const ADMIN_TOKEN_SECRET =
 
 type ServerAdminTab =
   | 'notifications'
+  | 'analytics'
   | 'orders'
   | 'products'
   | 'preloved'
@@ -216,6 +217,7 @@ type ServerJobDeskKey =
 
 const ALL_OWNER_TABS: ServerAdminTab[] = [
   'notifications',
+  'analytics',
   'orders',
   'products',
   'preloved',
@@ -233,6 +235,7 @@ const ALL_OWNER_TABS: ServerAdminTab[] = [
 
 const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
   'notifications',
+  'analytics',
   'orders',
   'products',
   'preloved',
@@ -619,6 +622,202 @@ async function listAppRequests(): Promise<ServerAppPurchaseRequest[]> {
   const snap = await getStoreSnapshot('admin_app_requests');
   const raw = snap && Array.isArray(snap.items) ? snap.items : [];
   return raw as ServerAppPurchaseRequest[];
+}
+
+type ServerActivityLogCategory = 'admin' | 'order' | 'catalog' | 'visitor' | 'team';
+
+interface ServerActivityLogEntry {
+  id: string;
+  category: ServerActivityLogCategory;
+  actor: string;
+  actorRole: string;
+  action: string;
+  detail: string;
+  target?: string;
+  createdAt: string;
+  timestamp: number;
+}
+
+interface ServerActiveVisitorEntry {
+  visitorHash: string;
+  visitorCode: string;
+  screen: string;
+  screenLabel: string;
+  deviceType: 'mobile' | 'tablet' | 'desktop';
+  browserLabel: string;
+  pagesViewed: number;
+  connectedAt: number;
+  connectedAtLabel: string;
+  lastSeenAt: number;
+}
+
+interface ServerDailyAnalyticsBucket {
+  pageviews: number;
+  uniqueHashes: string[];
+  orders: number;
+  revenue: number;
+}
+
+interface ServerVisitorAnalyticsStore {
+  totalPageviews: number;
+  uniqueVisitorHashes: string[];
+  productViewsTotal: number;
+  cartAddsTotal: number;
+  dailyStats: Record<string, ServerDailyAnalyticsBucket>;
+  screenCounts: Record<string, number>;
+  productStats: Record<string, { productId: number; name: string; views: number; cartAdds: number }>;
+  deviceBreakdown: { mobile: number; tablet: number; desktop: number };
+  recentVisits: Array<{
+    id: string;
+    visitorCode: string;
+    eventType: string;
+    screen: string;
+    screenLabel: string;
+    detail: string;
+    deviceType: 'mobile' | 'tablet' | 'desktop';
+    browserLabel: string;
+    createdAt: string;
+    timestamp: number;
+  }>;
+}
+
+const SCREEN_LABEL_MAP: Record<string, string> = {
+  home: 'Beranda Utama',
+  etalase: 'Etalase Produk',
+  detail: 'Detail Produk',
+  preloved: 'Koleksi Preloved',
+  cart: 'Keranjang Belanja',
+  checkout: 'Checkout Pesanan',
+  pemesan: 'Daftar Pemesan',
+  booking: 'Private Fitting',
+  jastip: 'Pemesanan Jastip',
+  mytrip: 'My Trip & Jadwal',
+  komentar: 'Kolom Komentar',
+  hiburan: 'Ruang Hiburan & TV',
+  '3d-showroom': '3D Showroom',
+  'ai-assistant': 'My AI Stylist',
+  'download-apk': 'Download APK',
+  'my-diary': 'My Diary',
+};
+
+const activeVisitorsMap = new Map<string, ServerActiveVisitorEntry>();
+
+function pruneActiveVisitors(now = Date.now()): void {
+  for (const [key, entry] of activeVisitorsMap.entries()) {
+    if (now - entry.lastSeenAt > 180_000) {
+      activeVisitorsMap.delete(key);
+    }
+  }
+}
+
+function getWibDateKey(ts = Date.now()): string {
+  return new Date(ts + 7 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+function formatWibDateShort(dateKey: string): string {
+  const [, month, day] = dateKey.split('-');
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const mIdx = Math.max(0, Math.min(11, Number(month || 1) - 1));
+  return `${day} ${months[mIdx]}`;
+}
+
+function formatWibLogTimestamp(ts = Date.now()): string {
+  const d = new Date(ts);
+  const datePart = d.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    timeZone: 'Asia/Jakarta',
+  });
+  const timePart = d.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: 'Asia/Jakarta',
+  });
+  return `${datePart} · ${timePart}`;
+}
+
+function detectBrowserLabel(userAgentRaw: unknown): string {
+  const ua = typeof userAgentRaw === 'string' ? userAgentRaw : '';
+  const browser = /Edg\//i.test(ua)
+    ? 'Edge'
+    : /Firefox\//i.test(ua)
+      ? 'Firefox'
+      : /Chrome\//i.test(ua) && !/Edg\//i.test(ua)
+        ? 'Chrome'
+        : /Safari\//i.test(ua) && !/Chrome\//i.test(ua)
+          ? 'Safari'
+          : 'Browser';
+  const os = /iPhone|iPad|iOS/i.test(ua)
+    ? 'iOS'
+    : /Android/i.test(ua)
+      ? 'Android'
+      : /Windows/i.test(ua)
+        ? 'Windows'
+        : /Mac OS/i.test(ua)
+          ? 'macOS'
+          : 'Web';
+  return `${browser} · ${os}`;
+}
+
+function sanitizeLogText(raw: unknown, maxLen = 180): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLen);
+}
+
+async function listActivityLogs(): Promise<ServerActivityLogEntry[]> {
+  const snap = await getStoreSnapshot('admin_activity_logs');
+  const raw = snap && Array.isArray(snap.items) ? snap.items : [];
+  return raw as ServerActivityLogEntry[];
+}
+
+async function appendActivityLogs(
+  entries: Array<Omit<ServerActivityLogEntry, 'id' | 'createdAt' | 'timestamp'>>
+): Promise<void> {
+  if (entries.length === 0) return;
+  try {
+    const existing = await listActivityLogs();
+    const nowTs = Date.now();
+    const label = formatWibLogTimestamp(nowTs);
+    const created: ServerActivityLogEntry[] = entries.map((entry, idx) => ({
+      id: `log-${nowTs}-${idx}-${crypto.randomBytes(2).toString('hex')}`,
+      category: entry.category,
+      actor: sanitizeLogText(entry.actor, 80) || 'Sistem',
+      actorRole: sanitizeLogText(entry.actorRole, 60) || 'Otomatis',
+      action: sanitizeLogText(entry.action, 100),
+      detail: sanitizeLogText(entry.detail, 260),
+      ...(entry.target ? { target: sanitizeLogText(entry.target, 80) } : {}),
+      createdAt: label,
+      timestamp: nowTs + idx,
+    }));
+    const merged = [...created, ...existing].slice(0, 250);
+    await upsertStoreSnapshot('admin_activity_logs', { items: merged });
+  } catch (err) {
+    console.error('Failed to append activity log:', err);
+  }
+}
+
+async function getOrInitVisitorAnalyticsStore(): Promise<ServerVisitorAnalyticsStore> {
+  const snap = await getStoreSnapshot('visitor_analytics');
+  const obj = snap && typeof snap === 'object' ? (snap as Partial<ServerVisitorAnalyticsStore>) : {};
+  return {
+    totalPageviews: typeof obj.totalPageviews === 'number' ? obj.totalPageviews : 0,
+    uniqueVisitorHashes: Array.isArray(obj.uniqueVisitorHashes) ? obj.uniqueVisitorHashes.slice(-5000) : [],
+    productViewsTotal: typeof obj.productViewsTotal === 'number' ? obj.productViewsTotal : 0,
+    cartAddsTotal: typeof obj.cartAddsTotal === 'number' ? obj.cartAddsTotal : 0,
+    dailyStats: obj.dailyStats && typeof obj.dailyStats === 'object' ? obj.dailyStats : {},
+    screenCounts: obj.screenCounts && typeof obj.screenCounts === 'object' ? obj.screenCounts : {},
+    productStats: obj.productStats && typeof obj.productStats === 'object' ? obj.productStats : {},
+    deviceBreakdown:
+      obj.deviceBreakdown && typeof obj.deviceBreakdown === 'object'
+        ? {
+            mobile: Number(obj.deviceBreakdown.mobile || 0),
+            tablet: Number(obj.deviceBreakdown.tablet || 0),
+            desktop: Number(obj.deviceBreakdown.desktop || 0),
+          }
+        : { mobile: 0, tablet: 0, desktop: 0 },
+    recentVisits: Array.isArray(obj.recentVisits) ? obj.recentVisits.slice(0, 80) : [],
+  };
 }
 
 async function startServer() {
@@ -1043,6 +1242,16 @@ async function startServer() {
           targetTab: 'komentar',
         },
       ]);
+      await appendActivityLogs([
+        {
+          category: 'visitor',
+          actor: `@${cleanAuthor}`,
+          actorRole: 'Pengunjung',
+          action: 'Menulis Komentar Showcase',
+          detail: `Pada ${showcaseKey}: "${text.slice(0, 120)}"`,
+          target: showcaseKey,
+        },
+      ]);
       res.json({ comment: saved });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal menyimpan komentar.';
@@ -1104,6 +1313,16 @@ async function startServer() {
           actor: `@${cleanUser}`,
           refId: commentId,
           targetTab: 'komentar',
+        },
+      ]);
+      await appendActivityLogs([
+        {
+          category: 'visitor',
+          actor: `@${cleanUser}`,
+          actorRole: 'Pengunjung',
+          action: 'Menulis Komentar Publik',
+          detail: `Pada ${showcaseKey}: "${text.slice(0, 120)}"`,
+          target: showcaseKey,
         },
       ]);
 
@@ -1254,6 +1473,11 @@ async function startServer() {
       wa?: string;
       email?: string;
       address?: string;
+      locationLat?: number;
+      locationLng?: number;
+      locationAccuracy?: number;
+      locationCapturedAt?: string;
+      locationSource?: string;
       payment?: string;
       proof?: string;
       total?: number;
@@ -1269,6 +1493,24 @@ async function startServer() {
     const orderType: 'cart' | 'booking' | 'jastip' =
       body.orderType === 'booking' ? 'booking' : body.orderType === 'jastip' ? 'jastip' : 'cart';
 
+    const validCoords =
+      typeof body.locationLat === 'number' &&
+      Number.isFinite(body.locationLat) &&
+      body.locationLat >= -90 &&
+      body.locationLat <= 90 &&
+      typeof body.locationLng === 'number' &&
+      Number.isFinite(body.locationLng) &&
+      body.locationLng >= -180 &&
+      body.locationLng <= 180;
+
+    const cleanAccuracy =
+      typeof body.locationAccuracy === 'number' &&
+      Number.isFinite(body.locationAccuracy) &&
+      body.locationAccuracy >= 0 &&
+      body.locationAccuracy <= 100000
+        ? Math.round(body.locationAccuracy)
+        : undefined;
+
     try {
       const sanitizedOrder = {
         id: String(body.id).slice(0, 64),
@@ -1278,6 +1520,17 @@ async function startServer() {
         wa: String(body.wa || '').slice(0, 40),
         email: String(body.email || '').slice(0, 120),
         address: String(body.address || '').slice(0, 400),
+        ...(validCoords
+          ? {
+              locationLat: Number(Number(body.locationLat).toFixed(6)),
+              locationLng: Number(Number(body.locationLng).toFixed(6)),
+              ...(cleanAccuracy !== undefined ? { locationAccuracy: cleanAccuracy } : {}),
+              ...(typeof body.locationCapturedAt === 'string' && body.locationCapturedAt.trim()
+                ? { locationCapturedAt: body.locationCapturedAt.trim().slice(0, 40) }
+                : {}),
+              locationSource: body.locationSource === 'map' ? ('map' as const) : ('gps' as const),
+            }
+          : {}),
         payment: String(body.payment || 'Transfer Bank').slice(0, 60),
         proof: String(body.proof || 'bukti_bayar.jpg').slice(0, 200),
         total: Math.max(0, Math.round(body.total)),
@@ -1352,6 +1605,38 @@ async function startServer() {
         },
       ];
       await appendAdminNotifications(notifEntries);
+      await appendActivityLogs([
+        {
+          category: 'order',
+          actor: sanitizedOrder.name,
+          actorRole: 'Pelanggan',
+          action:
+            orderType === 'booking'
+              ? 'Membuat Booking Private Fitting'
+              : orderType === 'jastip'
+                ? 'Mengirim Pesanan Jastip'
+                : 'Mengirim Pesanan Baru',
+          detail: `${firstItem} · ${totalLabel} via ${sanitizedOrder.payment}`,
+          target: sanitizedOrder.id,
+        },
+      ]);
+
+      try {
+        const analyticsStore = await getOrInitVisitorAnalyticsStore();
+        const todayKey = getWibDateKey();
+        const bucket = analyticsStore.dailyStats[todayKey] || {
+          pageviews: 0,
+          uniqueHashes: [],
+          orders: 0,
+          revenue: 0,
+        };
+        bucket.orders += 1;
+        bucket.revenue += sanitizedOrder.total;
+        analyticsStore.dailyStats[todayKey] = bucket;
+        await upsertStoreSnapshot('visitor_analytics', analyticsStore as unknown as Record<string, unknown>);
+      } catch {
+        // non-blocking analytics counter update
+      }
 
       res.json({ ok: true });
     } catch (error: unknown) {
@@ -1431,6 +1716,16 @@ async function startServer() {
           targetTab: 'apk-apps',
         },
       ]);
+      await appendActivityLogs([
+        {
+          category: 'visitor',
+          actor: entry.clientName,
+          actorRole: 'Calon Klien APK',
+          action: 'Mengirim Request Pembuatan Aplikasi',
+          detail: `${entry.brandName} · ${entry.packageChoice}`,
+          target: entry.id,
+        },
+      ]);
 
       res.json({ ok: true, request: entry });
     } catch (error: unknown) {
@@ -1461,6 +1756,15 @@ async function startServer() {
           : verifyScryptPassword(password, record.scryptSalt, record.scryptHash);
 
         if (!ownerPassMatches) {
+          await appendActivityLogs([
+            {
+              category: 'admin',
+              actor: cleanId,
+              actorRole: 'Percobaan Login',
+              action: 'Login Owner Gagal',
+              detail: 'Kata sandi yang dimasukkan tidak sesuai.',
+            },
+          ]);
           res.status(401).json({ error: 'Email atau kata sandi admin tidak sesuai.' });
           return;
         }
@@ -1475,6 +1779,15 @@ async function startServer() {
           allowedTabs: ALL_OWNER_TABS,
         };
         const token = signAdminSessionToken(ownerSession);
+        await appendActivityLogs([
+          {
+            category: 'admin',
+            actor: record.displayName,
+            actorRole: record.role || 'Owner',
+            action: 'Login Dasbor Admin',
+            detail: `Masuk sebagai Owner (${record.email}).`,
+          },
+        ]);
         res.json({
           token,
           session: ownerSession,
@@ -1508,6 +1821,15 @@ async function startServer() {
         matchedStaff.scryptHash
       );
       if (!staffPassMatches) {
+        await appendActivityLogs([
+          {
+            category: 'admin',
+            actor: matchedStaff.displayName,
+            actorRole: matchedStaff.jobDeskTitle,
+            action: 'Login Tim Gagal',
+            detail: `Percobaan login dengan kata sandi salah (${matchedStaff.email}).`,
+          },
+        ]);
         res.status(401).json({ error: 'Email / username atau kata sandi tidak sesuai.' });
         return;
       }
@@ -1523,6 +1845,15 @@ async function startServer() {
         allowedTabs: sanitizeAllowedStaffTabs(matchedStaff.allowedTabs),
       };
       const token = signAdminSessionToken(staffSession);
+      await appendActivityLogs([
+        {
+          category: 'team',
+          actor: matchedStaff.displayName,
+          actorRole: matchedStaff.jobDeskTitle,
+          action: 'Login Akun Tim',
+          detail: `Masuk ke dasbor tim (${matchedStaff.email}).`,
+        },
+      ]);
       res.json({
         token,
         session: staffSession,
@@ -1688,6 +2019,16 @@ async function startServer() {
       };
       const updatedList = [newStaff, ...existingStaff].slice(0, 50);
       await upsertStoreSnapshot('admin_staff_accounts', { accounts: updatedList });
+      await appendActivityLogs([
+        {
+          category: 'team',
+          actor: adminSession.displayName,
+          actorRole: adminSession.role,
+          action: 'Menambah Akun Tim Baru',
+          detail: `${newStaff.displayName} (${newStaff.jobDeskTitle}) · ${newStaff.email}`,
+          target: newStaff.id,
+        },
+      ]);
       res.status(201).json({ staffAccounts: updatedList.map(toPublicStaffView) });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal membuat akun tim baru.';
@@ -1790,6 +2131,16 @@ async function startServer() {
 
       const nextList = existingStaff.map((s) => (s.id === targetId ? updatedStaff : s));
       await upsertStoreSnapshot('admin_staff_accounts', { accounts: nextList });
+      await appendActivityLogs([
+        {
+          category: 'team',
+          actor: adminSession.displayName,
+          actorRole: adminSession.role,
+          action: 'Memperbarui Akun Tim',
+          detail: `${updatedStaff.displayName} (${updatedStaff.jobDeskTitle}) · Status: ${updatedStaff.active ? 'Aktif' : 'Nonaktif'}`,
+          target: updatedStaff.id,
+        },
+      ]);
       res.json({ staffAccounts: nextList.map(toPublicStaffView) });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal memperbarui akun tim.';
@@ -1810,8 +2161,19 @@ async function startServer() {
     }
     try {
       const existing = await listStaffAccounts();
+      const removed = existing.find((s) => s.id === targetId);
       const updated = existing.filter((s) => s.id !== targetId);
       await upsertStoreSnapshot('admin_staff_accounts', { accounts: updated });
+      await appendActivityLogs([
+        {
+          category: 'team',
+          actor: adminSession.displayName,
+          actorRole: adminSession.role,
+          action: 'Menghapus Akun Tim',
+          detail: removed ? `${removed.displayName} (${removed.email})` : `ID ${targetId}`,
+          target: targetId,
+        },
+      ]);
       res.json({ staffAccounts: updated.map(toPublicStaffView) });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal menghapus akun tim.';
@@ -2135,9 +2497,430 @@ async function startServer() {
         };
         await upsertStoreSnapshot('admin_auth', nextAuth as unknown as Record<string, unknown>);
       }
+
+      const syncedParts: string[] = [];
+      if (body.publicCatalog) {
+        if ('themeId' in body.publicCatalog) syncedParts.push(`Tema (${String(body.publicCatalog.themeId)})`);
+        if ('demoDataEnabled' in body.publicCatalog) {
+          syncedParts.push(`Data Demo (${body.publicCatalog.demoDataEnabled ? 'Aktif' : 'Nonaktif'})`);
+        }
+        if ('products' in body.publicCatalog) syncedParts.push('Produk');
+        if ('preloved' in body.publicCatalog) syncedParts.push('Preloved');
+        if ('trips' in body.publicCatalog) syncedParts.push('Jastip');
+        if ('movies' in body.publicCatalog || 'tvChannels' in body.publicCatalog) syncedParts.push('Channel & TV');
+        if ('diaryPosts' in body.publicCatalog) syncedParts.push('My Diary');
+        if ('paymentSettings' in body.publicCatalog) syncedParts.push('Pembayaran');
+        if ('aiSettings' in body.publicCatalog) syncedParts.push('My AI');
+      }
+      if (body.adminPrivate && 'orders' in body.adminPrivate) syncedParts.push('Pesanan');
+      if (syncedParts.length > 0) {
+        await appendActivityLogs([
+          {
+            category: 'catalog',
+            actor: adminSession.displayName,
+            actorRole: adminSession.role,
+            action: 'Sinkronisasi Pengaturan & Katalog',
+            detail: `Memperbarui ${syncedParts.slice(0, 5).join(', ')}`,
+          },
+        ]);
+      }
+
       res.json({ ok: true, savedAt: new Date().toISOString() });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal menyimpan pengaturan admin.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // ---------------- Public Visitor Telemetry & Admin Analytics / Activity Log ----------------
+  app.post('/api/analytics/track', async (req: Request, res: Response) => {
+    const body = req.body as {
+      visitorId?: string;
+      eventType?: string;
+      screen?: string;
+      label?: string;
+      productId?: number;
+      productName?: string;
+      deviceType?: string;
+    };
+
+    const rawVisitorId =
+      typeof body?.visitorId === 'string' && body.visitorId.trim()
+        ? body.visitorId.trim().slice(0, 80)
+        : `anon-${req.ip || 'web'}`;
+    const visitorHash = crypto.createHash('sha256').update(rawVisitorId).digest('hex').slice(0, 12);
+    const visitorCode = `Vis-${visitorHash.slice(0, 4).toUpperCase()}`;
+
+    const allowedEvents = new Set([
+      'pageview',
+      'heartbeat',
+      'product_view',
+      'cart_add',
+      'checkout_start',
+      'ai_chat',
+      'search',
+    ]);
+    const eventType = allowedEvents.has(String(body?.eventType || ''))
+      ? String(body.eventType)
+      : 'pageview';
+
+    const cleanScreen =
+      typeof body?.screen === 'string' && body.screen.trim()
+        ? body.screen.trim().slice(0, 40)
+        : 'home';
+    if (cleanScreen === 'admin' || cleanScreen === 'login-admin') {
+      res.json({ ok: true });
+      return;
+    }
+
+    const screenLabel = SCREEN_LABEL_MAP[cleanScreen] || cleanScreen;
+    const deviceType: 'mobile' | 'tablet' | 'desktop' =
+      body?.deviceType === 'mobile'
+        ? 'mobile'
+        : body?.deviceType === 'tablet'
+          ? 'tablet'
+          : 'desktop';
+    const browserLabel = detectBrowserLabel(req.headers['user-agent']);
+    const now = Date.now();
+
+    pruneActiveVisitors(now);
+    const existingActive = activeVisitorsMap.get(visitorHash);
+    if (existingActive) {
+      existingActive.screen = cleanScreen;
+      existingActive.screenLabel = screenLabel;
+      existingActive.deviceType = deviceType;
+      existingActive.browserLabel = browserLabel;
+      existingActive.lastSeenAt = now;
+      if (eventType === 'pageview') {
+        existingActive.pagesViewed += 1;
+      }
+    } else {
+      activeVisitorsMap.set(visitorHash, {
+        visitorHash,
+        visitorCode,
+        screen: cleanScreen,
+        screenLabel,
+        deviceType,
+        browserLabel,
+        pagesViewed: 1,
+        connectedAt: now,
+        connectedAtLabel: formatTimeLabelServer(),
+        lastSeenAt: now,
+      });
+    }
+
+    if (eventType === 'heartbeat') {
+      res.json({ ok: true });
+      return;
+    }
+
+    try {
+      const store = await getOrInitVisitorAnalyticsStore();
+      const todayKey = getWibDateKey(now);
+      const bucket = store.dailyStats[todayKey] || {
+        pageviews: 0,
+        uniqueHashes: [],
+        orders: 0,
+        revenue: 0,
+      };
+
+      const isNewGlobalVisitor = !store.uniqueVisitorHashes.includes(visitorHash);
+      if (isNewGlobalVisitor) {
+        store.uniqueVisitorHashes = [...store.uniqueVisitorHashes, visitorHash].slice(-5000);
+        store.deviceBreakdown[deviceType] = (store.deviceBreakdown[deviceType] || 0) + 1;
+      }
+      if (!bucket.uniqueHashes.includes(visitorHash)) {
+        bucket.uniqueHashes = [...bucket.uniqueHashes, visitorHash].slice(-2000);
+      }
+
+      if (eventType === 'pageview') {
+        store.totalPageviews += 1;
+        bucket.pageviews += 1;
+        store.screenCounts[cleanScreen] = (store.screenCounts[cleanScreen] || 0) + 1;
+      } else if (eventType === 'product_view') {
+        store.productViewsTotal += 1;
+      } else if (eventType === 'cart_add') {
+        store.cartAddsTotal += 1;
+      }
+
+      if (typeof body?.productId === 'number' && Number.isFinite(body.productId)) {
+        const pidKey = String(body.productId);
+        const prodName =
+          sanitizeLogText(body.productName || body.label, 120) || `Produk #${body.productId}`;
+        const prevProd = store.productStats[pidKey] || {
+          productId: body.productId,
+          name: prodName,
+          views: 0,
+          cartAdds: 0,
+        };
+        prevProd.name = prodName;
+        if (eventType === 'product_view') prevProd.views += 1;
+        if (eventType === 'cart_add') prevProd.cartAdds += 1;
+        store.productStats[pidKey] = prevProd;
+      }
+
+      store.dailyStats[todayKey] = bucket;
+      const dailyKeys = Object.keys(store.dailyStats).sort();
+      if (dailyKeys.length > 45) {
+        for (const oldKey of dailyKeys.slice(0, dailyKeys.length - 45)) {
+          delete store.dailyStats[oldKey];
+        }
+      }
+
+      const visitDetail =
+        sanitizeLogText(body?.label || body?.productName, 140) ||
+        (eventType === 'pageview'
+          ? `Membuka ${screenLabel}`
+          : eventType === 'cart_add'
+            ? 'Menambahkan item ke keranjang'
+            : eventType === 'checkout_start'
+              ? 'Masuk ke halaman Checkout'
+              : eventType === 'ai_chat'
+                ? 'Bertanya ke My AI Stylist'
+                : eventType === 'search'
+                  ? 'Mencari produk di Etalase'
+                  : `Melihat ${screenLabel}`);
+
+      store.recentVisits = [
+        {
+          id: `vis-${now}-${crypto.randomBytes(2).toString('hex')}`,
+          visitorCode,
+          eventType,
+          screen: cleanScreen,
+          screenLabel,
+          detail: visitDetail,
+          deviceType,
+          browserLabel,
+          createdAt: formatWibLogTimestamp(now),
+          timestamp: now,
+        },
+        ...store.recentVisits,
+      ].slice(0, 80);
+
+      await upsertStoreSnapshot('visitor_analytics', store as unknown as Record<string, unknown>);
+
+      if (eventType === 'cart_add' || eventType === 'checkout_start' || eventType === 'ai_chat') {
+        await appendActivityLogs([
+          {
+            category: 'visitor',
+            actor: visitorCode,
+            actorRole: `Pengunjung · ${deviceType}`,
+            action:
+              eventType === 'cart_add'
+                ? 'Tambah ke Keranjang'
+                : eventType === 'checkout_start'
+                  ? 'Mulai Checkout'
+                  : 'Interaksi My AI Stylist',
+            detail: visitDetail,
+            target: cleanScreen,
+          },
+        ]);
+      }
+
+      res.json({ ok: true });
+    } catch {
+      res.json({ ok: true });
+    }
+  });
+
+  app.get('/api/admin/analytics', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('analytics')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke Analitik & Log.' });
+      return;
+    }
+
+    try {
+      const now = Date.now();
+      pruneActiveVisitors(now);
+      const [store, activityLogs, adminPrivate] = await Promise.all([
+        getOrInitVisitorAnalyticsStore(),
+        listActivityLogs(),
+        getStoreSnapshot('admin_private'),
+      ]);
+
+      const rawOrders =
+        adminPrivate && Array.isArray((adminPrivate as Record<string, unknown>).orders)
+          ? ((adminPrivate as Record<string, unknown>).orders as Array<{
+              status?: string;
+              total?: number;
+            }>)
+          : [];
+      const totalOrders = rawOrders.length;
+      const lunasCount = rawOrders.filter((o) => o.status === 'Lunas').length;
+      const bookingCount = rawOrders.filter((o) => o.status !== 'Lunas').length;
+      const totalRevenue = rawOrders.reduce(
+        (sum, o) => sum + (typeof o.total === 'number' && Number.isFinite(o.total) ? o.total : 0),
+        0
+      );
+
+      const todayKey = getWibDateKey(now);
+      const todayBucket = store.dailyStats[todayKey];
+      const dailySeries = Array.from({ length: 14 }, (_, idx) => {
+        const dTs = now - (13 - idx) * 86_400_000;
+        const dKey = getWibDateKey(dTs);
+        const b = store.dailyStats[dKey];
+        return {
+          date: dKey,
+          label: formatWibDateShort(dKey),
+          pageviews: b?.pageviews || 0,
+          uniqueVisitors: b?.uniqueHashes?.length || 0,
+          orders: b?.orders || 0,
+          revenue: b?.revenue || 0,
+        };
+      });
+
+      const totalScreenHits = Object.values(store.screenCounts).reduce((s, n) => s + n, 0);
+      const topScreens = Object.entries(store.screenCounts)
+        .map(([screen, count]) => ({
+          screen,
+          label: SCREEN_LABEL_MAP[screen] || screen,
+          count,
+          sharePct: totalScreenHits > 0 ? Math.round((count / totalScreenHits) * 100) : 0,
+        }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 8);
+
+      const topProducts = Object.values(store.productStats)
+        .sort((a, b) => b.views + b.cartAdds * 2 - (a.views + a.cartAdds * 2))
+        .slice(0, 8);
+
+      const activeVisitors = Array.from(activeVisitorsMap.values())
+        .sort((a, b) => b.lastSeenAt - a.lastSeenAt)
+        .map((v) => ({
+          visitorCode: v.visitorCode,
+          screen: v.screen,
+          screenLabel: v.screenLabel,
+          deviceType: v.deviceType,
+          browserLabel: v.browserLabel,
+          pagesViewed: v.pagesViewed,
+          connectedAtLabel: v.connectedAtLabel,
+          lastSeenAgoSec: Math.max(0, Math.round((now - v.lastSeenAt) / 1000)),
+        }));
+
+      const totalUniqueVisitors = store.uniqueVisitorHashes.length;
+      const conversionRatePct =
+        totalUniqueVisitors > 0
+          ? Number(Math.min(100, (totalOrders / totalUniqueVisitors) * 100).toFixed(1))
+          : 0;
+
+      res.json({
+        summary: {
+          activeVisitorsNow: activeVisitors.length,
+          todayPageviews: todayBucket?.pageviews || 0,
+          todayUniqueVisitors: todayBucket?.uniqueHashes?.length || 0,
+          totalPageviews: store.totalPageviews,
+          totalUniqueVisitors,
+          productViewsTotal: store.productViewsTotal,
+          cartAddsTotal: store.cartAddsTotal,
+          totalOrders,
+          totalRevenue,
+          conversionRatePct,
+          lunasCount,
+          bookingCount,
+        },
+        activeVisitors,
+        dailySeries,
+        topScreens,
+        topProducts,
+        deviceBreakdown: store.deviceBreakdown,
+        recentVisits: store.recentVisits,
+        activityLogs: activityLogs.slice(0, 200),
+      });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal memuat data analitik.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/admin/activity-log', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    const body = req.body as {
+      category?: ServerActivityLogCategory;
+      action?: string;
+      detail?: string;
+      target?: string;
+    };
+    const allowedCats = new Set<ServerActivityLogCategory>(['admin', 'order', 'catalog', 'visitor', 'team']);
+    const category: ServerActivityLogCategory = allowedCats.has(body?.category as ServerActivityLogCategory)
+      ? (body.category as ServerActivityLogCategory)
+      : 'admin';
+    const action = sanitizeLogText(body?.action, 100);
+    const detail = sanitizeLogText(body?.detail, 260);
+    if (!action) {
+      res.status(400).json({ error: 'Aksi log wajib diisi.' });
+      return;
+    }
+    await appendActivityLogs([
+      {
+        category,
+        actor: adminSession.displayName,
+        actorRole: adminSession.role,
+        action,
+        detail: detail || action,
+        target: body?.target ? sanitizeLogText(body.target, 80) : undefined,
+      },
+    ]);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/admin/analytics/logs', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('analytics')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke Analitik & Log.' });
+      return;
+    }
+    const target = req.query.target === 'visitors' ? 'visitors' : 'logs';
+    try {
+      if (target === 'visitors') {
+        const emptyStore: ServerVisitorAnalyticsStore = {
+          totalPageviews: 0,
+          uniqueVisitorHashes: [],
+          productViewsTotal: 0,
+          cartAddsTotal: 0,
+          dailyStats: {},
+          screenCounts: {},
+          productStats: {},
+          deviceBreakdown: { mobile: 0, tablet: 0, desktop: 0 },
+          recentVisits: [],
+        };
+        await upsertStoreSnapshot('visitor_analytics', emptyStore as unknown as Record<string, unknown>);
+        await appendActivityLogs([
+          {
+            category: 'admin',
+            actor: adminSession.displayName,
+            actorRole: adminSession.role,
+            action: 'Reset Statistik Pengunjung',
+            detail: 'Seluruh counter trafik & riwayat kunjungan publik dibersihkan.',
+          },
+        ]);
+      } else {
+        await upsertStoreSnapshot('admin_activity_logs', { items: [] });
+        await appendActivityLogs([
+          {
+            category: 'admin',
+            actor: adminSession.displayName,
+            actorRole: adminSession.role,
+            action: 'Membersihkan Log Aktivitas',
+            detail: 'Riwayat log aktivitas sebelumnya dikosongkan oleh admin.',
+          },
+        ]);
+      }
+      res.json({ ok: true });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal membersihkan data analitik.';
       res.status(500).json({ error: msg });
     }
   });

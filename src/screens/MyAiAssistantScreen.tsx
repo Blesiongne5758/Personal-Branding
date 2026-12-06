@@ -126,6 +126,7 @@ export function MyAiAssistantScreen() {
     trips,
     paymentSettings,
     showToast,
+    trackVisitorEvent,
   } = useAtelier();
 
   const [mode, setMode] = useState<AiMode>('text');
@@ -384,6 +385,10 @@ export function MyAiAssistantScreen() {
     setMessages(nextMessages);
     if (!textOverride) setInput('');
     setLoading(true);
+    trackVisitorEvent('ai_chat', {
+      screen: 'ai-assistant',
+      label: `Tanya My AI: "${clean.slice(0, 60)}"`,
+    });
 
     try {
       const apiMessages = nextMessages

@@ -18,6 +18,7 @@ import {
   WEBAPP_THEMES,
 } from '../data/initialData';
 import {
+  ActivityLogCategory,
   AdminJobDeskKey,
   AdminNotificationType,
   AdminStaffAccount,
@@ -45,6 +46,13 @@ import { extractYouTubeVideoId, toYouTubeThumbnailUrl } from '../utils/youtube';
 
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
 type NotifFilter = 'all' | AdminNotificationType;
+type LogFilterCategory = 'all' | 'admin_team' | 'order' | 'catalog' | 'visitor';
+
+function toSafeCsvCell(raw: unknown): string {
+  const str = String(raw ?? '').replace(/\r?\n/g, ' ');
+  const safe = /^[=+\-@]/.test(str) ? `'${str}` : str;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
 
 function readImageFile(file: File, onDone: (dataUrl: string, name: string) => void) {
   const reader = new FileReader();
@@ -128,6 +136,10 @@ export function DasborAdminScreen() {
     refreshAdminNotifications,
     markAdminNotificationsRead,
     clearAdminNotifications,
+    analyticsData,
+    loadingAnalytics,
+    refreshAnalytics,
+    clearAnalyticsData,
     isSyncingAdmin,
     lastSavedAt,
     validateOrderPayment,
@@ -204,9 +216,17 @@ export function DasborAdminScreen() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('orders');
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
+  const [expandedOrderMapId, setExpandedOrderMapId] = useState<string | null>(null);
   const [notifFilter, setNotifFilter] = useState<NotifFilter>('all');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [confirmResetDemo, setConfirmResetDemo] = useState(false);
+
+  // Analytics, Visitor Monitoring & Activity Log UI state
+  const [autoRefreshAnalytics, setAutoRefreshAnalytics] = useState(true);
+  const [logCategoryFilter, setLogCategoryFilter] = useState<LogFilterCategory>('all');
+  const [logSearchQuery, setLogSearchQuery] = useState('');
+  const [selectedChartIdx, setSelectedChartIdx] = useState<number | null>(null);
+  const [confirmClearAnalytics, setConfirmClearAnalytics] = useState<'logs' | 'visitors' | null>(null);
 
   // Staff / Marketing & Job Desk Management state (Owner-only)
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
@@ -427,6 +447,16 @@ export function DasborAdminScreen() {
       diaryAudioEngine.stop();
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'analytics') return;
+    void refreshAnalytics();
+    if (!autoRefreshAnalytics) return;
+    const timer = window.setInterval(() => {
+      void refreshAnalytics();
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [activeTab, autoRefreshAnalytics]);
 
   useEffect(() => {
     setDiaryHeaderTitle(diarySettings.headerTitle);
@@ -1142,6 +1172,7 @@ export function DasborAdminScreen() {
 
   const allTabs: { id: AdminTab; label: string; icon: string }[] = [
     { id: 'notifications', label: 'Notifikasi', icon: 'notifications' },
+    { id: 'analytics', label: 'Analitik & Log', icon: 'monitoring' },
     { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
     { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
@@ -1266,6 +1297,11 @@ export function DasborAdminScreen() {
                   {tab.id === 'notifications' && unreadAdminNotifCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums shrink-0">
                       {unreadAdminNotifCount}
+                    </span>
+                  )}
+                  {tab.id === 'analytics' && (analyticsData?.summary.activeVisitorsNow || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-mono text-[10px] leading-none tabular-nums shrink-0">
+                      {analyticsData?.summary.activeVisitorsNow}
                     </span>
                   )}
                   {tab.id === 'apk-apps' && newAppRequestCount > 0 && (
@@ -1551,6 +1587,11 @@ export function DasborAdminScreen() {
                       {unreadAdminNotifCount}
                     </span>
                   )}
+                  {tab.id === 'analytics' && (analyticsData?.summary.activeVisitorsNow || 0) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-mono text-[10px] leading-none tabular-nums">
+                      {analyticsData?.summary.activeVisitorsNow}
+                    </span>
+                  )}
                   {tab.id === 'apk-apps' && newAppRequestCount > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-mono text-[10px] leading-none tabular-nums">
                       {newAppRequestCount}
@@ -1793,6 +1834,705 @@ export function DasborAdminScreen() {
             </section>
           )}
 
+          {/* TAB 0B: Analitik Trafik, Monitoring Pengunjung Real-Time & Log Aktivitas */}
+          {activeTab === 'analytics' && (() => {
+            const summary = analyticsData?.summary || {
+              activeVisitorsNow: 0,
+              todayPageviews: 0,
+              todayUniqueVisitors: 0,
+              totalPageviews: 0,
+              totalUniqueVisitors: 0,
+              productViewsTotal: 0,
+              cartAddsTotal: 0,
+              totalOrders: orders.length,
+              totalRevenue: orders.reduce((s, o) => s + (o.total || 0), 0),
+              conversionRatePct: 0,
+              lunasCount,
+              bookingCount,
+            };
+            const dailySeries = analyticsData?.dailySeries || [];
+            const maxPv = Math.max(1, ...dailySeries.map((d) => d.pageviews));
+            const activeDayIdx =
+              selectedChartIdx !== null && dailySeries[selectedChartIdx]
+                ? selectedChartIdx
+                : dailySeries.length > 0
+                  ? dailySeries.length - 1
+                  : null;
+            const activeDay = activeDayIdx !== null ? dailySeries[activeDayIdx] : null;
+
+            const activeVisitors = analyticsData?.activeVisitors || [];
+            const topScreens = analyticsData?.topScreens || [];
+            const topProducts = analyticsData?.topProducts || [];
+            const recentVisits = analyticsData?.recentVisits || [];
+            const allLogs = analyticsData?.activityLogs || [];
+
+            const dev = analyticsData?.deviceBreakdown || { mobile: 0, tablet: 0, desktop: 0 };
+            const totalDev = Math.max(1, dev.mobile + dev.tablet + dev.desktop);
+
+            const normalizedQuery = logSearchQuery.trim().toLowerCase();
+            const filteredLogs = allLogs.filter((entry) => {
+              const matchesCategory =
+                logCategoryFilter === 'all'
+                  ? true
+                  : logCategoryFilter === 'admin_team'
+                    ? entry.category === 'admin' || entry.category === 'team'
+                    : entry.category === logCategoryFilter;
+              if (!matchesCategory) return false;
+              if (!normalizedQuery) return true;
+              return (
+                entry.actor.toLowerCase().includes(normalizedQuery) ||
+                entry.actorRole.toLowerCase().includes(normalizedQuery) ||
+                entry.action.toLowerCase().includes(normalizedQuery) ||
+                entry.detail.toLowerCase().includes(normalizedQuery) ||
+                (entry.target || '').toLowerCase().includes(normalizedQuery)
+              );
+            });
+
+            const exportLogsCsv = () => {
+              const header = ['Waktu', 'Kategori', 'Aktor', 'Peran', 'Aksi', 'Detail', 'Target'];
+              const rows = filteredLogs.map((l) => [
+                toSafeCsvCell(l.createdAt),
+                toSafeCsvCell(l.category),
+                toSafeCsvCell(l.actor),
+                toSafeCsvCell(l.actorRole),
+                toSafeCsvCell(l.action),
+                toSafeCsvCell(l.detail),
+                toSafeCsvCell(l.target || ''),
+              ]);
+              const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+              const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `bunawan-atelier-activity-log-${new Date().toISOString().slice(0, 10)}.csv`;
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+              URL.revokeObjectURL(url);
+            };
+
+            const catBadgeMap: Record<
+              ActivityLogCategory,
+              { label: string; cls: string }
+            > = {
+              admin: {
+                label: 'Admin',
+                cls: 'bg-light-primary/15 text-light-primary border border-light-primary/30',
+              },
+              team: {
+                label: 'Tim',
+                cls: 'bg-indigo-500/15 text-indigo-700 border border-indigo-500/30',
+              },
+              order: {
+                label: 'Pesanan',
+                cls: 'bg-emerald-600/15 text-emerald-700 border border-emerald-600/30',
+              },
+              catalog: {
+                label: 'Katalog',
+                cls: 'bg-champagne-cream/40 text-on-champagne-cream border border-champagne-cream',
+              },
+              visitor: {
+                label: 'Pengunjung',
+                cls: 'bg-light-tertiary/15 text-light-tertiary border border-light-tertiary/30',
+              },
+            };
+
+            return (
+              <section className="flex flex-col gap-4">
+                {/* Header & Controls */}
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-body text-title-md text-light-on-surface flex items-center gap-2">
+                      <span
+                        className="material-symbols-outlined text-[20px] text-light-primary"
+                        aria-hidden="true"
+                      >
+                        monitoring
+                      </span>
+                      <span>Analitik Webapp, Monitoring Pengunjung &amp; Log Aktivitas</span>
+                    </h2>
+                    <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                      Pantau pengunjung aktif real-time, tren trafik 14 hari, produk paling diminati, dan rekam jejak aktivitas admin maupun pelanggan.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setAutoRefreshAnalytics((prev) => !prev)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-body text-label-sm whitespace-nowrap shrink-0 transition-colors ${
+                        autoRefreshAnalytics
+                          ? 'bg-emerald-600/15 text-emerald-800 border-emerald-600/40'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        {autoRefreshAnalytics ? 'sync' : 'pause_circle'}
+                      </span>
+                      <span>{autoRefreshAnalytics ? 'Live 15 dtk: Aktif' : 'Live: Jeda'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={loadingAnalytics}
+                      onClick={() => void refreshAnalytics()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm whitespace-nowrap shrink-0 hover:border-light-primary transition-colors disabled:opacity-60"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        refresh
+                      </span>
+                      <span>{loadingAnalytics ? 'Memuat...' : 'Muat Ulang'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={filteredLogs.length === 0}
+                      onClick={exportLogsCsv}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm whitespace-nowrap shrink-0 hover:bg-light-primary-container transition-colors disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        download
+                      </span>
+                      <span>Unduh CSV Log</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 4 KPI Summary Cards */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Pengunjung Online
+                      </p>
+                      <span className="material-symbols-outlined text-[18px] text-emerald-600" aria-hidden="true">
+                        sensors
+                      </span>
+                    </div>
+                    <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-1">
+                      {summary.activeVisitorsNow}
+                    </p>
+                    <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
+                      {summary.todayUniqueVisitors} pengunjung unik hari ini
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Tayangan Halaman
+                      </p>
+                      <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                        visibility
+                      </span>
+                    </div>
+                    <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-1">
+                      {summary.totalPageviews.toLocaleString('id-ID')}
+                    </p>
+                    <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
+                      {summary.todayPageviews} hari ini · {summary.totalUniqueVisitors} unik total
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Pesanan &amp; Konversi
+                      </p>
+                      <span className="material-symbols-outlined text-[18px] text-light-tertiary" aria-hidden="true">
+                        shopping_bag
+                      </span>
+                    </div>
+                    <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-1">
+                      {summary.totalOrders}{' '}
+                      <span className="text-label-lg text-light-primary">
+                        ({summary.conversionRatePct}%)
+                      </span>
+                    </p>
+                    <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
+                      {summary.productViewsTotal} lihat produk · {summary.cartAddsTotal} tambah tas
+                    </p>
+                  </div>
+
+                  <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Total Omzet Tercatat
+                      </p>
+                      <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                        payments
+                      </span>
+                    </div>
+                    <p className="font-body text-title-md lg:text-headline-md text-light-primary tabular-nums mt-1 truncate">
+                      {formatRp(summary.totalRevenue)}
+                    </p>
+                    <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
+                      {summary.lunasCount} Lunas · {summary.bookingCount} Booking
+                    </p>
+                  </div>
+                </div>
+
+                {/* 14-Day Traffic Chart + Device Breakdown */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <div className="lg:col-span-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-body text-title-md text-light-on-surface">
+                          Tren Kunjungan 14 Hari Terakhir
+                        </h3>
+                        <p className="font-body text-label-sm text-light-on-surface-variant">
+                          Klik batang tanggal untuk memeriksa rincian kunjungan, pengunjung unik, dan order harian.
+                        </p>
+                      </div>
+                      {activeDay && (
+                        <div className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 font-body text-label-sm text-light-on-surface tabular-nums">
+                          <span className="font-semibold text-light-primary">{activeDay.label}</span>
+                          {' · '}
+                          {activeDay.pageviews} tayangan · {activeDay.uniqueVisitors} unik · {activeDay.orders} order
+                        </div>
+                      )}
+                    </div>
+
+                    {dailySeries.length === 0 ? (
+                      <div className="h-40 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 flex items-center justify-center font-body text-label-sm text-light-on-surface-variant">
+                        Menunggu data kunjungan terekam.
+                      </div>
+                    ) : (
+                      <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 p-3">
+                        <div className="h-36 flex items-end gap-1.5">
+                          {dailySeries.map((day, idx) => {
+                            const heightPct =
+                              day.pageviews > 0
+                                ? Math.max(10, Math.round((day.pageviews / maxPv) * 100))
+                                : 4;
+                            const isSelected = activeDayIdx === idx;
+                            return (
+                              <button
+                                key={day.date}
+                                type="button"
+                                onClick={() => setSelectedChartIdx(idx)}
+                                title={`${day.label}: ${day.pageviews} tayangan, ${day.uniqueVisitors} unik, ${day.orders} order`}
+                                className="flex-1 h-full flex flex-col justify-end items-center gap-1 group min-w-0"
+                              >
+                                <span className="font-mono text-[10px] text-light-on-surface-variant tabular-nums opacity-85 group-hover:opacity-100">
+                                  {day.pageviews > 0 ? day.pageviews : ''}
+                                </span>
+                                <div className="w-full flex-1 flex items-end">
+                                  <div
+                                    style={{ height: `${heightPct}%` }}
+                                    className={`w-full rounded-t-md transition-all ${
+                                      isSelected
+                                        ? 'bg-light-primary'
+                                        : day.pageviews > 0
+                                          ? 'bg-light-primary/55 group-hover:bg-light-primary/85'
+                                          : 'bg-light-outline-variant/40'
+                                    }`}
+                                  />
+                                </div>
+                                <span className="font-mono text-[9px] text-light-on-surface-variant truncate w-full text-center">
+                                  {day.label.split(' ')[0]}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col justify-between gap-3">
+                    <div>
+                      <h3 className="font-body text-title-md text-light-on-surface">
+                        Distribusi Perangkat Pengunjung
+                      </h3>
+                      <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                        Berdasarkan pengunjung unik yang mengunjungi etalase publik.
+                      </p>
+                      <div className="mt-3 flex flex-col gap-2.5">
+                        {(
+                          [
+                            { key: 'mobile', label: 'Mobile / HP', icon: 'smartphone', val: dev.mobile, bar: 'bg-light-primary' },
+                            { key: 'tablet', label: 'Tablet / iPad', icon: 'tablet', val: dev.tablet, bar: 'bg-light-tertiary' },
+                            { key: 'desktop', label: 'Desktop / Laptop', icon: 'laptop_mac', val: dev.desktop, bar: 'bg-champagne-cream' },
+                          ] as const
+                        ).map((item) => {
+                          const pct =
+                            dev.mobile + dev.tablet + dev.desktop > 0
+                              ? Math.round((item.val / totalDev) * 100)
+                              : 0;
+                          return (
+                            <div key={item.key} className="flex flex-col gap-1">
+                              <div className="flex items-center justify-between font-body text-label-sm text-light-on-surface">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span className="material-symbols-outlined text-[15px] text-light-on-surface-variant" aria-hidden="true">
+                                    {item.icon}
+                                  </span>
+                                  <span>{item.label}</span>
+                                </span>
+                                <span className="font-mono tabular-nums text-[12px]">
+                                  {item.val} ({pct}%)
+                                </span>
+                              </div>
+                              <div className="w-full h-2 rounded-full bg-light-surface-container-high overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${item.bar}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-light-outline-variant/50 flex flex-wrap items-center justify-between gap-2">
+                      {confirmClearAnalytics === 'visitors' ? (
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-body text-[11px] text-light-error">
+                            Reset semua counter trafik?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmClearAnalytics(null);
+                              void clearAnalyticsData('visitors');
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-light-error text-light-on-error font-body text-[11px] whitespace-nowrap"
+                          >
+                            Ya, Reset
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearAnalytics(null)}
+                            className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-[11px] whitespace-nowrap"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearAnalytics('visitors')}
+                          className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface-variant hover:text-light-error font-body text-[11px] whitespace-nowrap transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            restart_alt
+                          </span>
+                          <span>Reset Counter Trafik</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Live Active Visitors + Top Screens & Top Products */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* Live Active Visitors */}
+                  <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h3 className="font-body text-title-md text-light-on-surface flex items-center gap-2">
+                          <span className="material-symbols-outlined text-[18px] text-emerald-600" aria-hidden="true">
+                            radar
+                          </span>
+                          <span>Monitoring Pengunjung Online</span>
+                        </h3>
+                        <p className="font-body text-label-sm text-light-on-surface-variant">
+                          Sesi aktif dalam 3 menit terakhir (diperbarui otomatis).
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-600/15 text-emerald-800 font-mono text-label-sm tabular-nums shrink-0">
+                        {activeVisitors.length} Aktif
+                      </span>
+                    </div>
+
+                    {activeVisitors.length === 0 ? (
+                      <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 p-5 text-center font-body text-label-sm text-light-on-surface-variant">
+                        Belum ada sesi pengunjung publik aktif saat ini. Saat pengunjung membuka Etalase, Home, atau My Diary, posisinya langsung muncul di sini.
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-0.5">
+                        {activeVisitors.map((v) => (
+                          <div
+                            key={v.visitorCode}
+                            className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 flex items-center justify-between gap-3"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono text-label-sm font-semibold text-light-primary">
+                                  {v.visitorCode}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-[11px]">
+                                  {v.screenLabel}
+                                </span>
+                                <span className="font-body text-[11px] text-light-on-surface-variant">
+                                  {v.deviceType} · {v.browserLabel}
+                                </span>
+                              </div>
+                              <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-1">
+                                Masuk {v.connectedAtLabel} WIB · {v.pagesViewed} halaman dibuka
+                              </p>
+                            </div>
+                            <span className="font-mono text-[11px] text-emerald-700 tabular-nums shrink-0">
+                              {v.lastSeenAgoSec <= 15 ? 'Baru saja' : `${v.lastSeenAgoSec} dtk lalu`}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Top Screens & Top Products */}
+                  <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-4">
+                    <div>
+                      <h3 className="font-body text-title-md text-light-on-surface">
+                        Halaman &amp; Produk Paling Diminati
+                      </h3>
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Peringkat halaman terbanyak dibuka dan produk dengan tayangan atau tambah-tas tertinggi.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 p-3 flex flex-col gap-2">
+                        <p className="font-body text-label-sm font-semibold text-light-on-surface">
+                          Halaman Populer
+                        </p>
+                        {topScreens.length === 0 ? (
+                          <p className="font-body text-[11px] text-light-on-surface-variant">
+                            Belum ada data halaman.
+                          </p>
+                        ) : (
+                          topScreens.slice(0, 6).map((s) => (
+                            <div key={s.screen} className="flex items-center justify-between gap-2 text-[12px]">
+                              <span className="font-body text-light-on-surface truncate">
+                                {s.label}
+                              </span>
+                              <span className="font-mono text-light-primary tabular-nums shrink-0">
+                                {s.count} ({s.sharePct}%)
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+
+                      <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 p-3 flex flex-col gap-2">
+                        <p className="font-body text-label-sm font-semibold text-light-on-surface">
+                          Produk Terpopuler
+                        </p>
+                        {topProducts.length === 0 ? (
+                          <p className="font-body text-[11px] text-light-on-surface-variant">
+                            Belum ada interaksi detail/tas produk.
+                          </p>
+                        ) : (
+                          topProducts.slice(0, 6).map((p) => (
+                            <div key={p.productId} className="flex items-center justify-between gap-2 text-[12px]">
+                              <span className="font-body text-light-on-surface truncate">
+                                {p.name}
+                              </span>
+                              <span className="font-mono text-light-on-surface-variant tabular-nums shrink-0">
+                                {p.views} lihat · {p.cartAdds} tas
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Recent Visitor Feed */}
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-body text-title-md text-light-on-surface">
+                        Jejak Kunjungan Terbaru Pengunjung
+                      </h3>
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Aktivitas navigasi, pencarian, interaksi AI Stylist, dan penambahan tas terbaru.
+                      </p>
+                    </div>
+                    <span className="font-mono text-label-sm text-light-on-surface-variant tabular-nums shrink-0">
+                      {recentVisits.length} catatan
+                    </span>
+                  </div>
+                  {recentVisits.length === 0 ? (
+                    <p className="font-body text-label-sm text-light-on-surface-variant py-3 text-center">
+                      Belum ada riwayat kunjungan publik yang tercatat.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-0.5">
+                      {recentVisits.slice(0, 20).map((rv) => (
+                        <div
+                          key={rv.id}
+                          className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 px-3 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono text-[11px] font-semibold text-light-primary">
+                                {rv.visitorCode}
+                              </span>
+                              <span className="font-body text-[12px] text-light-on-surface truncate">
+                                {rv.detail}
+                              </span>
+                            </div>
+                            <p className="font-body text-[11px] text-light-on-surface-variant">
+                              {rv.screenLabel} · {rv.deviceType} · {rv.browserLabel}
+                            </p>
+                          </div>
+                          <span className="font-mono text-[10px] text-light-on-surface-variant shrink-0">
+                            {rv.createdAt}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Activity Log Explorer */}
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="font-body text-title-md text-light-on-surface flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                          history
+                        </span>
+                        <span>Log Aktivitas Admin, Tim &amp; Sistem</span>
+                      </h3>
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Mencatat login, perubahan akun staf, sinkronisasi katalog &amp; tema, validasi order, serta aksi pengunjung.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {confirmClearAnalytics === 'logs' ? (
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-body text-[11px] text-light-error">
+                            Kosongkan seluruh log aktivitas?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmClearAnalytics(null);
+                              void clearAnalyticsData('logs');
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-light-error text-light-on-error font-body text-[11px] whitespace-nowrap"
+                          >
+                            Ya, Kosongkan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearAnalytics(null)}
+                            className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-[11px] whitespace-nowrap"
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearAnalytics('logs')}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                            delete_sweep
+                          </span>
+                          <span>Bersihkan Log</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Filter Chips & Search */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                      {(
+                        [
+                          { id: 'all', label: 'Semua' },
+                          { id: 'admin_team', label: 'Admin & Tim' },
+                          { id: 'order', label: 'Pesanan' },
+                          { id: 'catalog', label: 'Katalog & Tema' },
+                          { id: 'visitor', label: 'Pengunjung' },
+                        ] as { id: LogFilterCategory; label: string }[]
+                      ).map((cat) => {
+                        const isAct = logCategoryFilter === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setLogCategoryFilter(cat.id)}
+                            className={`shrink-0 px-3 py-1 rounded-full font-body text-label-sm whitespace-nowrap transition-colors ${
+                              isAct
+                                ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="relative w-full sm:w-64">
+                      <span
+                        className="material-symbols-outlined text-[16px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        aria-hidden="true"
+                      >
+                        search
+                      </span>
+                      <input
+                        type="search"
+                        value={logSearchQuery}
+                        onChange={(e) => setLogSearchQuery(e.target.value)}
+                        placeholder="Cari aktor, aksi, atau detail..."
+                        className="w-full h-9 pl-9 pr-3 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-body text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
+                      />
+                    </div>
+                  </div>
+
+                  {filteredLogs.length === 0 ? (
+                    <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/50 p-6 text-center font-body text-label-sm text-light-on-surface-variant">
+                      Belum ada catatan aktivitas yang cocok dengan filter ini.
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2 max-h-96 overflow-y-auto pr-0.5">
+                      {filteredLogs.map((log) => {
+                        const meta = catBadgeMap[log.category] || catBadgeMap.admin;
+                        return (
+                          <article
+                            key={log.id}
+                            className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className={`px-2 py-0.5 rounded-full font-body text-[11px] ${meta.cls}`}>
+                                  {meta.label}
+                                </span>
+                                <p className="font-body text-label-lg text-light-on-surface font-medium">
+                                  {log.action}
+                                </p>
+                                {log.target && (
+                                  <span className="font-mono text-[11px] text-light-on-surface-variant">
+                                    #{log.target}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-body text-label-sm text-light-on-surface mt-0.5">
+                                {log.detail}
+                              </p>
+                              <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
+                                {log.actor} · {log.actorRole}
+                              </p>
+                            </div>
+                            <span className="font-mono text-[11px] text-light-on-surface-variant shrink-0 tabular-nums">
+                              {log.createdAt}
+                            </span>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
+
           {/* TAB 1: Pesanan & Validasi Pembayaran */}
           {activeTab === 'orders' && (
             <section className="flex flex-col gap-3">
@@ -1845,6 +2585,56 @@ export function DasborAdminScreen() {
                       <p className="font-body text-label-sm text-light-on-surface-variant">
                         {o.address}
                       </p>
+                      {typeof o.locationLat === 'number' && typeof o.locationLng === 'number' && (
+                        <div className="mt-1.5 flex flex-col gap-2">
+                          <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className="material-symbols-outlined text-[15px] text-light-primary shrink-0"
+                                aria-hidden="true"
+                              >
+                                location_on
+                              </span>
+                              <span className="font-mono text-[11px] text-light-on-surface tabular-nums truncate">
+                                {o.locationLat.toFixed(6)}, {o.locationLng.toFixed(6)}
+                              </span>
+                              {typeof o.locationAccuracy === 'number' && (
+                                <span className="font-body text-[10px] text-light-on-surface-variant tabular-nums shrink-0">
+                                  (±{o.locationAccuracy}m)
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedOrderMapId((prev) => (prev === o.id ? null : o.id))
+                                }
+                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-[10px] whitespace-nowrap hover:border-light-primary transition-colors"
+                              >
+                                {expandedOrderMapId === o.id ? 'Tutup Peta' : 'Lihat Peta'}
+                              </button>
+                              <a
+                                href={`https://www.openstreetmap.org/?mlat=${o.locationLat}&mlon=${o.locationLng}#map=17/${o.locationLat}/${o.locationLng}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="px-2 py-0.5 rounded-full bg-light-primary/15 text-light-primary font-body text-[10px] whitespace-nowrap hover:bg-light-primary hover:text-light-on-primary transition-colors"
+                              >
+                                Buka OSM
+                              </a>
+                            </div>
+                          </div>
+                          {expandedOrderMapId === o.id && (
+                            <OpenSourceMap
+                              trips={[]}
+                              pickPinCoords={{ lat: o.locationLat, lng: o.locationLng }}
+                              pickPinLabel={o.name}
+                              heightClass="h-40"
+                              hideLayerSwitcher
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     <div className="rounded-md bg-light-surface-container-low p-2 flex flex-col gap-1">
