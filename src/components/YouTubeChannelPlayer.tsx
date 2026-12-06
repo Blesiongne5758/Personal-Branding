@@ -100,6 +100,7 @@ interface YouTubeChannelPlayerProps {
   videoUrlOrId: string;
   title: string;
   autoPlay: boolean;
+  onPlaying?: () => void;
   onEnded?: () => void;
   onError?: () => void;
 }
@@ -108,6 +109,7 @@ export function YouTubeChannelPlayer({
   videoUrlOrId,
   title,
   autoPlay,
+  onPlaying,
   onEnded,
   onError,
 }: YouTubeChannelPlayerProps) {
@@ -116,13 +118,16 @@ export function YouTubeChannelPlayer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const currentVideoIdRef = useRef<string>(videoId);
+  const onPlayingRef = useRef(onPlaying);
   const onEndedRef = useRef(onEnded);
   const onErrorRef = useRef(onError);
   const autoPlayRef = useRef(autoPlay);
   const endedTriggeredForRef = useRef<string | null>(null);
+  const playbackCheckTimerRef = useRef<number | null>(null);
 
   const [needsAudioTap, setNeedsAudioTap] = useState(false);
 
+  onPlayingRef.current = onPlaying;
   onEndedRef.current = onEnded;
   onErrorRef.current = onError;
   autoPlayRef.current = autoPlay;
@@ -132,7 +137,46 @@ export function YouTubeChannelPlayer({
     setNeedsAudioTap(false);
     currentVideoIdRef.current = videoId;
 
+    if (playbackCheckTimerRef.current !== null) {
+      window.clearTimeout(playbackCheckTimerRef.current);
+      playbackCheckTimerRef.current = null;
+    }
+
     if (!videoId || !containerRef.current) return;
+
+    let cancelled = false;
+
+    const schedulePlaybackVerification = (target: YTPlayerInstance) => {
+      if (playbackCheckTimerRef.current !== null) {
+        window.clearTimeout(playbackCheckTimerRef.current);
+      }
+      playbackCheckTimerRef.current = window.setTimeout(() => {
+        if (cancelled) return;
+        try {
+          const st = target.getPlayerState();
+          // 1 = PLAYING, 3 = BUFFERING
+          if (autoPlayRef.current && st !== 1 && st !== 3) {
+            target.playVideo();
+            window.setTimeout(() => {
+              if (cancelled) return;
+              try {
+                const retryState = target.getPlayerState();
+                if (autoPlayRef.current && retryState !== 1 && retryState !== 3) {
+                  setNeedsAudioTap(true);
+                }
+              } catch {
+                // ignore
+              }
+            }, 600);
+          } else if (target.isMuted()) {
+            target.unMute();
+            target.setVolume(100);
+          }
+        } catch {
+          // ignore
+        }
+      }, 950);
+    };
 
     // If player already exists and matches container, switch cleanly without re-creating iframe
     if (playerRef.current) {
@@ -141,10 +185,17 @@ export function YouTubeChannelPlayer({
         playerRef.current.setVolume(100);
         if (autoPlayRef.current) {
           playerRef.current.loadVideoById(videoId);
+          schedulePlaybackVerification(playerRef.current);
         } else {
           playerRef.current.cueVideoById(videoId);
         }
-        return;
+        return () => {
+          cancelled = true;
+          if (playbackCheckTimerRef.current !== null) {
+            window.clearTimeout(playbackCheckTimerRef.current);
+            playbackCheckTimerRef.current = null;
+          }
+        };
       } catch {
         try {
           playerRef.current.destroy();
@@ -155,7 +206,6 @@ export function YouTubeChannelPlayer({
       }
     }
 
-    let cancelled = false;
     const mountId = `yt-channel-player-${reactId}`;
 
     loadYouTubeIframeApi()
@@ -199,33 +249,32 @@ export function YouTubeChannelPlayer({
               } catch {
                 // ignore
               }
-              // Check shortly after ready whether browser policy paused/muted cold-start unmuted autoplay
-              window.setTimeout(() => {
-                if (cancelled) return;
-                try {
-                  const st = event.target.getPlayerState();
-                  if (autoPlayRef.current && st !== 1 && st !== 3) {
-                    setNeedsAudioTap(true);
-                  } else if (event.target.isMuted()) {
-                    event.target.unMute();
-                    event.target.setVolume(100);
-                  }
-                } catch {
-                  // ignore
-                }
-              }, 900);
+              schedulePlaybackVerification(event.target);
             },
             onStateChange: (event) => {
               if (cancelled) return;
-              // 1 = PLAYING, 0 = ENDED
+              // 1 = PLAYING, 0 = ENDED, 5 = CUED
               if (event.data === 1) {
                 endedTriggeredForRef.current = null;
                 setNeedsAudioTap(false);
+                if (playbackCheckTimerRef.current !== null) {
+                  window.clearTimeout(playbackCheckTimerRef.current);
+                  playbackCheckTimerRef.current = null;
+                }
                 try {
                   if (event.target.isMuted()) {
                     event.target.unMute();
                   }
                   event.target.setVolume(100);
+                } catch {
+                  // ignore
+                }
+                onPlayingRef.current?.();
+              } else if (event.data === 5 && autoPlayRef.current) {
+                try {
+                  event.target.unMute();
+                  event.target.setVolume(100);
+                  event.target.playVideo();
                 } catch {
                   // ignore
                 }
@@ -255,6 +304,10 @@ export function YouTubeChannelPlayer({
 
     return () => {
       cancelled = true;
+      if (playbackCheckTimerRef.current !== null) {
+        window.clearTimeout(playbackCheckTimerRef.current);
+        playbackCheckTimerRef.current = null;
+      }
     };
   }, [videoId, reactId]);
 

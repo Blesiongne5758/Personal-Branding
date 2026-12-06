@@ -52,10 +52,13 @@ export function HiburanScreen() {
   const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [userStartedPlayback, setUserStartedPlayback] = useState<boolean>(false);
+  const [autoPlayNext, setAutoPlayNext] = useState<boolean>(true);
   const [videoNeedsUnmute, setVideoNeedsUnmute] = useState<boolean>(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const consecutiveErrorsRef = useRef<number>(0);
+  const autoAdvanceTimerRef = useRef<number | null>(null);
 
   const channelCategories = useMemo(() => {
     const unique = Array.from(
@@ -114,13 +117,62 @@ export function HiburanScreen() {
 
   const activePlaylist = filteredMovies.length > 0 ? filteredMovies : publishedMovies;
 
-  const handleAdvanceMovie = (step: 1 | -1 = 1) => {
+  const currentPlaylistIndex = useMemo(
+    () => activePlaylist.findIndex((m) => m.id === activeMovie?.id),
+    [activePlaylist, activeMovie?.id]
+  );
+  const safePlaylistIndex = currentPlaylistIndex >= 0 ? currentPlaylistIndex : 0;
+  const nextMovie = useMemo(
+    () =>
+      activePlaylist.length > 1
+        ? activePlaylist[(safePlaylistIndex + 1) % activePlaylist.length]
+        : null,
+    [activePlaylist, safePlaylistIndex]
+  );
+
+  const clearAutoAdvanceTimer = () => {
+    if (autoAdvanceTimerRef.current !== null) {
+      window.clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      clearAutoAdvanceTimer();
+    };
+  }, []);
+
+  const handleAdvanceMovie = (step: 1 | -1 = 1, fromAutoError = false) => {
     if (activePlaylist.length === 0) return;
+    clearAutoAdvanceTimer();
+    if (!fromAutoError) {
+      consecutiveErrorsRef.current = 0;
+      setStreamError(null);
+    }
     setUserStartedPlayback(true);
     const currentIndex = activePlaylist.findIndex((m) => m.id === activeMovie?.id);
     const safeIdx = currentIndex >= 0 ? currentIndex : 0;
     const nextIndex = (safeIdx + step + activePlaylist.length) % activePlaylist.length;
     setActiveMovieId(activePlaylist[nextIndex].id);
+  };
+
+  const handlePlaybackError = (baseMessage: string) => {
+    if (
+      mode === 'movies' &&
+      autoPlayNext &&
+      activePlaylist.length > 1 &&
+      consecutiveErrorsRef.current < activePlaylist.length - 1
+    ) {
+      consecutiveErrorsRef.current += 1;
+      setStreamError(`${baseMessage} Otomatis lanjut ke video berikutnya...`);
+      clearAutoAdvanceTimer();
+      autoAdvanceTimerRef.current = window.setTimeout(() => {
+        handleAdvanceMovie(1, true);
+      }, 950);
+    } else {
+      setStreamError(`${baseMessage} Silakan pilih video atau saluran lain.`);
+    }
   };
 
   const resolvedMovieUrl = useMemo(() => {
@@ -450,9 +502,18 @@ export function HiburanScreen() {
                   videoUrlOrId={activeMedia.url}
                   title={activeMedia.title}
                   autoPlay={movieApiSettings.autoPlay || userStartedPlayback}
-                  onEnded={() => handleAdvanceMovie(1)}
+                  onPlaying={() => {
+                    consecutiveErrorsRef.current = 0;
+                    setStreamError(null);
+                    setUserStartedPlayback(true);
+                  }}
+                  onEnded={() => {
+                    if (autoPlayNext && activePlaylist.length > 1) {
+                      handleAdvanceMovie(1);
+                    }
+                  }}
                   onError={() =>
-                    setStreamError('Video YouTube tidak tersedia atau dibatasi embed. Mencoba video lain.')
+                    handlePlaybackError('Video YouTube tidak tersedia atau dibatasi embed.')
                   }
                 />
               ) : activeMedia.url && activeMedia.protocol === 'embed' ? (
@@ -471,8 +532,13 @@ export function HiburanScreen() {
                     poster={activeMedia.poster}
                     controls
                     playsInline
+                    onPlaying={() => {
+                      consecutiveErrorsRef.current = 0;
+                      setStreamError(null);
+                      setUserStartedPlayback(true);
+                    }}
                     onEnded={() => {
-                      if (mode === 'movies') {
+                      if (mode === 'movies' && autoPlayNext && activePlaylist.length > 1) {
                         handleAdvanceMovie(1);
                       }
                     }}
@@ -482,7 +548,7 @@ export function HiburanScreen() {
                       }
                     }}
                     onError={() =>
-                      setStreamError('Gagal memutar stream video/TV. Pilih judul atau saluran lain.')
+                      handlePlaybackError('Gagal memutar stream video/TV.')
                     }
                     className="w-full h-full object-cover bg-black"
                   />
@@ -530,14 +596,6 @@ export function HiburanScreen() {
                         ? '▶ MY CHANNEL YOUTUBE'
                         : '▶ MY CHANNEL'}
                   </span>
-                  {mode === 'movies' && activePlaylist.length > 1 && (
-                    <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-glass-surface/85 text-champagne-cream font-body text-[10px]">
-                      <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
-                        autorenew
-                      </span>
-                      <span>Auto-Next + Audio Aktif</span>
-                    </span>
-                  )}
                   {mode === 'tv' && isStreamRelayActive && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-[10px] font-semibold">
                       <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
@@ -565,7 +623,10 @@ export function HiburanScreen() {
                 <span>{streamError}</span>
                 <button
                   type="button"
-                  onClick={() => setStreamError(null)}
+                  onClick={() => {
+                    clearAutoAdvanceTimer();
+                    setStreamError(null);
+                  }}
                   className="underline font-semibold shrink-0"
                 >
                   Tutup
@@ -573,7 +634,7 @@ export function HiburanScreen() {
               </div>
             )}
 
-            <div className="flex flex-col gap-1 px-0.5">
+            <div className="flex flex-col gap-1.5 px-0.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-headline text-headline-md text-on-glass-surface truncate">
                   {activeMedia.title}
@@ -581,6 +642,9 @@ export function HiburanScreen() {
                 <div className="flex items-center gap-1.5 shrink-0">
                   {mode === 'movies' && activePlaylist.length > 1 && (
                     <div className="inline-flex items-center gap-1">
+                      <span className="font-body text-label-sm text-on-glass-surface/80 tabular-nums mr-0.5">
+                        {safePlaylistIndex + 1}/{activePlaylist.length}
+                      </span>
                       <button
                         type="button"
                         onClick={() => handleAdvanceMovie(-1)}
@@ -614,6 +678,51 @@ export function HiburanScreen() {
               <p className="font-body text-body-md text-on-glass-surface/90 text-pretty">
                 {activeMedia.desc}
               </p>
+
+              {mode === 'movies' && nextMovie && (
+                <div className="mt-1 pt-2 border-t border-on-glass-surface/15 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="material-symbols-outlined text-[16px] text-champagne-cream shrink-0" aria-hidden="true">
+                      queue_music
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-body text-[11px] text-on-glass-surface/75">
+                        {autoPlayNext ? 'Otomatis diputar berikutnya' : 'Daftar video berikutnya'}
+                      </p>
+                      <p className="font-body text-label-sm text-on-glass-surface truncate">
+                        {nextMovie.title}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setAutoPlayNext((prev) => !prev)}
+                      aria-pressed={autoPlayNext}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-body text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        autoPlayNext
+                          ? 'bg-champagne-cream/20 text-champagne-cream border border-champagne-cream/40'
+                          : 'bg-on-glass-surface/10 text-on-glass-surface/80 border border-on-glass-surface/20'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                        {autoPlayNext ? 'playlist_play' : 'pause_circle'}
+                      </span>
+                      <span>{autoPlayNext ? 'Auto-Next: Aktif' : 'Auto-Next: Mati'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdvanceMovie(1)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold hover:opacity-95 transition-opacity whitespace-nowrap shrink-0"
+                    >
+                      <span>Putar</span>
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                        skip_next
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         )}
@@ -659,19 +768,25 @@ export function HiburanScreen() {
               <div className="grid grid-cols-2 gap-3">
                 {filteredMovies.map((m) => {
                   const isAct = m.id === activeMovie?.id;
+                  const isUpNext = autoPlayNext && nextMovie?.id === m.id && !isAct;
                   const cardThumb = m.poster || toYouTubeThumbnailUrl(m.streamUrl) || '';
                   return (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => {
+                        clearAutoAdvanceTimer();
+                        consecutiveErrorsRef.current = 0;
+                        setStreamError(null);
                         setUserStartedPlayback(true);
                         setActiveMovieId(m.id);
                       }}
                       className={`text-left rounded-lg bg-light-surface-container-lowest border overflow-hidden shadow-sm flex flex-col h-full ${
                         isAct
                           ? 'border-light-primary ring-1 ring-light-primary'
-                          : 'border-light-outline-variant/60'
+                          : isUpNext
+                            ? 'border-champagne-cream/80'
+                            : 'border-light-outline-variant/60'
                       }`}
                     >
                       <div className="relative w-full h-28 bg-light-surface-container-low">
@@ -686,6 +801,11 @@ export function HiburanScreen() {
                         {isAct && (
                           <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">
                             Diputar
+                          </span>
+                        )}
+                        {isUpNext && (
+                          <span className="absolute bottom-1.5 left-1.5 px-2 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
+                            Berikutnya
                           </span>
                         )}
                       </div>
