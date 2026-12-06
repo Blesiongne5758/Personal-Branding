@@ -524,6 +524,19 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => {
               setQuickMenuOpen(false);
+              navigate('kalender');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              event_note
+            </span>
+            <span>Kalender &amp; Agenda</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
               navigate('3d-showroom');
             }}
             className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
@@ -935,6 +948,19 @@ export function HomeShowcaseScreen() {
                 auto_stories
               </span>
               <span>My Diary</span>
+            </button>
+            <span aria-hidden="true" className="text-on-glass-surface/40">
+              ·
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('kalender')}
+              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                event_note
+              </span>
+              <span>Kalender</span>
             </button>
             <span aria-hidden="true" className="text-on-glass-surface/40">
               ·

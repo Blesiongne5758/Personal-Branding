@@ -27,6 +27,9 @@ import {
   AiAssistantThinking,
   AiAssistantTone,
   AppRequestStatus,
+  CalendarActionTarget,
+  CalendarEventCategory,
+  CalendarEventItem,
   DiaryFilterId,
   DiaryMediaType,
   DiaryMusicTrackId,
@@ -188,6 +191,13 @@ export function DasborAdminScreen() {
     deleteDiaryPost,
     toggleDiaryPostPublished,
     updateDiarySettings,
+    calendarEvents,
+    calendarSettings,
+    addCalendarEvent,
+    updateCalendarEvent,
+    deleteCalendarEvent,
+    toggleCalendarEventPublished,
+    updateCalendarSettings,
     updateAiSettings,
     resetAiSettings,
     updateAdminProfile,
@@ -463,6 +473,34 @@ export function DasborAdminScreen() {
     setDiaryHeaderSubtitle(diarySettings.headerSubtitle);
     setDiaryDefaultMusic(diarySettings.defaultMusicTrackId);
   }, [diarySettings]);
+
+  // Kalender & Agenda Admin state
+  const [editingCalId, setEditingCalId] = useState<string | null>(null);
+  const [calTitle, setCalTitle] = useState('');
+  const [calCategory, setCalCategory] = useState<CalendarEventCategory>('open-po');
+  const [calStartDate, setCalStartDate] = useState('2026-12-15');
+  const [calEndDate, setCalEndDate] = useState('');
+  const [calTimeLabel, setCalTimeLabel] = useState('');
+  const [calLocation, setCalLocation] = useState('');
+  const [calDescription, setCalDescription] = useState('');
+  const [calHighlightBadge, setCalHighlightBadge] = useState('');
+  const [calActionTarget, setCalActionTarget] = useState<CalendarActionTarget>('etalase');
+  const [calFeatured, setCalFeatured] = useState(true);
+  const [calPublished, setCalPublished] = useState(true);
+  const [calError, setCalError] = useState<string | null>(null);
+  const [calFilterCat, setCalFilterCat] = useState<'all' | CalendarEventCategory>('all');
+  const [calHeaderTitle, setCalHeaderTitle] = useState(calendarSettings.headerTitle);
+  const [calHeaderSubtitle, setCalHeaderSubtitle] = useState(calendarSettings.headerSubtitle);
+  const [calShowHolidays, setCalShowHolidays] = useState(calendarSettings.showNationalHolidays);
+  const [calShowObservances, setCalShowObservances] = useState(calendarSettings.showObservances);
+  const [calSettingsSaved, setCalSettingsSaved] = useState(false);
+
+  useEffect(() => {
+    setCalHeaderTitle(calendarSettings.headerTitle);
+    setCalHeaderSubtitle(calendarSettings.headerSubtitle);
+    setCalShowHolidays(calendarSettings.showNationalHolidays);
+    setCalShowObservances(calendarSettings.showObservances);
+  }, [calendarSettings]);
 
   useEffect(() => {
     setBankName(paymentSettings.bankName);
@@ -1170,6 +1208,89 @@ export function DasborAdminScreen() {
     window.setTimeout(() => setDiarySettingsSaved(false), 2400);
   };
 
+  const resetCalForm = () => {
+    setEditingCalId(null);
+    setCalTitle('');
+    setCalCategory('open-po');
+    setCalStartDate(new Date().toISOString().slice(0, 10));
+    setCalEndDate('');
+    setCalTimeLabel('');
+    setCalLocation('');
+    setCalDescription('');
+    setCalHighlightBadge('');
+    setCalActionTarget('etalase');
+    setCalFeatured(true);
+    setCalPublished(true);
+    setCalError(null);
+  };
+
+  const handleSaveCalendarEvent = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!calTitle.trim()) {
+      setCalError('Judul agenda atau kegiatan wajib diisi.');
+      return;
+    }
+    if (!calStartDate.trim()) {
+      setCalError('Tanggal mulai agenda wajib dipilih.');
+      return;
+    }
+    if (calEndDate.trim() && calEndDate.trim() < calStartDate.trim()) {
+      setCalError('Tanggal selesai tidak boleh lebih awal dari tanggal mulai.');
+      return;
+    }
+    setCalError(null);
+
+    const payload = {
+      title: calTitle.trim(),
+      category: calCategory,
+      startDate: calStartDate.trim(),
+      endDate: calEndDate.trim() || undefined,
+      timeLabel: calTimeLabel.trim() || undefined,
+      location: calLocation.trim() || undefined,
+      description: calDescription.trim(),
+      highlightBadge: calHighlightBadge.trim() || undefined,
+      actionTarget: calActionTarget,
+      featured: calFeatured,
+      published: calPublished,
+    };
+
+    if (editingCalId) {
+      updateCalendarEvent(editingCalId, payload);
+    } else {
+      addCalendarEvent(payload);
+    }
+    resetCalForm();
+  };
+
+  const startEditCalendarEvent = (ev: CalendarEventItem) => {
+    setEditingCalId(ev.id);
+    setCalTitle(ev.title);
+    setCalCategory(ev.category);
+    setCalStartDate(ev.startDate);
+    setCalEndDate(ev.endDate || '');
+    setCalTimeLabel(ev.timeLabel || '');
+    setCalLocation(ev.location || '');
+    setCalDescription(ev.description);
+    setCalHighlightBadge(ev.highlightBadge || '');
+    setCalActionTarget(ev.actionTarget || 'none');
+    setCalFeatured(ev.featured);
+    setCalPublished(ev.published);
+    setCalError(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSaveCalendarSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateCalendarSettings({
+      headerTitle: calHeaderTitle.trim() || 'Kalender Butik & Hari Istimewa',
+      headerSubtitle: calHeaderSubtitle.trim(),
+      showNationalHolidays: calShowHolidays,
+      showObservances: calShowObservances,
+    });
+    setCalSettingsSaved(true);
+    window.setTimeout(() => setCalSettingsSaved(false), 2400);
+  };
+
   const allTabs: { id: AdminTab; label: string; icon: string }[] = [
     { id: 'notifications', label: 'Notifikasi', icon: 'notifications' },
     { id: 'analytics', label: 'Analitik & Log', icon: 'monitoring' },
@@ -1179,6 +1300,7 @@ export function DasborAdminScreen() {
     { id: 'jastip', label: 'Jastip', icon: 'flight_takeoff' },
     { id: 'movies', label: 'Channel & TV', icon: 'smart_display' },
     { id: 'diary', label: 'My Diary', icon: 'auto_stories' },
+    { id: 'calendar', label: 'Kalender', icon: 'event_note' },
     { id: 'payment', label: 'QRIS/Rek', icon: 'qr_code_2' },
     { id: 'integrations', label: 'API & WS', icon: 'hub' },
     { id: 'apk-apps', label: 'APK & Klien', icon: 'android' },
@@ -5834,6 +5956,427 @@ export function DasborAdminScreen() {
                         </article>
                       );
                     })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {/* TAB: Manajemen Kalender Publik & Jadwal Kegiatan Butik */}
+        {activeTab === 'calendar' && canAccessTab('calendar') && (
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
+            {/* Left Column: Form Tambah / Edit Agenda Kalender */}
+            <form
+              onSubmit={handleSaveCalendarEvent}
+              className="lg:col-span-5 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                    event_note
+                  </span>
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    {editingCalId ? 'Edit Agenda Kalender' : 'Tambah Agenda Kalender Baru'}
+                  </h2>
+                </div>
+                {editingCalId && (
+                  <button
+                    type="button"
+                    onClick={resetCalForm}
+                    className="font-body text-label-sm text-light-primary hover:underline"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Judul Kegiatan / Informasi
+                </span>
+                <input
+                  type="text"
+                  value={calTitle}
+                  onChange={(e) => setCalTitle(e.target.value)}
+                  placeholder="Misal: Open Pre-Order Koleksi Lebaran & Kebaya"
+                  className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Kategori Jadwal
+                  </span>
+                  <select
+                    value={calCategory}
+                    onChange={(e) => setCalCategory(e.target.value as CalendarEventCategory)}
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  >
+                    <option value="open-po">Open Pre-Order</option>
+                    <option value="diskon">Jadwal Diskon &amp; Promo</option>
+                    <option value="acara">Jadwal Acara &amp; Trunk Show</option>
+                    <option value="kegiatan">Jadwal Kegiatan &amp; Live</option>
+                    <option value="libur-kustom">Hari Spesial / Peringatan Butik</option>
+                  </select>
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Tombol Aksi Langsung
+                  </span>
+                  <select
+                    value={calActionTarget}
+                    onChange={(e) => setCalActionTarget(e.target.value as CalendarActionTarget)}
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  >
+                    <option value="etalase">Buka Etalase Produk</option>
+                    <option value="jastip">Buka Pemesanan Jastip</option>
+                    <option value="booking">Booking Private Fitting</option>
+                    <option value="preloved">Buka Koleksi Preloved</option>
+                    <option value="my-diary">Baca My Diary</option>
+                    <option value="none">Tanpa Tombol Tujuan</option>
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Tanggal Mulai
+                  </span>
+                  <input
+                    type="date"
+                    value={calStartDate}
+                    onChange={(e) => setCalStartDate(e.target.value)}
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Tanggal Selesai (Opsional)
+                  </span>
+                  <input
+                    type="date"
+                    value={calEndDate}
+                    onChange={(e) => setCalEndDate(e.target.value)}
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Jam / Waktu (Opsional)
+                  </span>
+                  <input
+                    type="text"
+                    value={calTimeLabel}
+                    onChange={(e) => setCalTimeLabel(e.target.value)}
+                    placeholder="Misal: 10:00 - 20:00 WIB"
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Lokasi / Media (Opsional)
+                  </span>
+                  <input
+                    type="text"
+                    value={calLocation}
+                    onChange={(e) => setCalLocation(e.target.value)}
+                    placeholder="Misal: Butik Jakarta / Online"
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  />
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Info Sorotan / Kode Promo (Opsional)
+                </span>
+                <input
+                  type="text"
+                  value={calHighlightBadge}
+                  onChange={(e) => setCalHighlightBadge(e.target.value)}
+                  placeholder="Misal: Kode: BUNAWAN10 atau Kuota 30 Slot"
+                  className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-body text-label-sm text-light-on-surface-variant">
+                  Deskripsi &amp; Informasi Lengkap
+                </span>
+                <textarea
+                  rows={3}
+                  value={calDescription}
+                  onChange={(e) => setCalDescription(e.target.value)}
+                  placeholder="Jelaskan detail Open PO, syarat diskon, dress code acara, atau info kegiatan..."
+                  className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                />
+              </label>
+
+              <div className="flex flex-col gap-2 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={calFeatured}
+                    onChange={(e) => setCalFeatured(e.target.checked)}
+                    className="rounded border-light-outline-variant text-light-primary"
+                  />
+                  <span className="font-body text-label-sm text-light-on-surface">
+                    Tandai sebagai agenda unggulan bulan ini
+                  </span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={calPublished}
+                    onChange={(e) => setCalPublished(e.target.checked)}
+                    className="rounded border-light-outline-variant text-light-primary"
+                  />
+                  <span className="font-body text-label-sm text-light-on-surface">
+                    Tayangkan langsung di halaman Kalender publik
+                  </span>
+                </label>
+              </div>
+
+              {calError && <p className="font-body text-label-sm text-light-error">{calError}</p>}
+
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+              >
+                {editingCalId ? 'Simpan Perubahan Agenda' : 'Tambahkan ke Kalender Publik'}
+              </button>
+            </form>
+
+            {/* Right Column: Pengaturan Kalender & Daftar Agenda */}
+            <div className="lg:col-span-7 flex flex-col gap-4">
+              <form
+                onSubmit={handleSaveCalendarSettings}
+                className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      tune
+                    </span>
+                    <h2 className="font-body text-title-md text-light-on-surface">
+                      Pengaturan Halaman Kalender Publik
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('kalender')}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm hover:opacity-90"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      open_in_new
+                    </span>
+                    <span>Lihat Halaman Kalender</span>
+                  </button>
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Judul Tajuk Kalender
+                  </span>
+                  <input
+                    type="text"
+                    value={calHeaderTitle}
+                    onChange={(e) => setCalHeaderTitle(e.target.value)}
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm text-light-on-surface-variant">
+                    Deskripsi / Catatan Bulanan untuk Pengunjung
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={calHeaderSubtitle}
+                    onChange={(e) => setCalHeaderSubtitle(e.target.value)}
+                    className="px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface focus:outline-none focus:border-light-primary"
+                  />
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                  <label className="flex items-center gap-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 px-3 py-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={calShowHolidays}
+                      onChange={(e) => setCalShowHolidays(e.target.checked)}
+                      className="rounded border-light-outline-variant text-light-primary"
+                    />
+                    <span className="font-body text-label-sm text-light-on-surface">
+                      Tampilkan Hari Libur Nasional &amp; Cuti Bersama RI
+                    </span>
+                  </label>
+                  <label className="flex items-center gap-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 px-3 py-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={calShowObservances}
+                      onChange={(e) => setCalShowObservances(e.target.checked)}
+                      className="rounded border-light-outline-variant text-light-primary"
+                    />
+                    <span className="font-body text-label-sm text-light-on-surface">
+                      Tampilkan Hari Peringatan (Kartini, Hari Ibu, Batik, dll)
+                    </span>
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <button
+                    type="submit"
+                    className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                  >
+                    Simpan Pengaturan Kalender
+                  </button>
+                  {calSettingsSaved && (
+                    <span className="font-body text-label-sm text-emerald-700">
+                      Pengaturan tersimpan!
+                    </span>
+                  )}
+                </div>
+              </form>
+
+              {/* Daftar Agenda Terdaftar */}
+              <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Daftar Agenda &amp; Jadwal ({calendarEvents.length})
+                  </h2>
+                  <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                    {[
+                      { id: 'all' as const, label: 'Semua' },
+                      { id: 'open-po' as const, label: 'Open PO' },
+                      { id: 'diskon' as const, label: 'Diskon' },
+                      { id: 'acara' as const, label: 'Acara' },
+                      { id: 'kegiatan' as const, label: 'Kegiatan' },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setCalFilterCat(f.id)}
+                        className={`px-2.5 py-1 rounded-full font-body text-[11px] whitespace-nowrap shrink-0 transition-colors ${
+                          calFilterCat === f.id
+                            ? 'bg-light-primary text-light-on-primary'
+                            : 'bg-light-surface-container-high text-light-on-surface-variant'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {calendarEvents.filter((ev) => calFilterCat === 'all' || ev.category === calFilterCat)
+                  .length === 0 ? (
+                  <p className="font-body text-label-sm text-light-on-surface-variant py-6 text-center">
+                    Belum ada agenda pada kategori ini. Tambahkan jadwal Open PO, Diskon, atau Acara melalui formulir di samping.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-2.5">
+                    {calendarEvents
+                      .filter((ev) => calFilterCat === 'all' || ev.category === calFilterCat)
+                      .slice()
+                      .sort((a, b) => a.startDate.localeCompare(b.startDate))
+                      .map((ev) => {
+                        const deleteKey = `cal-${ev.id}`;
+                        const catLabelMap: Record<CalendarEventCategory, string> = {
+                          'open-po': 'Open PO',
+                          diskon: 'Diskon & Promo',
+                          acara: 'Acara Butik',
+                          kegiatan: 'Kegiatan & Live',
+                          'libur-kustom': 'Hari Spesial',
+                        };
+                        return (
+                          <article
+                            key={ev.id}
+                            className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-1.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="font-body text-[11px] text-light-primary">
+                                  {catLabelMap[ev.category]} · {ev.startDate}
+                                  {ev.endDate && ev.endDate > ev.startDate ? ` s/d ${ev.endDate}` : ''}
+                                </p>
+                                <h3 className="font-body text-title-md text-light-on-surface">
+                                  {ev.title}
+                                </h3>
+                              </div>
+                              <span className="font-body text-[11px] text-light-primary shrink-0">
+                                {ev.published ? 'Tayang' : 'Draft'}
+                              </span>
+                            </div>
+
+                            {ev.description && (
+                              <p className="font-body text-[12px] text-light-on-surface-variant line-clamp-2">
+                                {ev.description}
+                              </p>
+                            )}
+
+                            <p className="font-body text-[11px] text-light-on-surface-variant">
+                              {[ev.timeLabel, ev.location, ev.highlightBadge]
+                                .filter(Boolean)
+                                .join(' · ') || 'Agenda Umum'}
+                            </p>
+
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => toggleCalendarEventPublished(ev.id)}
+                                className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-[11px] border border-light-outline-variant"
+                              >
+                                {ev.published ? 'Sembunyikan' : 'Tayangkan'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => startEditCalendarEvent(ev)}
+                                className="px-2.5 py-1 rounded-full bg-light-primary-container/25 text-light-primary font-body text-[11px]"
+                              >
+                                Edit
+                              </button>
+                              {confirmDeleteKey === deleteKey ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      deleteCalendarEvent(ev.id);
+                                      setConfirmDeleteKey(null);
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-light-error text-light-on-error font-body text-[11px]"
+                                  >
+                                    Hapus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    className="px-2 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-[11px]"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteKey(deleteKey)}
+                                  className="px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container font-body text-[11px]"
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
                   </div>
                 )}
               </div>

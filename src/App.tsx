@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { DesktopTopNav } from './components/DesktopTopNav';
+import { TermsNoticeModal } from './components/TermsNoticeModal';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
 import { Atelier3DScreen } from './screens/Atelier3DScreen';
 import { DaftarPemesanScreen } from './screens/DaftarPemesanScreen';
@@ -11,6 +12,7 @@ import { HalamanBookingScreen } from './screens/HalamanBookingScreen';
 import { HiburanScreen } from './screens/HiburanScreen';
 import { HomeShowcaseScreen } from './screens/HomeShowcaseScreen';
 import { InfoDataPemesanScreen } from './screens/InfoDataPemesanScreen';
+import { KalenderScreen } from './screens/KalenderScreen';
 import { KeranjangScreen } from './screens/KeranjangScreen';
 import { KolomKomentarScreen } from './screens/KolomKomentarScreen';
 import { LoginAdminScreen } from './screens/LoginAdminScreen';
@@ -20,15 +22,45 @@ import { MyTripScreen } from './screens/MyTripScreen';
 import { PemesananJastipScreen } from './screens/PemesananJastipScreen';
 import { PrelovedScreen } from './screens/PrelovedScreen';
 
+const TERMS_NOTICE_SESSION_KEY = 'bunawan_terms_notice_ack_v1';
+const TERMS_ELIGIBLE_SCREENS = new Set(['etalase', 'detail', 'jastip', 'mytrip', 'preloved']);
+
+function readTermsAck(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return sessionStorage.getItem(TERMS_NOTICE_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function AtelierStage() {
   const { screen, isAdminAuthed, toastMessage } = useAtelier();
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const [hasAckedTerms, setHasAckedTerms] = useState<boolean>(readTermsAck);
+  const [showTermsModal, setShowTermsModal] = useState(false);
 
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
+
+  useEffect(() => {
+    if (!hasAckedTerms && TERMS_ELIGIBLE_SCREENS.has(screen)) {
+      setShowTermsModal(true);
+    }
+  }, [screen, hasAckedTerms]);
+
+  const handleAcknowledgeTerms = () => {
+    setHasAckedTerms(true);
+    setShowTermsModal(false);
+    try {
+      sessionStorage.setItem(TERMS_NOTICE_SESSION_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const showDesktopTopNav = screen !== 'admin' && screen !== 'login-admin';
 
@@ -64,6 +96,8 @@ function AtelierStage() {
         return <MyAiAssistantScreen />;
       case 'my-diary':
         return <MyDiaryScreen />;
+      case 'kalender':
+        return <KalenderScreen />;
       case 'download-apk':
         return <DownloadApkScreen />;
       case 'login-admin':
@@ -112,6 +146,8 @@ function AtelierStage() {
             </div>
           </div>
         )}
+
+        <TermsNoticeModal open={showTermsModal} onAcknowledge={handleAcknowledgeTerms} />
       </div>
     </div>
   );

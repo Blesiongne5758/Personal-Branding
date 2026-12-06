@@ -6,6 +6,8 @@ import {
   INITIAL_ADMIN_PROFILE,
   INITIAL_AI_ASSISTANT_SETTINGS,
   INITIAL_APK_SETTINGS,
+  INITIAL_CALENDAR_EVENTS,
+  INITIAL_CALENDAR_SETTINGS,
   INITIAL_CART,
   INITIAL_COMMENTS,
   INITIAL_DIARY_POSTS,
@@ -38,6 +40,10 @@ import {
   ApkSettings,
   AppPurchaseRequest,
   AppRequestStatus,
+  CalendarActionTarget,
+  CalendarEventCategory,
+  CalendarEventItem,
+  CalendarSettings,
   CartItem,
   CategoryId,
   CheckoutContext,
@@ -109,6 +115,7 @@ const DEMO_TRIP_IDS = new Set(INITIAL_TRIPS.map((t) => t.id));
 const DEMO_MOVIE_IDS = new Set(INITIAL_MOVIES.map((m) => m.id));
 const DEMO_TV_IDS = new Set(INITIAL_TV_CHANNELS.map((c) => c.id));
 const DEMO_DIARY_IDS = new Set(INITIAL_DIARY_POSTS.map((d) => d.id));
+const DEMO_CALENDAR_IDS = new Set(INITIAL_CALENDAR_EVENTS.map((c) => c.id));
 const DEMO_COMMENT_IDS = new Set(
   Object.values(INITIAL_COMMENTS)
     .flat()
@@ -149,6 +156,8 @@ interface PersistedState {
   apkSettings: ApkSettings;
   diaryPosts: DiaryPost[];
   diarySettings: DiarySettings;
+  calendarEvents: CalendarEventItem[];
+  calendarSettings: CalendarSettings;
   publicNotifications: PublicNotificationItem[];
   readPublicNotificationIds: string[];
   favorites: string[];
@@ -417,6 +426,13 @@ function loadInitialState(): PersistedState {
             }))
           : INITIAL_DIARY_POSTS,
         diarySettings: normalizeDiarySettings(parsed.diarySettings),
+        calendarEvents: Array.isArray(parsed.calendarEvents)
+          ? parsed.calendarEvents
+          : INITIAL_CALENDAR_EVENTS,
+        calendarSettings: {
+          ...INITIAL_CALENDAR_SETTINGS,
+          ...(parsed.calendarSettings || {}),
+        },
         publicNotifications: nextPublicNotifs,
         readPublicNotificationIds: nextReadNotifIds,
         favorites: Array.isArray(parsed.favorites) ? parsed.favorites : [],
@@ -454,6 +470,8 @@ function loadInitialState(): PersistedState {
     apkSettings: INITIAL_APK_SETTINGS,
     diaryPosts: INITIAL_DIARY_POSTS,
     diarySettings: INITIAL_DIARY_SETTINGS,
+    calendarEvents: INITIAL_CALENDAR_EVENTS,
+    calendarSettings: INITIAL_CALENDAR_SETTINGS,
     publicNotifications: INITIAL_PUBLIC_NOTIFICATIONS,
     readPublicNotificationIds: [],
     favorites: [],
@@ -484,6 +502,7 @@ interface AtelierContextValue {
   promoCode: string;
   promoDiscount: number;
   shippingFee: number;
+  appHandlingFee: number;
   cartTotal: number;
   orders: OrderRecord[];
   trips: JastipTrip[];
@@ -502,6 +521,8 @@ interface AtelierContextValue {
   apkSettings: ApkSettings;
   diaryPosts: DiaryPost[];
   diarySettings: DiarySettings;
+  calendarEvents: CalendarEventItem[];
+  calendarSettings: CalendarSettings;
   appRequests: AppPurchaseRequest[];
   newAppRequestCount: number;
   publicNotifications: PublicNotificationItem[];
@@ -716,6 +737,26 @@ interface AtelierContextValue {
   deleteDiaryPost: (id: string) => void;
   toggleDiaryPostPublished: (id: string) => void;
   updateDiarySettings: (settings: DiarySettings) => void;
+  addCalendarEvent: (evt: {
+    title: string;
+    category: CalendarEventCategory;
+    startDate: string;
+    endDate?: string;
+    timeLabel?: string;
+    location?: string;
+    description: string;
+    highlightBadge?: string;
+    actionTarget?: CalendarActionTarget;
+    featured?: boolean;
+    published?: boolean;
+  }) => CalendarEventItem;
+  updateCalendarEvent: (
+    id: string,
+    patch: Partial<Omit<CalendarEventItem, 'id' | 'createdAt' | 'timestamp'>>
+  ) => void;
+  deleteCalendarEvent: (id: string) => void;
+  toggleCalendarEventPublished: (id: string) => void;
+  updateCalendarSettings: (settings: CalendarSettings) => void;
   updateAdminProfile: (profile: {
     displayName: string;
     email: string;
@@ -765,6 +806,8 @@ function buildSyncPayloads(next: PersistedState) {
     apkSettings: next.apkSettings,
     diaryPosts: next.diaryPosts,
     diarySettings: next.diarySettings,
+    calendarEvents: next.calendarEvents,
+    calendarSettings: next.calendarSettings,
     publicNotifications: next.publicNotifications,
     demoDataEnabled: next.demoDataEnabled,
     themeId: next.themeId,
@@ -980,6 +1023,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           ...prev.diarySettings,
           ...(catalog.diarySettings as Partial<DiarySettings>),
         });
+      }
+      if (Array.isArray(catalog.calendarEvents)) {
+        next.calendarEvents = catalog.calendarEvents as CalendarEventItem[];
+      }
+      if (catalog.calendarSettings && typeof catalog.calendarSettings === 'object') {
+        next.calendarSettings = {
+          ...prev.calendarSettings,
+          ...(catalog.calendarSettings as Partial<CalendarSettings>),
+        };
       }
       if (typeof catalog.demoDataEnabled === 'boolean') {
         next.demoDataEnabled = catalog.demoDataEnabled;
@@ -1579,7 +1631,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   }, [state.promoCode, cartSubtotal]);
 
   const shippingFee = cartSubtotal > 0 ? 25000 : 0;
-  const cartTotal = Math.max(0, cartSubtotal - promoDiscount + shippingFee);
+  const appHandlingFee = cartSubtotal > 0 ? 2500 : 0;
+  const cartTotal = Math.max(0, cartSubtotal - promoDiscount + shippingFee + appHandlingFee);
 
   const addToCart = (item: Omit<CartItem, 'id'>) => {
     setState((prev) => {
@@ -2455,6 +2508,89 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast('Pengaturan My Diary & backsound default disimpan');
   };
 
+  const addCalendarEvent = (evt: {
+    title: string;
+    category: CalendarEventCategory;
+    startDate: string;
+    endDate?: string;
+    timeLabel?: string;
+    location?: string;
+    description: string;
+    highlightBadge?: string;
+    actionTarget?: CalendarActionTarget;
+    featured?: boolean;
+    published?: boolean;
+  }): CalendarEventItem => {
+    const formattedDate = new Date().toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const cleanStart = evt.startDate.trim() || new Date().toISOString().slice(0, 10);
+    const cleanEnd = evt.endDate?.trim();
+    const newEvt: CalendarEventItem = {
+      id: `cal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: evt.title.trim() || 'Agenda Butik Atelier',
+      category: evt.category,
+      startDate: cleanStart,
+      endDate: cleanEnd && cleanEnd >= cleanStart ? cleanEnd : undefined,
+      timeLabel: evt.timeLabel?.trim() || undefined,
+      location: evt.location?.trim() || undefined,
+      description: evt.description.trim(),
+      highlightBadge: evt.highlightBadge?.trim() || undefined,
+      actionTarget: evt.actionTarget || 'none',
+      featured: Boolean(evt.featured),
+      published: evt.published ?? true,
+      createdAt: formattedDate,
+      timestamp: Date.now(),
+    };
+    commitAdminState((prev) => ({
+      ...prev,
+      calendarEvents: [newEvt, ...prev.calendarEvents],
+    }));
+    recordAdminActivity(
+      'catalog',
+      'Tambah Agenda Kalender',
+      `${newEvt.title} (${newEvt.startDate})`
+    );
+    showToast(`Agenda "${newEvt.title}" ditambahkan ke kalender`);
+    return newEvt;
+  };
+
+  const updateCalendarEvent = (
+    id: string,
+    patch: Partial<Omit<CalendarEventItem, 'id' | 'createdAt' | 'timestamp'>>
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.map((ev) => (ev.id === id ? { ...ev, ...patch } : ev)),
+    }));
+    showToast('Perubahan agenda kalender disimpan');
+  };
+
+  const deleteCalendarEvent = (id: string) => {
+    const target = stateRef.current.calendarEvents.find((ev) => ev.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.filter((ev) => ev.id !== id),
+    }));
+    showToast(`Agenda "${target?.title || ''}" dihapus`);
+  };
+
+  const toggleCalendarEventPublished = (id: string) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      calendarEvents: prev.calendarEvents.map((ev) =>
+        ev.id === id ? { ...ev, published: !ev.published } : ev
+      ),
+    }));
+  };
+
+  const updateCalendarSettings = (settings: CalendarSettings) => {
+    commitAdminState((prev) => ({ ...prev, calendarSettings: settings }));
+    showToast('Pengaturan halaman Kalender disimpan');
+  };
+
   const submitAppPurchaseRequest = async (payload: {
     clientName: string;
     brandName: string;
@@ -2876,6 +3012,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           movies: prev.movies.filter((m) => !DEMO_MOVIE_IDS.has(m.id)),
           tvChannels: prev.tvChannels.filter((c) => !DEMO_TV_IDS.has(c.id)),
           diaryPosts: prev.diaryPosts.filter((d) => !DEMO_DIARY_IDS.has(d.id)),
+          calendarEvents: prev.calendarEvents.filter((c) => !DEMO_CALENDAR_IDS.has(c.id)),
           commentsByItem: cleanedComments,
           cart: [],
           publicNotifications: [],
@@ -2909,6 +3046,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         movies: mergeMissingById(prev.movies, INITIAL_MOVIES),
         tvChannels: mergeMissingById(prev.tvChannels, INITIAL_TV_CHANNELS),
         diaryPosts: mergeMissingById(prev.diaryPosts, INITIAL_DIARY_POSTS),
+        calendarEvents: mergeMissingById(prev.calendarEvents, INITIAL_CALENDAR_EVENTS),
         commentsByItem: mergedComments,
         demoDataEnabled: true,
       };
@@ -2934,6 +3072,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       commentsByItem: INITIAL_COMMENTS,
       hotCategories: INITIAL_HOT_CATEGORIES,
       diaryPosts: INITIAL_DIARY_POSTS,
+      calendarEvents: INITIAL_CALENDAR_EVENTS,
       cart: [],
       publicNotifications: [],
       readPublicNotificationIds: [],
@@ -2981,6 +3120,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         promoCode: state.promoCode,
         promoDiscount,
         shippingFee,
+        appHandlingFee,
         cartTotal,
         orders: state.orders,
         trips: state.trips,
@@ -2999,6 +3139,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         apkSettings: state.apkSettings,
         diaryPosts: state.diaryPosts,
         diarySettings: state.diarySettings,
+        calendarEvents: state.calendarEvents,
+        calendarSettings: state.calendarSettings,
         appRequests,
         newAppRequestCount: appRequests.filter((r) => r.status === 'Baru').length,
         publicNotifications: state.publicNotifications,
@@ -3085,6 +3227,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         deleteDiaryPost,
         toggleDiaryPostPublished,
         updateDiarySettings,
+        addCalendarEvent,
+        updateCalendarEvent,
+        deleteCalendarEvent,
+        toggleCalendarEventPublished,
+        updateCalendarSettings,
         activeAdminSession,
         staffAccounts,
         refreshStaffAccounts,

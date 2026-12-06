@@ -45,9 +45,10 @@ export function PemesananJastipScreen() {
       items: [
         `${itemName || 'Titipan Jastip'} (${itemVariant || 'Standard'}) x${qty}`,
         `Fee Jastip ${currentTrip.city}: ${formatRp(currentTrip.fee)}/item`,
+        'Biaya Penanganan Aplikasi: Rp 2.500 (belum termasuk ongkir)',
         ...(itemStore.trim() ? [`Toko: ${itemStore.trim()}`] : []),
       ],
-      total: estimatedTotal,
+      total: estimatedTotal + 2500,
     });
     navigate('checkout');
   };
@@ -420,11 +421,14 @@ export function PemesananJastipScreen() {
             <p className="font-body text-headline-md text-light-primary tabular-nums">
               {formatRp(estimatedTotal)}
             </p>
+            <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5 tabular-nums">
+              Belum termasuk ongkos kirim &amp; biaya penanganan aplikasi Rp 2.500
+            </p>
           </div>
           <button
             type="button"
             onClick={handleContinue}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change"
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change shrink-0"
           >
             <span>Lanjut Pemesan</span>
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
@@ -447,6 +451,9 @@ export function PemesananJastipScreen() {
           </p>
           <p className="font-body text-headline-md text-light-primary tabular-nums">
             {formatRp(estimatedTotal)}
+          </p>
+          <p className="font-body text-[10px] text-light-on-surface-variant tabular-nums">
+            + Biaya app Rp 2.500 &amp; ongkir
           </p>
         </div>
         <button

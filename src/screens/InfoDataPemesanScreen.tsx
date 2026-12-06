@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
+import { downloadQrisImage, generateFallbackQrisDataUrl } from '../utils/qrisExport';
 
 export function InfoDataPemesanScreen() {
   const {
@@ -34,12 +35,50 @@ export function InfoDataPemesanScreen() {
 
   const [payMode, setPayMode] = useState<'bank' | 'qris'>('bank');
   const [copied, setCopied] = useState(false);
+  const [qrisZoomOpen, setQrisZoomOpen] = useState(false);
+  const [qrisZoomScale, setQrisZoomScale] = useState<1 | 1.35>(1);
+  const [savingQris, setSavingQris] = useState(false);
   const [proofFile, setProofFile] = useState<string>('');
   const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null);
   const [submittedCoords, setSubmittedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const displayTotal = checkoutContext ? checkoutContext.total : cartTotal;
+
+  const resolvedQrisSrc = useMemo(() => {
+    if (paymentSettings.qrisImageUrl) return paymentSettings.qrisImageUrl;
+    return generateFallbackQrisDataUrl({
+      rekHolder: paymentSettings.rekHolder,
+      qrisFilename: paymentSettings.qrisFilename,
+      amountLabel: displayTotal > 0 ? formatRp(displayTotal) : undefined,
+    });
+  }, [paymentSettings.qrisImageUrl, paymentSettings.rekHolder, paymentSettings.qrisFilename, displayTotal]);
+
+  useEffect(() => {
+    if (!qrisZoomOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setQrisZoomOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [qrisZoomOpen]);
+
+  const handleSaveQris = async () => {
+    setSavingQris(true);
+    try {
+      await downloadQrisImage({
+        qrisImageUrl: paymentSettings.qrisImageUrl,
+        qrisFilename: paymentSettings.qrisFilename,
+        rekHolder: paymentSettings.rekHolder,
+        amountLabel: displayTotal > 0 ? formatRp(displayTotal) : undefined,
+      });
+      showToast('Kode QRIS berhasil disimpan ke perangkat');
+    } finally {
+      setSavingQris(false);
+    }
+  };
 
   const handleCaptureGps = () => {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -463,32 +502,68 @@ export function InfoDataPemesanScreen() {
               </div>
             </div>
           ) : (
-            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center gap-3">
-              <div className="w-20 h-20 rounded-md bg-light-surface-container-lowest border border-light-outline-variant flex flex-col items-center justify-center shrink-0 overflow-hidden">
-                {paymentSettings.qrisImageUrl ? (
-                  <img
-                    src={paymentSettings.qrisImageUrl}
-                    alt="QRIS Bunawan Atelier"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <>
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex flex-col gap-3">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQrisZoomScale(1);
+                    setQrisZoomOpen(true);
+                  }}
+                  aria-label="Perbesar kode QRIS pembayaran"
+                  className="group relative w-24 h-24 rounded-md bg-white border border-light-outline-variant flex items-center justify-center shrink-0 overflow-hidden cursor-zoom-in"
+                >
+                  {resolvedQrisSrc ? (
+                    <img
+                      src={resolvedQrisSrc}
+                      alt={`QRIS ${paymentSettings.rekHolder}`}
+                      className="w-full h-full object-contain p-0.5"
+                    />
+                  ) : (
                     <span className="material-symbols-outlined text-[40px] text-light-primary" aria-hidden="true">
                       qr_code_2
                     </span>
-                    <span className="font-mono text-label-sm text-light-on-surface-variant">
-                      QRIS
+                  )}
+                  <span className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                    <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                      zoom_in
                     </span>
-                  </>
-                )}
+                  </span>
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="font-body text-title-md text-light-on-surface">
+                    QRIS {paymentSettings.rekHolder}
+                  </p>
+                  <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                    Pindai kode QRIS resmi ({paymentSettings.qrisFilename}) atau simpan ke perangkat Anda, lalu unggah bukti bayar di bawah.
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="font-body text-title-md text-light-on-surface">
-                  QRIS {paymentSettings.rekHolder}
-                </p>
-                <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
-                  Pindai kode QRIS resmi ({paymentSettings.qrisFilename}), lalu unggah bukti bayar di bawah.
-                </p>
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-light-outline-variant/40">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQrisZoomScale(1);
+                    setQrisZoomOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm whitespace-nowrap shrink-0 hover:border-light-primary transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    zoom_in
+                  </span>
+                  <span>Perbesar QRIS</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingQris}
+                  onClick={() => void handleSaveQris()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    download
+                  </span>
+                  <span>{savingQris ? 'Menyimpan...' : 'Simpan QRIS'}</span>
+                </button>
               </div>
             </div>
           )}
@@ -532,11 +607,16 @@ export function InfoDataPemesanScreen() {
               <p className="font-body text-headline-md text-light-primary tabular-nums">
                 {formatRp(displayTotal)}
               </p>
+              <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums">
+                {checkoutContext?.mode === 'booking'
+                  ? 'DP Booking Fitting / Custom (belum termasuk pelunasan & ongkir)'
+                  : 'Termasuk biaya penanganan aplikasi Rp 2.500 (ongkir sesuai rincian)'}
+              </p>
             </div>
             <button
               type="button"
               onClick={handleSubmit}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change"
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change shrink-0"
             >
               <span>Kirim Bukti &amp; Pesan</span>
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
@@ -547,6 +627,88 @@ export function InfoDataPemesanScreen() {
         </section>
         </div>
       </main>
+
+      {/* QRIS Zoom Lightbox & Download Modal */}
+      {qrisZoomOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="qris-lightbox-title"
+          onClick={() => setQrisZoomOpen(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm p-4 flex items-center justify-center"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-light-surface text-light-on-surface border border-light-outline-variant shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
+          >
+            <header className="px-4 py-3 border-b border-light-outline-variant/50 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-body text-label-sm text-light-primary">Pindai atau Simpan Kode</p>
+                <h2 id="qris-lightbox-title" className="font-body text-title-md text-light-on-surface truncate">
+                  QRIS {paymentSettings.rekHolder}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrisZoomOpen(false)}
+                aria-label="Tutup tampilan QRIS"
+                className="w-8 h-8 rounded-full bg-light-surface-container-high text-light-on-surface flex items-center justify-center shrink-0 hover:bg-light-primary hover:text-light-on-primary transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </header>
+
+            <div className="p-4 overflow-y-auto flex flex-col items-center gap-3 bg-light-surface-container-low">
+              <div className="w-full rounded-xl bg-white p-3 border border-slate-200 flex items-center justify-center overflow-auto max-h-[60vh]">
+                {resolvedQrisSrc ? (
+                  <img
+                    src={resolvedQrisSrc}
+                    alt={`QRIS ${paymentSettings.rekHolder}`}
+                    className={`object-contain transition-all duration-200 ${
+                      qrisZoomScale > 1 ? 'w-[340px] sm:w-[400px] max-w-none' : 'max-h-[52vh] w-auto max-w-full'
+                    }`}
+                  />
+                ) : null}
+              </div>
+
+              <div className="w-full flex items-center justify-between gap-2 text-slate-700">
+                <span className="font-mono text-[11px] text-light-on-surface-variant truncate">
+                  {paymentSettings.qrisFilename}
+                </span>
+                <span className="font-body text-label-lg text-light-primary tabular-nums shrink-0">
+                  {formatRp(displayTotal)}
+                </span>
+              </div>
+            </div>
+
+            <footer className="px-4 py-3 border-t border-light-outline-variant/50 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setQrisZoomScale((s) => (s === 1 ? 1.35 : 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {qrisZoomScale === 1 ? 'zoom_in' : 'zoom_out'}
+                </span>
+                <span>{qrisZoomScale === 1 ? 'Perbesar 135%' : 'Ukuran Normal'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={savingQris}
+                onClick={() => void handleSaveQris()}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm whitespace-nowrap shrink-0 hover:bg-light-primary-container transition-colors disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  download
+                </span>
+                <span>{savingQris ? 'Menyimpan...' : 'Simpan Gambar QRIS'}</span>
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Floating Bottom Nav Above Submit Footer */}
       <MobileFloatingFooterDock

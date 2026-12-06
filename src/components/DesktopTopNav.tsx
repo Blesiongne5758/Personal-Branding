@@ -16,6 +16,7 @@ const LINKS: DesktopNavLink[] = [
   { id: 'jastip', label: 'Jastip' },
   { id: 'mytrip', label: 'My Trip' },
   { id: 'my-diary', label: 'My Diary' },
+  { id: 'kalender', label: 'Kalender' },
   { id: '3d-showroom', label: 'Atelier 3D' },
   { id: 'komentar', label: 'Komentar' },
   { id: 'hiburan', label: 'Hiburan' },

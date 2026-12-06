@@ -15,6 +15,7 @@ export type ScreenId =
   | 'ai-assistant'
   | 'download-apk'
   | 'my-diary'
+  | 'kalender'
   | 'login-admin'
   | 'admin';
 
@@ -259,6 +260,7 @@ export type AdminTab =
   | 'jastip'
   | 'movies'
   | 'diary'
+  | 'calendar'
   | 'payment'
   | 'integrations'
   | 'apk-apps'
@@ -546,4 +548,51 @@ export interface VisitorAnalyticsData {
   activityLogs: ActivityLogEntry[];
 }
 
+export type CalendarEventCategory =
+  | 'open-po'
+  | 'diskon'
+  | 'acara'
+  | 'kegiatan'
+  | 'libur-kustom';
 
+export type CalendarActionTarget =
+  | 'none'
+  | 'etalase'
+  | 'preloved'
+  | 'jastip'
+  | 'booking'
+  | 'my-diary';
+
+export interface CalendarEventItem {
+  id: string;
+  title: string;
+  category: CalendarEventCategory;
+  startDate: string; // YYYY-MM-DD
+  endDate?: string; // YYYY-MM-DD
+  timeLabel?: string;
+  location?: string;
+  description: string;
+  highlightBadge?: string; // e.g. Promo code or Kuota note
+  actionTarget?: CalendarActionTarget;
+  featured: boolean;
+  published: boolean;
+  createdAt: string;
+  timestamp: number;
+}
+
+export interface CalendarSettings {
+  headerTitle: string;
+  headerSubtitle: string;
+  showNationalHolidays: boolean;
+  showObservances: boolean;
+}
+
+export type IndonesianHolidayKind = 'libur-nasional' | 'cuti-bersama' | 'peringatan';
+
+export interface IndonesianHolidayEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  name: string;
+  kind: IndonesianHolidayKind;
+  description?: string;
+}

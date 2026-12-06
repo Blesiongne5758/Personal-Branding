@@ -12,6 +12,7 @@ export function KeranjangScreen() {
     promoCode,
     promoDiscount,
     shippingFee,
+    appHandlingFee,
     cartTotal,
     updateCartQty,
     removeFromCart,
@@ -189,6 +190,10 @@ export function KeranjangScreen() {
               <div className="flex items-center justify-between font-body text-body-md text-light-on-surface-variant">
                 <span>Estimasi Ongkir</span>
                 <span className="tabular-nums">{formatRp(shippingFee)}</span>
+              </div>
+              <div className="flex items-center justify-between font-body text-body-md text-light-on-surface-variant">
+                <span>Biaya Penanganan Aplikasi</span>
+                <span className="tabular-nums">{formatRp(appHandlingFee)}</span>
               </div>
               <div className="border-t border-light-outline-variant/50 pt-2.5 flex items-center justify-between font-body text-title-md text-light-on-surface">
                 <span>Total Bayar</span>

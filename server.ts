@@ -198,6 +198,7 @@ type ServerAdminTab =
   | 'jastip'
   | 'movies'
   | 'diary'
+  | 'calendar'
   | 'payment'
   | 'integrations'
   | 'apk-apps'
@@ -224,6 +225,7 @@ const ALL_OWNER_TABS: ServerAdminTab[] = [
   'jastip',
   'movies',
   'diary',
+  'calendar',
   'payment',
   'integrations',
   'apk-apps',
@@ -242,6 +244,7 @@ const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
   'jastip',
   'movies',
   'diary',
+  'calendar',
   'payment',
   'integrations',
   'apk-apps',
@@ -698,6 +701,7 @@ const SCREEN_LABEL_MAP: Record<string, string> = {
   'ai-assistant': 'My AI Stylist',
   'download-apk': 'Download APK',
   'my-diary': 'My Diary',
+  kalender: 'Kalender & Agenda',
 };
 
 const activeVisitorsMap = new Map<string, ServerActiveVisitorEntry>();
@@ -2432,6 +2436,47 @@ async function startServer() {
                 : 'morning-atelier',
           };
         }
+        if (canTab('calendar') && Array.isArray(incoming.calendarEvents)) {
+          nextPublic.calendarEvents = incoming.calendarEvents
+            .slice(0, 200)
+            .map((rawEvt) => {
+              if (!rawEvt || typeof rawEvt !== 'object') return null;
+              const ev = rawEvt as Record<string, unknown>;
+              return {
+                ...ev,
+                title: typeof ev.title === 'string' ? ev.title.slice(0, 160) : 'Agenda Butik',
+                description: typeof ev.description === 'string' ? ev.description.slice(0, 1500) : '',
+                location: typeof ev.location === 'string' ? ev.location.slice(0, 120) : undefined,
+                timeLabel: typeof ev.timeLabel === 'string' ? ev.timeLabel.slice(0, 80) : undefined,
+                highlightBadge:
+                  typeof ev.highlightBadge === 'string' ? ev.highlightBadge.slice(0, 80) : undefined,
+              };
+            })
+            .filter(Boolean);
+        }
+        if (
+          canTab('calendar') &&
+          incoming.calendarSettings &&
+          typeof incoming.calendarSettings === 'object'
+        ) {
+          const rawCalSet = incoming.calendarSettings as Record<string, unknown>;
+          nextPublic.calendarSettings = {
+            headerTitle:
+              typeof rawCalSet.headerTitle === 'string'
+                ? rawCalSet.headerTitle.slice(0, 120)
+                : 'Kalender Butik & Hari Istimewa',
+            headerSubtitle:
+              typeof rawCalSet.headerSubtitle === 'string'
+                ? rawCalSet.headerSubtitle.slice(0, 400)
+                : '',
+            showNationalHolidays:
+              typeof rawCalSet.showNationalHolidays === 'boolean'
+                ? rawCalSet.showNationalHolidays
+                : true,
+            showObservances:
+              typeof rawCalSet.showObservances === 'boolean' ? rawCalSet.showObservances : true,
+          };
+        }
         if (isOwner && typeof incoming.demoDataEnabled === 'boolean') {
           nextPublic.demoDataEnabled = incoming.demoDataEnabled;
         }
@@ -2509,6 +2554,9 @@ async function startServer() {
         if ('trips' in body.publicCatalog) syncedParts.push('Jastip');
         if ('movies' in body.publicCatalog || 'tvChannels' in body.publicCatalog) syncedParts.push('Channel & TV');
         if ('diaryPosts' in body.publicCatalog) syncedParts.push('My Diary');
+        if ('calendarEvents' in body.publicCatalog || 'calendarSettings' in body.publicCatalog) {
+          syncedParts.push('Kalender & Agenda');
+        }
         if ('paymentSettings' in body.publicCatalog) syncedParts.push('Pembayaran');
         if ('aiSettings' in body.publicCatalog) syncedParts.push('My AI');
       }
