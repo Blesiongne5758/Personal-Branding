@@ -32,6 +32,10 @@ export function InfoDataPemesanScreen() {
   const [locatingGps, setLocatingGps] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [showMapPicker, setShowMapPicker] = useState(false);
+  const [showGpsGuide, setShowGpsGuide] = useState(false);
+  const [gpsPermStatus, setGpsPermStatus] = useState<
+    'granted' | 'prompt' | 'denied' | 'unsupported' | 'insecure'
+  >('prompt');
 
   const [payMode, setPayMode] = useState<'bank' | 'qris'>('bank');
   const [copied, setCopied] = useState(false);
@@ -80,48 +84,130 @@ export function InfoDataPemesanScreen() {
     }
   };
 
-  const handleCaptureGps = () => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      setGpsError('Browser atau perangkat Anda tidak mendukung akses lokasi GPS.');
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
+    if (!window.isSecureContext) {
+      setGpsPermStatus('insecure');
       return;
     }
+    if (!('geolocation' in navigator)) {
+      setGpsPermStatus('unsupported');
+      return;
+    }
+
+    let cancelled = false;
+    let statusObj: PermissionStatus | null = null;
+    const syncPerm = () => {
+      if (!cancelled && statusObj) {
+        setGpsPermStatus(statusObj.state);
+        if (statusObj.state === 'denied') {
+          setShowGpsGuide(true);
+        }
+      }
+    };
+
+    if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((res) => {
+          if (cancelled) return;
+          statusObj = res;
+          syncPerm();
+          res.addEventListener?.('change', syncPerm);
+        })
+        .catch(() => {
+          if (!cancelled) setGpsPermStatus('prompt');
+        });
+    }
+
+    return () => {
+      cancelled = true;
+      statusObj?.removeEventListener?.('change', syncPerm);
+    };
+  }, []);
+
+  const applyCapturedPosition = (pos: GeolocationPosition) => {
+    const lat = Number(pos.coords.latitude.toFixed(6));
+    const lng = Number(pos.coords.longitude.toFixed(6));
+    const accuracy = Number.isFinite(pos.coords.accuracy)
+      ? Math.round(pos.coords.accuracy)
+      : undefined;
+    const capturedAt = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    setGpsPermStatus('granted');
+    setLocationCoords({ lat, lng, accuracy, capturedAt, source: 'gps' });
+    setShowMapPicker(true);
+    setLocatingGps(false);
+    showToast('Koordinat GPS perangkat berhasil disimpan');
+  };
+
+  const handleCaptureGps = () => {
+    if (typeof window !== 'undefined' && !window.isSecureContext) {
+      setGpsPermStatus('insecure');
+      setShowGpsGuide(true);
+      setGpsError(
+        'Akses GPS otomatis membutuhkan koneksi aman (HTTPS). Silakan tandai titik lokasi pengiriman Anda langsung di peta.'
+      );
+      setShowMapPicker(true);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setGpsPermStatus('unsupported');
+      setShowGpsGuide(true);
+      setGpsError(
+        'Browser atau perangkat Anda tidak mendukung akses lokasi GPS. Silakan tandai titik pengiriman pada peta.'
+      );
+      setShowMapPicker(true);
+      return;
+    }
+
     setLocatingGps(true);
     setGpsError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const accuracy = Number.isFinite(pos.coords.accuracy)
-          ? Math.round(pos.coords.accuracy)
-          : undefined;
-        const capturedAt = new Date().toLocaleTimeString('id-ID', {
-          hour: '2-digit',
-          minute: '2-digit',
-        });
-        setLocationCoords({ lat, lng, accuracy, capturedAt, source: 'gps' });
+
+    const handleGpsFailure = (err: GeolocationPositionError) => {
+      setLocatingGps(false);
+      if (err.code === err.PERMISSION_DENIED) {
+        setGpsPermStatus('denied');
+        setShowGpsGuide(true);
         setShowMapPicker(true);
-        setLocatingGps(false);
-        showToast('Koordinat GPS perangkat berhasil disimpan');
-      },
+        setGpsError(
+          'Izin akses GPS ditolak browser. Aktifkan izin lokasi di pengaturan perangkat/browser Anda atau tandai titik lokasi langsung pada peta.'
+        );
+      } else if (err.code === err.POSITION_UNAVAILABLE) {
+        setShowGpsGuide(true);
+        setShowMapPicker(true);
+        setGpsError(
+          'Sinyal lokasi GPS tidak terdeteksi (misalnya di dalam ruangan). Pastikan GPS perangkat aktif atau ketuk peta untuk menandai titik pengiriman.'
+        );
+      } else if (err.code === err.TIMEOUT) {
+        setShowGpsGuide(true);
+        setShowMapPicker(true);
+        setGpsError(
+          'Waktu deteksi GPS habis. Coba ulangi di area terbuka atau ketuk peta secara manual untuk memilih titik pengiriman.'
+        );
+      } else {
+        setShowMapPicker(true);
+        setGpsError('Gagal membaca koordinat GPS perangkat. Gunakan peta sebagai alternatif.');
+      }
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      applyCapturedPosition,
       (err) => {
-        setLocatingGps(false);
-        if (err.code === err.PERMISSION_DENIED) {
-          setGpsError(
-            'Izin akses GPS ditolak. Izinkan akses lokasi di browser atau tandai titik lokasi langsung pada peta.'
+        if (err.code === err.TIMEOUT || err.code === err.POSITION_UNAVAILABLE) {
+          // Stage 2 fallback: allow Wi-Fi / network location when high-accuracy satellite times out indoors/on laptops
+          navigator.geolocation.getCurrentPosition(
+            applyCapturedPosition,
+            handleGpsFailure,
+            { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 }
           );
-        } else if (err.code === err.POSITION_UNAVAILABLE) {
-          setGpsError(
-            'Sinyal lokasi GPS tidak tersedia saat ini. Anda dapat menandai titik pengiriman pada peta.'
-          );
-        } else if (err.code === err.TIMEOUT) {
-          setGpsError(
-            'Waktu deteksi GPS habis. Coba ulangi atau pilih titik lokasi secara manual pada peta.'
-          );
-        } else {
-          setGpsError('Gagal membaca koordinat GPS perangkat. Gunakan peta sebagai alternatif.');
+          return;
         }
+        handleGpsFailure(err);
       },
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   };
 
@@ -347,82 +433,184 @@ export function InfoDataPemesanScreen() {
             </div>
           </div>
 
-          {/* Device GPS Coordinate Capture for Delivery Address */}
-          <div className="mt-1 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/80 p-3 flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0 flex-1">
-                <p className="font-body text-label-lg text-light-on-surface flex items-center gap-1.5">
+          {/* Device GPS Coordinate Capture & Usage Information */}
+          <section
+            aria-label="Titik Koordinat GPS Alamat & Informasi Perangkat"
+            className="mt-2 pt-4 border-t border-light-outline-variant/60 flex flex-col gap-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-body text-title-md text-light-on-surface flex items-center gap-1.5">
                   <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">
                     location_on
                   </span>
-                  <span>Titik Koordinat GPS Alamat</span>
-                </p>
-                <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
-                  Izinkan akses GPS perangkat agar titik lokasi pengiriman tersimpan akurat bersama alamat Anda.
+                  <span>Titik Lokasi &amp; GPS Perangkat</span>
+                </h2>
+                <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5 leading-relaxed">
+                  Lampirkan koordinat lokasi rumah atau titik antar Anda agar pengiriman kurir lebih akurat (opsional).
                 </p>
               </div>
-              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
-                <button
-                  type="button"
-                  disabled={locatingGps}
-                  onClick={handleCaptureGps}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm whitespace-nowrap shrink-0 hover:bg-light-primary-container transition-colors disabled:opacity-60"
-                >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    my_location
-                  </span>
-                  <span>{locatingGps ? 'Mendeteksi GPS...' : locationCoords ? 'Perbarui GPS' : 'Ambil Lokasi GPS'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowMapPicker((prev) => !prev)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm whitespace-nowrap shrink-0 hover:border-light-primary transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    map
-                  </span>
-                  <span>{showMapPicker ? 'Tutup Peta' : 'Pilih di Peta'}</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                aria-expanded={showGpsGuide}
+                onClick={() => setShowGpsGuide((v) => !v)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-primary font-body text-[11px] whitespace-nowrap shrink-0 hover:border-light-primary transition-colors"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  info
+                </span>
+                <span>{showGpsGuide ? 'Tutup Info GPS' : 'Info & Privasi GPS'}</span>
+              </button>
             </div>
 
-            {gpsError && (
-              <p className="rounded-md bg-light-error-container text-light-on-error-container px-2.5 py-1.5 font-body text-[11px]">
-                {gpsError}
-              </p>
+            {/* Live Device Permission Status */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-body text-light-on-surface-variant">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[15px] text-light-primary shrink-0" aria-hidden="true">
+                  {gpsPermStatus === 'granted'
+                    ? 'verified_user'
+                    : gpsPermStatus === 'denied' || gpsPermStatus === 'insecure' || gpsPermStatus === 'unsupported'
+                      ? 'gpp_maybe'
+                      : 'privacy_tip'}
+                </span>
+                <span>
+                  Status Perangkat:{' '}
+                  <strong className="font-semibold text-light-on-surface">
+                    {gpsPermStatus === 'granted'
+                      ? 'Izin Lokasi Aktif'
+                      : gpsPermStatus === 'denied'
+                        ? 'Izin Lokasi Diblokir Browser'
+                        : gpsPermStatus === 'insecure'
+                          ? 'Membutuhkan Koneksi HTTPS'
+                          : gpsPermStatus === 'unsupported'
+                            ? 'GPS Browser Tidak Tersedia'
+                            : 'Siap Meminta Izin Saat Diklik'}
+                  </strong>
+                </span>
+              </span>
+              {locationCoords && (
+                <span className="font-mono text-light-primary tabular-nums">
+                  {locationCoords.source === 'gps' ? 'GPS Perangkat' : 'Pin Manual'}
+                </span>
+              )}
+            </div>
+
+            {/* Primary GPS & Map Picker Action Buttons */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={locatingGps}
+                onClick={handleCaptureGps}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm whitespace-nowrap hover:bg-light-primary-container transition-colors disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  my_location
+                </span>
+                <span>
+                  {locatingGps
+                    ? 'Mendeteksi Lokasi...'
+                    : locationCoords
+                      ? 'Perbarui via GPS Perangkat'
+                      : 'Ambil Lokasi GPS Perangkat'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowMapPicker((prev) => !prev)}
+                className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface font-body text-label-sm whitespace-nowrap hover:border-light-primary transition-colors"
+              >
+                <span className="material-symbols-outlined text-[17px] text-light-primary" aria-hidden="true">
+                  pin_drop
+                </span>
+                <span>{showMapPicker ? 'Sembunyikan Frame Peta' : 'Tandai Titik di Peta'}</span>
+              </button>
+            </div>
+
+            {/* Expandable Device GPS Usage, Privacy & Permission Help */}
+            {showGpsGuide && (
+              <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 flex flex-col gap-2 text-[12px] font-body text-light-on-surface-variant">
+                <p className="font-semibold text-light-on-surface flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                    shield
+                  </span>
+                  <span>Informasi Penggunaan GPS pada Perangkat</span>
+                </p>
+                <ul className="flex flex-col gap-1.5 leading-relaxed list-disc pl-4">
+                  <li>
+                    <strong className="text-light-on-surface">Aktif Hanya Saat Diminta:</strong> Lokasi (Latitude, Longitude, dan estimasi akurasi) hanya dibaca ketika Anda menekan tombol <em>Ambil Lokasi GPS Perangkat</em>—tidak ada pelacakan di latar belakang.
+                  </li>
+                  <li>
+                    <strong className="text-light-on-surface">Tujuan Penyimpanan:</strong> Koordinat hanya disimpan bersama catatan pesanan ini agar kurir dan tim Bunawan Atelier menemukan lokasi antar secara akurat.
+                  </li>
+                  <li>
+                    <strong className="text-light-on-surface">Jika Izin Diblokir di HP/Browser:</strong> Pada Android/Chrome ketuk ikon pengaturan di bilah URL lalu aktifkan <em>Lokasi</em> (dan pastikan GPS perangkat menyala). Pada iPhone/Safari buka <em>Pengaturan → Privasi → Layanan Lokasi → Safari Websites</em>.
+                  </li>
+                  <li>
+                    <strong className="text-light-on-surface">Alternatif Tanpa GPS:</strong> Anda selalu dapat menandai titik pengiriman secara manual melalui peta interaktif atau mengirim pesanan tanpa koordinat.
+                  </li>
+                </ul>
+              </div>
             )}
 
+            {gpsError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-light-error-container text-light-on-error-container px-3 py-2 font-body text-[12px] flex items-start gap-2"
+              >
+                <span className="material-symbols-outlined text-[16px] shrink-0 mt-0.5" aria-hidden="true">
+                  error_outline
+                </span>
+                <span>{gpsError}</span>
+              </div>
+            )}
+
+            {/* Captured Coordinates Summary Row */}
             {locationCoords ? (
-              <div className="rounded-md bg-light-surface-container-low border border-light-primary/35 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-xl bg-light-surface-container-lowest border border-light-primary/40 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
                 <div className="min-w-0">
                   <p className="font-mono text-label-sm text-light-primary tabular-nums font-medium">
-                    Lat: {locationCoords.lat}, Lng: {locationCoords.lng}
+                    {locationCoords.lat}, {locationCoords.lng}
                   </p>
-                  <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums">
-                    {locationCoords.source === 'gps' ? 'Sumber: GPS Perangkat' : 'Sumber: Pin Peta'}
+                  <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
+                    {locationCoords.source === 'gps' ? 'Dari GPS Perangkat' : 'Dari Pin Peta Manual'}
                     {typeof locationCoords.accuracy === 'number'
                       ? ` · Akurasi ±${locationCoords.accuracy} m`
                       : ''}
                     {` · Pukul ${locationCoords.capturedAt}`}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setLocationCoords(null)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant hover:text-light-error font-body text-[11px] whitespace-nowrap shrink-0 transition-colors"
-                >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    close
-                  </span>
-                  <span>Hapus Pin</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={`https://www.openstreetmap.org/?mlat=${locationCoords.lat}&mlon=${locationCoords.lng}#map=17/${locationCoords.lat}/${locationCoords.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface hover:border-light-primary font-body text-[11px] whitespace-nowrap transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      open_in_new
+                    </span>
+                    <span>Cek Peta</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setLocationCoords(null)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-error-container/70 text-light-on-error-container hover:bg-light-error-container font-body text-[11px] whitespace-nowrap transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      delete
+                    </span>
+                    <span>Hapus Pin</span>
+                  </button>
+                </div>
               </div>
             ) : (
               <p className="font-body text-[11px] text-light-on-surface-variant">
-                Belum ada koordinat tersimpan (opsional — klik “Ambil Lokasi GPS” atau tandai langsung pada peta).
+                Belum ada titik koordinat terpasang. Klik <strong>Ambil Lokasi GPS Perangkat</strong> atau <strong>Tandai Titik di Peta</strong> jika ingin melampirkan pin lokasi.
               </p>
             )}
 
+            {/* Interactive Map Frame (Well-sized so tiles & controls never crowd or clip) */}
             {showMapPicker && (
               <div className="flex flex-col gap-1.5">
                 <OpenSourceMap
@@ -430,16 +618,16 @@ export function InfoDataPemesanScreen() {
                   pickPinCoords={
                     locationCoords ? { lat: locationCoords.lat, lng: locationCoords.lng } : null
                   }
-                  pickPinLabel="Lokasi Anda"
+                  pickPinLabel="Titik Antar"
                   onPickLocation={handlePickMapPoint}
-                  heightClass="h-44"
+                  heightClass="h-56 sm:h-64 min-h-[224px]"
                 />
                 <p className="font-body text-[11px] text-light-on-surface-variant">
-                  Ketuk atau klik area peta untuk menetapkan atau menggeser pin lokasi pengiriman Anda.
+                  Ketuk atau klik area peta di atas untuk menempatkan atau memindahkan pin lokasi pengiriman Anda.
                 </p>
               </div>
             )}
-          </div>
+          </section>
         </form>
 
         {/* Payment Method: Transfer Bank or QRIS */}

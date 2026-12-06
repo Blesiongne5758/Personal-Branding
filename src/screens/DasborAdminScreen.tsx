@@ -2725,6 +2725,12 @@ export function DasborAdminScreen() {
                                   (±{o.locationAccuracy}m)
                                 </span>
                               )}
+                              {o.locationSource && (
+                                <span className="font-body text-[10px] text-light-primary shrink-0">
+                                  · {o.locationSource === 'gps' ? 'GPS Perangkat' : 'Pin Peta'}
+                                  {o.locationCapturedAt ? ` (${o.locationCapturedAt})` : ''}
+                                </span>
+                              )}
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
@@ -2751,7 +2757,7 @@ export function DasborAdminScreen() {
                               trips={[]}
                               pickPinCoords={{ lat: o.locationLat, lng: o.locationLng }}
                               pickPinLabel={o.name}
-                              heightClass="h-40"
+                              heightClass="h-48 min-h-[192px]"
                               hideLayerSwitcher
                             />
                           )}

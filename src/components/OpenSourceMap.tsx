@@ -79,7 +79,25 @@ export function OpenSourceMap({
       }
     });
 
+    const rafId = window.requestAnimationFrame(() => {
+      map.invalidateSize({ animate: false });
+    });
+    const timerId = window.setTimeout(() => {
+      map.invalidateSize({ animate: false });
+    }, 200);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        map.invalidateSize({ animate: false });
+      });
+      resizeObserver.observe(containerRef.current);
+    }
+
     return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+      resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       tileLayerRef.current = null;
@@ -237,7 +255,7 @@ export function OpenSourceMap({
 
   return (
     <div
-      className={`relative w-full ${heightClass} rounded-lg overflow-hidden border border-light-outline-variant/60 bg-light-surface-container-lowest ${
+      className={`relative isolate w-full ${heightClass} rounded-xl overflow-hidden border border-light-outline-variant/60 bg-light-surface-container-lowest ${
         onPickLocation ? 'cursor-crosshair' : ''
       }`}
     >
@@ -246,7 +264,7 @@ export function OpenSourceMap({
       {!hideLayerSwitcher && mapSettings.allowLayerSwitch && (
         <div
           aria-label="Pilih Gaya Peta Open-Source"
-          className="absolute top-2 right-2 z-20 flex items-center gap-1 rounded-full bg-light-surface/90 backdrop-blur-md border border-light-outline-variant/80 p-0.5 shadow-sm"
+          className="absolute top-2 right-2 z-20 flex flex-wrap justify-end items-center gap-1 max-w-[72%] rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 p-0.5 shadow-sm"
         >
           {QUICK_LAYER_PRESETS.map((layer) => {
             const isAct = currentLayerId === layer.id;
@@ -258,7 +276,7 @@ export function OpenSourceMap({
                   e.stopPropagation();
                   setOverrideLayer(layer.id);
                 }}
-                className={`px-2 py-0.5 rounded-full font-body text-[9px] font-semibold transition-colors ${
+                className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold whitespace-nowrap transition-colors ${
                   isAct
                     ? 'bg-light-primary text-light-on-primary'
                     : 'text-light-on-surface-variant hover:text-light-primary'
