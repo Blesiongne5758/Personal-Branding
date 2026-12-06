@@ -449,7 +449,9 @@ export type WebappThemeId =
   | 'kebaya-joglo-pink'
   | 'sakura-blush-pink'
   | 'kebaya-joglo-champagne'
-  | 'hijab-modern-luxury';
+  | 'hijab-modern-luxury'
+  | 'hijab-karir-office'
+  | 'non-hijab-karir-office';
 
 export interface WebappThemePreset {
   id: WebappThemeId;

@@ -2492,6 +2492,8 @@ async function startServer() {
             'sakura-blush-pink',
             'kebaya-joglo-champagne',
             'hijab-modern-luxury',
+            'hijab-karir-office',
+            'non-hijab-karir-office',
           ].includes(incoming.themeId)
         ) {
           nextPublic.themeId = incoming.themeId;

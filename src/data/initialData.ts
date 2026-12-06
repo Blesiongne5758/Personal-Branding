@@ -37,6 +37,10 @@ export const IMAGES = {
   heroKebayaJogloDesktop: '/src/assets/images/kebaya_joglo_desktop_1796501012857.jpg',
   heroHijabLuxuryMobile: '/src/assets/images/hijab_luxury_mobile_1796501935183.jpg',
   heroHijabLuxuryDesktop: '/src/assets/images/hijab_luxury_desktop_1796501935316.jpg',
+  heroHijabOfficeMobile: '/src/assets/images/hijab_office_mobile_1796580633776.jpg',
+  heroHijabOfficeDesktop: '/src/assets/images/hijab_office_desktop_1796580634464.jpg',
+  heroNonHijabOfficeMobile: '/src/assets/images/nonhijab_office_mobile_1796600382758.jpg',
+  heroNonHijabOfficeDesktop: '/src/assets/images/nonhijab_office_desktop_1796600382179.jpg',
   avatar: '/src/assets/images/atelier_pony_avatar_1796284633129.jpg',
   sunhat: '/src/assets/images/atelier_bags_hats_1796284631267.jpg',
   beauty: '/src/assets/images/atelier_cake_beauty_1796284631775.jpg',
@@ -1395,6 +1399,32 @@ export const WEBAPP_THEMES: Record<WebappThemeId, WebappThemePreset> = {
     heroMobileObjClass: 'w-full h-full object-cover object-[50%_22%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[74%_25%] lg:object-center',
     swatches: ['#FCF7F5', '#9E4259', '#52212E', '#F6DFC6'],
+  },
+  'hijab-karir-office': {
+    id: 'hijab-karir-office',
+    name: 'Hijab OOTD Wanita Karir · Office Exclusive',
+    subtitle: 'Executive Chic · Gedung Perkantoran Premium',
+    description:
+      'Wanita berhijab bergaya OOTD wanita karir dengan blazer krem modern dan tas kulit eksekutif berlatar lobi kaca marmer gedung perkantoran premium.',
+    badge: 'Executive OOTD',
+    heroMobile: IMAGES.heroHijabOfficeMobile,
+    heroDesktop: IMAGES.heroHijabOfficeDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_18%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[68%_18%] lg:object-center',
+    swatches: ['#F7F8FC', '#1E3A5F', '#14263E', '#F2DFC4'],
+  },
+  'non-hijab-karir-office': {
+    id: 'non-hijab-karir-office',
+    name: 'Non-Hijab OOTD Wanita Karir · Executive Tower',
+    subtitle: 'Smart Executive · Gedung Perkantoran Premium',
+    description:
+      'Wanita karir modern berpenampilan smart-executive dengan setelan blazer espresso-taupe dan tas kulit krem di lobi kaca gedung perkantoran premium.',
+    badge: 'Modern Executive',
+    heroMobile: IMAGES.heroNonHijabOfficeMobile,
+    heroDesktop: IMAGES.heroNonHijabOfficeDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_20%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[66%_15%] lg:object-center',
+    swatches: ['#FAF8F6', '#4A342E', '#211B1D', '#F3DFC6'],
   },
 };
 
