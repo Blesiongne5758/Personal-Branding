@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { DesktopTopNav } from './components/DesktopTopNav';
+import { StylistStandbyController } from './components/StylistStandbyController';
 import { TermsNoticeModal } from './components/TermsNoticeModal';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
 import { Atelier3DScreen } from './screens/Atelier3DScreen';
@@ -147,6 +148,7 @@ function AtelierStage() {
           </div>
         )}
 
+        <StylistStandbyController />
         <TermsNoticeModal open={showTermsModal} onAcknowledge={handleAcknowledgeTerms} />
       </div>
     </div>

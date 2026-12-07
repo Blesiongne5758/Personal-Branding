@@ -2,7 +2,20 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
-import { AiChatMessage } from '../types/atelier';
+import { useLongPressStandby } from '../hooks/useLongPressStandby';
+import {
+  ACTIVITY_PRESETS,
+  buildOutfitConsultationPrompt,
+  EMPTY_STYLE_PROFILE,
+  formatStyleProfileContext,
+  hasAnyStyleProfileData,
+  loadSavedStyleProfile,
+  saveStyleProfile,
+  SKIN_TONE_OPTIONS,
+  StyleFitProfile,
+} from '../lib/styleProfile';
+import { AiChatMessage, ScreenId, ScreenParams } from '../types/atelier';
+import { parseStylistVoiceCommand } from '../utils/voiceCommands';
 
 const AI_HISTORY_STORAGE_KEY = 'bunawan-ai-chat-v1';
 
@@ -124,10 +137,21 @@ export function MyAiAssistantScreen() {
     products,
     preloved,
     trips,
+    movies,
+    addComment,
     paymentSettings,
     showToast,
     trackVisitorEvent,
+    aiStandbyActive,
+    setAiStandbyActive,
+    toggleAiStandby,
   } = useAtelier();
+
+  const standbyHold = useLongPressStandby({
+    durationMs: 3000,
+    disabled: !aiSettings.enabled,
+    onLongPress: toggleAiStandby,
+  });
 
   const [mode, setMode] = useState<AiMode>('text');
   const [messages, setMessages] = useState<AiChatMessage[]>(() => {
@@ -152,19 +176,27 @@ export function MyAiAssistantScreen() {
     ];
   });
   const [input, setInput] = useState('');
+  const [fitProfile, setFitProfile] = useState<StyleFitProfile>(() => loadSavedStyleProfile());
+  const [fitPanelOpen, setFitPanelOpen] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [voiceAutoSend, setVoiceAutoSend] = useState<boolean>(true);
+  const [commandActions, setCommandActions] = useState<
+    Record<string, { screen: ScreenId; params?: ScreenParams; label: string }>
+  >({});
 
   // Server AI capability status
   const [aiStatus, setAiStatus] = useState<{
     checked: boolean;
     chatAvailable: boolean;
     transcribeAvailable: boolean;
+    ttsAvailable: boolean;
     liveAvailable: boolean;
   }>({
     checked: false,
-    chatAvailable: false,
+    chatAvailable: true,
     transcribeAvailable: false,
+    ttsAvailable: false,
     liveAvailable: false,
   });
 
@@ -177,6 +209,10 @@ export function MyAiAssistantScreen() {
   const recordStreamRef = useRef<MediaStream | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const dictationBaseRef = useRef<string>('');
+  const spokenTranscriptRef = useRef<string>('');
+  const voiceAutoSendRef = useRef<boolean>(true);
+  const pendingNavTimerRef = useRef<number | null>(null);
+  voiceAutoSendRef.current = voiceAutoSend;
 
   // TTS playback (gemini-3.8-flash-lite-tts)
   const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
@@ -214,21 +250,24 @@ export function MyAiAssistantScreen() {
           configured?: boolean;
           chatAvailable?: boolean;
           transcribeAvailable?: boolean;
+          ttsAvailable?: boolean;
           liveAvailable?: boolean;
         };
         if (cancelled) return;
         setAiStatus({
           checked: true,
-          chatAvailable: Boolean(data.chatAvailable ?? data.configured),
-          transcribeAvailable: Boolean(data.transcribeAvailable ?? data.configured),
-          liveAvailable: Boolean(data.liveAvailable ?? data.configured),
+          chatAvailable: Boolean(data.chatAvailable ?? data.configured ?? true),
+          transcribeAvailable: Boolean(data.transcribeAvailable),
+          ttsAvailable: Boolean(data.ttsAvailable),
+          liveAvailable: Boolean(data.liveAvailable),
         });
       } catch {
         if (!cancelled) {
           setAiStatus({
             checked: true,
-            chatAvailable: false,
+            chatAvailable: true,
             transcribeAvailable: false,
+            ttsAvailable: false,
             liveAvailable: false,
           });
         }
@@ -247,6 +286,11 @@ export function MyAiAssistantScreen() {
       return prev;
     });
   }, [aiSettings.welcomeMessage]);
+
+  // Persist local personal fit profile
+  useEffect(() => {
+    saveStyleProfile(fitProfile);
+  }, [fitProfile]);
 
   // Persist local AI chat history without requiring authentication
   useEffect(() => {
@@ -308,6 +352,10 @@ export function MyAiAssistantScreen() {
 
   useEffect(() => {
     return () => {
+      if (pendingNavTimerRef.current !== null) {
+        window.clearTimeout(pendingNavTimerRef.current);
+        pendingNavTimerRef.current = null;
+      }
       stopLiveVoice();
       if (ttsAudioRef.current) {
         ttsAudioRef.current.pause();
@@ -330,6 +378,27 @@ export function MyAiAssistantScreen() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!aiStandbyActive) return;
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      recognitionRef.current = null;
+      setIsRecording(false);
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      try {
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+      setIsRecording(false);
+    }
+  }, [aiStandbyActive]);
 
   const catalogSummary = useMemo(() => {
     if (!aiSettings.includeCatalogContext) return '';
@@ -370,7 +439,7 @@ export function MyAiAssistantScreen() {
     ].join('\n');
   }, [aiSettings.includeCatalogContext, products, preloved, trips, paymentSettings]);
 
-  const sendMessage = async (textOverride?: string) => {
+  const sendMessage = async (textOverride?: string, options?: { fromVoice?: boolean }) => {
     const clean = (textOverride ?? input).trim();
     if (!clean || loading || !aiSettings.enabled) return;
 
@@ -384,6 +453,57 @@ export function MyAiAssistantScreen() {
     const nextMessages = [...messages, userMsg];
     setMessages(nextMessages);
     if (!textOverride) setInput('');
+
+    // Check deterministic voice/app action command (navigate, play YouTube, search product, add comment)
+    const voiceCommand = parseStylistVoiceCommand(clean, {
+      products,
+      movies,
+      preloved,
+      trips,
+    });
+
+    if (voiceCommand) {
+      if (voiceCommand.kind === 'add-comment') {
+        addComment(voiceCommand.showcaseKey, voiceCommand.authorName, voiceCommand.commentText);
+        showToast('Komentar publik berhasil ditambahkan');
+      }
+
+      const aiMsgId = `a-${Date.now()}`;
+      const aiMsg: AiChatMessage = {
+        id: aiMsgId,
+        role: 'assistant',
+        text: voiceCommand.replyText,
+        time: formatNowTime(),
+        modelUsed: 'voice-command',
+      };
+      setMessages((prev) => [...prev, aiMsg]);
+      setCommandActions((prev) => ({
+        ...prev,
+        [aiMsgId]: {
+          screen: voiceCommand.screen,
+          params: voiceCommand.params,
+          label: voiceCommand.actionLabel,
+        },
+      }));
+      trackVisitorEvent('ai_chat', {
+        screen: voiceCommand.screen,
+        label: `Perintah Suara AI: "${clean.slice(0, 60)}"`,
+      });
+
+      if (options?.fromVoice) {
+        const plainSpeech = voiceCommand.replyText.replace(/[*_`#]/g, '').replace(/\n+/g, '. ');
+        speakWithBrowserFallback(aiMsgId, plainSpeech);
+      }
+
+      if (pendingNavTimerRef.current !== null) {
+        window.clearTimeout(pendingNavTimerRef.current);
+      }
+      pendingNavTimerRef.current = window.setTimeout(() => {
+        navigate(voiceCommand.screen, voiceCommand.params);
+      }, options?.fromVoice ? 1100 : 750);
+      return;
+    }
+
     setLoading(true);
     trackVisitorEvent('ai_chat', {
       screen: 'ai-assistant',
@@ -394,6 +514,9 @@ export function MyAiAssistantScreen() {
       const apiMessages = nextMessages
         .filter((m) => m.id !== 'welcome-msg' && !m.error)
         .map((m) => ({ role: m.role, text: m.text }));
+
+      const profileContext = formatStyleProfileContext(fitProfile);
+      const effectiveSystemPrompt = [aiSettings.systemPrompt, profileContext].filter(Boolean).join('\n');
 
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
@@ -407,7 +530,7 @@ export function MyAiAssistantScreen() {
             model: aiSettings.model,
             thinkingLevel: aiSettings.thinkingLevel,
             personaTone: aiSettings.personaTone,
-            systemPrompt: aiSettings.systemPrompt,
+            systemPrompt: effectiveSystemPrompt,
             includeCatalogContext: aiSettings.includeCatalogContext,
           },
           catalogSummary,
@@ -424,7 +547,7 @@ export function MyAiAssistantScreen() {
       if (!res.ok || !replyText) {
         const errText =
           res.status === 503
-            ? 'Respon otomatis AI Agent Stylist masih dalam pengembangan. Anda tetap dapat menggunakan Dikte Suara (ikon mikrofon) untuk mendikte teks.'
+            ? 'Respon otomatis AI Agent Stylist masih dalam pengembangan. Anda tetap dapat menggunakan Perintah Suara untuk membuka halaman atau mencari produk.'
             : data.error || 'Terjadi kendala saat menghubungi layanan My AI Stylist.';
         setMessages((prev) => [
           ...prev,
@@ -476,7 +599,8 @@ export function MyAiAssistantScreen() {
       recognition.lang = 'id-ID';
       recognition.interimResults = true;
       recognition.continuous = false;
-      dictationBaseRef.current = input.trim();
+      dictationBaseRef.current = voiceAutoSendRef.current ? '' : input.trim();
+      spokenTranscriptRef.current = '';
       setDictationNotice(null);
 
       recognition.onresult = (event) => {
@@ -492,6 +616,7 @@ export function MyAiAssistantScreen() {
           }
         }
         const combined = `${finalSeg} ${interimSeg}`.trim();
+        spokenTranscriptRef.current = combined;
         const base = dictationBaseRef.current;
         setInput(base ? `${base} ${combined}`.trim() : combined);
       };
@@ -499,8 +624,9 @@ export function MyAiAssistantScreen() {
       recognition.onerror = (evt) => {
         setIsRecording(false);
         recognitionRef.current = null;
+        spokenTranscriptRef.current = '';
         if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed') {
-          showToast('Izin mikrofon diperlukan untuk dikte suara');
+          showToast('Izin mikrofon diperlukan untuk perintah & dikte suara');
         } else if (evt.error === 'no-speech') {
           showToast('Suara tidak terdeteksi. Silakan coba berbicara lebih dekat.');
         } else {
@@ -511,6 +637,12 @@ export function MyAiAssistantScreen() {
       recognition.onend = () => {
         setIsRecording(false);
         recognitionRef.current = null;
+        const finalSpoken = spokenTranscriptRef.current.trim();
+        spokenTranscriptRef.current = '';
+        if (finalSpoken && voiceAutoSendRef.current) {
+          setInput('');
+          void sendMessage(finalSpoken, { fromVoice: true });
+        }
       };
 
       recognitionRef.current = recognition;
@@ -526,6 +658,11 @@ export function MyAiAssistantScreen() {
 
   const handleToggleDictation = async () => {
     setDictationNotice(null);
+
+    if (aiStandbyActive) {
+      setAiStandbyActive(false);
+      return;
+    }
 
     if (isRecording) {
       if (recognitionRef.current) {
@@ -600,7 +737,12 @@ export function MyAiAssistantScreen() {
           };
 
           if (res.ok && data.transcript) {
-            setInput((prev) => (prev.trim() ? `${prev.trim()} ${data.transcript}` : data.transcript!));
+            if (voiceAutoSendRef.current) {
+              setInput('');
+              void sendMessage(data.transcript, { fromVoice: true });
+            } else {
+              setInput((prev) => (prev.trim() ? `${prev.trim()} ${data.transcript}` : data.transcript!));
+            }
           } else {
             const msg =
               res.status === 503
@@ -672,6 +814,13 @@ export function MyAiAssistantScreen() {
       setTtsPlayingId(msgId);
       audio.onended = () => setTtsPlayingId(null);
       audio.play().catch(() => setTtsPlayingId(null));
+      return;
+    }
+
+    if (aiStatus.checked && !aiStatus.ttsAvailable) {
+      if (!speakWithBrowserFallback(msgId, text)) {
+        showToast('Fitur suara perangkat tidak tersedia di browser ini');
+      }
       return;
     }
 
@@ -949,16 +1098,34 @@ export function MyAiAssistantScreen() {
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={handleClearChat}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90 transition-opacity"
-          >
-            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-              refresh
-            </span>
-            <span>Chat Baru</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {aiSettings.enabled && (
+              <button
+                type="button"
+                onClick={toggleAiStandby}
+                className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-body text-label-sm border transition-colors ${
+                  aiStandbyActive
+                    ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
+                    : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant hover:border-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {aiStandbyActive ? 'graphic_eq' : 'mic'}
+                </span>
+                <span>{aiStandbyActive ? 'Standby Aktif' : 'Mode Standby'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleClearChat}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90 transition-opacity"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                refresh
+              </span>
+              <span>Chat Baru</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -995,6 +1162,215 @@ export function MyAiAssistantScreen() {
               </span>
             </div>
           </section>
+
+          {/* Personal Body Fit & Activity Profile */}
+          {aiSettings.enabled && (
+            <section
+              aria-label="Profil Ukuran Tubuh dan Aktivitas"
+              className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFitPanelOpen((v) => !v)}
+                  aria-expanded={fitPanelOpen}
+                  className="flex items-center gap-2 text-left min-w-0 flex-1"
+                >
+                  <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">
+                    straighten
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="font-body text-title-md text-light-on-surface truncate">
+                      Profil Ukuran &amp; Outfit
+                    </h2>
+                    <p className="font-body text-label-sm text-light-on-surface-variant truncate">
+                      Sesuaikan tinggi, berat, pinggang, kulit &amp; sepatu
+                    </p>
+                  </div>
+                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  {hasAnyStyleProfileData(fitProfile) && (
+                    <button
+                      type="button"
+                      onClick={() => setFitProfile(EMPTY_STYLE_PROFILE)}
+                      className="font-body text-label-sm text-light-primary hover:underline whitespace-nowrap shrink-0"
+                    >
+                      Reset
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFitPanelOpen((v) => !v)}
+                    aria-label={fitPanelOpen ? 'Tutup form profil ukuran' : 'Buka form profil ukuran'}
+                    className="w-8 h-8 rounded-lg bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:text-light-primary"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      {fitPanelOpen ? 'expand_less' : 'expand_more'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {fitPanelOpen && (
+                <div className="flex flex-col gap-2.5 pt-1 border-t border-light-outline-variant/50">
+                  <div className="grid grid-cols-3 gap-2">
+                    <label className="flex flex-col gap-1">
+                      <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Tinggi (cm)
+                      </span>
+                      <input
+                        type="number"
+                        min={100}
+                        max={230}
+                        inputMode="numeric"
+                        placeholder="160"
+                        value={fitProfile.heightCm}
+                        onChange={(e) =>
+                          setFitProfile((prev) => ({ ...prev, heightCm: e.target.value }))
+                        }
+                        className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-label-md tabular-nums text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Berat (kg)
+                      </span>
+                      <input
+                        type="number"
+                        min={25}
+                        max={250}
+                        inputMode="numeric"
+                        placeholder="54"
+                        value={fitProfile.weightKg}
+                        onChange={(e) =>
+                          setFitProfile((prev) => ({ ...prev, weightKg: e.target.value }))
+                        }
+                        className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-label-md tabular-nums text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1">
+                      <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Pinggang (cm)
+                      </span>
+                      <input
+                        type="number"
+                        min={40}
+                        max={180}
+                        inputMode="numeric"
+                        placeholder="70"
+                        value={fitProfile.waistCm}
+                        onChange={(e) =>
+                          setFitProfile((prev) => ({ ...prev, waistCm: e.target.value }))
+                        }
+                        className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-label-md tabular-nums text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                    <label className="sm:col-span-3 flex flex-col gap-1">
+                      <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Warna Kulit
+                      </span>
+                      <select
+                        value={fitProfile.skinTone}
+                        onChange={(e) =>
+                          setFitProfile((prev) => ({ ...prev, skinTone: e.target.value }))
+                        }
+                        className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                      >
+                        {SKIN_TONE_OPTIONS.map((opt) => (
+                          <option key={opt.label} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="sm:col-span-2 flex flex-col gap-1">
+                      <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Ukuran Sepatu
+                      </span>
+                      <input
+                        type="text"
+                        placeholder="38 / 24 cm"
+                        value={fitProfile.shoeSize}
+                        onChange={(e) =>
+                          setFitProfile((prev) => ({ ...prev, shoeSize: e.target.value }))
+                        }
+                        className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-label-md tabular-nums text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                      Preferensi Gaya
+                    </span>
+                    <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-light-surface-container-high">
+                      {(
+                        [
+                          { id: 'bebas', label: 'Bebas' },
+                          { id: 'non-hijab', label: 'Non-Hijab' },
+                          { id: 'hijab', label: 'Hijab' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            setFitProfile((prev) => ({ ...prev, hijabPreference: opt.id }))
+                          }
+                          className={`px-2 py-1 rounded-md font-body text-[11px] font-medium whitespace-nowrap transition-colors ${
+                            fitProfile.hijabPreference === opt.id
+                              ? 'bg-light-primary text-light-on-primary shadow-sm'
+                              : 'text-light-on-surface-variant hover:text-light-on-surface'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                      Kegiatan / Aktivitas
+                    </span>
+                    <input
+                      type="text"
+                      list="atelier-activity-presets"
+                      placeholder="Contoh: Kerja kantor, kondangan, gym, travelling..."
+                      value={fitProfile.activity}
+                      onChange={(e) =>
+                        setFitProfile((prev) => ({ ...prev, activity: e.target.value }))
+                      }
+                      className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <datalist id="atelier-activity-presets">
+                      {ACTIVITY_PRESETS.map((act) => (
+                        <option key={act} value={act} />
+                      ))}
+                    </datalist>
+                  </label>
+
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      if (mode !== 'text') setMode('text');
+                      void sendMessage(buildOutfitConsultationPrompt(fitProfile));
+                    }}
+                    className="w-full mt-0.5 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-55 whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      checkroom
+                    </span>
+                    <span>Rekomendasikan Outfit</span>
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
 
           {/* Quick Prompts */}
           {aiSettings.enabled && aiSettings.quickPrompts.length > 0 && mode === 'text' && (
@@ -1287,16 +1663,14 @@ export function MyAiAssistantScreen() {
             </div>
           ) : (
             <>
-              {aiStatus.checked && !aiStatus.chatAvailable && (
-                <div className="border-b border-light-outline-variant/50 bg-champagne-cream/30 px-3.5 py-2 flex items-center gap-2">
-                  <span className="material-symbols-outlined text-[17px] text-light-primary shrink-0" aria-hidden="true">
-                    info
-                  </span>
-                  <p className="font-body text-label-sm text-light-on-surface">
-                    <strong>Dikte Suara (Bahasa Indonesia)</strong> aktif via browser. Layanan respon AI Agent &amp; Live Voice masih dalam pengembangan.
-                  </p>
-                </div>
-              )}
+              <div className="border-b border-light-outline-variant/50 bg-light-surface-container-lowest/90 px-3.5 py-2 flex items-center gap-2">
+                <span className="material-symbols-outlined text-[16px] text-light-primary shrink-0" aria-hidden="true">
+                  auto_awesome
+                </span>
+                <p className="font-body text-label-sm text-light-on-surface-variant">
+                  Bebas tanya (di dalam &amp; luar aplikasi): <strong className="text-light-on-surface">Fashion &amp; Stylist</strong> · <strong className="text-light-on-surface">Pastry</strong> · <strong className="text-light-on-surface">Jewelry</strong> · <strong className="text-light-on-surface">Food</strong> · <strong className="text-light-on-surface">Travelling</strong> · <strong className="text-light-on-surface">Produk &amp; Webapp</strong>
+                </p>
+              </div>
               {/* Messages Feed */}
               <div className="flex-1 overflow-y-auto p-3.5 md:p-5 flex flex-col gap-3">
                 {messages.map((msg) => {
@@ -1319,7 +1693,21 @@ export function MyAiAssistantScreen() {
                               : 'bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant/60 rounded-bl-sm'
                         }`}
                       >
-                        {msg.text}
+                        <p>{msg.text}</p>
+                        {!isUser && commandActions[msg.id] && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              navigate(commandActions[msg.id].screen, commandActions[msg.id].params)
+                            }
+                            className="mt-2.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                          >
+                            <span>{commandActions[msg.id].label}</span>
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              arrow_forward
+                            </span>
+                          </button>
+                        )}
                       </div>
                       <div className="flex items-center gap-2.5 mt-1 px-1">
                         <span className="font-body text-[10px] text-light-on-surface-variant">
@@ -1377,7 +1765,44 @@ export function MyAiAssistantScreen() {
                 </div>
               )}
 
-              {/* Input Composer with Voice Dictation */}
+              {/* Voice Command Quick Strip & Auto-Execute Toggle */}
+              <div className="border-t border-light-outline-variant/40 bg-light-surface-container-low/80 px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="font-body text-[11px] font-semibold text-light-primary whitespace-nowrap">
+                    Perintah Suara:
+                  </span>
+                  {[
+                    'Putar playlist YouTube',
+                    'Cari produk tas',
+                    'Buka Free TV Live',
+                    'Beri komentar produknya sangat elegan',
+                  ].map((cmd) => (
+                    <button
+                      key={cmd}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void sendMessage(cmd, { fromVoice: true })}
+                      className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[11px] text-light-on-surface whitespace-nowrap transition-colors"
+                    >
+                      {cmd}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVoiceAutoSend((v) => !v)}
+                  aria-pressed={voiceAutoSend}
+                  className={`shrink-0 px-2.5 py-1 rounded-full font-body text-[11px] font-medium border whitespace-nowrap transition-colors ${
+                    voiceAutoSend
+                      ? 'bg-light-primary/15 text-light-primary border-light-primary/40'
+                      : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
+                  }`}
+                >
+                  {voiceAutoSend ? 'Auto-Jalankan Suara: Aktif' : 'Auto-Jalankan Suara: Manual'}
+                </button>
+              </div>
+
+              {/* Input Composer with Voice Command & Dictation */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -1387,21 +1812,38 @@ export function MyAiAssistantScreen() {
               >
                 <button
                   type="button"
-                  onClick={() => void handleToggleDictation()}
+                  {...standbyHold.bind}
+                  onClick={standbyHold.wrapClick(() => void handleToggleDictation())}
                   disabled={loading || isTranscribing}
-                  aria-label={isRecording ? 'Hentikan rekaman suara' : 'Rekam pertanyaan suara'}
-                  title={isRecording ? 'Hentikan Dikte Suara' : 'Dikte Suara (Indonesia)'}
-                  className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                    isRecording
-                      ? 'bg-light-error text-light-on-error animate-pulse'
-                      : 'bg-light-surface-container-high text-light-primary hover:bg-light-primary-container hover:text-light-on-primary-container'
+                  aria-label={
+                    aiStandbyActive
+                      ? 'Mode Standby aktif — ketuk untuk matikan'
+                      : isRecording
+                        ? 'Hentikan rekaman perintah suara'
+                        : 'Ucapkan perintah suara atau tahan 3 detik untuk Standby'
+                  }
+                  title="Ketuk: Dikte Suara · Tahan 3 detik: Standby Terus-Menerus"
+                  className={`relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors select-none ${
+                    aiStandbyActive
+                      ? 'bg-emerald-600 text-white animate-pulse'
+                      : isRecording
+                        ? 'bg-light-error text-light-on-error animate-pulse'
+                        : standbyHold.isHolding
+                          ? 'bg-champagne-cream text-on-champagne-cream ring-2 ring-light-primary'
+                          : 'bg-light-surface-container-high text-light-primary hover:bg-light-primary-container hover:text-light-on-primary-container'
                   } disabled:opacity-50`}
                 >
                   <span
                     className={`material-symbols-outlined text-[19px] ${isTranscribing ? 'animate-spin' : ''}`}
                     aria-hidden="true"
                   >
-                    {isTranscribing ? 'progress_activity' : isRecording ? 'stop' : 'mic'}
+                    {isTranscribing
+                      ? 'progress_activity'
+                      : aiStandbyActive
+                        ? 'graphic_eq'
+                        : isRecording
+                          ? 'stop'
+                          : 'mic'}
                   </span>
                 </button>
 
@@ -1412,12 +1854,12 @@ export function MyAiAssistantScreen() {
                   disabled={loading}
                   placeholder={
                     isRecording
-                      ? 'Mendengarkan suara... ketuk stop jika selesai'
+                      ? 'Mendengarkan perintah suara... ucapkan misal: Putar playlist YouTube'
                       : isTranscribing
                         ? 'Mengubah suara menjadi teks...'
-                        : `Tanyakan sesuatu ke ${aiSettings.assistantName}...`
+                        : `Tanya stylist atau beri perintah ke ${aiSettings.assistantName}...`
                   }
-                  aria-label="Tulis pesan untuk My AI Assistant"
+                  aria-label="Tulis pesan atau perintah untuk My AI Assistant"
                   className="flex-1 min-w-0 rounded-full bg-light-surface-container-low border border-light-outline-variant px-4 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none disabled:opacity-60"
                 />
                 <button

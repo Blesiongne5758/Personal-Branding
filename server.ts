@@ -28,6 +28,12 @@ import {
 import { adminAuth, FIREBASE_PROJECT_ID } from './src/lib/firebase-admin.ts';
 import { requireAuth } from './src/middleware/auth.ts';
 import type { AuthRequest } from './src/middleware/auth.ts';
+import {
+  buildStrictStylistInstruction,
+  checkOffTopicGuard,
+  generateBuiltinFreeStylistReply,
+  type PublicCatalogSnapshot,
+} from './src/lib/stylistChatEngine.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,16 +43,30 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 const ALLOWED_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
 const ALLOWED_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
 
-const TONE_GUIDES: Record<string, string> = {
-  'ramah-butik':
-    'Gunakan gaya bahasa Indonesia yang hangat, sopan, elegan layaknya personal stylist butik mewah Bunawan Atelier.',
-  profesional:
-    'Gunakan bahasa Indonesia yang profesional, informatif, terstruktur, dan meyakinkan.',
-  'playful-kawaii':
-    'Gunakan bahasa Indonesia yang ceria, manis, ramah, dan antusias tanpa berlebihan.',
-  ringkas:
-    'Berikan jawaban yang singkat, padat, langsung ke poin penting dengan bullet seperlunya.',
-};
+const aiChatRateBuckets = new Map<string, number[]>();
+const AI_CHAT_RATE_WINDOW_MS = 60_000;
+const AI_CHAT_MAX_REQ_PER_MIN = 30;
+
+function checkAiChatRateLimit(ipKey: string): boolean {
+  const now = Date.now();
+  const prev = (aiChatRateBuckets.get(ipKey) || []).filter(
+    (ts) => now - ts < AI_CHAT_RATE_WINDOW_MS
+  );
+  if (prev.length >= AI_CHAT_MAX_REQ_PER_MIN) {
+    aiChatRateBuckets.set(ipKey, prev);
+    return false;
+  }
+  prev.push(now);
+  aiChatRateBuckets.set(ipKey, prev);
+  if (aiChatRateBuckets.size > 1000) {
+    for (const [k, list] of aiChatRateBuckets.entries()) {
+      if (list.every((ts) => now - ts >= AI_CHAT_RATE_WINDOW_MS)) {
+        aiChatRateBuckets.delete(k);
+      }
+    }
+  }
+  return true;
+}
 
 interface IncomingChatMessage {
   role: 'user' | 'assistant';
@@ -62,13 +82,27 @@ interface IncomingAiSettings {
   includeCatalogContext?: boolean;
 }
 
+function cleanSecretKey(raw?: string): string {
+  if (!raw) return '';
+  const cleaned = raw
+    .trim()
+    .replace(/^Bearer\s+/i, '')
+    .replace(/^["'`]+|["'`]+$/g, '')
+    .trim();
+  if (!cleaned || /^(MY_|YOUR_|undefined|null|none)/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
+
 function getGeminiClient(): {
   client: GoogleGenAI;
   ttsClient: GoogleGenAI;
   mode: 'key' | 'vertex-adc';
 } | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim() || process.env.GOOGLE_API_KEY?.trim();
-  if (apiKey && apiKey !== 'MY_GEMINI_API_KEY') {
+  const apiKey =
+    cleanSecretKey(process.env.GEMINI_API_KEY) || cleanSecretKey(process.env.GOOGLE_API_KEY);
+  if (apiKey) {
     const httpOptions = {
       headers: {
         'User-Agent': 'aistudio-build',
@@ -156,35 +190,7 @@ function buildSystemInstruction(
   settings: IncomingAiSettings,
   catalogSummary?: string
 ): string {
-  const assistantName =
-    typeof settings.assistantName === 'string' && settings.assistantName.trim()
-      ? settings.assistantName.trim().slice(0, 60)
-      : 'My AI Stylist';
-
-  const toneKey =
-    typeof settings.personaTone === 'string' && settings.personaTone in TONE_GUIDES
-      ? settings.personaTone
-      : 'ramah-butik';
-
-  const customSystem =
-    typeof settings.systemPrompt === 'string' ? settings.systemPrompt.trim().slice(0, 1500) : '';
-
-  const catalogText =
-    settings.includeCatalogContext !== false &&
-    typeof catalogSummary === 'string' &&
-    catalogSummary.trim()
-      ? `\n\n[Data Toko Live Bunawan Atelier]\n${catalogSummary.trim().slice(0, 4000)}`
-      : '';
-
-  return [
-    `Kamu adalah ${assistantName} untuk butik Bunawan Atelier.`,
-    TONE_GUIDES[toneKey],
-    customSystem,
-    'Jawab dengan akurat berdasarkan data toko yang tersedia jika ditanya mengenai produk, harga, status Ready Stock/Pre-Order, jastip, booking fitting, atau preloved. Jika ada informasi yang tidak ada di data toko, sampaikan secara jujur tanpa mengarang harga atau stok.',
-    catalogText,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return buildStrictStylistInstruction(settings, catalogSummary);
 }
 
 const ADMIN_TOKEN_SECRET =
@@ -842,27 +848,40 @@ async function startServer() {
 
   app.get('/api/ai/status', (_req: Request, res: Response) => {
     const gemini = getGeminiClient();
-    const configured = Boolean(gemini);
+    const groqConfigured = Boolean(cleanSecretKey(process.env.GROQ_API_KEY));
+    const openrouterConfigured = Boolean(cleanSecretKey(process.env.OPENROUTER_API_KEY));
+    const geminiConfigured = Boolean(gemini);
     res.json({
-      configured,
-      chatAvailable: configured,
-      transcribeAvailable: configured,
-      ttsAvailable: configured,
-      liveAvailable: configured,
-      mode: gemini?.mode || 'unavailable',
+      configured: true,
+      geminiConfigured,
+      groqConfigured,
+      openrouterConfigured,
+      chatAvailable: true,
+      freePublicChat: true,
+      transcribeAvailable: geminiConfigured,
+      ttsAvailable: geminiConfigured,
+      liveAvailable: geminiConfigured,
+      mode: gemini
+        ? gemini.mode
+        : groqConfigured
+          ? 'groq-free'
+          : openrouterConfigured
+            ? 'openrouter-free'
+            : 'builtin-stylist',
     });
   });
 
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
-    const gemini = getGeminiClient();
-    if (!gemini) {
-      res.status(503).json({
-        code: 'AI_SERVER_UNCONFIGURED',
-        error: 'Layanan AI Stylist sedang tidak tersedia di server saat ini.',
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({
+        error: 'Terlalu banyak pesan berturut-turut. Mohon tunggu sebentar sebelum bertanya kembali.',
       });
       return;
     }
-    const ai = gemini.client;
 
     const body = req.body as {
       messages?: IncomingChatMessage[];
@@ -887,55 +906,182 @@ async function startServer() {
     }
 
     const settings = body?.settings || {};
-    const requestedModel = typeof settings.model === 'string' ? settings.model : 'gemini-4-hydrogen';
-    const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : 'gemini-4-hydrogen';
+    const offTopicReply = checkOffTopicGuard(cleanedMessages, settings.assistantName);
+    if (offTopicReply) {
+      res.json({ reply: offTopicReply, modelUsed: 'stylist-corridor-guard' });
+      return;
+    }
+
     const systemInstruction = buildSystemInstruction(settings, body?.catalogSummary);
+    const gemini = getGeminiClient();
 
-    const contents = cleanedMessages.map((msg) => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.text.trim().slice(0, 2000) }],
-    }));
+    if (gemini) {
+      const ai = gemini.client;
+      const requestedModel = typeof settings.model === 'string' ? settings.model : 'gemini-4-hydrogen';
+      const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : 'gemini-4-hydrogen';
 
-    const config: {
-      systemInstruction: string;
-      thinkingConfig?: { thinkingLevel: ThinkingLevel };
-    } = {
-      systemInstruction,
-    };
+      const contents = cleanedMessages.map((msg) => ({
+        role: msg.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: msg.text.trim().slice(0, 2000) }],
+      }));
 
-    if (model === 'gemini-4-hydrogen') {
-      const level = settings.thinkingLevel;
-      if (level === 'LOW') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-      } else if (level === 'MEDIUM') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
-      } else if (level === 'HIGH') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
-      } else if (level === 'XHIGH') {
-        config.thinkingConfig = { thinkingLevel: ThinkingLevel.XHIGH };
+      const config: {
+        systemInstruction: string;
+        thinkingConfig?: { thinkingLevel: ThinkingLevel };
+      } = {
+        systemInstruction,
+      };
+
+      if (model === 'gemini-4-hydrogen') {
+        const level = settings.thinkingLevel;
+        if (level === 'LOW') {
+          config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+        } else if (level === 'MEDIUM') {
+          config.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
+        } else if (level === 'HIGH') {
+          config.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
+        } else if (level === 'XHIGH') {
+          config.thinkingConfig = { thinkingLevel: ThinkingLevel.XHIGH };
+        }
+      }
+
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents,
+          config,
+        });
+
+        const reply = (response.text || '').trim();
+        if (!reply) {
+          res.status(502).json({
+            error: 'Asisten AI tidak mengembalikan teks jawaban. Silakan coba ulangi pertanyaan Anda.',
+          });
+          return;
+        }
+
+        res.json({ reply, modelUsed: model });
+        return;
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : 'Terjadi gangguan pada layanan AI.';
+        const mapped = mapGeminiErrorStatus(message);
+        res.status(mapped.status).json({ error: mapped.userMessage });
+        return;
+      }
+    }
+
+    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
+    if (groqKey) {
+      const groqModels = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+      for (const groqModel of groqModels) {
+        try {
+          const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${groqKey}`,
+            },
+            body: JSON.stringify({
+              model: groqModel,
+              temperature: 0.5,
+              max_tokens: 1400,
+              messages: [
+                { role: 'system', content: systemInstruction },
+                ...cleanedMessages.map((m) => ({
+                  role: m.role,
+                  content: m.text.trim().slice(0, 2000),
+                })),
+              ],
+            }),
+          });
+          const groqJson = (await groqRes.json().catch(() => ({}))) as {
+            choices?: Array<{ message?: { content?: string } }>;
+            error?: { message?: string };
+          };
+          const reply = groqJson?.choices?.[0]?.message?.content?.trim();
+          if (groqRes.ok && reply) {
+            res.json({ reply, modelUsed: groqModel });
+            return;
+          }
+          console.warn(
+            `[AI Stylist][Groq:${groqModel}] HTTP ${groqRes.status}:`,
+            groqJson?.error?.message || 'empty response'
+          );
+          if (groqRes.status === 401 || groqRes.status === 403) break;
+        } catch (err: unknown) {
+          console.warn(
+            `[AI Stylist][Groq:${groqModel}] network error:`,
+            err instanceof Error ? err.message : 'unknown'
+          );
+        }
+      }
+    }
+
+    const openrouterKey = cleanSecretKey(process.env.OPENROUTER_API_KEY);
+    if (openrouterKey) {
+      const openrouterModels = [
+        'openrouter/free',
+        'meta-llama/llama-3.3-70b-instruct:free',
+        'google/gemma-3-27b-it:free',
+      ];
+      for (const orModel of openrouterModels) {
+        try {
+          const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${openrouterKey}`,
+              'X-Title': 'Bunawan Atelier AI Stylist',
+            },
+            body: JSON.stringify({
+              model: orModel,
+              temperature: 0.5,
+              max_tokens: 1400,
+              messages: [
+                { role: 'system', content: systemInstruction },
+                ...cleanedMessages.map((m) => ({
+                  role: m.role,
+                  content: m.text.trim().slice(0, 2000),
+                })),
+              ],
+            }),
+          });
+          const orJson = (await orRes.json().catch(() => ({}))) as {
+            choices?: Array<{ message?: { content?: string } }>;
+            error?: { message?: string };
+          };
+          const reply = orJson?.choices?.[0]?.message?.content?.trim();
+          if (orRes.ok && reply) {
+            res.json({ reply, modelUsed: orModel });
+            return;
+          }
+          console.warn(
+            `[AI Stylist][OpenRouter:${orModel}] HTTP ${orRes.status}:`,
+            orJson?.error?.message || 'empty response'
+          );
+          if (orRes.status === 401 || orRes.status === 403) break;
+        } catch (err: unknown) {
+          console.warn(
+            `[AI Stylist][OpenRouter:${orModel}] network error:`,
+            err instanceof Error ? err.message : 'unknown'
+          );
+        }
       }
     }
 
     try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config,
+      const publicCatalog = (await getStoreSnapshot('public_catalog').catch(() => null)) as PublicCatalogSnapshot | null;
+      const reply = generateBuiltinFreeStylistReply({
+        messages: cleanedMessages,
+        catalogSnapshot: publicCatalog,
+        catalogSummary: body?.catalogSummary,
+        settings,
       });
-
-      const reply = (response.text || '').trim();
-      if (!reply) {
-        res.status(502).json({
-          error: 'Asisten AI tidak mengembalikan teks jawaban. Silakan coba ulangi pertanyaan Anda.',
-        });
-        return;
-      }
-
-      res.json({ reply, modelUsed: model });
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'Terjadi gangguan pada layanan AI.';
-      const mapped = mapGeminiErrorStatus(message);
-      res.status(mapped.status).json({ error: mapped.userMessage });
+      res.json({ reply, modelUsed: 'stylist-free-public' });
+    } catch {
+      res.status(500).json({
+        error: 'Layanan AI Stylist sedang sibuk. Silakan coba lagi sebentar lagi.',
+      });
     }
   });
 

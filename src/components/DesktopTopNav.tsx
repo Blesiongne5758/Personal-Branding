@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
+import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { ScreenId } from '../types/atelier';
 import { AtelierImage } from './AtelierImage';
 
@@ -39,10 +40,27 @@ export function DesktopTopNav() {
     activeAdminSession,
     adminProfile,
     aiSettings,
+    aiStandbyActive,
+    toggleAiStandby,
   } = useAtelier();
   const [notifOpen, setNotifOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
+  const myAiHold = useLongPressStandby({
+    durationMs: 3000,
+    disabled: !aiSettings.enabled,
+    onLongPress: toggleAiStandby,
+  });
+  const holdStepWidthClass =
+    myAiHold.holdProgress >= 85
+      ? 'w-full'
+      : myAiHold.holdProgress >= 60
+        ? 'w-3/4'
+        : myAiHold.holdProgress >= 35
+          ? 'w-1/2'
+          : myAiHold.holdProgress > 0
+            ? 'w-1/4'
+            : 'w-0';
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const isHome = screen === 'home';
 
@@ -192,20 +210,41 @@ export function DesktopTopNav() {
           {aiSettings.enabled && (
             <button
               type="button"
-              onClick={() => navigate('ai-assistant')}
-              aria-label={aiSettings.assistantName}
-              className={`inline-flex items-center gap-1 px-2 lg:px-3 py-1 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 border transition-colors ${
-                screen === 'ai-assistant'
-                  ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
-                  : isHome
-                    ? 'bg-on-glass-surface/15 text-champagne-cream border-champagne-cream/50 hover:bg-on-glass-surface/25'
-                    : 'bg-light-surface-container-high text-light-primary border-light-outline-variant/70 hover:border-light-primary'
+              {...myAiHold.bind}
+              onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
+              aria-label={`${aiSettings.assistantName} — ketuk untuk buka atau tahan 3 detik untuk Standby Suara`}
+              title="Ketuk: Buka My AI · Tahan 3 detik: Aktifkan/Matikan Standby Suara"
+              className={`relative overflow-hidden select-none inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 border transition-colors ${
+                aiStandbyActive
+                  ? 'bg-emerald-600/90 text-white border-emerald-300 shadow-md'
+                  : screen === 'ai-assistant'
+                    ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                    : isHome
+                      ? 'bg-on-glass-surface/15 text-champagne-cream border-champagne-cream/50 hover:bg-on-glass-surface/25'
+                      : 'bg-light-surface-container-high text-light-primary border-light-outline-variant/70 hover:border-light-primary'
               }`}
             >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                auto_awesome
+              {myAiHold.isHolding && (
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 bg-champagne-cream/35 transition-all duration-75 ${holdStepWidthClass}`}
+                />
+              )}
+              <span className="relative z-10 inline-flex items-center gap-1">
+                {aiStandbyActive && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-200 animate-pulse" aria-hidden="true" />
+                )}
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {myAiHold.isHolding ? 'mic' : 'auto_awesome'}
+                </span>
+                <span>
+                  {myAiHold.isHolding
+                    ? `Standby ${Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d...`
+                    : aiStandbyActive
+                      ? 'AI Standby'
+                      : 'My AI'}
+                </span>
               </span>
-              <span>My AI</span>
             </button>
           )}
 

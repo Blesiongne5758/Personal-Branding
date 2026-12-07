@@ -1088,21 +1088,21 @@ export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
 export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
   assistantName: 'My AI Stylist',
-  tagline: 'Asisten Kurasi Produk, Jastip & Gaya Butik',
+  tagline: 'Personal Fit Stylist, Fashion, Pastry, Jewelry, Food & Travelling',
   model: 'gemini-4-hydrogen',
   thinkingLevel: 'MEDIUM',
   personaTone: 'ramah-butik',
   welcomeMessage:
-    'Halo! Saya My AI Assistant dari Bunawan Atelier. Ada yang ingin ditanyakan seputar padu padan outfit, stok produk Ready/Pre-Order, koleksi Preloved, atau jadwal Jastip Tokyo–Seoul–Paris?',
+    'Halo! Saya My AI Stylist Bunawan Atelier. Saya siap merekomendasikan outfit untuk berbagai aktivitas sesuai tinggi badan, berat badan, lingkar pinggang, warna kulit, dan ukuran sepatu Anda — serta tanya bebas seputar fashion, pastry, jewelry, food, dan travelling!',
   systemPrompt:
-    'Bantu pelanggan menemukan produk terbaik dari etalase Bunawan Atelier (Aksesoris Lainnya, Pakaian & Gaun, Tas & Clutch, Sepatu & Heels, Kecantikan, Food & Cake, dan Jastip Little Pony), jelaskan layanan Private Fitting Booking (DP Rp 150.000), ingatkan kode promo BUNAWAN10 jika relevan, dan jawab dengan ramah.',
+    'Bantu pengguna merekomendasikan jenis outfit untuk berbagai kegiatan & aktivitas secara presisi sesuai tinggi badan, berat badan, lingkar pinggang, warna kulit, dan ukuran kaki/sepatu, serta jawab bebas koridor fashion, pastry, jewelry, food, travelling, dan katalog/webapp Bunawan Atelier.',
   includeCatalogContext: true,
   showFloatingLauncher: false,
   quickPrompts: [
-    'Rekomendasi outfit & tas pesta yang elegan',
-    'Produk apa saja yang sedang Ready Stock?',
-    'Info jadwal Jastip Tokyo & Seoul',
-    'Bagaimana cara booking Private Fitting?',
+    'Rekomendasi outfit kantor untuk tinggi 160cm, BB 54kg, pinggang 70cm, kulit sawo matang, sepatu 38',
+    'Outfit kondangan & sepatu yang pas untuk tinggi 155cm, pinggang 78cm, kulit kuning langsat, kaki 37',
+    'Ide artisan pastry, cake & kafe estetik untuk brunch',
+    'Putar playlist YouTube di halaman Hiburan',
   ],
 };
 

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
@@ -17,6 +17,7 @@ interface ShowcaseOption {
 export function KolomKomentarScreen() {
   const {
     navigate,
+    params,
     products,
     trips,
     preloved,
@@ -84,7 +85,16 @@ export function KolomKomentarScreen() {
     return list;
   }, [products, trips, preloved]);
 
-  const [activeKey, setActiveKey] = useState(showcaseItems[0]?.key || 'prod-1');
+  const [activeKey, setActiveKey] = useState(
+    params.showcaseKey || showcaseItems[0]?.key || 'prod-1'
+  );
+
+  useEffect(() => {
+    if (params.showcaseKey) {
+      setActiveKey(params.showcaseKey);
+    }
+  }, [params.showcaseKey]);
+
   const activeItem =
     showcaseItems.find((s) => s.key === activeKey) || showcaseItems[0] || null;
 

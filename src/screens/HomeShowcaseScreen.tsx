@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
+import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { formatRp, IMAGES } from '../data/initialData';
 import { CategoryId, Product } from '../types/atelier';
 
@@ -119,8 +120,25 @@ export function HomeShowcaseScreen() {
     isAdminAuthed,
     adminProfile,
     aiSettings,
+    aiStandbyActive,
+    toggleAiStandby,
     activeTheme,
   } = useAtelier();
+  const myAiHold = useLongPressStandby({
+    durationMs: 3000,
+    disabled: !aiSettings.enabled,
+    onLongPress: toggleAiStandby,
+  });
+  const myAiHoldWidthClass =
+    myAiHold.holdProgress >= 85
+      ? 'w-full'
+      : myAiHold.holdProgress >= 60
+        ? 'w-3/4'
+        : myAiHold.holdProgress >= 35
+          ? 'w-1/2'
+          : myAiHold.holdProgress > 0
+            ? 'w-1/4'
+            : 'w-0';
   const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
   const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
@@ -559,16 +577,25 @@ export function HomeShowcaseScreen() {
           {aiSettings.enabled && (
             <button
               type="button"
-              onClick={() => {
+              {...myAiHold.bind}
+              onClick={myAiHold.wrapClick(() => {
                 setQuickMenuOpen(false);
                 navigate('ai-assistant');
-              }}
-              className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-champagne-cream hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+              })}
+              title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara"
+              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-champagne-cream hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left select-none"
             >
-              <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
-                auto_awesome
+              <span className="inline-flex items-center gap-2">
+                <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+                  {aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
+                </span>
+                <span>{aiSettings.assistantName}</span>
               </span>
-              <span>{aiSettings.assistantName}</span>
+              {aiStandbyActive && (
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/90 text-white text-[10px]">
+                  Standby
+                </span>
+              )}
             </button>
           )}
           <button
@@ -639,21 +666,44 @@ export function HomeShowcaseScreen() {
           </button>
         </aside>
 
-        {/* Mobile My AI Button — positioned below Pakaian hotspot so it never covers Pakaian */}
+        {/* Mobile My AI Button — tap to open chat, hold 3s to toggle always-standby voice */}
         {aiSettings.enabled && (
           <button
             type="button"
-            onClick={() => navigate('ai-assistant')}
-            aria-label={`Buka ${aiSettings.assistantName}`}
-            className="absolute right-2.5 top-[53%] z-30 w-11 py-1.5 rounded-lg backdrop-blur-md border bg-glass-surface/80 border-champagne-cream/60 text-champagne-cream hover:bg-light-primary-container/85 flex flex-col items-center gap-0.5 shadow-lg transition-colors duration-state-change"
+            {...myAiHold.bind}
+            onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
+            aria-label={`Buka ${aiSettings.assistantName} atau tahan 3 detik untuk mode Standby Suara`}
+            title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara"
+            className={`absolute right-2.5 top-[53%] z-30 w-12 py-1.5 rounded-lg backdrop-blur-md border flex flex-col items-center gap-0.5 shadow-lg transition-colors duration-state-change overflow-hidden select-none ${
+              aiStandbyActive
+                ? 'bg-emerald-700/90 border-emerald-300 text-white'
+                : 'bg-glass-surface/80 border-champagne-cream/60 text-champagne-cream hover:bg-light-primary-container/85'
+            }`}
           >
-            <span
-              className="material-symbols-outlined material-symbols-filled text-[18px]"
-              aria-hidden="true"
-            >
-              auto_awesome
+            {myAiHold.isHolding && (
+              <span
+                aria-hidden="true"
+                className={`absolute bottom-0 left-0 h-1 bg-champagne-cream transition-all duration-75 ${myAiHoldWidthClass}`}
+              />
+            )}
+            <div className="relative flex items-center justify-center">
+              {aiStandbyActive && (
+                <span className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-emerald-300 animate-ping" aria-hidden="true" />
+              )}
+              <span
+                className="material-symbols-outlined material-symbols-filled text-[18px]"
+                aria-hidden="true"
+              >
+                {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
+              </span>
+            </div>
+            <span className="font-body text-[10px] leading-tight">
+              {myAiHold.isHolding
+                ? `${Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d`
+                : aiStandbyActive
+                  ? 'Standby'
+                  : 'My AI'}
             </span>
-            <span className="font-body text-label-sm">My AI</span>
           </button>
         )}
 
@@ -1039,13 +1089,15 @@ export function HomeShowcaseScreen() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => navigate('ai-assistant')}
-                  className="text-champagne-cream hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+                  {...myAiHold.bind}
+                  onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
+                  title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara"
+                  className="text-champagne-cream hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap select-none"
                 >
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    auto_awesome
+                    {aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
                   </span>
-                  <span>{aiSettings.assistantName}</span>
+                  <span>{aiStandbyActive ? `${aiSettings.assistantName} (Standby)` : aiSettings.assistantName}</span>
                 </button>
               </>
             )}

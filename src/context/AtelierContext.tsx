@@ -629,6 +629,10 @@ interface AtelierContextValue {
   toastMessage: string | null;
   showToast: (msg: string) => void;
 
+  aiStandbyActive: boolean;
+  setAiStandbyActive: (active: boolean) => void;
+  toggleAiStandby: () => void;
+
   addToCart: (item: Omit<CartItem, 'id'>) => void;
   updateCartQty: (id: string, delta: number) => void;
   removeFromCart: (id: string) => void;
@@ -939,6 +943,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [isSyncingAdmin, setIsSyncingAdmin] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [aiStandbyActive, setAiStandbyActiveState] = useState(false);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('disconnected');
   const [wsLastEvent, setWsLastEvent] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -1682,6 +1687,35 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   }, [state.wsSettings.enabled]);
 
   const showToast = (msg: string) => setToastMessage(msg);
+
+  const setAiStandbyActive = (active: boolean) => {
+    if (active && !stateRef.current.aiSettings.enabled) {
+      setToastMessage('My AI Assistant sedang dinonaktifkan admin');
+      return;
+    }
+    setAiStandbyActiveState(active);
+    setToastMessage(
+      active
+        ? `${stateRef.current.aiSettings.assistantName || 'AI Stylist'} Standby Aktif — silakan berbicara`
+        : 'Mode Standby AI Stylist dimatikan'
+    );
+  };
+
+  const toggleAiStandby = () => {
+    setAiStandbyActiveState((prev) => {
+      const next = !prev;
+      if (next && !stateRef.current.aiSettings.enabled) {
+        setToastMessage('My AI Assistant sedang dinonaktifkan admin');
+        return false;
+      }
+      setToastMessage(
+        next
+          ? `${stateRef.current.aiSettings.assistantName || 'AI Stylist'} Standby Aktif — silakan berbicara`
+          : 'Mode Standby AI Stylist dimatikan'
+      );
+      return next;
+    });
+  };
 
   const current = history[history.length - 1];
 
@@ -3515,6 +3549,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         lastSavedAt,
         toastMessage,
         showToast,
+        aiStandbyActive,
+        setAiStandbyActive,
+        toggleAiStandby,
         addToCart,
         updateCartQty,
         removeFromCart,

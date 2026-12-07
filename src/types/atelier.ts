@@ -25,6 +25,10 @@ export interface ScreenParams {
   productId?: number;
   tripKey?: string;
   query?: string;
+  hiburanMode?: 'movies' | 'tv' | 'games';
+  movieId?: number;
+  autoPlay?: boolean;
+  showcaseKey?: string;
 }
 
 export type CategoryId =

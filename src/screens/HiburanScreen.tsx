@@ -1,6 +1,7 @@
 import Hls from 'hls.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { FreeTvVpnNoticeModal } from '../components/FreeTvVpnNoticeModal';
 import { MahjongGame } from '../components/games/MahjongGame';
 import { MarioBrosGame } from '../components/games/MarioBrosGame';
 import { OnetGame } from '../components/games/OnetGame';
@@ -13,22 +14,79 @@ import { useAtelier } from '../context/AtelierContext';
 import { extractYouTubeVideoId, isYouTubeUrl, toYouTubeThumbnailUrl } from '../utils/youtube';
 
 const TV_CATEGORIES = ['Semua', 'Indonesia', 'Hiburan', 'Berita', 'Sains & Edukasi', 'Musik', 'Animasi', 'Lifestyle'] as const;
+const FREE_TV_VPN_NOTICE_KEY = 'bunawan_free_tv_vpn_notice_seen_v1';
+
+function readFreeTvVpnNoticeSeen(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return localStorage.getItem(FREE_TV_VPN_NOTICE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markFreeTvVpnNoticeSeen(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(FREE_TV_VPN_NOTICE_KEY, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export function HiburanScreen() {
-  const { navigate, movies, tvChannels, movieApiSettings } = useAtelier();
+  const { navigate, params, movies, tvChannels, movieApiSettings } = useAtelier();
 
   const canMovies = movieApiSettings.enableMovies;
   const canTv = movieApiSettings.enableLiveTv;
 
-  const [mode, setMode] = useState<'movies' | 'tv' | 'games'>(
-    canMovies ? 'movies' : canTv ? 'tv' : 'games'
-  );
+  const initialMode =
+    params.hiburanMode === 'movies' && canMovies
+      ? 'movies'
+      : params.hiburanMode === 'tv' && canTv
+        ? 'tv'
+        : params.hiburanMode === 'games'
+          ? 'games'
+          : canMovies
+            ? 'movies'
+            : canTv
+              ? 'tv'
+              : 'games';
+
+  const [mode, setMode] = useState<'movies' | 'tv' | 'games'>(initialMode);
   const [activeGame, setActiveGame] = useState<'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello'>('onet');
+
+  const [hasSeenVpnNotice, setHasSeenVpnNotice] = useState<boolean>(readFreeTvVpnNoticeSeen);
+  const [showVpnNotice, setShowVpnNotice] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (params.hiburanMode === 'movies' && canMovies) setMode('movies');
+    else if (params.hiburanMode === 'tv' && canTv) setMode('tv');
+    else if (params.hiburanMode === 'games') setMode('games');
+  }, [params.hiburanMode, canMovies, canTv]);
 
   useEffect(() => {
     if (mode === 'movies' && !canMovies) setMode(canTv ? 'tv' : 'games');
     if (mode === 'tv' && !canTv) setMode(canMovies ? 'movies' : 'games');
   }, [canMovies, canTv, mode]);
+
+  useEffect(() => {
+    if (mode === 'tv') {
+      if (!hasSeenVpnNotice) {
+        setShowVpnNotice(true);
+        setHasSeenVpnNotice(true);
+        markFreeTvVpnNoticeSeen();
+      }
+    } else if (showVpnNotice) {
+      setShowVpnNotice(false);
+    }
+  }, [mode, hasSeenVpnNotice, showVpnNotice]);
+
+  const handleCloseVpnNotice = () => {
+    setShowVpnNotice(false);
+    setHasSeenVpnNotice(true);
+    markFreeTvVpnNoticeSeen();
+  };
 
   const publishedMovies = useMemo(
     () => movies.filter((m) => m.published),
@@ -45,13 +103,26 @@ export function HiburanScreen() {
     [publishedMovies]
   );
 
-  const [activeMovieId, setActiveMovieId] = useState<number>(initialFeatured?.id || 1);
+  const [activeMovieId, setActiveMovieId] = useState<number>(
+    params.movieId || initialFeatured?.id || 1
+  );
   const [activeChannelId, setActiveChannelId] = useState<number>(publishedChannels[0]?.id || 201);
   const [activeGenre, setActiveGenre] = useState<string>('Semua');
   const [activeTvCat, setActiveTvCat] = useState<string>('Semua');
   const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [userStartedPlayback, setUserStartedPlayback] = useState<boolean>(false);
+  const [userStartedPlayback, setUserStartedPlayback] = useState<boolean>(
+    Boolean(params.autoPlay)
+  );
+
+  useEffect(() => {
+    if (typeof params.movieId === 'number' && params.movieId > 0) {
+      setActiveMovieId(params.movieId);
+    }
+    if (params.autoPlay) {
+      setUserStartedPlayback(true);
+    }
+  }, [params.movieId, params.autoPlay]);
   const [autoPlayNext, setAutoPlayNext] = useState<boolean>(true);
   const [videoNeedsUnmute, setVideoNeedsUnmute] = useState<boolean>(false);
 
@@ -916,6 +987,9 @@ export function HiburanScreen() {
 
       {/* Mobile Floating Bottom Navigation Above Footer */}
       <MobileFloatingFooterDock activeScreen="hiburan" variant="home" />
+
+      {/* Public One-Time Per-User VPN Information for International Free TV Live */}
+      <FreeTvVpnNoticeModal open={showVpnNotice && mode === 'tv'} onClose={handleCloseVpnNotice} />
     </div>
   );
 }
