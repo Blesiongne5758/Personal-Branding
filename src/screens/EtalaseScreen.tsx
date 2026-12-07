@@ -38,13 +38,19 @@ export function EtalaseScreen() {
 
   const catMeta = activeCat !== 'all' ? CATEGORY_META[activeCat] : null;
   const activeProducts = useMemo(() => {
-    const base = products.filter((p) => p.active);
+    const base = products
+      .filter((p) => p.active)
+      .slice()
+      .sort((a, b) => (b.postedAt ?? b.id) - (a.postedAt ?? a.id));
     return activeCat === 'all' ? base : base.filter((p) => p.catId === activeCat);
   }, [products, activeCat]);
 
   const spotlight = useMemo(
-    () => activeProducts.find((p) => p.spotlight) || activeProducts[0] || products[0],
-    [activeProducts, products]
+    () =>
+      activeCat === 'all'
+        ? activeProducts.find((p) => p.spotlight) || activeProducts[0] || products[0]
+        : activeProducts[0] || products[0],
+    [activeProducts, activeCat, products]
   );
 
   const filteredProducts = useMemo(() => {
@@ -269,7 +275,7 @@ export function EtalaseScreen() {
               <div className="flex-1 min-w-0 flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="inline-flex w-fit px-2 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
-                    Pilihan Karakter
+                    {activeCat === 'all' && spotlight.spotlight ? 'Pilihan Karakter' : 'Terbaru Diposting'}
                   </span>
                   <span
                     className={`inline-flex w-fit px-2 py-0.5 rounded-full font-body text-label-sm ${

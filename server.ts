@@ -14,6 +14,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   appendAiChatMessages,
   clearUserAiChatMessages,
+  deleteCommentByKey,
   getOrCreateUser,
   getStoreSnapshot,
   getUserBootstrapData,
@@ -1186,15 +1187,25 @@ async function startServer() {
 
   app.get('/api/db/comments', async (_req: Request, res: Response) => {
     try {
-      const rows = await listPublicComments();
+      const [rows, publicCat] = await Promise.all([
+        listPublicComments(),
+        getStoreSnapshot('public_catalog'),
+      ]);
+      const deletedSet = new Set(
+        Array.isArray(publicCat?.deletedCommentIds)
+          ? publicCat.deletedCommentIds.map((id) => String(id))
+          : []
+      );
       res.json({
-        comments: rows.map((r) => ({
-          id: r.commentKey,
-          showcaseKey: r.showcaseKey,
-          user: r.authorName,
-          time: r.timeLabel,
-          text: r.text,
-        })),
+        comments: rows
+          .filter((r) => !deletedSet.has(r.commentKey))
+          .map((r) => ({
+            id: r.commentKey,
+            showcaseKey: r.showcaseKey,
+            user: r.authorName,
+            time: r.timeLabel,
+            text: r.text,
+          })),
       });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal memuat komentar.';
@@ -1336,6 +1347,96 @@ async function startServer() {
       res.json({ ok: true, id: commentId });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal menyimpan komentar.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/admin/comments/:commentId', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (
+      adminSession.accountType !== 'owner' &&
+      !adminSession.allowedTabs.includes('notifications') &&
+      !adminSession.allowedTabs.includes('products')
+    ) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses untuk menghapus komentar publik.' });
+      return;
+    }
+
+    const commentId = String(req.params.commentId || '').trim().slice(0, 80);
+    const showcaseKey =
+      typeof req.query.showcaseKey === 'string' ? req.query.showcaseKey.trim().slice(0, 80) : '';
+
+    if (!commentId) {
+      res.status(400).json({ error: 'ID komentar tidak valid.' });
+      return;
+    }
+
+    try {
+      await deleteCommentByKey(commentId);
+
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingPublicComments =
+        existingPublic.publicComments && typeof existingPublic.publicComments === 'object'
+          ? (existingPublic.publicComments as Record<
+              string,
+              Array<{ id: string; user: string; time: string; text: string }>
+            >)
+          : {};
+
+      const nextPublicComments: Record<
+        string,
+        Array<{ id: string; user: string; time: string; text: string }>
+      > = {};
+      let removedPreview = '';
+
+      for (const [k, list] of Object.entries(existingPublicComments)) {
+        if (!Array.isArray(list)) continue;
+        const shouldCheck = !showcaseKey || k === showcaseKey;
+        const filtered = shouldCheck
+          ? list.filter((c) => {
+              if (c?.id === commentId) {
+                removedPreview = c.text ? `${c.user}: ${c.text.slice(0, 80)}` : commentId;
+                return false;
+              }
+              return true;
+            })
+          : list;
+        if (filtered.length > 0) {
+          nextPublicComments[k] = filtered;
+        }
+      }
+
+      const prevDeleted = Array.isArray(existingPublic.deletedCommentIds)
+        ? existingPublic.deletedCommentIds.map((id) => String(id))
+        : [];
+      const nextDeleted = [commentId, ...prevDeleted.filter((id) => id !== commentId)].slice(0, 500);
+
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        publicComments: nextPublicComments,
+        deletedCommentIds: nextDeleted,
+      });
+
+      await appendActivityLogs([
+        {
+          category: 'catalog',
+          actor: adminSession.displayName,
+          actorRole: adminSession.role,
+          action: 'Menghapus Komentar Publik',
+          detail: removedPreview
+            ? `Menghapus komentar (${removedPreview})`
+            : `Menghapus komentar publik ${commentId}${showcaseKey ? ` pada ${showcaseKey}` : ''}`,
+          target: showcaseKey || commentId,
+        },
+      ]);
+
+      res.json({ ok: true, deletedCommentId: commentId, deletedCommentIds: nextDeleted });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal menghapus komentar publik.';
       res.status(500).json({ error: msg });
     }
   });
@@ -2503,6 +2604,9 @@ async function startServer() {
         }
         if (existingPublic.publicComments) {
           nextPublic.publicComments = existingPublic.publicComments;
+        }
+        if (Array.isArray(existingPublic.deletedCommentIds)) {
+          nextPublic.deletedCommentIds = existingPublic.deletedCommentIds;
         }
         nextPublic.publicCleanupV1 = true;
         await upsertStoreSnapshot('public_catalog', nextPublic);

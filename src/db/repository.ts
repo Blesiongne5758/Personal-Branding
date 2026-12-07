@@ -147,6 +147,19 @@ export async function saveUserComment(params: {
   }
 }
 
+export async function deleteCommentByKey(commentKey: string) {
+  try {
+    const deleted = await db
+      .delete(comments)
+      .where(eq(comments.commentKey, commentKey))
+      .returning();
+    return deleted[0] || null;
+  } catch (error) {
+    console.error('Database query failed (deleteCommentByKey):', error);
+    throw new Error('Gagal menghapus komentar.', { cause: error });
+  }
+}
+
 export async function toggleUserFavoriteDb(userUid: string, itemKey: string, isFavorite: boolean) {
   try {
     if (isFavorite) {

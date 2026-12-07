@@ -22,6 +22,8 @@ export function KolomKomentarScreen() {
     preloved,
     commentsByItem,
     addComment,
+    deleteComment,
+    isAdminAuthed,
   } = useAtelier();
 
   const showcaseItems = useMemo<ShowcaseOption[]>(() => {
@@ -89,6 +91,8 @@ export function KolomKomentarScreen() {
   const [username, setUsername] = useState('');
   const [commentText, setCommentText] = useState('');
   const [error, setError] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const activeComments = activeItem ? commentsByItem[activeItem.key] || [] : [];
 
@@ -103,6 +107,14 @@ export function KolomKomentarScreen() {
     setError(false);
     addComment(activeItem.key, u, t);
     setCommentText('');
+  };
+
+  const handleAdminDelete = async (commentId: string) => {
+    if (!activeItem) return;
+    setDeletingId(commentId);
+    await deleteComment(activeItem.key, commentId);
+    setDeletingId(null);
+    setConfirmDeleteId(null);
   };
 
   if (!activeItem) {
@@ -317,7 +329,17 @@ export function KolomKomentarScreen() {
 
         {/* Daftar Komentar Publik */}
         <section aria-label="Daftar Komentar Publik" className="md:col-span-7 flex flex-col gap-2.5">
-          <h2 className="font-body text-title-md text-light-on-surface">Komentar Publik</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-body text-title-md text-light-on-surface">Komentar Publik</h2>
+            {isAdminAuthed && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-primary/10 border border-light-primary/30 font-body text-label-sm text-light-primary">
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  admin_panel_settings
+                </span>
+                <span>Moderasi Admin Aktif</span>
+              </span>
+            )}
+          </div>
           {activeComments.length === 0 ? (
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-4 text-center">
               <p className="font-body text-label-sm text-light-on-surface-variant">
@@ -326,22 +348,60 @@ export function KolomKomentarScreen() {
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
-              {activeComments.map((c) => (
-                <article
-                  key={c.id}
-                  className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 shadow-sm flex flex-col gap-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-body text-label-lg text-light-primary">@{c.user}</span>
-                    <span className="font-body text-label-sm text-light-on-surface-variant">
-                      {c.time}
-                    </span>
-                  </div>
-                  <p className="font-body text-body-md text-light-on-surface text-pretty">
-                    {c.text}
-                  </p>
-                </article>
-              ))}
+              {activeComments.map((c) => {
+                const isConfirm = confirmDeleteId === c.id;
+                const isDeleting = deletingId === c.id;
+                return (
+                  <article
+                    key={c.id}
+                    className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 shadow-sm flex flex-col gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-body text-label-lg text-light-primary">@{c.user}</span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-body text-label-sm text-light-on-surface-variant">
+                          {c.time}
+                        </span>
+                        {isAdminAuthed &&
+                          (isConfirm ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={isDeleting}
+                                onClick={() => void handleAdminDelete(c.id)}
+                                className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-[11px] disabled:opacity-50"
+                              >
+                                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-[11px]"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(c.id)}
+                              aria-label={`Hapus komentar @${c.user}`}
+                              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-light-error/10 text-light-error font-body text-[11px] hover:bg-light-error hover:text-light-on-error transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                delete
+                              </span>
+                              <span>Hapus</span>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                    <p className="font-body text-body-md text-light-on-surface text-pretty">
+                      {c.text}
+                    </p>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>

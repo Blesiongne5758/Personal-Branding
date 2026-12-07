@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
-import { IMAGES } from '../data/initialData';
+import { formatRp, IMAGES } from '../data/initialData';
+import { CategoryId, Product } from '../types/atelier';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
 type PartKey = 'topi' | 'kecantikan' | 'pakaian' | 'tas' | 'sepatu' | 'cake' | 'pony';
@@ -13,7 +14,7 @@ const OBJECT_MENUS: Record<
     badge: string;
     shortTab: string;
     seeAllCat: string;
-    categories: { id: string; label: string; img: string }[];
+    categories: { id: CategoryId; label: string; img: string }[];
   }
 > = {
   wanita: {
@@ -52,77 +53,63 @@ const OBJECT_MENUS: Record<
   },
 };
 
-const PART_SUBMENUS: Record<
+const PART_CATEGORY_CONFIG: Record<
   PartKey,
   {
+    catId: CategoryId;
     title: string;
     pos: string;
-    items: { label: string; img: string; cat: string; sub?: string }[];
+    fallbackImg: string;
   }
 > = {
   topi: {
+    catId: 'aksesori-kepala',
     title: 'Aksesoris Lainnya',
-    pos: 'top-14 right-3',
-    items: [
-      { label: 'Topi Pantai', img: IMAGES.sunhat, cat: 'aksesori-kepala', sub: 'Topi Pantai' },
-      { label: 'Bando Mutiara', img: IMAGES.earrings, cat: 'aksesori-kepala', sub: 'Bando Mutiara' },
-      { label: 'Mahkota Mini', img: IMAGES.pony, cat: 'aksesori-kepala', sub: 'Mahkota Mini' },
-      { label: 'Semua Aksesoris', img: IMAGES.sunhat, cat: 'aksesori-kepala' },
-    ],
+    pos: 'top-14 right-3 left-3',
+    fallbackImg: IMAGES.sunhat,
   },
   kecantikan: {
-    title: 'Koleksi Kecantikan',
-    pos: 'top-28 right-3',
-    items: [
-      { label: 'Lip Velvet', img: IMAGES.beauty, cat: 'kecantikan', sub: 'Lipstick' },
-      { label: 'Glow Serum', img: IMAGES.beauty, cat: 'kecantikan', sub: 'Skincare' },
-    ],
+    catId: 'kecantikan',
+    title: 'Kecantikan',
+    pos: 'top-24 right-3 left-3',
+    fallbackImg: IMAGES.beauty,
   },
   pakaian: {
-    title: 'Gaun & Pakaian',
-    pos: 'top-44 right-3',
-    items: [
-      { label: 'Blouse Lavender', img: IMAGES.dress, cat: 'pakaian', sub: 'Blouse' },
-      { label: 'Royal Midi', img: IMAGES.dress, cat: 'pakaian', sub: 'Midi Dress' },
-    ],
+    catId: 'pakaian',
+    title: 'Pakaian & Gaun',
+    pos: 'top-32 right-3 left-3',
+    fallbackImg: IMAGES.dress,
   },
   tas: {
+    catId: 'tas',
     title: 'Tas & Clutch',
-    pos: 'top-44 right-3',
-    items: [
-      { label: 'Quilted Cream', img: IMAGES.bag, cat: 'tas', sub: 'Quilted Bag' },
-      { label: 'Mini Chain', img: IMAGES.bag, cat: 'tas', sub: 'Mini Chain' },
-    ],
+    pos: 'top-36 right-3 left-3',
+    fallbackImg: IMAGES.bag,
   },
   sepatu: {
-    title: 'Koleksi Sepatu',
-    pos: 'bottom-16 right-3',
-    items: [
-      { label: 'Stiletto Gold', img: IMAGES.heels, cat: 'sepatu', sub: 'Stiletto' },
-      { label: 'Crystal Pump', img: IMAGES.heels, cat: 'sepatu', sub: 'Crystal Pump' },
-    ],
+    catId: 'sepatu',
+    title: 'Sepatu & Heels',
+    pos: 'bottom-16 right-3 left-3',
+    fallbackImg: IMAGES.heels,
   },
   cake: {
+    catId: 'food-cake',
     title: 'Food & Cake',
-    pos: 'bottom-16 left-3',
-    items: [
-      { label: '3-Tier Cake', img: IMAGES.cake, cat: 'food-cake', sub: 'Layer Cake' },
-      { label: 'Royal Macaron', img: IMAGES.cake, cat: 'food-cake', sub: 'Macarons' },
-    ],
+    pos: 'bottom-16 right-3 left-3',
+    fallbackImg: IMAGES.cake,
   },
   pony: {
-    title: 'Jastip Little Pony',
-    pos: 'bottom-16 right-3',
-    items: [
-      { label: 'Pony Plushie', img: IMAGES.pony, cat: 'jastip-pony', sub: 'Plushie' },
-      { label: 'Jastip Limited', img: IMAGES.pony, cat: 'jastip-pony', sub: 'Figur Koleksi' },
-    ],
+    catId: 'jastip-pony',
+    title: 'Jastip Pony',
+    pos: 'bottom-16 right-3 left-3',
+    fallbackImg: IMAGES.pony,
   },
 };
 
 export function HomeShowcaseScreen() {
   const {
     navigate,
+    products,
     cartCount,
     publicNotifications,
     readPublicNotificationIds,
@@ -146,8 +133,31 @@ export function HomeShowcaseScreen() {
   const [hotCatsActivityTick, setHotCatsActivityTick] = useState(0);
   const hotCatTouchStartXRef = useRef<number | null>(null);
 
+  const newestProductsByCat = useMemo(() => {
+    const map: Record<CategoryId, Product[]> = {
+      'aksesori-kepala': [],
+      pakaian: [],
+      tas: [],
+      sepatu: [],
+      kecantikan: [],
+      'food-cake': [],
+      'jastip-pony': [],
+    };
+    const sorted = products
+      .filter((p) => p.active)
+      .slice()
+      .sort((a, b) => (b.postedAt ?? b.id) - (a.postedAt ?? a.id));
+    for (const p of sorted) {
+      if (map[p.catId]) {
+        map[p.catId].push(p);
+      }
+    }
+    return map;
+  }, [products]);
+
   const currentMenu = OBJECT_MENUS[activeObject];
-  const radialData = activeRadial ? PART_SUBMENUS[activeRadial] : null;
+  const radialMeta = activeRadial ? PART_CATEGORY_CONFIG[activeRadial] : null;
+  const radialProducts = radialMeta ? newestProductsByCat[radialMeta.catId] || [] : [];
 
   useEffect(() => {
     if (!hotCatsOpen || hotCatsPaused) return;
@@ -662,7 +672,7 @@ export function HomeShowcaseScreen() {
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/85 backdrop-blur-md border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
-                src={IMAGES.sunhat}
+                src={newestProductsByCat['aksesori-kepala'][0]?.img || IMAGES.sunhat}
                 alt="Aksesoris Lainnya"
                 className="w-full h-full rounded-full object-cover"
               />
@@ -681,7 +691,7 @@ export function HomeShowcaseScreen() {
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
-                src={IMAGES.beauty}
+                src={newestProductsByCat.kecantikan[0]?.img || IMAGES.beauty}
                 alt="Kecantikan"
                 className="w-full h-full rounded-full object-cover"
               />
@@ -700,7 +710,7 @@ export function HomeShowcaseScreen() {
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
-                src={IMAGES.dress}
+                src={newestProductsByCat.pakaian[0]?.img || IMAGES.dress}
                 alt="Pakaian"
                 className="w-full h-full rounded-full object-cover"
               />
@@ -719,7 +729,7 @@ export function HomeShowcaseScreen() {
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
-                src={IMAGES.bag}
+                src={newestProductsByCat.tas[0]?.img || IMAGES.bag}
                 alt="Tas"
                 className="w-full h-full rounded-full object-cover"
               />
@@ -738,7 +748,7 @@ export function HomeShowcaseScreen() {
           >
             <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
-                src={IMAGES.heels}
+                src={newestProductsByCat.sepatu[0]?.img || IMAGES.heels}
                 alt="Sepatu"
                 className="w-full h-full rounded-full object-cover"
               />
@@ -756,7 +766,7 @@ export function HomeShowcaseScreen() {
               className="pointer-events-auto -translate-y-11 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
             >
               <AtelierImage
-                src={IMAGES.cake}
+                src={newestProductsByCat['food-cake'][0]?.img || IMAGES.cake}
                 alt="Cake"
                 className="w-5 h-5 rounded-full object-cover border border-champagne-cream shrink-0"
               />
@@ -771,7 +781,7 @@ export function HomeShowcaseScreen() {
               className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
             >
               <AtelierImage
-                src={IMAGES.pony}
+                src={newestProductsByCat['jastip-pony'][0]?.img || IMAGES.pony}
                 alt="Little Pony"
                 className="w-5 h-5 rounded-full object-cover border border-champagne-cream shrink-0"
               />
@@ -780,51 +790,98 @@ export function HomeShowcaseScreen() {
               </span>
             </button>
           </div>
+        </div>
+      </main>
 
-          {radialData && (
-            <div
-              className={`pointer-events-auto absolute z-40 p-2.5 rounded-xl bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/70 shadow-2xl ${radialData.pos}`}
-            >
-              <div className="flex items-center justify-between gap-2 mb-2 px-1">
-                <span className="font-body text-label-lg text-champagne-cream">
-                  {radialData.title}
+      {/* Mobile Topmost New Product Preview Overlay (Always at very top, above header, hero & menu buttons) */}
+      {radialMeta && (
+        <>
+          <button
+            type="button"
+            aria-label="Tutup pratinjau produk terbaru"
+            onClick={() => setActiveRadial(null)}
+            className="md:hidden fixed inset-0 z-[65] bg-glass-surface/40 backdrop-blur-[2px]"
+          />
+          <div
+            role="dialog"
+            aria-label={`Produk Terbaru ${radialMeta.title}`}
+            className="md:hidden fixed top-[calc(env(safe-area-inset-top,0px)+10px)] inset-x-3 z-[70] p-3.5 rounded-2xl bg-glass-surface/98 backdrop-blur-md border border-champagne-cream/80 shadow-2xl max-w-md mx-auto max-h-[calc(100dvh-96px)] flex flex-col"
+          >
+            <div className="flex items-center justify-between gap-2 mb-2.5 pb-2 border-b border-on-glass-surface/15 shrink-0">
+              <div className="min-w-0">
+                <p className="font-body text-[10px] text-champagne-cream/90 uppercase tracking-wider">
+                  Produk Terbaru
+                </p>
+                <span className="font-body text-title-md text-champagne-cream truncate block">
+                  {radialMeta.title}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setActiveRadial(null)}
-                  aria-label="Tutup sub-menu"
-                  className="w-5 h-5 rounded-full bg-on-glass-surface/20 flex items-center justify-center text-on-glass-surface"
-                >
-                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                    close
-                  </span>
-                </button>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                {radialData.items.map((item) => (
+              <button
+                type="button"
+                onClick={() => setActiveRadial(null)}
+                aria-label="Tutup sub-menu"
+                className="w-7 h-7 rounded-full bg-on-glass-surface/20 flex items-center justify-center text-on-glass-surface hover:bg-on-glass-surface/30 shrink-0"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+            {radialProducts.length === 0 ? (
+              <p className="font-body text-label-sm text-on-glass-surface/80 py-4 text-center">
+                Belum ada produk di kategori {radialMeta.title}.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5 overflow-y-auto pr-0.5 flex-1">
+                {radialProducts.slice(0, 4).map((prod, idx) => (
                   <button
-                    key={item.label}
+                    key={prod.id}
                     type="button"
-                    onClick={() => navigate('etalase', { cat: item.cat, sub: item.sub || 'Semua' })}
-                    className="flex flex-col items-center gap-1 p-1.5 rounded-lg hover:bg-light-primary-container/60 transition-colors duration-state-change"
+                    onClick={() => {
+                      setActiveRadial(null);
+                      navigate('detail', { productId: prod.id });
+                    }}
+                    className="flex flex-col items-start gap-1 p-1.5 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/70 border border-on-glass-surface/15 transition-colors duration-state-change text-left"
                   >
-                    <span className="w-11 h-11 rounded-full border-2 border-champagne-cream/80 overflow-hidden shadow-md">
+                    <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/50">
                       <AtelierImage
-                        src={item.img}
-                        alt={item.label}
+                        src={prod.img}
+                        alt={prod.name}
                         className="w-full h-full object-cover"
                       />
+                      {idx === 0 && (
+                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">
+                          Terbaru
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-body text-label-sm text-on-glass-surface line-clamp-1 w-full">
+                      {prod.name}
                     </span>
-                    <span className="font-body text-label-sm text-on-glass-surface text-center leading-tight">
-                      {item.label}
+                    <span className="font-body text-[11px] text-champagne-cream font-semibold tabular-nums">
+                      {formatRp(prod.price)}
                     </span>
                   </button>
                 ))}
               </div>
-            </div>
-          )}
-        </div>
-      </main>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                const cat = radialMeta.catId;
+                setActiveRadial(null);
+                navigate('etalase', { cat });
+              }}
+              className="mt-2.5 w-full py-2 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1 hover:opacity-95 shrink-0"
+            >
+              <span>Lihat Semua ({radialProducts.length})</span>
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                arrow_forward
+              </span>
+            </button>
+          </div>
+        </>
+      )}
 
       {/* ==================== TABLET & DESKTOP STAGE ==================== */}
       <main className="hidden md:grid relative z-20 flex-1 w-full max-w-7xl mx-auto px-5 lg:px-8 py-4 lg:py-7 grid-cols-12 items-center gap-4 lg:gap-8">
@@ -1039,7 +1096,7 @@ export function HomeShowcaseScreen() {
             >
               <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
-                  src={IMAGES.sunhat}
+                  src={newestProductsByCat['aksesori-kepala'][0]?.img || IMAGES.sunhat}
                   alt="Aksesoris Lainnya"
                   className="w-full h-full rounded-full object-cover"
                 />
@@ -1057,7 +1114,7 @@ export function HomeShowcaseScreen() {
             >
               <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
-                  src={IMAGES.beauty}
+                  src={newestProductsByCat.kecantikan[0]?.img || IMAGES.beauty}
                   alt="Kecantikan"
                   className="w-full h-full rounded-full object-cover"
                 />
@@ -1075,7 +1132,7 @@ export function HomeShowcaseScreen() {
             >
               <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
-                  src={IMAGES.dress}
+                  src={newestProductsByCat.pakaian[0]?.img || IMAGES.dress}
                   alt="Pakaian & Gaun"
                   className="w-full h-full rounded-full object-cover"
                 />
@@ -1093,7 +1150,7 @@ export function HomeShowcaseScreen() {
             >
               <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
-                  src={IMAGES.bag}
+                  src={newestProductsByCat.tas[0]?.img || IMAGES.bag}
                   alt="Tas & Clutch"
                   className="w-full h-full rounded-full object-cover"
                 />
@@ -1111,7 +1168,7 @@ export function HomeShowcaseScreen() {
             >
               <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
-                  src={IMAGES.heels}
+                  src={newestProductsByCat.sepatu[0]?.img || IMAGES.heels}
                   alt="Sepatu"
                   className="w-full h-full rounded-full object-cover"
                 />
@@ -1129,7 +1186,7 @@ export function HomeShowcaseScreen() {
                 className="pointer-events-auto -translate-y-12 md:-translate-y-16 lg:-translate-y-40 xl:-translate-y-48 -translate-x-1 lg:-translate-x-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
               >
                 <AtelierImage
-                  src={IMAGES.cake}
+                  src={newestProductsByCat['food-cake'][0]?.img || IMAGES.cake}
                   alt="Food & Cake"
                   className="w-7 h-7 rounded-full object-cover border border-champagne-cream shrink-0"
                 />
@@ -1144,7 +1201,7 @@ export function HomeShowcaseScreen() {
                 className="pointer-events-auto -translate-x-2 md:-translate-x-6 lg:-translate-x-44 xl:-translate-x-72 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
               >
                 <AtelierImage
-                  src={IMAGES.pony}
+                  src={newestProductsByCat['jastip-pony'][0]?.img || IMAGES.pony}
                   alt="Jastip Pony"
                   className="w-7 h-7 rounded-full object-cover border border-champagne-cream shrink-0"
                 />
@@ -1155,45 +1212,81 @@ export function HomeShowcaseScreen() {
             </div>
           </div>
 
-          {/* Desktop Circular Sub-Menu Floating Card */}
-          {radialData && (
-            <div className="absolute right-3 lg:right-4 top-12 lg:top-14 z-40 w-56 lg:w-64 p-3.5 lg:p-4 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/70 shadow-2xl">
+          {/* Desktop Circular Sub-Menu Floating Card (Produk Terbaru Kategori) */}
+          {radialMeta && (
+            <div className="absolute right-3 lg:right-4 top-12 lg:top-14 z-40 w-72 lg:w-80 p-3.5 lg:p-4 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/70 shadow-2xl">
               <div className="flex items-center justify-between gap-2 mb-3 pb-2 border-b border-on-glass-surface/15">
-                <span className="font-body text-title-md text-champagne-cream">
-                  {radialData.title}
-                </span>
+                <div className="min-w-0">
+                  <p className="font-body text-[10px] text-champagne-cream/90 uppercase tracking-wider">
+                    Produk Terbaru
+                  </p>
+                  <span className="font-body text-title-md text-champagne-cream truncate block">
+                    {radialMeta.title}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={() => setActiveRadial(null)}
                   aria-label="Tutup sub-menu"
-                  className="w-6 h-6 rounded-full bg-on-glass-surface/20 flex items-center justify-center text-on-glass-surface hover:bg-on-glass-surface/30"
+                  className="w-6 h-6 rounded-full bg-on-glass-surface/20 flex items-center justify-center text-on-glass-surface hover:bg-on-glass-surface/30 shrink-0"
                 >
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                     close
                   </span>
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {radialData.items.map((item) => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => navigate('etalase', { cat: item.cat, sub: item.sub || 'Semua' })}
-                    className="flex flex-col items-center gap-1.5 p-2 rounded-lg hover:bg-light-primary-container/60 transition-colors duration-state-change"
-                  >
-                    <span className="w-12 h-12 rounded-full border-2 border-champagne-cream/80 overflow-hidden shadow-md">
-                      <AtelierImage
-                        src={item.img}
-                        alt={item.label}
-                        className="w-full h-full object-cover"
-                      />
-                    </span>
-                    <span className="font-body text-label-sm text-on-glass-surface text-center leading-tight">
-                      {item.label}
-                    </span>
-                  </button>
-                ))}
-              </div>
+              {radialProducts.length === 0 ? (
+                <p className="font-body text-label-sm text-on-glass-surface/80 py-4 text-center">
+                  Belum ada produk di kategori {radialMeta.title}.
+                </p>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5 max-h-[300px] overflow-y-auto pr-0.5">
+                  {radialProducts.slice(0, 4).map((prod, idx) => (
+                    <button
+                      key={prod.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveRadial(null);
+                        navigate('detail', { productId: prod.id });
+                      }}
+                      className="flex flex-col items-start gap-1.5 p-2 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/70 border border-on-glass-surface/15 transition-colors duration-state-change text-left"
+                    >
+                      <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/55">
+                        <AtelierImage
+                          src={prod.img}
+                          alt={prod.name}
+                          className="w-full h-full object-cover"
+                        />
+                        {idx === 0 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">
+                            Terbaru
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-body text-label-sm text-on-glass-surface line-clamp-1 w-full">
+                        {prod.name}
+                      </span>
+                      <span className="font-body text-[11px] text-champagne-cream font-semibold tabular-nums">
+                        {formatRp(prod.price)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const cat = radialMeta.catId;
+                  setActiveRadial(null);
+                  navigate('etalase', { cat });
+                }}
+                className="mt-3 w-full py-2 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-95"
+              >
+                <span>Lihat Semua {radialMeta.title} ({radialProducts.length})</span>
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  arrow_forward
+                </span>
+              </button>
             </div>
           )}
         </div>
@@ -1306,7 +1399,7 @@ export function HomeShowcaseScreen() {
                     className="shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-glass-surface/75 border border-on-glass-surface/30 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
                   >
                     <AtelierImage
-                      src={cat.img}
+                      src={newestProductsByCat[cat.id]?.[0]?.img || cat.img}
                       alt={cat.label}
                       className="w-7 h-7 rounded-sm object-cover shrink-0"
                     />
@@ -1398,7 +1491,7 @@ export function HomeShowcaseScreen() {
                     className="shrink-0 w-[72px] min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
                   >
                     <AtelierImage
-                      src={cat.img}
+                      src={newestProductsByCat[cat.id]?.[0]?.img || cat.img}
                       alt={cat.label}
                       className="w-9 h-9 rounded-sm object-cover"
                     />

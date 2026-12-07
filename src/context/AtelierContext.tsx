@@ -146,6 +146,7 @@ interface PersistedState {
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
   commentsByItem: Record<string, CommentItem[]>;
+  deletedCommentIds: string[];
   hotCategories: HotCategoryConfig[];
   paymentSettings: PaymentSettings;
   mapSettings: MapApiSettings;
@@ -403,7 +404,22 @@ function loadInitialState(): PersistedState {
         trips: migrateTrips(parsed.trips, true),
         movies: migrateMovies(parsed.movies, true),
         tvChannels: migrateTvChannels(parsed.tvChannels, true),
-        commentsByItem: parsed.commentsByItem || INITIAL_COMMENTS,
+        commentsByItem: (() => {
+          const delSet = new Set(
+            Array.isArray(parsed.deletedCommentIds) ? parsed.deletedCommentIds.map(String) : []
+          );
+          const rawMap = parsed.commentsByItem || INITIAL_COMMENTS;
+          if (delSet.size === 0) return rawMap;
+          const out: Record<string, CommentItem[]> = {};
+          for (const [k, list] of Object.entries(rawMap)) {
+            const kept = Array.isArray(list) ? list.filter((c) => !delSet.has(c.id)) : [];
+            if (kept.length > 0) out[k] = kept;
+          }
+          return out;
+        })(),
+        deletedCommentIds: Array.isArray(parsed.deletedCommentIds)
+          ? parsed.deletedCommentIds.map(String)
+          : [],
         hotCategories: migrateHotCategories(parsed.hotCategories),
         paymentSettings:
           parsed.paymentSettings &&
@@ -460,6 +476,7 @@ function loadInitialState(): PersistedState {
     movies: INITIAL_MOVIES,
     tvChannels: INITIAL_TV_CHANNELS,
     commentsByItem: INITIAL_COMMENTS,
+    deletedCommentIds: [],
     hotCategories: INITIAL_HOT_CATEGORIES,
     paymentSettings: INITIAL_PAYMENT_SETTINGS,
     mapSettings: INITIAL_MAP_SETTINGS,
@@ -633,6 +650,7 @@ interface AtelierContextValue {
   }) => OrderRecord;
 
   addComment: (showcaseKey: string, user: string, text: string) => void;
+  deleteComment: (showcaseKey: string, commentId: string) => Promise<boolean>;
 
   // Admin actions
   validateOrderPayment: (id: string) => void;
@@ -641,15 +659,42 @@ interface AtelierContextValue {
   addProduct: (p: {
     name: string;
     catLabel: string;
+    sub?: string;
+    sku?: string;
     price: number;
     stock: number;
     availability: ProductAvailability;
     desc?: string;
+    variants?: string[];
+    material?: string;
+    dimensions?: string;
+    careNote?: string;
+    editionLabel?: string;
+    showcase?: boolean;
     img?: string;
   }) => void;
   updateProduct: (
     id: number,
-    patch: Partial<Pick<Product, 'name' | 'sku' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
+    patch: Partial<
+      Pick<
+        Product,
+        | 'name'
+        | 'sku'
+        | 'catLabel'
+        | 'sub'
+        | 'price'
+        | 'stock'
+        | 'availability'
+        | 'desc'
+        | 'variants'
+        | 'material'
+        | 'dimensions'
+        | 'careNote'
+        | 'editionLabel'
+        | 'showcase'
+        | 'img'
+      >
+    >
   ) => void;
   deleteProduct: (id: number) => void;
   toggleProductActive: (id: number) => void;
@@ -1091,15 +1136,21 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           catalog.publicNotifications as PublicNotificationItem[]
         ).filter((n) => n && !LEGACY_DEMO_PUBLIC_NOTIF_IDS.has(n.id));
       }
+      const serverDeletedIds = Array.isArray(catalog.deletedCommentIds)
+        ? catalog.deletedCommentIds.map(String)
+        : next.deletedCommentIds || [];
+      next.deletedCommentIds = Array.from(new Set([...(next.deletedCommentIds || []), ...serverDeletedIds])).slice(0, 500);
+      const deletedSet = new Set(next.deletedCommentIds);
+
       if (catalog.publicComments && typeof catalog.publicComments === 'object') {
         const remoteComments = catalog.publicComments as Record<string, CommentItem[]>;
         const nextMap: Record<string, CommentItem[]> = { ...next.commentsByItem };
         for (const [k, list] of Object.entries(remoteComments)) {
           if (!Array.isArray(list)) continue;
-          const existing = nextMap[k] || [];
+          const existing = (nextMap[k] || []).filter((c) => !deletedSet.has(c.id));
           const merged = [...existing];
           for (const rc of list) {
-            if (rc && rc.id && !merged.some((c) => c.id === rc.id)) {
+            if (rc && rc.id && !deletedSet.has(rc.id) && !merged.some((c) => c.id === rc.id)) {
               merged.unshift(rc);
             }
           }
@@ -1107,6 +1158,16 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         }
         next.commentsByItem = nextMap;
       }
+
+      if (deletedSet.size > 0) {
+        const cleanedByDeleted: Record<string, CommentItem[]> = {};
+        for (const [k, list] of Object.entries(next.commentsByItem)) {
+          const filtered = list.filter((c) => !deletedSet.has(c.id));
+          if (filtered.length > 0) cleanedByDeleted[k] = filtered;
+        }
+        next.commentsByItem = cleanedByDeleted;
+      }
+
       if (next.demoDataEnabled === false) {
         const cleanedComments: Record<string, CommentItem[]> = {};
         for (const [k, list] of Object.entries(next.commentsByItem)) {
@@ -1509,8 +1570,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
         if (cancelled || !data.comments?.length) return;
         setState((prev) => {
+          const deletedSet = new Set(prev.deletedCommentIds || []);
           const nextMap: Record<string, CommentItem[]> = { ...prev.commentsByItem };
           for (const row of data.comments!) {
+            if (deletedSet.has(row.id)) continue;
             const existing = nextMap[row.showcaseKey] || [];
             if (!existing.some((c) => c.id === row.id)) {
               nextMap[row.showcaseKey] = [
@@ -1960,6 +2023,56 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {});
   };
 
+  const deleteComment = async (showcaseKey: string, commentId: string): Promise<boolean> => {
+    const token = adminTokenRef.current;
+    if (!token) {
+      showToast('Login admin diperlukan untuk menghapus komentar');
+      return false;
+    }
+
+    try {
+      const qs = showcaseKey ? `?showcaseKey=${encodeURIComponent(showcaseKey)}` : '';
+      const res = await fetch(`/api/admin/comments/${encodeURIComponent(commentId)}${qs}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || 'Gagal menghapus komentar');
+        return false;
+      }
+      const data = (await res.json().catch(() => ({}))) as { deletedCommentIds?: string[] };
+
+      setState((prev) => {
+        const nextComments: Record<string, CommentItem[]> = {};
+        for (const [k, list] of Object.entries(prev.commentsByItem)) {
+          if (showcaseKey && k !== showcaseKey) {
+            nextComments[k] = list;
+            continue;
+          }
+          const filtered = list.filter((c) => c.id !== commentId);
+          if (filtered.length > 0) nextComments[k] = filtered;
+        }
+        const mergedDeleted = Array.isArray(data.deletedCommentIds)
+          ? data.deletedCommentIds
+          : [commentId, ...(prev.deletedCommentIds || []).filter((id) => id !== commentId)];
+        return {
+          ...prev,
+          commentsByItem: nextComments,
+          deletedCommentIds: mergedDeleted,
+        };
+      });
+
+      showToast('Komentar publik berhasil dihapus');
+      return true;
+    } catch {
+      showToast('Terjadi kendala saat menghapus komentar');
+      return false;
+    }
+  };
+
   const validateOrderPayment = (id: string) => {
     commitAdminState((prev) => ({
       ...prev,
@@ -1991,31 +2104,49 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const addProduct = (p: {
     name: string;
     catLabel: string;
+    sub?: string;
+    sku?: string;
     price: number;
     stock: number;
     availability: ProductAvailability;
     desc?: string;
+    variants?: string[];
+    material?: string;
+    dimensions?: string;
+    careNote?: string;
+    editionLabel?: string;
+    showcase?: boolean;
     img?: string;
   }) => {
     const catId = CAT_LABEL_TO_ID[p.catLabel] || 'aksesori-kepala';
+    const now = Date.now();
+    const cleanVariants =
+      Array.isArray(p.variants) && p.variants.length > 0
+        ? p.variants.map((v) => v.trim()).filter(Boolean)
+        : ['Signature', 'Champagne'];
     const newProd: Product = {
-      id: Date.now(),
-      sku: `SKU-AT-${Math.floor(100 + Math.random() * 899)}`,
+      id: now,
+      postedAt: now,
+      sku: p.sku?.trim() || `SKU-AT-${Math.floor(100 + Math.random() * 899)}`,
       name: p.name,
       catId,
       catLabel: p.catLabel,
-      sub: 'Semua',
+      sub: p.sub?.trim() || 'Semua',
       price: p.price,
       stock: p.stock,
       availability: p.availability,
       active: true,
-      showcase: false,
+      showcase: Boolean(p.showcase),
       rating: '5.0',
       reviews: 1,
       desc:
         p.desc?.trim() ||
         `${p.name} koleksi terbaru Bunawan Atelier dengan kualitas kurasi premium.`,
-      variants: ['Signature', 'Champagne'],
+      material: p.material?.trim() || undefined,
+      dimensions: p.dimensions?.trim() || undefined,
+      careNote: p.careNote?.trim() || undefined,
+      editionLabel: p.editionLabel?.trim() || undefined,
+      variants: cleanVariants.length > 0 ? cleanVariants : ['Signature', 'Champagne'],
       img: p.img || INITIAL_PRODUCTS[0].img,
     };
     const pubNotif: PublicNotificationItem = {
@@ -2024,7 +2155,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       title: 'Produk Baru di Etalase',
       message: `${p.name} (${p.catLabel}) — ${formatRp(p.price)}`,
       createdAt: 'Baru saja',
-      timestamp: Date.now(),
+      timestamp: now,
       targetScreen: 'detail',
       targetParams: { productId: newProd.id },
     };
@@ -2038,7 +2169,26 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const updateProduct = (
     id: number,
-    patch: Partial<Pick<Product, 'name' | 'sku' | 'catLabel' | 'price' | 'stock' | 'availability' | 'desc' | 'img'>>
+    patch: Partial<
+      Pick<
+        Product,
+        | 'name'
+        | 'sku'
+        | 'catLabel'
+        | 'sub'
+        | 'price'
+        | 'stock'
+        | 'availability'
+        | 'desc'
+        | 'variants'
+        | 'material'
+        | 'dimensions'
+        | 'careNote'
+        | 'editionLabel'
+        | 'showcase'
+        | 'img'
+      >
+    >
   ) => {
     commitAdminState((prev) => ({
       ...prev,
@@ -2046,11 +2196,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         if (p.id !== id) return p;
         const nextCatLabel = patch.catLabel ?? p.catLabel;
         const nextCatId = CAT_LABEL_TO_ID[nextCatLabel] || p.catId;
+        const nextVariants = patch.variants
+          ? patch.variants.map((v) => v.trim()).filter(Boolean)
+          : p.variants;
         return {
           ...p,
           ...patch,
           catLabel: nextCatLabel,
           catId: nextCatId,
+          variants: nextVariants.length > 0 ? nextVariants : p.variants,
         };
       }),
     }));
@@ -3211,11 +3365,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }
 
     commitAdminState((prev) => {
+      const deletedSet = new Set(prev.deletedCommentIds || []);
       const mergedComments: Record<string, CommentItem[]> = { ...prev.commentsByItem };
       for (const [key, seedList] of Object.entries(INITIAL_COMMENTS)) {
         const existing = mergedComments[key] || [];
         const existingIds = new Set(existing.map((c) => c.id));
-        const missing = seedList.filter((c) => !existingIds.has(c.id));
+        const missing = seedList.filter((c) => !existingIds.has(c.id) && !deletedSet.has(c.id));
         mergedComments[key] = [...existing, ...missing];
       }
       return {
@@ -3251,6 +3406,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       movies: INITIAL_MOVIES,
       tvChannels: INITIAL_TV_CHANNELS,
       commentsByItem: INITIAL_COMMENTS,
+      deletedCommentIds: [],
       hotCategories: INITIAL_HOT_CATEGORIES,
       diaryPosts: INITIAL_DIARY_POSTS,
       calendarEvents: INITIAL_CALENDAR_EVENTS,
@@ -3366,6 +3522,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         toggleFavorite,
         submitOrder,
         addComment,
+        deleteComment,
         validateOrderPayment,
         deleteOrder,
         addProduct,

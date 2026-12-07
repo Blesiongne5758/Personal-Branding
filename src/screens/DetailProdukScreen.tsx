@@ -195,7 +195,7 @@ export function DetailProdukScreen() {
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="font-body text-label-sm text-light-primary">
-                {product.catLabel} • Edisi Terbatas
+                {product.catLabel} • {product.editionLabel || 'Edisi Terbatas'}
               </span>
               <span
                 className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold ${
@@ -217,9 +217,50 @@ export function DetailProdukScreen() {
           <p className="font-body text-headline-md text-light-primary tabular-nums">
             {formatRp(product.price)}
           </p>
-          <p className="font-body text-body-md text-light-on-surface-variant text-pretty mt-1">
+          <p className="font-body text-body-md text-light-on-surface-variant text-pretty whitespace-pre-line mt-1">
             {product.desc}
           </p>
+
+          {/* Spesifikasi & Detail Produk */}
+          <div className="mt-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex flex-col gap-2">
+            <div className="flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                inventory_2
+              </span>
+              <h3 className="font-body text-label-lg text-light-on-surface">Detail &amp; Spesifikasi Produk</h3>
+            </div>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-body-sm">
+              <div className="flex flex-col">
+                <dt className="font-body text-label-sm text-light-on-surface-variant">Kategori</dt>
+                <dd className="font-body text-label-lg text-light-on-surface">
+                  {product.catLabel}
+                  {product.sub && product.sub !== 'Semua' ? ` · ${product.sub}` : ''}
+                </dd>
+              </div>
+              <div className="flex flex-col">
+                <dt className="font-body text-label-sm text-light-on-surface-variant">Kode SKU</dt>
+                <dd className="font-mono text-mono-sm text-light-on-surface">{product.sku}</dd>
+              </div>
+              {product.material && (
+                <div className="flex flex-col">
+                  <dt className="font-body text-label-sm text-light-on-surface-variant">Bahan / Material</dt>
+                  <dd className="font-body text-label-lg text-light-on-surface">{product.material}</dd>
+                </div>
+              )}
+              {product.dimensions && (
+                <div className="flex flex-col">
+                  <dt className="font-body text-label-sm text-light-on-surface-variant">Ukuran / Dimensi / Berat</dt>
+                  <dd className="font-body text-label-lg text-light-on-surface">{product.dimensions}</dd>
+                </div>
+              )}
+              {product.careNote && (
+                <div className="flex flex-col sm:col-span-2">
+                  <dt className="font-body text-label-sm text-light-on-surface-variant">Kelengkapan &amp; Catatan</dt>
+                  <dd className="font-body text-label-lg text-light-on-surface">{product.careNote}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
         </section>
 
         {/* Variant Selector */}

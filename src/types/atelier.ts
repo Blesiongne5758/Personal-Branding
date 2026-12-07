@@ -54,6 +54,11 @@ export interface Product {
   rating: string;
   reviews: number;
   desc: string;
+  material?: string;
+  dimensions?: string;
+  careNote?: string;
+  editionLabel?: string;
+  postedAt?: number;
   variants: string[];
   img: string;
 }

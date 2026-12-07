@@ -6,6 +6,7 @@ import { useAtelier } from '../context/AtelierContext';
 import {
   ADMIN_JOB_DESK_PRESETS,
   ADMIN_PERMISSION_MODULES,
+  CATEGORY_META,
   DIARY_PHOTO_FILTERS,
   formatRp,
   FREE_DIARY_MUSIC_TRACKS,
@@ -31,6 +32,7 @@ import {
   CalendarActionTarget,
   CalendarEventCategory,
   CalendarEventItem,
+  CategoryId,
   DiaryFilterId,
   DiaryMediaType,
   DiaryMusicTrackId,
@@ -125,6 +127,8 @@ export function DasborAdminScreen() {
     trips,
     movies,
     tvChannels,
+    commentsByItem,
+    deleteComment,
     paymentSettings,
     mapSettings,
     wsSettings,
@@ -272,8 +276,18 @@ export function DasborAdminScreen() {
   const [editingProdId, setEditingProdId] = useState<number | null>(null);
   const [editProdName, setEditProdName] = useState('');
   const [editProdCat, setEditProdCat] = useState('Aksesoris Lainnya');
+  const [editProdSub, setEditProdSub] = useState('Semua');
+  const [editProdSku, setEditProdSku] = useState('');
   const [editProdPrice, setEditProdPrice] = useState('');
   const [editProdStock, setEditProdStock] = useState('');
+  const [editProdVariants, setEditProdVariants] = useState('Signature, Champagne');
+  const [editProdMaterial, setEditProdMaterial] = useState('');
+  const [editProdDimensions, setEditProdDimensions] = useState('');
+  const [editProdCareNote, setEditProdCareNote] = useState('');
+  const [editProdEdition, setEditProdEdition] = useState('');
+  const [editProdDesc, setEditProdDesc] = useState('');
+  const [editProdImg, setEditProdImg] = useState<string | undefined>(undefined);
+  const [editProdImgLabel, setEditProdImgLabel] = useState('Ganti Foto');
 
   // Inline edit preloved state
   const [editingPreId, setEditingPreId] = useState<number | null>(null);
@@ -285,11 +299,24 @@ export function DasborAdminScreen() {
   // Product form state
   const [newProdName, setNewProdName] = useState('');
   const [newProdCat, setNewProdCat] = useState('Aksesoris Lainnya');
+  const [newProdSub, setNewProdSub] = useState('Semua');
+  const [newProdSku, setNewProdSku] = useState('');
   const [newProdPrice, setNewProdPrice] = useState('');
   const [newProdStock, setNewProdStock] = useState('');
   const [newProdAvail, setNewProdAvail] = useState<ProductAvailability>('ready');
+  const [newProdVariants, setNewProdVariants] = useState('Signature, Champagne');
+  const [newProdMaterial, setNewProdMaterial] = useState('');
+  const [newProdDimensions, setNewProdDimensions] = useState('');
+  const [newProdCareNote, setNewProdCareNote] = useState('');
+  const [newProdEdition, setNewProdEdition] = useState('');
+  const [newProdDesc, setNewProdDesc] = useState('');
+  const [newProdShowcase, setNewProdShowcase] = useState(false);
   const [newProdImg, setNewProdImg] = useState<string | undefined>(undefined);
   const [newProdImgLabel, setNewProdImgLabel] = useState('Upload Foto');
+
+  // Comment moderation state
+  const [confirmDeleteCommentKey, setConfirmDeleteCommentKey] = useState<string | null>(null);
+  const [deletingCommentKey, setDeletingCommentKey] = useState<string | null>(null);
 
   // Preloved form state
   const [newPreName, setNewPreName] = useState('');
@@ -587,19 +614,60 @@ export function DasborAdminScreen() {
   const filteredOrders =
     orderFilter === 'Semua' ? orders : orders.filter((o) => o.status === orderFilter);
 
+  const ADMIN_CAT_LABEL_TO_ID: Record<string, CategoryId> = {
+    'Aksesoris Lainnya': 'aksesori-kepala',
+    Pakaian: 'pakaian',
+    Tas: 'tas',
+    Sepatu: 'sepatu',
+    Kecantikan: 'kecantikan',
+    'Food & Cake': 'food-cake',
+    'Jastip Pony': 'jastip-pony',
+  };
+
+  const getSubOptions = (catLabel: string): string[] => {
+    const cid = ADMIN_CAT_LABEL_TO_ID[catLabel] || 'aksesori-kepala';
+    return CATEGORY_META[cid]?.subs || ['Semua'];
+  };
+
+  const parseVariantsInput = (raw: string): string[] => {
+    const list = raw
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    return list.length > 0 ? list : ['Signature', 'Champagne'];
+  };
+
   const handleAddProduct = () => {
     addProduct({
       name: newProdName.trim() || 'Produk Baru Bunawan',
       catLabel: newProdCat,
+      sub: newProdSub || 'Semua',
+      sku: newProdSku.trim() || undefined,
       price: Number(newProdPrice) || 299000,
       stock: Number(newProdStock) || 10,
       availability: newProdAvail,
+      desc: newProdDesc.trim() || undefined,
+      variants: parseVariantsInput(newProdVariants),
+      material: newProdMaterial.trim() || undefined,
+      dimensions: newProdDimensions.trim() || undefined,
+      careNote: newProdCareNote.trim() || undefined,
+      editionLabel: newProdEdition.trim() || undefined,
+      showcase: newProdShowcase,
       img: newProdImg,
     });
     setNewProdName('');
+    setNewProdSub('Semua');
+    setNewProdSku('');
     setNewProdPrice('');
     setNewProdStock('');
     setNewProdAvail('ready');
+    setNewProdVariants('Signature, Champagne');
+    setNewProdMaterial('');
+    setNewProdDimensions('');
+    setNewProdCareNote('');
+    setNewProdEdition('');
+    setNewProdDesc('');
+    setNewProdShowcase(false);
     setNewProdImg(undefined);
     setNewProdImgLabel('Upload Foto');
   };
@@ -1950,16 +2018,39 @@ export function DasborAdminScreen() {
                             </button>
                           )}
                           {n.targetTab === 'komentar' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!n.read) void markAdminNotificationsRead([n.id]);
-                                navigate('komentar');
-                              }}
-                              className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
-                            >
-                              Lihat Komentar
-                            </button>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!n.read) void markAdminNotificationsRead([n.id]);
+                                  navigate('komentar');
+                                }}
+                                className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                              >
+                                Lihat Komentar
+                              </button>
+                              {n.refId &&
+                                Object.entries(commentsByItem).some(([, list]) =>
+                                  list.some((c) => c.id === n.refId)
+                                ) && (
+                                  <button
+                                    type="button"
+                                    disabled={deletingCommentKey === n.refId}
+                                    onClick={async () => {
+                                      const match = Object.entries(commentsByItem).find(([, list]) =>
+                                        list.some((c) => c.id === n.refId)
+                                      );
+                                      if (!match || !n.refId) return;
+                                      setDeletingCommentKey(n.refId);
+                                      await deleteComment(match[0], n.refId);
+                                      setDeletingCommentKey(null);
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm hover:opacity-90 disabled:opacity-50"
+                                  >
+                                    {deletingCommentKey === n.refId ? 'Menghapus...' : 'Hapus Komentar'}
+                                  </button>
+                                )}
+                            </div>
                           )}
                           {n.targetTab === 'apk-apps' && (
                             <button
@@ -1979,6 +2070,135 @@ export function DasborAdminScreen() {
                   })}
                 </div>
               )}
+
+              {/* Moderasi Komentar Publik */}
+              <div className="mt-4 rounded-xl bg-light-surface-container-low border border-light-outline-variant/70 p-4 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-body text-title-md text-light-on-surface flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                        forum
+                      </span>
+                      <span>Moderasi Komentar Publik</span>
+                    </h3>
+                    <p className="font-body text-label-sm text-light-on-surface-variant">
+                      Tinjau atau hapus komentar yang ditulis pengunjung publik pada item showcase.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('komentar')}
+                    className="px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm hover:opacity-95"
+                  >
+                    Buka Halaman Komentar
+                  </button>
+                </div>
+
+                {(() => {
+                  const resolveItemTitle = (key: string): string => {
+                    if (key.startsWith('prod-')) {
+                      const id = Number(key.replace('prod-', ''));
+                      return products.find((p) => p.id === id)?.name || `Produk #${id}`;
+                    }
+                    if (key.startsWith('jastip-')) {
+                      const id = Number(key.replace('jastip-', ''));
+                      const trip = trips.find((t) => t.id === id);
+                      return trip ? `Jastip ${trip.dest}` : `Jastip #${id}`;
+                    }
+                    if (key.startsWith('pre-')) {
+                      const id = Number(key.replace('pre-', ''));
+                      return preloved.find((p) => p.id === id)?.name || `Preloved #${id}`;
+                    }
+                    return key;
+                  };
+
+                  const flatComments = Object.entries(commentsByItem).flatMap(([showcaseKey, list]) =>
+                    (list || []).map((c) => ({
+                      showcaseKey,
+                      itemTitle: resolveItemTitle(showcaseKey),
+                      comment: c,
+                    }))
+                  );
+
+                  if (flatComments.length === 0) {
+                    return (
+                      <p className="font-body text-label-sm text-light-on-surface-variant py-3 text-center">
+                        Tidak ada komentar publik aktif saat ini.
+                      </p>
+                    );
+                  }
+
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                      {flatComments.map(({ showcaseKey, itemTitle, comment }) => {
+                        const modKey = `${showcaseKey}:${comment.id}`;
+                        const isConfirm = confirmDeleteCommentKey === modKey;
+                        const isBusy = deletingCommentKey === comment.id;
+                        return (
+                          <article
+                            key={modKey}
+                            className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col justify-between gap-2 shadow-sm"
+                          >
+                            <div className="flex flex-col gap-1">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-body text-label-lg text-light-primary truncate">
+                                  @{comment.user}
+                                </span>
+                                <span className="font-body text-label-sm text-light-on-surface-variant shrink-0">
+                                  {comment.time}
+                                </span>
+                              </div>
+                              <p className="font-body text-label-sm text-light-on-surface-variant truncate">
+                                Pada: <span className="font-semibold text-light-on-surface">{itemTitle}</span>
+                              </p>
+                              <p className="font-body text-body-md text-light-on-surface text-pretty">
+                                {comment.text}
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-light-outline-variant/40">
+                              {isConfirm ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isBusy}
+                                    onClick={async () => {
+                                      setDeletingCommentKey(comment.id);
+                                      await deleteComment(showcaseKey, comment.id);
+                                      setDeletingCommentKey(null);
+                                      setConfirmDeleteCommentKey(null);
+                                    }}
+                                    className="px-2.5 py-1 rounded-full bg-light-error text-light-on-error font-body text-label-sm disabled:opacity-50"
+                                  >
+                                    {isBusy ? 'Menghapus...' : 'Ya, Hapus'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteCommentKey(null)}
+                                    className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                                  >
+                                    Batal
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteCommentKey(modKey)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-error/10 text-light-error font-body text-label-sm hover:bg-light-error hover:text-light-on-error transition-colors"
+                                >
+                                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                    delete
+                                  </span>
+                                  <span>Hapus Komentar</span>
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
+              </div>
             </section>
           )}
 
@@ -2916,10 +3136,14 @@ export function DasborAdminScreen() {
                   placeholder="Nama produk (mis. Bando Mutiara Lavender)"
                   className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <select
                     value={newProdCat}
-                    onChange={(e) => setNewProdCat(e.target.value)}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setNewProdCat(nextCat);
+                      setNewProdSub(getSubOptions(nextCat)[0] || 'Semua');
+                    }}
                     className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   >
                     <option value="Aksesoris Lainnya">Aksesoris Lainnya</option>
@@ -2930,6 +3154,21 @@ export function DasborAdminScreen() {
                     <option value="Food & Cake">Food &amp; Cake</option>
                     <option value="Jastip Pony">Jastip Pony</option>
                   </select>
+                  <select
+                    value={newProdSub}
+                    onChange={(e) => setNewProdSub(e.target.value)}
+                    aria-label="Sub-kategori Produk"
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  >
+                    {getSubOptions(newProdCat).map((subOpt) => (
+                      <option key={subOpt} value={subOpt}>
+                        Sub: {subOpt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                   <input
                     type="number"
                     value={newProdPrice}
@@ -2937,8 +3176,6 @@ export function DasborAdminScreen() {
                     placeholder="Harga (Rp)"
                     className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
                   />
-                </div>
-                <div className="grid grid-cols-2 gap-2 items-center">
                   <input
                     type="number"
                     value={newProdStock}
@@ -2946,11 +3183,72 @@ export function DasborAdminScreen() {
                     placeholder="Stok (mis. 10)"
                     className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
                   />
+                  <input
+                    type="text"
+                    value={newProdSku}
+                    onChange={(e) => setNewProdSku(e.target.value)}
+                    placeholder="Kode SKU (opsional)"
+                    className="col-span-2 sm:col-span-1 w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-body-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                {/* Detail Produk Lengkap */}
+                <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/80 p-2.5 flex flex-col gap-2">
+                  <p className="font-body text-label-sm font-semibold text-light-primary">
+                    Detail &amp; Spesifikasi Produk
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <input
+                      type="text"
+                      value={newProdVariants}
+                      onChange={(e) => setNewProdVariants(e.target.value)}
+                      placeholder="Varian / Warna / Ukuran (pisahkan koma)"
+                      className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-label-lg text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newProdEdition}
+                      onChange={(e) => setNewProdEdition(e.target.value)}
+                      placeholder="Label Edisi (mis. Edisi Terbatas · Kurasi Paris)"
+                      className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-label-lg text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newProdMaterial}
+                      onChange={(e) => setNewProdMaterial(e.target.value)}
+                      placeholder="Bahan / Material (mis. Sutra Organza, Kulit Asli)"
+                      className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-label-lg text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={newProdDimensions}
+                      onChange={(e) => setNewProdDimensions(e.target.value)}
+                      placeholder="Ukuran / Dimensi / Berat (mis. 24x16x8 cm · 450gr)"
+                      className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-label-lg text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={newProdCareNote}
+                    onChange={(e) => setNewProdCareNote(e.target.value)}
+                    placeholder="Kelengkapan / Catatan Perawatan (mis. Include Dustbag & Box Eksklusif)"
+                    className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-label-lg text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                  <textarea
+                    rows={3}
+                    value={newProdDesc}
+                    onChange={(e) => setNewProdDesc(e.target.value)}
+                    placeholder="Deskripsi detail produk: jelaskan model, keunggulan, detail bahan, rasa/aroma, atau catatan pre-order..."
+                    className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
                   <label
                     htmlFor="new-prod-img"
-                    className="cursor-pointer py-1.5 px-3 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm text-center truncate"
+                    className="cursor-pointer py-2 px-3 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm text-center truncate"
                   >
-                    <span>{newProdImgLabel}</span>
+                    <span>📷 {newProdImgLabel}</span>
                     <input
                       id="new-prod-img"
                       type="file"
@@ -2965,6 +3263,17 @@ export function DasborAdminScreen() {
                       }}
                     />
                   </label>
+                  <button
+                    type="button"
+                    onClick={() => setNewProdShowcase((v) => !v)}
+                    className={`py-2 px-3 rounded-md border font-body text-label-sm transition-colors ${
+                      newProdShowcase
+                        ? 'bg-champagne-cream/85 border-light-primary text-on-champagne-cream font-semibold'
+                        : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface-variant'
+                    }`}
+                  >
+                    {newProdShowcase ? '★ Tampil di Showcase & Komentar' : '☆ Jadikan Produk Showcase (Opsional)'}
+                  </button>
                 </div>
 
                 {/* Ready / Pre-Order Selector for New Product */}
@@ -3113,7 +3422,7 @@ export function DasborAdminScreen() {
                     </div>
 
                     {isEditing && (
-                      <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2 flex flex-col gap-1.5">
+                      <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 flex flex-col gap-2">
                         <input
                           type="text"
                           value={editProdName}
@@ -3121,10 +3430,14 @@ export function DasborAdminScreen() {
                           placeholder="Nama produk"
                           className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                         />
-                        <div className="grid grid-cols-3 gap-1.5">
+                        <div className="grid grid-cols-2 gap-1.5">
                           <select
                             value={editProdCat}
-                            onChange={(e) => setEditProdCat(e.target.value)}
+                            onChange={(e) => {
+                              const nextCat = e.target.value;
+                              setEditProdCat(nextCat);
+                              setEditProdSub(getSubOptions(nextCat)[0] || 'Semua');
+                            }}
                             className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
                           >
                             <option value="Aksesoris Lainnya">Aksesoris Lainnya</option>
@@ -3135,6 +3448,19 @@ export function DasborAdminScreen() {
                             <option value="Food & Cake">Food &amp; Cake</option>
                             <option value="Jastip Pony">Jastip Pony</option>
                           </select>
+                          <select
+                            value={editProdSub}
+                            onChange={(e) => setEditProdSub(e.target.value)}
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          >
+                            {getSubOptions(editProdCat).map((subOpt) => (
+                              <option key={subOpt} value={subOpt}>
+                                Sub: {subOpt}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
                           <input
                             type="number"
                             value={editProdPrice}
@@ -3149,30 +3475,111 @@ export function DasborAdminScreen() {
                             placeholder="Stok"
                             className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface tabular-nums"
                           />
+                          <input
+                            type="text"
+                            value={editProdSku}
+                            onChange={(e) => setEditProdSku(e.target.value)}
+                            placeholder="Kode SKU"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-mono text-label-sm text-light-on-surface"
+                          />
                         </div>
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setEditingProdId(null)}
-                            className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          <input
+                            type="text"
+                            value={editProdVariants}
+                            onChange={(e) => setEditProdVariants(e.target.value)}
+                            placeholder="Varian (pisahkan koma)"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          />
+                          <input
+                            type="text"
+                            value={editProdEdition}
+                            onChange={(e) => setEditProdEdition(e.target.value)}
+                            placeholder="Label Edisi"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          />
+                          <input
+                            type="text"
+                            value={editProdMaterial}
+                            onChange={(e) => setEditProdMaterial(e.target.value)}
+                            placeholder="Bahan / Material"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          />
+                          <input
+                            type="text"
+                            value={editProdDimensions}
+                            onChange={(e) => setEditProdDimensions(e.target.value)}
+                            placeholder="Ukuran / Dimensi / Berat"
+                            className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          value={editProdCareNote}
+                          onChange={(e) => setEditProdCareNote(e.target.value)}
+                          placeholder="Kelengkapan / Catatan Perawatan"
+                          className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                        />
+                        <textarea
+                          rows={2}
+                          value={editProdDesc}
+                          onChange={(e) => setEditProdDesc(e.target.value)}
+                          placeholder="Deskripsi lengkap produk"
+                          className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`edit-prod-img-${p.id}`}
+                            className="cursor-pointer py-1 px-2.5 rounded-full bg-champagne-cream/80 text-on-champagne-cream font-body text-label-sm truncate max-w-[180px]"
                           >
-                            Batal
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateProduct(p.id, {
-                                name: editProdName.trim() || p.name,
-                                catLabel: editProdCat,
-                                price: Math.max(0, Number(editProdPrice) || p.price),
-                                stock: Math.max(0, Number(editProdStock) || 0),
-                              });
-                              setEditingProdId(null);
-                            }}
-                            className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
-                          >
-                            Simpan
-                          </button>
+                            <span>📷 {editProdImgLabel}</span>
+                            <input
+                              id={`edit-prod-img-${p.id}`}
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) readImageFile(f, (url, name) => {
+                                  setEditProdImg(url);
+                                  setEditProdImgLabel(name);
+                                });
+                              }}
+                            />
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingProdId(null)}
+                              className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateProduct(p.id, {
+                                  name: editProdName.trim() || p.name,
+                                  catLabel: editProdCat,
+                                  sub: editProdSub || 'Semua',
+                                  sku: editProdSku.trim() || p.sku,
+                                  price: Math.max(0, Number(editProdPrice) || p.price),
+                                  stock: Math.max(0, Number(editProdStock) || 0),
+                                  variants: parseVariantsInput(editProdVariants),
+                                  material: editProdMaterial.trim() || undefined,
+                                  dimensions: editProdDimensions.trim() || undefined,
+                                  careNote: editProdCareNote.trim() || undefined,
+                                  editionLabel: editProdEdition.trim() || undefined,
+                                  desc: editProdDesc.trim() || p.desc,
+                                  img: editProdImg || p.img,
+                                });
+                                setEditingProdId(null);
+                              }}
+                              className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
+                            >
+                              Simpan
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}
@@ -3229,8 +3636,18 @@ export function DasborAdminScreen() {
                               setEditingProdId(p.id);
                               setEditProdName(p.name);
                               setEditProdCat(p.catLabel);
+                              setEditProdSub(p.sub || 'Semua');
+                              setEditProdSku(p.sku || '');
                               setEditProdPrice(String(p.price));
                               setEditProdStock(String(p.stock));
+                              setEditProdVariants((p.variants || ['Signature', 'Champagne']).join(', '));
+                              setEditProdMaterial(p.material || '');
+                              setEditProdDimensions(p.dimensions || '');
+                              setEditProdCareNote(p.careNote || '');
+                              setEditProdEdition(p.editionLabel || '');
+                              setEditProdDesc(p.desc || '');
+                              setEditProdImg(undefined);
+                              setEditProdImgLabel('Ganti Foto');
                             }
                           }}
                           className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm hover:border-light-primary"
