@@ -65,6 +65,7 @@ export interface Product {
   postedAt?: number;
   variants: string[];
   img: string;
+  photoScaleMode?: DiaryPhotoScaleMode;
 }
 
 export interface PrelovedItem {
@@ -76,6 +77,7 @@ export interface PrelovedItem {
   sold: boolean;
   showcase: boolean;
   img: string;
+  photoScaleMode?: DiaryPhotoScaleMode;
 }
 
 export interface CartItem {
@@ -348,6 +350,8 @@ export interface AiChatMessage {
   time: string;
   modelUsed?: string;
   error?: boolean;
+  recommendedProductIds?: number[];
+  recommendedPrelovedIds?: number[];
 }
 
 export interface CheckoutContext {
@@ -431,6 +435,9 @@ export type DiaryMusicTrackId =
 
 export type DiaryMediaType = 'photo' | 'video' | 'text';
 
+export type DiaryPhotoScaleMode = 'full-frame' | 'scale-fit' | 'shrink-fit';
+export type DiaryPhotoRotation = 0 | 90 | 180 | 270;
+
 export interface DiaryPost {
   id: string;
   title: string;
@@ -438,6 +445,11 @@ export interface DiaryPost {
   mediaType: DiaryMediaType;
   mediaUrl?: string;
   filterId: DiaryFilterId;
+  rotation?: DiaryPhotoRotation;
+  photoScaleMode?: DiaryPhotoScaleMode;
+  photoOffsetX?: number;
+  photoOffsetY?: number;
+  photoZoom?: number;
   musicTrackId: DiaryMusicTrackId;
   customMusicUrl?: string;
   mood?: string;
@@ -451,6 +463,10 @@ export interface DiarySettings {
   headerTitle: string;
   headerSubtitle: string;
   defaultMusicTrackId: DiaryMusicTrackId;
+  photoScaleMobile?: DiaryPhotoScaleMode;
+  photoScaleTablet?: DiaryPhotoScaleMode;
+  photoScaleDesktop?: DiaryPhotoScaleMode;
+  fullFrameDefaultApplied?: boolean;
 }
 
 export type WebappThemeId =

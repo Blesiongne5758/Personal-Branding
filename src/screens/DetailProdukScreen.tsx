@@ -3,6 +3,7 @@ import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
+import { getFrameScaleClass } from '../utils/imageTransform';
 
 export function DetailProdukScreen() {
   const {
@@ -160,11 +161,11 @@ export function DetailProdukScreen() {
       {/* Main Product Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-52 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
         {/* Product Showcase Media */}
-        <div className="md:col-span-6 relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm">
+        <div className="md:col-span-6 relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm flex items-center justify-center p-2 sm:p-3">
           <AtelierImage
             src={product.img}
             alt={product.name}
-            className="w-full h-full object-cover"
+            className={`${getFrameScaleClass(product.photoScaleMode)} rounded-lg`}
           />
           <div className="absolute top-3 left-3 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream shadow-sm">
             <span

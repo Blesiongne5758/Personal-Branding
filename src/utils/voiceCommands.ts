@@ -31,6 +31,8 @@ export type StylistVoiceCommand =
       params: ScreenParams;
       replyText: string;
       actionLabel: string;
+      matchedProductIds?: number[];
+      preferInlinePreview?: boolean;
     }
   | {
       kind: 'add-comment';
@@ -228,11 +230,14 @@ export function parseStylistVoiceCommand(
     };
   }
 
-  // 3. Mencari Produk via Voice
+  // 3. Mencari / Preview Produk via Voice
   const searchLeadMatch = clean.match(
-    /^(?:tolong\s+|coba\s+|mohon\s+|bantu\s+)?(?:cari(?:kan|in)?|temukan|search|tampilkan|lihat(?:kan)?)\s+(?:produk\s+|koleksi\s+|item\s+|barang\s+)?(.+)$/i
+    /^(?:tolong\s+|coba\s+|mohon\s+|bantu\s+)?(?:cari(?:kan|in)?|temukan|search|tampilkan|tunjukkan|tunjukan|lihat(?:kan)?|preview|rekomendasikan)\s+(?:product\s+preview\s+|preview\s+produk\s+|preview\s+|produk\s+|koleksi\s+|item\s+|barang\s+)?(.+)$/i
   );
-  const explicitProductWord = /\b(produk|etalase|katalog|item\s+toko|barang\s+toko)\b/i.test(lower);
+  const explicitProductWord = /\b(produk|etalase|katalog|preview|item\s+toko|barang\s+toko)\b/i.test(lower);
+  const wantsInlinePreviewOnly =
+    /\b(preview|tunjukkan|tunjukan|tampilkan|rekomendasi(?:kan)?)\b/i.test(lower) &&
+    !/\b(buka\s+halaman|masuk\s+ke|pergi\s+ke|pindah\s+ke)\b/i.test(lower);
   if (
     searchLeadMatch &&
     (explicitProductWord ||
@@ -241,7 +246,7 @@ export function parseStylistVoiceCommand(
       ))
   ) {
     const rawQuery = searchLeadMatch[1]
-      .replace(/\b(yang|di\s+etalase|di\s+toko|dong|ya|saja)\b/gi, ' ')
+      .replace(/\b(yang|di\s+etalase|di\s+toko|dong|ya|saja|sesuai|kriteria)\b/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -252,22 +257,26 @@ export function parseStylistVoiceCommand(
       const activeProducts = ctx.products.filter((p) => p.active);
 
       const directMatches = activeProducts.filter((p) => {
-        const haystack = `${p.name} ${p.catLabel} ${p.sub} ${p.desc} ${p.sku}`.toLowerCase();
+        const haystack = `${p.name} ${p.catLabel} ${p.sub} ${p.desc} ${p.material || ''} ${p.variants.join(' ')} ${p.sku}`.toLowerCase();
         if (haystack.includes(qLower)) return true;
-        return queryTokens.length > 1 && queryTokens.every((tk) => haystack.includes(tk));
+        return queryTokens.length > 0 && queryTokens.every((tk) => haystack.includes(tk));
       });
 
       const specificTokens = queryTokens.filter(
         (tk) => !CATEGORY_HINTS.some((c) => c.pattern.test(tk))
       );
 
-      // If phrase was "cari produk tas", use category filter cleanly
       const matches =
         directMatches.length > 0
           ? directMatches
           : catHint
             ? activeProducts.filter((p) => p.catId === catHint.catId)
-            : [];
+            : activeProducts.filter((p) => {
+                const haystack = `${p.name} ${p.catLabel} ${p.sub} ${p.desc} ${p.material || ''}`.toLowerCase();
+                return queryTokens.some((tk) => tk.length >= 3 && haystack.includes(tk));
+              });
+
+      const matchedProductIds = matches.slice(0, 4).map((p) => p.id);
 
       const topLines = matches
         .slice(0, 3)
@@ -285,6 +294,8 @@ export function parseStylistVoiceCommand(
           screen: 'detail',
           params: { productId: matches[0].id },
           actionLabel: `Buka Detail ${matches[0].name}`,
+          matchedProductIds: [matches[0].id],
+          preferInlinePreview: false,
           replyText: `Menemukan **${matches[0].name}** (${formatRp(matches[0].price)}). Membuka halaman detail produk sekarang.`,
         };
       }
@@ -298,8 +309,12 @@ export function parseStylistVoiceCommand(
 
       const replySummary =
         matches.length > 0
-          ? `Menemukan **${matches.length} produk** untuk pencarian **"${rawQuery}"**:\n${topLines.join('\n')}\n\nMembuka Etalase Produk sekarang.`
-          : `Belum ditemukan produk bernama persis **"${rawQuery}"**, menampilkan Etalase Produk agar Anda dapat melihat koleksi yang tersedia.`;
+          ? `Menemukan **${matches.length} produk** yang sesuai dengan **"${rawQuery}"**:\n${topLines.join('\n')}${
+              wantsInlinePreviewOnly
+                ? '\n\nBerikut pratinjau produk yang dapat langsung Anda lihat atau tambahkan ke keranjang.'
+                : '\n\nMenampilkan pratinjau & Etalase Produk.'
+            }`
+          : `Belum ditemukan produk bernama persis **"${rawQuery}"**, silakan lihat koleksi pilihan atau buka Etalase Produk.`;
 
       return {
         kind: 'search-product',
@@ -308,7 +323,9 @@ export function parseStylistVoiceCommand(
           cat: catHint ? catHint.catId : 'all',
           query: finalQuery,
         },
-        actionLabel: 'Lihat Hasil di Etalase',
+        actionLabel: 'Lihat Semua di Etalase',
+        matchedProductIds: matchedProductIds.length > 0 ? matchedProductIds : activeProducts.slice(0, 3).map((p) => p.id),
+        preferInlinePreview: wantsInlinePreviewOnly,
         replyText: replySummary,
       };
     }

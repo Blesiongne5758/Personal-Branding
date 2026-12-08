@@ -36,6 +36,8 @@ import {
   DiaryFilterId,
   DiaryMediaType,
   DiaryMusicTrackId,
+  DiaryPhotoRotation,
+  DiaryPhotoScaleMode,
   DiaryPost,
   MapProviderPreset,
   MovieApiSettings,
@@ -48,6 +50,15 @@ import {
   WebappThemeId,
 } from '../types/atelier';
 import { diaryAudioEngine, DiaryAudioState } from '../utils/diaryAudioPlayer';
+import {
+  buildDiaryMediaStyle,
+  clampPhotoPercent,
+  clampPhotoZoom,
+  getFrameScaleClass,
+  getRotationTailwindClass,
+  rotateImageSource,
+  stepRotationDeg,
+} from '../utils/imageTransform';
 import { generateFallbackQrisDataUrl } from '../utils/qrisExport';
 import { extractYouTubeVideoId, toYouTubeThumbnailUrl } from '../utils/youtube';
 
@@ -288,6 +299,7 @@ export function DasborAdminScreen() {
   const [editProdDesc, setEditProdDesc] = useState('');
   const [editProdImg, setEditProdImg] = useState<string | undefined>(undefined);
   const [editProdImgLabel, setEditProdImgLabel] = useState('Ganti Foto');
+  const [editProdScale, setEditProdScale] = useState<DiaryPhotoScaleMode>('scale-fit');
 
   // Inline edit preloved state
   const [editingPreId, setEditingPreId] = useState<number | null>(null);
@@ -295,6 +307,9 @@ export function DasborAdminScreen() {
   const [editPreCat, setEditPreCat] = useState<PrelovedItem['cat']>('Tas');
   const [editPreCond, setEditPreCond] = useState('Like New 98%');
   const [editPrePrice, setEditPrePrice] = useState('');
+  const [editPreImg, setEditPreImg] = useState<string | undefined>(undefined);
+  const [editPreImgLabel, setEditPreImgLabel] = useState('Ganti Foto');
+  const [editPreScale, setEditPreScale] = useState<DiaryPhotoScaleMode>('scale-fit');
 
   // Product form state
   const [newProdName, setNewProdName] = useState('');
@@ -459,8 +474,30 @@ export function DasborAdminScreen() {
   const [diaryCaption, setDiaryCaption] = useState('');
   const [diaryMediaType, setDiaryMediaType] = useState<DiaryMediaType>('photo');
   const [diaryMediaUrl, setDiaryMediaUrl] = useState('');
+  const [diaryPhotoOriginalUrl, setDiaryPhotoOriginalUrl] = useState('');
   const [diaryMediaLabel, setDiaryMediaLabel] = useState('Belum ada file');
   const [diaryFilterId, setDiaryFilterId] = useState<DiaryFilterId>('warm-golden');
+  const [diaryRotation, setDiaryRotation] = useState<DiaryPhotoRotation>(0);
+  const [diaryAngleDisplay, setDiaryAngleDisplay] = useState<DiaryPhotoRotation>(0);
+  const [diaryPostScaleMode, setDiaryPostScaleMode] = useState<'inherit' | DiaryPhotoScaleMode>(
+    'inherit'
+  );
+  const [diaryPhotoOffsetX, setDiaryPhotoOffsetX] = useState<number>(50);
+  const [diaryPhotoOffsetY, setDiaryPhotoOffsetY] = useState<number>(50);
+  const [diaryPhotoZoom, setDiaryPhotoZoom] = useState<number>(100);
+  const diaryPanDragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origOffsetX: number;
+    origOffsetY: number;
+    rectW: number;
+    rectH: number;
+  } | null>(null);
+  const [diaryRotating, setDiaryRotating] = useState(false);
+  const [newProdPreviewScale, setNewProdPreviewScale] = useState<DiaryPhotoScaleMode>('scale-fit');
+  const [newPrePreviewScale, setNewPrePreviewScale] = useState<DiaryPhotoScaleMode>('scale-fit');
   const [diaryMusicTrackId, setDiaryMusicTrackId] =
     useState<DiaryMusicTrackId>('morning-atelier');
   const [diaryCustomMusicUrl, setDiaryCustomMusicUrl] = useState('');
@@ -474,10 +511,31 @@ export function DasborAdminScreen() {
   const [diaryDefaultMusic, setDiaryDefaultMusic] = useState<DiaryMusicTrackId>(
     diarySettings.defaultMusicTrackId
   );
+  const [diaryScaleMobile, setDiaryScaleMobile] = useState<DiaryPhotoScaleMode>(
+    diarySettings.photoScaleMobile || 'full-frame'
+  );
+  const [diaryScaleTablet, setDiaryScaleTablet] = useState<DiaryPhotoScaleMode>(
+    diarySettings.photoScaleTablet || 'full-frame'
+  );
+  const [diaryScaleDesktop, setDiaryScaleDesktop] = useState<DiaryPhotoScaleMode>(
+    diarySettings.photoScaleDesktop || 'full-frame'
+  );
+  const [diaryPreviewViewport, setDiaryPreviewViewport] = useState<'mobile' | 'tablet' | 'desktop'>(
+    'desktop'
+  );
   const [diarySettingsSaved, setDiarySettingsSaved] = useState(false);
   const [diaryAudioState, setDiaryAudioState] = useState<DiaryAudioState>(() =>
     diaryAudioEngine.getState()
   );
+
+  useEffect(() => {
+    setDiaryHeaderTitle(diarySettings.headerTitle);
+    setDiaryHeaderSubtitle(diarySettings.headerSubtitle);
+    setDiaryDefaultMusic(diarySettings.defaultMusicTrackId);
+    setDiaryScaleMobile(diarySettings.photoScaleMobile || 'full-frame');
+    setDiaryScaleTablet(diarySettings.photoScaleTablet || 'full-frame');
+    setDiaryScaleDesktop(diarySettings.photoScaleDesktop || 'full-frame');
+  }, [diarySettings]);
 
   useEffect(() => {
     const unsub = diaryAudioEngine.subscribe(setDiaryAudioState);
@@ -654,6 +712,7 @@ export function DasborAdminScreen() {
       editionLabel: newProdEdition.trim() || undefined,
       showcase: newProdShowcase,
       img: newProdImg,
+      photoScaleMode: newProdPreviewScale,
     });
     setNewProdName('');
     setNewProdSub('Semua');
@@ -670,6 +729,7 @@ export function DasborAdminScreen() {
     setNewProdShowcase(false);
     setNewProdImg(undefined);
     setNewProdImgLabel('Upload Foto');
+    setNewProdPreviewScale('scale-fit');
   };
 
   const handleAddPreloved = () => {
@@ -679,11 +739,13 @@ export function DasborAdminScreen() {
       cond: newPreCond,
       price: Number(newPrePrice) || 350000,
       img: newPreImg,
+      photoScaleMode: newPrePreviewScale,
     });
     setNewPreName('');
     setNewPrePrice('');
     setNewPreImg(undefined);
     setNewPreImgLabel('Upload Foto');
+    setNewPrePreviewScale('scale-fit');
   };
 
   const handleAddTrip = () => {
@@ -1169,8 +1231,15 @@ export function DasborAdminScreen() {
     setDiaryCaption('');
     setDiaryMediaType('photo');
     setDiaryMediaUrl('');
+    setDiaryPhotoOriginalUrl('');
     setDiaryMediaLabel('Belum ada file');
     setDiaryFilterId('warm-golden');
+    setDiaryRotation(0);
+    setDiaryAngleDisplay(0);
+    setDiaryPostScaleMode('inherit');
+    setDiaryPhotoOffsetX(50);
+    setDiaryPhotoOffsetY(50);
+    setDiaryPhotoZoom(100);
     setDiaryMusicTrackId('morning-atelier');
     setDiaryCustomMusicUrl('');
     setDiaryCustomMusicLabel('Belum ada file audio');
@@ -1178,6 +1247,82 @@ export function DasborAdminScreen() {
     setDiaryLocation('');
     setDiaryPublished(true);
     setDiaryError(null);
+  };
+
+  const getCurrentDiaryPreviewScale = (): DiaryPhotoScaleMode =>
+    diaryPostScaleMode !== 'inherit'
+      ? diaryPostScaleMode
+      : diaryPreviewViewport === 'mobile'
+      ? diaryScaleMobile
+      : diaryPreviewViewport === 'tablet'
+      ? diaryScaleTablet
+      : diaryScaleDesktop;
+
+  const ensureFullFrameForPan = () => {
+    if (getCurrentDiaryPreviewScale() !== 'full-frame') {
+      setDiaryPostScaleMode('full-frame');
+    }
+  };
+
+  const handleNudgeDiaryPan = (dx: number, dy: number) => {
+    ensureFullFrameForPan();
+    setDiaryPhotoOffsetX((prev) => clampPhotoPercent(prev + dx, 50));
+    setDiaryPhotoOffsetY((prev) => clampPhotoPercent(prev + dy, 50));
+  };
+
+  const handleResetDiaryPan = () => {
+    setDiaryPhotoOffsetX(50);
+    setDiaryPhotoOffsetY(50);
+    setDiaryPhotoZoom(100);
+  };
+
+  const handleRotateDiaryPhoto = async (delta: 90 | -90 | 180) => {
+    const activeSrc =
+      !diaryPhotoBroken && diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
+        ? diaryMediaUrl
+        : IMAGES.heroDesktop;
+    if (diaryRotating) return;
+    setDiaryRotating(true);
+    try {
+      const nextAngle = stepRotationDeg(diaryAngleDisplay, delta);
+      const baked = await rotateImageSource(activeSrc, delta);
+      if (baked) {
+        if (!diaryPhotoOriginalUrl) {
+          setDiaryPhotoOriginalUrl(activeSrc);
+        }
+        setDiaryMediaUrl(baked);
+        setDiaryRotation(0);
+        setDiaryAngleDisplay(nextAngle);
+        if (!diaryMediaUrl) {
+          setDiaryMediaLabel('Foto contoh terputar');
+        }
+      } else {
+        setDiaryRotation((prev) => stepRotationDeg(prev, delta));
+        setDiaryAngleDisplay(nextAngle);
+      }
+    } finally {
+      setDiaryRotating(false);
+    }
+  };
+
+  const handleResetDiaryRotation = () => {
+    if (diaryPhotoOriginalUrl) {
+      setDiaryMediaUrl(diaryPhotoOriginalUrl);
+    }
+    setDiaryRotation(0);
+    setDiaryAngleDisplay(0);
+  };
+
+  const handleRotateCatalogPhoto = async (
+    currentUrl: string,
+    delta: 90 | -90 | 180,
+    onUpdate: (nextUrl: string) => void
+  ) => {
+    if (!currentUrl || !isSafeMediaUrl(currentUrl)) return;
+    const rotated = await rotateImageSource(currentUrl, delta);
+    if (rotated) {
+      onUpdate(rotated);
+    }
   };
 
   const handleDiaryVideoUpload = (file: File) => {
@@ -1243,6 +1388,14 @@ export function DasborAdminScreen() {
       mediaType: diaryMediaType,
       mediaUrl: diaryMediaType === 'text' ? undefined : diaryMediaUrl.trim() || undefined,
       filterId: diaryFilterId,
+      rotation: diaryMediaType === 'photo' ? diaryRotation : 0,
+      photoScaleMode:
+        diaryMediaType === 'photo' && diaryPostScaleMode !== 'inherit'
+          ? diaryPostScaleMode
+          : undefined,
+      photoOffsetX: diaryMediaType === 'photo' ? diaryPhotoOffsetX : 50,
+      photoOffsetY: diaryMediaType === 'photo' ? diaryPhotoOffsetY : 50,
+      photoZoom: diaryMediaType === 'photo' ? diaryPhotoZoom : 100,
       musicTrackId: diaryMusicTrackId,
       customMusicUrl:
         diaryMusicTrackId === 'custom' ? diaryCustomMusicUrl.trim() || undefined : undefined,
@@ -1265,8 +1418,15 @@ export function DasborAdminScreen() {
     setDiaryCaption(post.caption);
     setDiaryMediaType(post.mediaType);
     setDiaryMediaUrl(post.mediaUrl || '');
+    setDiaryPhotoOriginalUrl(post.mediaUrl || '');
     setDiaryMediaLabel(post.mediaUrl ? 'Media aktif tersimpan' : 'Belum ada file');
     setDiaryFilterId(post.filterId || 'none');
+    setDiaryRotation(post.rotation ?? 0);
+    setDiaryAngleDisplay(post.rotation ?? 0);
+    setDiaryPostScaleMode(post.photoScaleMode || 'inherit');
+    setDiaryPhotoOffsetX(clampPhotoPercent(post.photoOffsetX, 50));
+    setDiaryPhotoOffsetY(clampPhotoPercent(post.photoOffsetY, 50));
+    setDiaryPhotoZoom(clampPhotoZoom(post.photoZoom, 100));
     setDiaryMusicTrackId(post.musicTrackId || 'none');
     setDiaryCustomMusicUrl(post.customMusicUrl || '');
     setDiaryCustomMusicLabel(post.customMusicUrl ? 'File audio aktif tersimpan' : 'Belum ada file audio');
@@ -1283,6 +1443,10 @@ export function DasborAdminScreen() {
       headerTitle: diaryHeaderTitle.trim() || 'My Diary · Jurnal Harian.',
       headerSubtitle: diaryHeaderSubtitle.trim(),
       defaultMusicTrackId: diaryDefaultMusic,
+      photoScaleMobile: diaryScaleMobile,
+      photoScaleTablet: diaryScaleTablet,
+      photoScaleDesktop: diaryScaleDesktop,
+      fullFrameDefaultApplied: true,
     });
     setDiarySettingsSaved(true);
     window.setTimeout(() => setDiarySettingsSaved(false), 2400);
@@ -3259,6 +3423,7 @@ export function DasborAdminScreen() {
                         if (f) readImageFile(f, (url, name) => {
                           setNewProdImg(url);
                           setNewProdImgLabel(name);
+                          setNewProdPreviewScale('scale-fit');
                         });
                       }}
                     />
@@ -3275,6 +3440,73 @@ export function DasborAdminScreen() {
                     {newProdShowcase ? '★ Tampil di Showcase & Komentar' : '☆ Jadikan Produk Showcase (Opsional)'}
                   </button>
                 </div>
+
+                {newProdImg && isSafeMediaUrl(newProdImg) && (
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2.5 flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleRotateCatalogPhoto(newProdImg, -90, setNewProdImg)}
+                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            rotate_left
+                          </span>
+                          <span>-90°</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRotateCatalogPhoto(newProdImg, 90, setNewProdImg)}
+                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            rotate_right
+                          </span>
+                          <span>+90°</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRotateCatalogPhoto(newProdImg, 180, setNewProdImg)}
+                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface"
+                        >
+                          180°
+                        </button>
+                      </div>
+                      <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
+                        <button
+                          type="button"
+                          onClick={() => setNewProdPreviewScale('shrink-fit')}
+                          className={`px-2 py-0.5 rounded font-body text-[10px] ${
+                            newProdPreviewScale === 'shrink-fit'
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          Shrink to Fit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewProdPreviewScale('scale-fit')}
+                          className={`px-2 py-0.5 rounded font-body text-[10px] ${
+                            newProdPreviewScale === 'scale-fit'
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          Scale Max to Fit
+                        </button>
+                      </div>
+                    </div>
+                    <div className="w-full h-40 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1.5 overflow-hidden">
+                      <img
+                        src={newProdImg}
+                        alt="Pratinjau foto produk"
+                        className={`${getFrameScaleClass(newProdPreviewScale)} rounded`}
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {/* Ready / Pre-Order Selector for New Product */}
                 <div className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5">
@@ -3350,11 +3582,13 @@ export function DasborAdminScreen() {
                     className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex flex-col gap-2"
                   >
                     <div className="flex items-center gap-2.5">
-                      <AtelierImage
-                        src={p.img}
-                        alt={p.name}
-                        className="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low"
-                      />
+                      <div className="w-16 h-16 rounded-md shrink-0 bg-light-surface-container-low border border-light-outline-variant/40 flex items-center justify-center p-0.5 overflow-hidden">
+                        <AtelierImage
+                          src={p.img}
+                          alt={p.name}
+                          className={`${getFrameScaleClass(p.photoScaleMode)} rounded-sm`}
+                        />
+                      </div>
                       <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-body text-label-sm text-light-primary truncate">
@@ -3543,6 +3777,7 @@ export function DasborAdminScreen() {
                                 if (f) readImageFile(f, (url, name) => {
                                   setEditProdImg(url);
                                   setEditProdImgLabel(name);
+                                  setEditProdScale('scale-fit');
                                 });
                               }}
                             />
@@ -3572,6 +3807,7 @@ export function DasborAdminScreen() {
                                   editionLabel: editProdEdition.trim() || undefined,
                                   desc: editProdDesc.trim() || p.desc,
                                   img: editProdImg || p.img,
+                                  photoScaleMode: editProdScale,
                                 });
                                 setEditingProdId(null);
                               }}
@@ -3581,6 +3817,85 @@ export function DasborAdminScreen() {
                             </button>
                           </div>
                         </div>
+
+                        {(editProdImg || p.img) && isSafeMediaUrl(editProdImg || p.img) && (
+                          <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2 flex flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRotateCatalogPhoto(editProdImg || p.img, -90, (next) =>
+                                      setEditProdImg(next)
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                                >
+                                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                    rotate_left
+                                  </span>
+                                  <span>-90°</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRotateCatalogPhoto(editProdImg || p.img, 90, (next) =>
+                                      setEditProdImg(next)
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                                >
+                                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                    rotate_right
+                                  </span>
+                                  <span>+90°</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRotateCatalogPhoto(editProdImg || p.img, 180, (next) =>
+                                      setEditProdImg(next)
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface"
+                                >
+                                  180°
+                                </button>
+                              </div>
+                              <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditProdScale('shrink-fit')}
+                                  className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
+                                    editProdScale === 'shrink-fit'
+                                      ? 'bg-light-primary text-light-on-primary'
+                                      : 'text-light-on-surface-variant'
+                                  }`}
+                                >
+                                  Shrink to Fit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditProdScale('scale-fit')}
+                                  className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
+                                    editProdScale === 'scale-fit'
+                                      ? 'bg-light-primary text-light-on-primary'
+                                      : 'text-light-on-surface-variant'
+                                  }`}
+                                >
+                                  Scale Max to Fit
+                                </button>
+                              </div>
+                            </div>
+                            <div className="w-full h-36 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1 overflow-hidden">
+                              <img
+                                src={editProdImg || p.img}
+                                alt={`Pratinjau ${p.name}`}
+                                className={`${getFrameScaleClass(editProdScale)} rounded`}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -3648,6 +3963,7 @@ export function DasborAdminScreen() {
                               setEditProdDesc(p.desc || '');
                               setEditProdImg(undefined);
                               setEditProdImgLabel('Ganti Foto');
+                              setEditProdScale(p.photoScaleMode || 'scale-fit');
                             }
                           }}
                           className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm hover:border-light-primary"
@@ -3762,11 +4078,82 @@ export function DasborAdminScreen() {
                         if (f) readImageFile(f, (url, name) => {
                           setNewPreImg(url);
                           setNewPreImgLabel(name);
+                          setNewPrePreviewScale('scale-fit');
                         });
                       }}
                     />
                   </label>
                 </div>
+                {newPreImg && isSafeMediaUrl(newPreImg) && (
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2.5 flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleRotateCatalogPhoto(newPreImg, -90, setNewPreImg)}
+                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            rotate_left
+                          </span>
+                          <span>-90°</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRotateCatalogPhoto(newPreImg, 90, setNewPreImg)}
+                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            rotate_right
+                          </span>
+                          <span>+90°</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRotateCatalogPhoto(newPreImg, 180, setNewPreImg)}
+                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface"
+                        >
+                          180°
+                        </button>
+                      </div>
+                      <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
+                        <button
+                          type="button"
+                          onClick={() => setNewPrePreviewScale('shrink-fit')}
+                          className={`px-2 py-0.5 rounded font-body text-[10px] ${
+                            newPrePreviewScale === 'shrink-fit'
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          Shrink to Fit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewPrePreviewScale('scale-fit')}
+                          className={`px-2 py-0.5 rounded font-body text-[10px] ${
+                            newPrePreviewScale === 'scale-fit'
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'text-light-on-surface-variant'
+                          }`}
+                        >
+                          Scale Max to Fit
+                        </button>
+                      </div>
+                    </div>
+                    <div className="w-full h-36 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1.5 overflow-hidden">
+                      <img
+                        src={newPreImg}
+                        alt="Pratinjau foto preloved"
+                        className={`object-contain rounded ${
+                          newPrePreviewScale === 'shrink-fit'
+                            ? 'w-auto h-auto max-w-full max-h-full'
+                            : 'w-full h-full max-w-full max-h-full'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={handleAddPreloved}
@@ -3795,11 +4182,13 @@ export function DasborAdminScreen() {
                     className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex flex-col gap-2"
                   >
                     <div className="flex items-center gap-2.5">
-                      <AtelierImage
-                        src={p.img}
-                        alt={p.name}
-                        className="w-16 h-16 rounded-md object-cover shrink-0 bg-light-surface-container-low"
-                      />
+                      <div className="w-16 h-16 rounded-md shrink-0 bg-light-surface-container-low border border-light-outline-variant/40 flex items-center justify-center p-0.5 overflow-hidden">
+                        <AtelierImage
+                          src={p.img}
+                          alt={p.name}
+                          className={`${getFrameScaleClass(p.photoScaleMode)} rounded-sm`}
+                        />
+                      </div>
                       <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                         <div className="flex items-center justify-between gap-1">
                           <span className="font-body text-label-sm text-light-primary truncate">
@@ -3849,6 +4238,9 @@ export function DasborAdminScreen() {
                                   setEditPreCat(p.cat);
                                   setEditPreCond(p.cond);
                                   setEditPrePrice(String(p.price));
+                                  setEditPreImg(undefined);
+                                  setEditPreImgLabel('Ganti Foto');
+                                  setEditPreScale(p.photoScaleMode || 'scale-fit');
                                 }
                               }}
                               className="px-2.5 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-label-sm"
@@ -3927,30 +4319,133 @@ export function DasborAdminScreen() {
                             className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface tabular-nums"
                           />
                         </div>
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setEditingPreId(null)}
-                            className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label
+                            htmlFor={`edit-pre-img-${p.id}`}
+                            className="cursor-pointer py-1 px-2.5 rounded-full bg-champagne-cream/80 text-on-champagne-cream font-body text-label-sm truncate max-w-[180px]"
                           >
-                            Batal
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updatePreloved(p.id, {
-                                name: editPreName.trim() || p.name,
-                                cat: editPreCat,
-                                cond: editPreCond,
-                                price: Math.max(0, Number(editPrePrice) || p.price),
-                              });
-                              setEditingPreId(null);
-                            }}
-                            className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
-                          >
-                            Simpan
-                          </button>
+                            <span>📷 {editPreImgLabel}</span>
+                            <input
+                              id={`edit-pre-img-${p.id}`}
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) readImageFile(f, (url, name) => {
+                                  setEditPreImg(url);
+                                  setEditPreImgLabel(name);
+                                  setEditPreScale('scale-fit');
+                                });
+                              }}
+                            />
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setEditingPreId(null)}
+                              className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                            >
+                              Batal
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updatePreloved(p.id, {
+                                  name: editPreName.trim() || p.name,
+                                  cat: editPreCat,
+                                  cond: editPreCond,
+                                  price: Math.max(0, Number(editPrePrice) || p.price),
+                                  img: editPreImg || p.img,
+                                  photoScaleMode: editPreScale,
+                                });
+                                setEditingPreId(null);
+                              }}
+                              className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
+                            >
+                              Simpan
+                            </button>
+                          </div>
                         </div>
+
+                        {(editPreImg || p.img) && isSafeMediaUrl(editPreImg || p.img) && (
+                          <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2 flex flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRotateCatalogPhoto(editPreImg || p.img, -90, (next) =>
+                                      setEditPreImg(next)
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                                >
+                                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                    rotate_left
+                                  </span>
+                                  <span>-90°</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRotateCatalogPhoto(editPreImg || p.img, 90, (next) =>
+                                      setEditPreImg(next)
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                                >
+                                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                    rotate_right
+                                  </span>
+                                  <span>+90°</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleRotateCatalogPhoto(editPreImg || p.img, 180, (next) =>
+                                      setEditPreImg(next)
+                                    )
+                                  }
+                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface"
+                                >
+                                  180°
+                                </button>
+                              </div>
+                              <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditPreScale('shrink-fit')}
+                                  className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
+                                    editPreScale === 'shrink-fit'
+                                      ? 'bg-light-primary text-light-on-primary'
+                                      : 'text-light-on-surface-variant'
+                                  }`}
+                                >
+                                  Shrink to Fit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditPreScale('scale-fit')}
+                                  className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
+                                    editPreScale === 'scale-fit'
+                                      ? 'bg-light-primary text-light-on-primary'
+                                      : 'text-light-on-surface-variant'
+                                  }`}
+                                >
+                                  Scale Max to Fit
+                                </button>
+                              </div>
+                            </div>
+                            <div className="w-full h-36 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1 overflow-hidden">
+                              <img
+                                src={editPreImg || p.img}
+                                alt={`Pratinjau ${p.name}`}
+                                className={`${getFrameScaleClass(editPreScale)} rounded`}
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </article>
@@ -6017,6 +6512,13 @@ export function DasborAdminScreen() {
                           if (file) {
                             readImageFile(file, (url, name) => {
                               setDiaryMediaUrl(url);
+                              setDiaryPhotoOriginalUrl(url);
+                              setDiaryRotation(0);
+                              setDiaryAngleDisplay(0);
+                              setDiaryPostScaleMode('full-frame');
+                              setDiaryPhotoOffsetX(50);
+                              setDiaryPhotoOffsetY(50);
+                              setDiaryPhotoZoom(100);
                               setDiaryMediaLabel(name);
                               setDiaryError(null);
                             });
@@ -6034,6 +6536,13 @@ export function DasborAdminScreen() {
                     value={diaryMediaUrl.startsWith('data:') ? '' : diaryMediaUrl}
                     onChange={(e) => {
                       setDiaryMediaUrl(e.target.value);
+                      setDiaryPhotoOriginalUrl(e.target.value);
+                      setDiaryRotation(0);
+                      setDiaryAngleDisplay(0);
+                      setDiaryPostScaleMode('full-frame');
+                      setDiaryPhotoOffsetX(50);
+                      setDiaryPhotoOffsetY(50);
+                      setDiaryPhotoZoom(100);
                       setDiaryPhotoBroken(false);
                       setDiaryMediaLabel(e.target.value ? 'URL Foto Eksternal' : 'Belum ada file');
                     }}
@@ -6041,25 +6550,364 @@ export function DasborAdminScreen() {
                     className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                   />
 
-                  <div className="w-full overflow-hidden rounded-lg bg-light-surface-container-high border border-light-outline-variant/50">
-                    <img
-                      src={
-                        !diaryPhotoBroken && diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
-                          ? diaryMediaUrl
-                          : IMAGES.heroDesktop
-                      }
-                      alt="Preview foto My Diary"
-                      onLoad={() => setDiaryPhotoBroken(false)}
-                      onError={() => setDiaryPhotoBroken(true)}
-                      style={{ filter: getDiaryCssFilter(diaryFilterId) }}
-                      className="w-full h-44 object-cover transition-all duration-200"
-                    />
-                    {diaryPhotoBroken && diaryMediaUrl && (
-                      <p className="px-2.5 py-1 bg-light-error-container text-light-on-error-container font-body text-[11px]">
-                        URL foto tidak dapat dimuat sebagai gambar — menampilkan pratinjau contoh.
-                      </p>
-                    )}
+                  {/* Rotate & Frame Scale Mode Tools for This Photo */}
+                  <div className="rounded-md bg-light-surface-container-low/70 border border-light-outline-variant/60 p-2.5 flex flex-col gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-body text-[11px] text-light-on-surface font-medium flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
+                          rotate_90_degrees_cw
+                        </span>
+                        <span>Putar Foto ({diaryAngleDisplay}°)</span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={diaryRotating}
+                          onClick={() => void handleRotateDiaryPhoto(-90)}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[11px] text-light-on-surface inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            rotate_left
+                          </span>
+                          <span>-90°</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={diaryRotating}
+                          onClick={() => void handleRotateDiaryPhoto(90)}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[11px] text-light-on-surface inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            rotate_right
+                          </span>
+                          <span>+90°</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={diaryRotating}
+                          onClick={() => void handleRotateDiaryPhoto(180)}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[11px] text-light-on-surface disabled:opacity-50"
+                        >
+                          180°
+                        </button>
+                        {diaryAngleDisplay !== 0 && (
+                          <button
+                            type="button"
+                            onClick={handleResetDiaryRotation}
+                            className="px-2 py-1 rounded bg-light-surface-container-high font-body text-[11px] text-light-primary hover:underline"
+                          >
+                            Reset 0°
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-body text-[11px] text-light-on-surface-variant">
+                        Skala Foto Ini di Bingkai:
+                      </span>
+                      <div
+                        role="group"
+                        aria-label="Pilih mode skala foto ini pada bingkai display"
+                        className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-light-surface-container-high border border-light-outline-variant/60"
+                      >
+                        {[
+                          { id: 'inherit' as const, label: 'Ikuti Layar' },
+                          { id: 'full-frame' as const, label: 'Full Frame' },
+                          { id: 'scale-fit' as const, label: 'Scale Max' },
+                          { id: 'shrink-fit' as const, label: 'Shrink Fit' },
+                        ].map((modeOpt) => (
+                          <button
+                            key={modeOpt.id}
+                            type="button"
+                            aria-pressed={diaryPostScaleMode === modeOpt.id}
+                            onClick={() => setDiaryPostScaleMode(modeOpt.id)}
+                            className={`px-2 py-1 rounded-md font-body text-[10px] whitespace-nowrap transition-colors ${
+                              diaryPostScaleMode === modeOpt.id
+                                ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                : 'text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            {modeOpt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Pan / Shift Photo Position Inside Full Frame */}
+                    <div className="border-t border-light-outline-variant/40 pt-2 flex flex-col gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-body text-[11px] text-light-on-surface font-medium flex items-center gap-1">
+                          <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
+                            open_with
+                          </span>
+                          <span>
+                            Geser Foto di Frame (X {diaryPhotoOffsetX}% · Y {diaryPhotoOffsetY}%
+                            {diaryPhotoZoom > 100 ? ` · ${diaryPhotoZoom}%` : ''})
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleResetDiaryPan}
+                          className="px-2 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-primary hover:underline"
+                        >
+                          Reset Tengah
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleNudgeDiaryPan(-10, 0)}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                        >
+                          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                            arrow_back
+                          </span>
+                          <span>Kiri</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNudgeDiaryPan(0, -10)}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                        >
+                          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                            arrow_upward
+                          </span>
+                          <span>Atas</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            ensureFullFrameForPan();
+                            handleResetDiaryPan();
+                          }}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[10px] text-light-on-surface"
+                        >
+                          Tengah
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNudgeDiaryPan(0, 10)}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                        >
+                          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                            arrow_downward
+                          </span>
+                          <span>Bawah</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleNudgeDiaryPan(10, 0)}
+                          className="px-2 py-1 rounded bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                        >
+                          <span>Kanan</span>
+                          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                            arrow_forward
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <label className="flex flex-col gap-0.5 font-body text-[10px] text-light-on-surface-variant">
+                          <span>Horizontal ({diaryPhotoOffsetX}%)</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={diaryPhotoOffsetX}
+                            onChange={(e) => {
+                              ensureFullFrameForPan();
+                              setDiaryPhotoOffsetX(Number(e.target.value));
+                            }}
+                            className="w-full accent-light-primary"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5 font-body text-[10px] text-light-on-surface-variant">
+                          <span>Vertikal ({diaryPhotoOffsetY}%)</span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={1}
+                            value={diaryPhotoOffsetY}
+                            onChange={(e) => {
+                              ensureFullFrameForPan();
+                              setDiaryPhotoOffsetY(Number(e.target.value));
+                            }}
+                            className="w-full accent-light-primary"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-0.5 font-body text-[10px] text-light-on-surface-variant">
+                          <span>Zoom Frame ({diaryPhotoZoom}%)</span>
+                          <input
+                            type="range"
+                            min={100}
+                            max={200}
+                            step={5}
+                            value={diaryPhotoZoom}
+                            onChange={(e) => {
+                              ensureFullFrameForPan();
+                              setDiaryPhotoZoom(Number(e.target.value));
+                            }}
+                            className="w-full accent-light-primary"
+                          />
+                        </label>
+                      </div>
+                    </div>
                   </div>
+
+                  {(() => {
+                    const effectivePreviewScale = getCurrentDiaryPreviewScale();
+                    const isFullFrame = effectivePreviewScale === 'full-frame';
+                    const quarterTurn = diaryRotation === 90 || diaryRotation === 270;
+                    const rotClass =
+                      isFullFrame && diaryPhotoZoom > 100
+                        ? ''
+                        : getRotationTailwindClass(diaryRotation);
+                    const previewMediaStyle = buildDiaryMediaStyle({
+                      filterCss: getDiaryCssFilter(diaryFilterId),
+                      rotation: diaryRotation,
+                      allowPanZoom: isFullFrame,
+                      offsetX: diaryPhotoOffsetX,
+                      offsetY: diaryPhotoOffsetY,
+                      zoom: diaryPhotoZoom,
+                    });
+
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <span className="font-body text-[11px] text-light-on-surface-variant">
+                            Simulasi Bingkai:{' '}
+                            {isFullFrame
+                              ? 'Full Frame (Penuh Kartu · Seret Foto)'
+                              : effectivePreviewScale === 'scale-fit'
+                              ? 'Scale Max to Fit'
+                              : 'Shrink to Fit'}
+                          </span>
+                          <div
+                            role="group"
+                            aria-label="Pilih simulasi layar pratinjau foto"
+                            className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-light-surface-container-high border border-light-outline-variant/60"
+                          >
+                            {[
+                              { id: 'mobile' as const, label: 'Mobile' },
+                              { id: 'tablet' as const, label: 'Tablet' },
+                              { id: 'desktop' as const, label: 'Desktop' },
+                            ].map((vp) => (
+                              <button
+                                key={vp.id}
+                                type="button"
+                                onClick={() => setDiaryPreviewViewport(vp.id)}
+                                className={`px-2 py-0.5 rounded-md font-body text-[10px] transition-colors ${
+                                  diaryPreviewViewport === vp.id
+                                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                    : 'text-light-on-surface-variant hover:text-light-on-surface'
+                                }`}
+                              >
+                                {vp.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="w-full overflow-hidden rounded-lg bg-light-surface-container-high border border-light-outline-variant/50 flex flex-col items-center justify-center p-2 gap-1.5">
+                          <div
+                            onPointerDown={(e) => {
+                              if (!isFullFrame) return;
+                              const rect = e.currentTarget.getBoundingClientRect();
+                              diaryPanDragRef.current = {
+                                active: true,
+                                pointerId: e.pointerId,
+                                startX: e.clientX,
+                                startY: e.clientY,
+                                origOffsetX: diaryPhotoOffsetX,
+                                origOffsetY: diaryPhotoOffsetY,
+                                rectW: Math.max(1, rect.width),
+                                rectH: Math.max(1, rect.height),
+                              };
+                              e.currentTarget.setPointerCapture(e.pointerId);
+                            }}
+                            onPointerMove={(e) => {
+                              const drag = diaryPanDragRef.current;
+                              if (!drag || !drag.active || drag.pointerId !== e.pointerId) return;
+                              const dxPct = ((e.clientX - drag.startX) / drag.rectW) * 100;
+                              const dyPct = ((e.clientY - drag.startY) / drag.rectH) * 100;
+                              setDiaryPhotoOffsetX(
+                                clampPhotoPercent(drag.origOffsetX - dxPct, 50)
+                              );
+                              setDiaryPhotoOffsetY(
+                                clampPhotoPercent(drag.origOffsetY - dyPct, 50)
+                              );
+                            }}
+                            onPointerUp={(e) => {
+                              if (diaryPanDragRef.current?.pointerId === e.pointerId) {
+                                diaryPanDragRef.current = null;
+                                if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                                  e.currentTarget.releasePointerCapture(e.pointerId);
+                                }
+                              }
+                            }}
+                            onPointerCancel={(e) => {
+                              if (diaryPanDragRef.current?.pointerId === e.pointerId) {
+                                diaryPanDragRef.current = null;
+                              }
+                            }}
+                            className={`mx-auto overflow-hidden rounded-md bg-light-surface-container-lowest/70 border border-light-outline-variant/40 flex items-center justify-center transition-all duration-200 ${
+                              isFullFrame
+                                ? 'p-0 cursor-grab active:cursor-grabbing touch-none select-none'
+                                : 'p-1.5'
+                            } ${
+                              diaryPreviewViewport === 'mobile'
+                                ? 'w-56 h-[220px]'
+                                : diaryPreviewViewport === 'tablet'
+                                ? 'w-80 h-[220px]'
+                                : 'w-full h-[240px]'
+                            }`}
+                          >
+                            <div
+                              className={`flex items-center justify-center overflow-hidden ${
+                                quarterTurn
+                                  ? 'h-full max-w-full max-h-full aspect-square'
+                                  : 'w-full h-full'
+                              }`}
+                            >
+                              <img
+                                src={
+                                  !diaryPhotoBroken && diaryMediaUrl && isSafeMediaUrl(diaryMediaUrl)
+                                    ? diaryMediaUrl
+                                    : IMAGES.heroDesktop
+                                }
+                                alt="Preview foto My Diary"
+                                draggable={false}
+                                onLoad={() => setDiaryPhotoBroken(false)}
+                                onError={() => setDiaryPhotoBroken(true)}
+                                style={previewMediaStyle}
+                                className={`transition-all duration-150 ${rotClass} ${
+                                  isFullFrame
+                                    ? 'w-full h-full max-w-full max-h-full object-cover rounded-none'
+                                    : effectivePreviewScale === 'shrink-fit'
+                                    ? 'w-auto h-auto max-w-full max-h-full object-contain rounded'
+                                    : 'w-full h-full max-w-full max-h-full object-contain rounded'
+                                }`}
+                              />
+                            </div>
+                          </div>
+                          {isFullFrame && (
+                            <p className="font-body text-[10px] text-light-on-surface-variant text-center">
+                              Seret langsung foto di bingkai atau gunakan kontrol geser di atas agar area utama tetap pas.
+                            </p>
+                          )}
+                          {diaryPhotoBroken && diaryMediaUrl && (
+                            <p className="w-full shrink-0 px-2.5 py-1 bg-light-error-container text-light-on-error-container font-body text-[11px] rounded">
+                              URL foto tidak dapat dimuat sebagai gambar — menampilkan pratinjau contoh.
+                            </p>
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -6337,8 +7185,134 @@ export function DasborAdminScreen() {
                   />
                 </div>
 
+                {/* Pengaturan Scale Fit Penayangan Foto per Tampilan */}
+                <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-body text-label-sm text-light-on-surface flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                        fit_screen
+                      </span>
+                      <span>Skala Bingkai Foto Penayangan Publik</span>
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiaryScaleMobile('full-frame');
+                          setDiaryScaleTablet('full-frame');
+                          setDiaryScaleDesktop('full-frame');
+                        }}
+                        className="px-2 py-1 rounded-md bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[10px] text-light-on-surface transition-colors"
+                      >
+                        Semua Full Frame
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiaryScaleMobile('scale-fit');
+                          setDiaryScaleTablet('scale-fit');
+                          setDiaryScaleDesktop('scale-fit');
+                        }}
+                        className="px-2 py-1 rounded-md bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[10px] text-light-on-surface transition-colors"
+                      >
+                        Semua Scale Max
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDiaryScaleMobile('shrink-fit');
+                          setDiaryScaleTablet('shrink-fit');
+                          setDiaryScaleDesktop('shrink-fit');
+                        }}
+                        className="px-2 py-1 rounded-md bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[10px] text-light-on-surface transition-colors"
+                      >
+                        Semua Shrink Fit
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    {[
+                      {
+                        label: 'Mobile View (< 768px)',
+                        icon: 'smartphone',
+                        value: diaryScaleMobile,
+                        onChange: setDiaryScaleMobile,
+                      },
+                      {
+                        label: 'Tablet View (768px – 1023px)',
+                        icon: 'tablet_mac',
+                        value: diaryScaleTablet,
+                        onChange: setDiaryScaleTablet,
+                      },
+                      {
+                        label: 'Desktop View (≥ 1024px)',
+                        icon: 'desktop_windows',
+                        value: diaryScaleDesktop,
+                        onChange: setDiaryScaleDesktop,
+                      },
+                    ].map((row) => (
+                      <div
+                        key={row.label}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-light-surface-container-low/70 border border-light-outline-variant/50 px-2.5 py-1.5"
+                      >
+                        <span className="font-body text-[12px] text-light-on-surface flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
+                            {row.icon}
+                          </span>
+                          <span>{row.label}</span>
+                        </span>
+                        <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-light-surface-container-high border border-light-outline-variant/60">
+                          <button
+                            type="button"
+                            aria-pressed={row.value === 'full-frame'}
+                            onClick={() => row.onChange('full-frame')}
+                            className={`px-2 py-1 rounded-md font-body text-[10px] whitespace-nowrap transition-colors ${
+                              row.value === 'full-frame'
+                                ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                : 'text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            Full Frame
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={row.value === 'scale-fit'}
+                            onClick={() => row.onChange('scale-fit')}
+                            className={`px-2 py-1 rounded-md font-body text-[10px] whitespace-nowrap transition-colors ${
+                              row.value === 'scale-fit'
+                                ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                : 'text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            Scale Max
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={row.value === 'shrink-fit'}
+                            onClick={() => row.onChange('shrink-fit')}
+                            className={`px-2 py-1 rounded-md font-body text-[10px] whitespace-nowrap transition-colors ${
+                              row.value === 'shrink-fit'
+                                ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                : 'text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            Shrink Fit
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="font-body text-[11px] text-light-on-surface-variant leading-relaxed">
+                    <strong>Full Frame</strong> otomatis mengisi penuh kartu frame seukuran bingkai (posisi foto dapat digeser dari panel editing);{' '}
+                    <strong>Scale Max</strong> mengisi bingkai tanpa memotong foto;{' '}
+                    <strong>Shrink Fit</strong> mengecilkan foto besar tanpa memperbesar foto kecil.
+                  </p>
+                </div>
+
                 <p className="font-body text-[12px] text-light-on-surface-variant">
-                  Pemilihan foto, video, filter visual, dan upload file backsound dilakukan melalui form di samping sehingga halaman My Diary publik hanya menyajikan hasil feed final.
+                  Pemilihan foto, video, filter visual, skala bingkai per layar, dan upload file backsound dilakukan melalui sisi admin sehingga halaman My Diary publik hanya menyajikan hasil feed final.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -6385,14 +7359,39 @@ export function DasborAdminScreen() {
                           key={post.id}
                           className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex gap-3 items-start"
                         >
-                          {post.mediaType === 'photo' && post.mediaUrl && isSafeMediaUrl(post.mediaUrl) ? (
-                            <img
-                              src={post.mediaUrl}
-                              alt={post.title}
-                              style={{ filter: getDiaryCssFilter(post.filterId) }}
-                              className="w-16 h-16 rounded-md object-cover shrink-0 border border-light-outline-variant/50"
-                            />
-                          ) : post.mediaType === 'video' ? (
+                          {post.mediaType === 'photo' && post.mediaUrl && isSafeMediaUrl(post.mediaUrl) ? (() => {
+                            const thumbMode =
+                              post.photoScaleMode || diarySettings.photoScaleDesktop || 'full-frame';
+                            const thumbFullFrame = thumbMode === 'full-frame';
+                            const thumbZoom = clampPhotoZoom(post.photoZoom, 100);
+                            return (
+                              <div
+                                className={`w-16 h-16 rounded-md bg-light-surface-container-high border border-light-outline-variant/50 shrink-0 overflow-hidden flex items-center justify-center ${
+                                  thumbFullFrame ? 'p-0' : 'p-0.5'
+                                }`}
+                              >
+                                <img
+                                  src={post.mediaUrl}
+                                  alt={post.title}
+                                  style={buildDiaryMediaStyle({
+                                    filterCss: getDiaryCssFilter(post.filterId),
+                                    rotation: post.rotation,
+                                    allowPanZoom: thumbFullFrame,
+                                    offsetX: post.photoOffsetX,
+                                    offsetY: post.photoOffsetY,
+                                    zoom: thumbZoom,
+                                  })}
+                                  className={`w-full h-full ${
+                                    thumbFullFrame ? 'object-cover' : 'object-contain rounded-sm'
+                                  } ${
+                                    thumbFullFrame && thumbZoom > 100
+                                      ? ''
+                                      : getRotationTailwindClass(post.rotation)
+                                  }`}
+                                />
+                              </div>
+                            );
+                          })() : post.mediaType === 'video' ? (
                             <div className="w-16 h-16 rounded-md bg-glass-surface text-champagne-cream flex flex-col items-center justify-center shrink-0">
                               <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
                                 videocam

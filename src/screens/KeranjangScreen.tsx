@@ -90,11 +90,13 @@ export function KeranjangScreen() {
                   key={item.id}
                   className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5 flex items-center gap-3 shadow-sm"
                 >
-                  <AtelierImage
-                    src={item.img}
-                    alt={item.name}
-                    className="w-20 h-20 rounded-md object-cover shrink-0 bg-light-surface-container-low"
-                  />
+                  <div className="w-20 h-20 rounded-md shrink-0 bg-light-surface-container-low flex items-center justify-center p-1 overflow-hidden">
+                    <AtelierImage
+                      src={item.img}
+                      alt={item.name}
+                      className="w-full h-full max-w-full max-h-full object-contain"
+                    />
+                  </div>
                   <div className="flex-1 min-w-0 flex flex-col gap-1">
                     <div className="flex items-start justify-between gap-2">
                       <h3 className="font-body text-title-md text-light-on-surface leading-snug truncate">

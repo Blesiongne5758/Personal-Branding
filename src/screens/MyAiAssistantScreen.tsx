@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 import { useLongPressStandby } from '../hooks/useLongPressStandby';
+import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
+import { getFrameScaleClass } from '../utils/imageTransform';
 import {
   ACTIVITY_PRESETS,
   buildOutfitConsultationPrompt,
@@ -14,7 +17,7 @@ import {
   SKIN_TONE_OPTIONS,
   StyleFitProfile,
 } from '../lib/styleProfile';
-import { AiChatMessage, ScreenId, ScreenParams } from '../types/atelier';
+import { AiChatMessage, Product, ScreenId, ScreenParams } from '../types/atelier';
 import { parseStylistVoiceCommand } from '../utils/voiceCommands';
 
 const AI_HISTORY_STORAGE_KEY = 'bunawan-ai-chat-v1';
@@ -78,6 +81,15 @@ function formatNowTime(): string {
   return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 }
 
+function cleanSpeechText(raw: string): string {
+  return raw
+    .replace(/[*_`#>]/g, ' ')
+    .replace(/•/g, ', ')
+    .replace(/\n+/g, '. ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
@@ -139,6 +151,7 @@ export function MyAiAssistantScreen() {
     trips,
     movies,
     addComment,
+    addToCart,
     paymentSettings,
     showToast,
     trackVisitorEvent,
@@ -181,6 +194,9 @@ export function MyAiAssistantScreen() {
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [voiceAutoSend, setVoiceAutoSend] = useState<boolean>(true);
+  const [autoSpeakVoice, setAutoSpeakVoice] = useState<boolean>(true);
+  const [previewProduct, setPreviewProduct] = useState<Product | null>(null);
+  const [previewVariant, setPreviewVariant] = useState<string>('');
   const [commandActions, setCommandActions] = useState<
     Record<string, { screen: ScreenId; params?: ScreenParams; label: string }>
   >({});
@@ -220,14 +236,23 @@ export function MyAiAssistantScreen() {
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const ttsCacheRef = useRef<Record<string, string>>({});
 
-  // Real-time Live Voice (gemini-3.8-live)
+  // Real-time Live Voice (Gemini Live WebSocket OR Interactive 2-Way Browser Voice)
   const [voiceName, setVoiceName] = useState<LiveVoiceName>('Zephyr');
   const [liveStatus, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
+  const [livePhase, setLivePhase] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveInterimText, setLiveInterimText] = useState('');
   const [liveTranscripts, setLiveTranscripts] = useState<LiveTranscriptItem[]>([]);
+  const [liveMatchedProducts, setLiveMatchedProducts] = useState<Product[]>([]);
 
   const liveWsRef = useRef<WebSocket | null>(null);
+  const liveSpeechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+  const liveSpeechRestartRef = useRef<number | null>(null);
+  const liveSpeakingRef = useRef(false);
+  const liveProcessingRef = useRef(false);
+  const liveProcessedIdxRef = useRef(0);
+  const liveTranscriptsRef = useRef<LiveTranscriptItem[]>([]);
   const liveActiveRef = useRef(false);
   const liveMutedRef = useRef(false);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -239,6 +264,7 @@ export function MyAiAssistantScreen() {
 
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
   liveMutedRef.current = liveMuted;
+  liveTranscriptsRef.current = liveTranscripts;
 
   useEffect(() => {
     let cancelled = false;
@@ -306,8 +332,35 @@ export function MyAiAssistantScreen() {
     scrollBottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, loading, liveTranscripts]);
 
+  const stopLiveSpeechOnly = () => {
+    if (liveSpeechRestartRef.current !== null) {
+      window.clearTimeout(liveSpeechRestartRef.current);
+      liveSpeechRestartRef.current = null;
+    }
+    if (liveSpeechRecRef.current) {
+      const rec = liveSpeechRecRef.current;
+      liveSpeechRecRef.current = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   const stopLiveVoice = () => {
     liveActiveRef.current = false;
+    liveSpeakingRef.current = false;
+    liveProcessingRef.current = false;
+    stopLiveSpeechOnly();
+    setLiveInterimText('');
+    setLivePhase('idle');
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
     if (processorRef.current) {
       try {
         processorRef.current.disconnect();
@@ -469,12 +522,15 @@ export function MyAiAssistantScreen() {
       }
 
       const aiMsgId = `a-${Date.now()}`;
+      const matchedIds =
+        voiceCommand.kind === 'search-product' ? voiceCommand.matchedProductIds : undefined;
       const aiMsg: AiChatMessage = {
         id: aiMsgId,
         role: 'assistant',
         text: voiceCommand.replyText,
         time: formatNowTime(),
         modelUsed: 'voice-command',
+        recommendedProductIds: matchedIds,
       };
       setMessages((prev) => [...prev, aiMsg]);
       setCommandActions((prev) => ({
@@ -490,17 +546,21 @@ export function MyAiAssistantScreen() {
         label: `Perintah Suara AI: "${clean.slice(0, 60)}"`,
       });
 
-      if (options?.fromVoice) {
-        const plainSpeech = voiceCommand.replyText.replace(/[*_`#]/g, '').replace(/\n+/g, '. ');
-        speakWithBrowserFallback(aiMsgId, plainSpeech);
+      const shouldStayInChatForPreview =
+        voiceCommand.kind === 'search-product' && Boolean(voiceCommand.preferInlinePreview);
+
+      if (options?.fromVoice || autoSpeakVoice) {
+        void handlePlayTts(aiMsgId, cleanSpeechText(voiceCommand.replyText));
       }
 
-      if (pendingNavTimerRef.current !== null) {
-        window.clearTimeout(pendingNavTimerRef.current);
+      if (!shouldStayInChatForPreview) {
+        if (pendingNavTimerRef.current !== null) {
+          window.clearTimeout(pendingNavTimerRef.current);
+        }
+        pendingNavTimerRef.current = window.setTimeout(() => {
+          navigate(voiceCommand.screen, voiceCommand.params);
+        }, options?.fromVoice ? 1200 : 850);
       }
-      pendingNavTimerRef.current = window.setTimeout(() => {
-        navigate(voiceCommand.screen, voiceCommand.params);
-      }, options?.fromVoice ? 1100 : 750);
       return;
     }
 
@@ -547,7 +607,7 @@ export function MyAiAssistantScreen() {
       if (!res.ok || !replyText) {
         const errText =
           res.status === 503
-            ? 'Respon otomatis AI Agent Stylist masih dalam pengembangan. Anda tetap dapat menggunakan Perintah Suara untuk membuka halaman atau mencari produk.'
+            ? 'Respon otomatis AI Agent Stylist sedang tidak aktif. Anda tetap dapat menggunakan Perintah Suara untuk membuka halaman atau mencari produk.'
             : data.error || 'Terjadi kendala saat menghubungi layanan My AI Stylist.';
         setMessages((prev) => [
           ...prev,
@@ -562,14 +622,22 @@ export function MyAiAssistantScreen() {
         return;
       }
 
+      const matched = matchRecommendedProducts(clean, replyText, products, preloved, 4);
+
       const aiMsg: AiChatMessage = {
         id: `a-${Date.now()}`,
         role: 'assistant',
         text: replyText,
         time: formatNowTime(),
         modelUsed: data.modelUsed,
+        recommendedProductIds: matched.productIds.length > 0 ? matched.productIds : undefined,
+        recommendedPrelovedIds: matched.prelovedIds.length > 0 ? matched.prelovedIds : undefined,
       };
       setMessages((prev) => [...prev, aiMsg]);
+
+      if (options?.fromVoice || autoSpeakVoice) {
+        void handlePlayTts(aiMsg.id, cleanSpeechText(replyText));
+      }
     } catch (err: unknown) {
       const errText =
         err instanceof Error && err.message
@@ -774,10 +842,15 @@ export function MyAiAssistantScreen() {
 
   const speakWithBrowserFallback = (msgId: string, text: string): boolean => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
+    const clean = cleanSpeechText(text);
+    if (!clean) return false;
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = 'id-ID';
-    utter.rate = 1.0;
+    utter.rate = 1.02;
+    const voices = window.speechSynthesis.getVoices();
+    const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+    if (idVoice) utter.voice = idVoice;
     utter.onend = () => setTtsPlayingId(null);
     utter.onerror = () => setTtsPlayingId(null);
     setTtsPlayingId(msgId);
@@ -923,17 +996,255 @@ export function MyAiAssistantScreen() {
     };
   };
 
+  const speakInteractiveCallReply = (rawText: string, resumeListening: () => void) => {
+    const clean = cleanSpeechText(rawText);
+    if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      liveSpeakingRef.current = false;
+      resumeListening();
+      return;
+    }
+
+    liveSpeakingRef.current = true;
+    setLivePhase('speaking');
+    stopLiveSpeechOnly();
+
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = 'id-ID';
+      utter.rate = 1.03;
+      const voices = window.speechSynthesis.getVoices();
+      const idVoice = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+      if (idVoice) utter.voice = idVoice;
+
+      const finish = () => {
+        liveSpeakingRef.current = false;
+        if (liveActiveRef.current) {
+          setLivePhase('listening');
+          liveSpeechRestartRef.current = window.setTimeout(() => {
+            resumeListening();
+          }, 260);
+        } else {
+          setLivePhase('idle');
+        }
+      };
+
+      utter.onend = finish;
+      utter.onerror = finish;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      liveSpeakingRef.current = false;
+      resumeListening();
+    }
+  };
+
+  const startInteractiveBrowserVoiceLoop = () => {
+    if (
+      !liveActiveRef.current ||
+      liveSpeakingRef.current ||
+      liveProcessingRef.current ||
+      liveMutedRef.current
+    ) {
+      return;
+    }
+
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      setLiveError(
+        'Pengenalan suara mikrofon tidak didukung di browser ini. Gunakan Chrome/Edge atau ketik di tab Chat.'
+      );
+      setLiveStatus('error');
+      stopLiveVoice();
+      return;
+    }
+
+    stopLiveSpeechOnly();
+    liveProcessedIdxRef.current = 0;
+
+    try {
+      const recognition = new Ctor();
+      recognition.lang = 'id-ID';
+      recognition.continuous = true;
+      recognition.interimResults = true;
+
+      recognition.onresult = (event) => {
+        if (
+          !liveActiveRef.current ||
+          liveSpeakingRef.current ||
+          liveProcessingRef.current ||
+          liveMutedRef.current
+        ) {
+          return;
+        }
+
+        let interim = '';
+        let finalText = '';
+        for (let i = Math.max(event.resultIndex, liveProcessedIdxRef.current); i < event.results.length; i++) {
+          const item = event.results[i];
+          const t = item?.[0]?.transcript || '';
+          if (item?.isFinal) {
+            finalText += ` ${t}`;
+            liveProcessedIdxRef.current = i + 1;
+          } else {
+            interim += ` ${t}`;
+          }
+        }
+        setLiveInterimText(interim.trim());
+
+        const cleanUtterance = finalText.trim();
+        if (!cleanUtterance) return;
+
+        liveProcessingRef.current = true;
+        setLiveInterimText('');
+        appendLiveTranscript('user', cleanUtterance);
+
+        void (async () => {
+          try {
+            const voiceCmd = parseStylistVoiceCommand(cleanUtterance, {
+              products,
+              movies,
+              preloved,
+              trips,
+            });
+            if (voiceCmd) {
+              if (voiceCmd.kind === 'add-comment') {
+                addComment(voiceCmd.showcaseKey, voiceCmd.authorName, voiceCmd.commentText);
+                showToast('Komentar suara dipublikasikan');
+              }
+              if (voiceCmd.kind === 'search-product' && voiceCmd.matchedProductIds) {
+                const hits = products.filter((p) => voiceCmd.matchedProductIds?.includes(p.id));
+                if (hits.length > 0) setLiveMatchedProducts(hits);
+              }
+              appendLiveTranscript('assistant', voiceCmd.replyText);
+              const stayForPreview =
+                voiceCmd.kind === 'search-product' && Boolean(voiceCmd.preferInlinePreview);
+              speakInteractiveCallReply(voiceCmd.replyText, () => {
+                if (!stayForPreview) {
+                  navigate(voiceCmd.screen, voiceCmd.params);
+                } else {
+                  startInteractiveBrowserVoiceLoop();
+                }
+              });
+              return;
+            }
+
+            setLivePhase('thinking');
+            stopLiveSpeechOnly();
+
+            const recentHistory = liveTranscriptsRef.current.slice(-8).map((item) => ({
+              role: item.role,
+              text: item.text,
+            }));
+            const profileContext = formatStyleProfileContext(fitProfile);
+            const effectiveSystemPrompt = [aiSettings.systemPrompt, profileContext]
+              .filter(Boolean)
+              .join('\n');
+
+            const res = await fetch('/api/ai/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                messages: [...recentHistory, { role: 'user', text: cleanUtterance }],
+                settings: {
+                  assistantName: aiSettings.assistantName,
+                  model: aiSettings.model,
+                  thinkingLevel: aiSettings.thinkingLevel,
+                  personaTone: aiSettings.personaTone,
+                  systemPrompt: effectiveSystemPrompt,
+                  includeCatalogContext: aiSettings.includeCatalogContext,
+                },
+                catalogSummary,
+              }),
+            });
+
+            const data = (await res.json().catch(() => ({}))) as {
+              reply?: string;
+              error?: string;
+            };
+            const replyText =
+              data.reply?.trim() ||
+              data.error ||
+              'Maaf, silakan ulangi pertanyaan Anda.';
+
+            const matched = matchRecommendedProducts(cleanUtterance, replyText, products, preloved, 3);
+            if (matched.productIds.length > 0) {
+              setLiveMatchedProducts(products.filter((p) => matched.productIds.includes(p.id)));
+            }
+
+            appendLiveTranscript('assistant', replyText);
+            speakInteractiveCallReply(replyText, startInteractiveBrowserVoiceLoop);
+          } catch {
+            const errReply = 'Koneksi sedang sibuk. Silakan ucapkan pertanyaan Anda kembali.';
+            appendLiveTranscript('assistant', errReply);
+            speakInteractiveCallReply(errReply, startInteractiveBrowserVoiceLoop);
+          } finally {
+            liveProcessingRef.current = false;
+          }
+        })();
+      };
+
+      recognition.onerror = (evt) => {
+        if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed') {
+          setLiveError('Izin mikrofon ditolak oleh browser. Mohon aktifkan izin mikrofon.');
+          setLiveStatus('error');
+          stopLiveVoice();
+        }
+      };
+
+      recognition.onend = () => {
+        liveSpeechRecRef.current = null;
+        if (
+          liveActiveRef.current &&
+          !liveSpeakingRef.current &&
+          !liveProcessingRef.current &&
+          !liveMutedRef.current
+        ) {
+          liveSpeechRestartRef.current = window.setTimeout(() => {
+            startInteractiveBrowserVoiceLoop();
+          }, 300);
+        }
+      };
+
+      liveSpeechRecRef.current = recognition;
+      setLivePhase('listening');
+      recognition.start();
+    } catch {
+      if (liveActiveRef.current) {
+        liveSpeechRestartRef.current = window.setTimeout(() => {
+          startInteractiveBrowserVoiceLoop();
+        }, 600);
+      }
+    }
+  };
+
   const startLiveVoice = async () => {
     if (liveStatus === 'connecting' || liveStatus === 'connected') return;
 
-    if (aiStatus.checked && !aiStatus.liveAvailable) {
-      setLiveError('Live Voice Call dengan AI Agent masih dalam pengembangan.');
-      setLiveStatus('error');
-      return;
+    if (aiStandbyActive) {
+      setAiStandbyActive(false);
     }
 
     setLiveError(null);
     setLiveStatus('connecting');
+
+    if (aiStatus.checked && !aiStatus.liveAvailable) {
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        setLiveError(
+          'Browser ini belum mendukung mikrofon suara langsung. Gunakan Chrome/Edge atau tab Chat & Dikte.'
+        );
+        setLiveStatus('error');
+        return;
+      }
+
+      liveActiveRef.current = true;
+      setLiveStatus('connected');
+      setLiveMatchedProducts([]);
+      const welcomeVoice = `Halo! Saya ${aiSettings.assistantName}. Silakan berbicara untuk konsultasi outfit, fashion, pastry, food, travelling, atau cari pratinjau produk.`;
+      appendLiveTranscript('assistant', welcomeVoice);
+      speakInteractiveCallReply(welcomeVoice, startInteractiveBrowserVoiceLoop);
+      return;
+    }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -1525,14 +1836,20 @@ export function MyAiAssistantScreen() {
                   </div>
                   <div>
                     <h3 className="font-headline text-title-md text-champagne-cream">
-                      Stylist Suara Real-Time
+                      Stylist Suara Interaktif 2 Arah
                     </h3>
                     <p className="font-body text-label-sm text-on-glass-surface/85">
                       {liveStatus === 'connected'
-                        ? 'Tersambung — silakan berbicara langsung ke mikrofon'
+                        ? livePhase === 'speaking'
+                          ? 'AI Stylist sedang menjawab lewat suara...'
+                          : livePhase === 'thinking'
+                            ? 'Menyiapkan rekomendasi & pratinjau...'
+                            : liveMuted
+                              ? 'Mikrofon sedang dibisukan'
+                              : 'Tersambung — silakan berbicara langsung dalam Bahasa Indonesia'
                         : liveStatus === 'connecting'
                           ? 'Menghubungkan sesi suara...'
-                          : 'Pilih karakter suara lalu mulai panggilan langsung'}
+                          : 'Mulai panggilan suara untuk berbicara langsung & lihat pratinjau produk'}
                     </p>
                   </div>
                 </div>
@@ -1554,23 +1871,7 @@ export function MyAiAssistantScreen() {
                 </div>
               </div>
 
-              {aiStatus.checked && !aiStatus.liveAvailable && (
-                <div className="rounded-xl bg-champagne-cream/35 border border-light-primary/35 px-4 py-3 flex items-start gap-2.5">
-                  <span className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5" aria-hidden="true">
-                    construction
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-body text-title-md text-light-on-surface">
-                      Live Voice Call — Masih Dalam Pengembangan
-                    </p>
-                    <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
-                      Fitur percakapan suara real-time 2 arah dengan AI Agent saat ini masih dalam pengembangan. Anda tetap dapat menggunakan fitur <strong>Dikte Suara</strong> di tab Chat &amp; Dikte.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {liveError && !(aiStatus.checked && !aiStatus.liveAvailable) && (
+              {liveError && (
                 <div className="rounded-lg bg-light-error-container text-light-on-error-container px-3.5 py-2 font-body text-label-sm">
                   {liveError}
                 </div>
@@ -1584,12 +1885,10 @@ export function MyAiAssistantScreen() {
                       hearing
                     </span>
                     <p className="font-body text-label-lg text-light-on-surface">
-                      Transkrip Suara Langsung
+                      Transkrip Percakapan Suara Langsung
                     </p>
                     <p className="font-body text-label-sm max-w-sm">
-                      {aiStatus.checked && !aiStatus.liveAvailable
-                        ? 'Panggilan suara langsung dengan AI Agent masih dalam pengembangan.'
-                        : 'Tanyakan saran outfit, ketersediaan tas jastip, atau jadwal fitting secara lisan dalam Bahasa Indonesia.'}
+                      Ketuk <strong>Mulai Panggilan Suara</strong> lalu tanyakan saran outfit, rekomendasi produk, atau beri perintah halaman secara lisan.
                     </p>
                   </div>
                 ) : (
@@ -1609,15 +1908,82 @@ export function MyAiAssistantScreen() {
                     </div>
                   ))
                 )}
+
+                {liveInterimText && (
+                  <div className="self-end max-w-[85%] rounded-2xl rounded-br-sm bg-light-primary/20 text-light-on-surface px-3.5 py-2 font-body text-label-sm">
+                    “{liveInterimText}”
+                  </div>
+                )}
+
+                {liveMatchedProducts.length > 0 && (
+                  <div className="pt-2 border-t border-light-outline-variant/50 flex flex-col gap-2">
+                    <p className="font-body text-label-sm font-semibold text-light-primary">
+                      Pratinjau Produk Direkomendasikan:
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {liveMatchedProducts.map((prod) => (
+                        <div
+                          key={prod.id}
+                          className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-2 flex items-center gap-2.5"
+                        >
+                          <div className="w-14 h-14 rounded-md shrink-0 bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-0.5 overflow-hidden">
+                            <AtelierImage
+                              src={prod.img}
+                              alt={prod.name}
+                              className={`${getFrameScaleClass(prod.photoScaleMode)} rounded-sm`}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="font-body text-label-sm font-semibold text-light-on-surface truncate">
+                              {prod.name}
+                            </p>
+                            <p className="font-mono text-[11px] tabular-nums text-light-primary">
+                              {formatRp(prod.price)}
+                            </p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPreviewProduct(prod);
+                                  setPreviewVariant(prod.variants[0] || 'Standard');
+                                }}
+                                className="font-body text-[11px] font-semibold text-light-primary hover:underline"
+                              >
+                                Preview
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => navigate('detail', { productId: prod.id })}
+                                className="font-body text-[11px] text-light-on-surface-variant hover:underline"
+                              >
+                                Detail
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Call Controls */}
-              <div className="flex items-center justify-center gap-3 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 {liveStatus === 'connected' ? (
                   <>
                     <button
                       type="button"
-                      onClick={() => setLiveMuted((m) => !m)}
+                      onClick={() => {
+                        setLiveMuted((prev) => {
+                          const next = !prev;
+                          if (next) {
+                            stopLiveSpeechOnly();
+                          } else if (!liveSpeakingRef.current && !liveProcessingRef.current) {
+                            window.setTimeout(() => startInteractiveBrowserVoiceLoop(), 200);
+                          }
+                          return next;
+                        });
+                      }}
                       className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full font-body text-label-lg border transition-colors ${
                         liveMuted
                           ? 'bg-champagne-cream text-on-champagne-cream border-light-primary'
@@ -1629,6 +1995,27 @@ export function MyAiAssistantScreen() {
                       </span>
                       <span>{liveMuted ? 'Suara Dibisukan' : 'Bisukan Mikrofon'}</span>
                     </button>
+                    {livePhase === 'speaking' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                            window.speechSynthesis.cancel();
+                          }
+                          liveSpeakingRef.current = false;
+                          setLivePhase('listening');
+                          if (!liveMutedRef.current) {
+                            startInteractiveBrowserVoiceLoop();
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-light-surface-container-high text-light-on-surface border border-light-outline-variant font-body text-label-lg"
+                      >
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          stop_circle
+                        </span>
+                        <span>Jeda Suara AI</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={stopLiveVoice}
@@ -1643,19 +2030,15 @@ export function MyAiAssistantScreen() {
                 ) : (
                   <button
                     type="button"
-                    disabled={liveStatus === 'connecting' || (aiStatus.checked && !aiStatus.liveAvailable)}
+                    disabled={liveStatus === 'connecting'}
                     onClick={() => void startLiveVoice()}
                     className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container disabled:opacity-55"
                   >
                     <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                      {aiStatus.checked && !aiStatus.liveAvailable ? 'engineering' : 'call'}
+                      call
                     </span>
                     <span>
-                      {aiStatus.checked && !aiStatus.liveAvailable
-                        ? 'Masih Dalam Pengembangan'
-                        : liveStatus === 'connecting'
-                          ? 'Menghubungkan...'
-                          : 'Mulai Live Voice Call'}
+                      {liveStatus === 'connecting' ? 'Menghubungkan...' : 'Mulai Panggilan Suara'}
                     </span>
                   </button>
                 )}
@@ -1709,6 +2092,124 @@ export function MyAiAssistantScreen() {
                           </button>
                         )}
                       </div>
+
+                      {/* Inline Recommended / Searched Product Previews */}
+                      {!isUser &&
+                        Array.isArray(msg.recommendedProductIds) &&
+                        msg.recommendedProductIds.length > 0 && (
+                          <div className="mt-2 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {msg.recommendedProductIds
+                              .map((pid) => products.find((p) => p.id === pid && p.active))
+                              .filter((p): p is Product => Boolean(p))
+                              .map((prod) => (
+                                <div
+                                  key={prod.id}
+                                  className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 flex items-center gap-2.5 shadow-sm"
+                                >
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setPreviewProduct(prod);
+                                      setPreviewVariant(prod.variants[0] || 'Standard');
+                                    }}
+                                    aria-label={`Lihat pratinjau ${prod.name}`}
+                                    className="w-16 h-16 rounded-lg overflow-hidden shrink-0 bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-0.5"
+                                  >
+                                    <AtelierImage
+                                      src={prod.img}
+                                      alt={prod.name}
+                                      className={`${getFrameScaleClass(prod.photoScaleMode)} rounded`}
+                                    />
+                                  </button>
+                                  <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                                    <span className="font-body text-[10px] text-light-on-surface-variant truncate">
+                                      {prod.catLabel} ·{' '}
+                                      {prod.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'}
+                                    </span>
+                                    <h3 className="font-body text-label-md font-semibold text-light-on-surface truncate">
+                                      {prod.name}
+                                    </h3>
+                                    <p className="font-mono text-label-sm font-semibold tabular-nums text-light-primary">
+                                      {formatRp(prod.price)}
+                                    </p>
+                                    <div className="flex items-center gap-1.5 mt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPreviewProduct(prod);
+                                          setPreviewVariant(prod.variants[0] || 'Standard');
+                                        }}
+                                        className="px-2.5 py-1 rounded-md bg-light-surface-container-high hover:bg-light-primary-container text-light-on-surface font-body text-[11px] font-medium whitespace-nowrap transition-colors"
+                                      >
+                                        Preview
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          addToCart({
+                                            productId: prod.id,
+                                            name: prod.name,
+                                            variant: prod.variants[0] || 'Standard',
+                                            price: prod.price,
+                                            qty: 1,
+                                            img: prod.img,
+                                          });
+                                          showToast(`${prod.name} ditambahkan ke keranjang`);
+                                        }}
+                                        className="px-2.5 py-1 rounded-md bg-light-primary hover:bg-light-primary-container text-light-on-primary font-body text-[11px] font-medium whitespace-nowrap transition-colors"
+                                      >
+                                        + Keranjang
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+
+                      {/* Inline Preloved Previews when queried */}
+                      {!isUser &&
+                        Array.isArray(msg.recommendedPrelovedIds) &&
+                        msg.recommendedPrelovedIds.length > 0 && (
+                          <div className="mt-2 w-full grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {msg.recommendedPrelovedIds
+                              .map((pid) => preloved.find((p) => p.id === pid && !p.sold))
+                              .filter((p): p is NonNullable<typeof p> => Boolean(p))
+                              .map((item) => (
+                                <div
+                                  key={item.id}
+                                  className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 flex items-center gap-2.5 shadow-sm"
+                                >
+                                  <div className="w-14 h-14 rounded-lg shrink-0 bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-0.5 overflow-hidden">
+                                    <AtelierImage
+                                      src={item.img}
+                                      alt={item.name}
+                                      className={`${getFrameScaleClass(item.photoScaleMode)} rounded`}
+                                    />
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <span className="font-body text-[10px] text-light-on-surface-variant block truncate">
+                                      Preloved · {item.cond}
+                                    </span>
+                                    <p className="font-body text-label-sm font-semibold text-light-on-surface truncate">
+                                      {item.name}
+                                    </p>
+                                    <p className="font-mono text-[11px] tabular-nums text-light-primary">
+                                      {formatRp(item.price)}
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => navigate('preloved')}
+                                      className="mt-1 font-body text-[11px] font-semibold text-light-primary hover:underline"
+                                    >
+                                      Lihat Koleksi Preloved
+                                    </button>
+                                  </div>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+
                       <div className="flex items-center gap-2.5 mt-1 px-1">
                         <span className="font-body text-[10px] text-light-on-surface-variant">
                           {isUser ? 'Anda' : aiSettings.assistantName} · {msg.time}
@@ -1765,17 +2266,17 @@ export function MyAiAssistantScreen() {
                 </div>
               )}
 
-              {/* Voice Command Quick Strip & Auto-Execute Toggle */}
+              {/* Voice Command Quick Strip & Auto-Execute / Auto-Speak Toggles */}
               <div className="border-t border-light-outline-variant/40 bg-light-surface-container-low/80 px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
                 <div className="flex items-center gap-1.5 shrink-0">
                   <span className="font-body text-[11px] font-semibold text-light-primary whitespace-nowrap">
-                    Perintah Suara:
+                    Perintah Cepat:
                   </span>
                   {[
+                    'Tunjukkan preview tas',
+                    'Rekomendasi sepatu pesta',
                     'Putar playlist YouTube',
-                    'Cari produk tas',
                     'Buka Free TV Live',
-                    'Beri komentar produknya sangat elegan',
                   ].map((cmd) => (
                     <button
                       key={cmd}
@@ -1788,18 +2289,32 @@ export function MyAiAssistantScreen() {
                     </button>
                   ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setVoiceAutoSend((v) => !v)}
-                  aria-pressed={voiceAutoSend}
-                  className={`shrink-0 px-2.5 py-1 rounded-full font-body text-[11px] font-medium border whitespace-nowrap transition-colors ${
-                    voiceAutoSend
-                      ? 'bg-light-primary/15 text-light-primary border-light-primary/40'
-                      : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
-                  }`}
-                >
-                  {voiceAutoSend ? 'Auto-Jalankan Suara: Aktif' : 'Auto-Jalankan Suara: Manual'}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAutoSpeakVoice((v) => !v)}
+                    aria-pressed={autoSpeakVoice}
+                    className={`px-2.5 py-1 rounded-full font-body text-[11px] font-medium border whitespace-nowrap transition-colors ${
+                      autoSpeakVoice
+                        ? 'bg-emerald-600/15 text-emerald-700 border-emerald-500/40'
+                        : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
+                    }`}
+                  >
+                    {autoSpeakVoice ? 'Suara Balasan: Aktif' : 'Suara Balasan: Manual'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVoiceAutoSend((v) => !v)}
+                    aria-pressed={voiceAutoSend}
+                    className={`px-2.5 py-1 rounded-full font-body text-[11px] font-medium border whitespace-nowrap transition-colors ${
+                      voiceAutoSend
+                        ? 'bg-light-primary/15 text-light-primary border-light-primary/40'
+                        : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
+                    }`}
+                  >
+                    {voiceAutoSend ? 'Auto-Kirim Suara: Aktif' : 'Auto-Kirim Suara: Manual'}
+                  </button>
+                </div>
               </div>
 
               {/* Input Composer with Voice Command & Dictation */}
@@ -1877,6 +2392,126 @@ export function MyAiAssistantScreen() {
           )}
         </section>
       </main>
+
+      {/* Quick Product Preview Modal */}
+      {previewProduct && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Pratinjau ${previewProduct.name}`}
+          className="fixed inset-0 z-[80] bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl bg-light-surface border border-light-outline-variant shadow-2xl overflow-hidden flex flex-col">
+            <div className="relative aspect-[4/3] w-full bg-light-surface-container-high flex items-center justify-center p-2 overflow-hidden">
+              <AtelierImage
+                src={previewProduct.img}
+                alt={previewProduct.name}
+                className={`${getFrameScaleClass(previewProduct.photoScaleMode)} rounded-lg`}
+              />
+              <button
+                type="button"
+                onClick={() => setPreviewProduct(null)}
+                aria-label="Tutup pratinjau produk"
+                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-glass-surface/85 text-on-glass-surface flex items-center justify-center hover:bg-glass-surface"
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+            <div className="p-4 flex flex-col gap-3">
+              <div>
+                <p className="font-body text-label-sm text-light-on-surface-variant">
+                  {previewProduct.catLabel} ·{' '}
+                  {previewProduct.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'} · Stok{' '}
+                  <span className="tabular-nums">{previewProduct.stock}</span>
+                </p>
+                <h2 className="font-headline text-headline-sm text-light-on-surface mt-0.5">
+                  {previewProduct.name}
+                </h2>
+                <p className="font-mono text-title-md font-semibold tabular-nums text-light-primary mt-1">
+                  {formatRp(previewProduct.price)}
+                </p>
+              </div>
+
+              <p className="font-body text-body-sm text-light-on-surface-variant leading-relaxed line-clamp-3">
+                {previewProduct.desc}
+              </p>
+
+              {(previewProduct.material || previewProduct.dimensions) && (
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/50 px-3 py-2 font-body text-label-sm text-light-on-surface-variant flex flex-col gap-0.5">
+                  {previewProduct.material && (
+                    <span>
+                      <strong className="text-light-on-surface">Bahan:</strong> {previewProduct.material}
+                    </span>
+                  )}
+                  {previewProduct.dimensions && (
+                    <span>
+                      <strong className="text-light-on-surface">Ukuran:</strong> {previewProduct.dimensions}
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {previewProduct.variants.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <span className="font-body text-label-sm font-medium text-light-on-surface">
+                    Pilih Varian:
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {previewProduct.variants.map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setPreviewVariant(v)}
+                        className={`px-3 py-1 rounded-lg font-body text-label-sm border transition-colors ${
+                          previewVariant === v
+                            ? 'bg-light-primary text-light-on-primary border-light-primary'
+                            : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant'
+                        }`}
+                      >
+                        {v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetId = previewProduct.id;
+                    setPreviewProduct(null);
+                    navigate('detail', { productId: targetId });
+                  }}
+                  className="px-4 py-2 rounded-lg bg-light-surface-container-high text-light-on-surface font-body text-label-lg hover:bg-light-surface-container-highest transition-colors whitespace-nowrap"
+                >
+                  Buka Detail Penuh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    addToCart({
+                      productId: previewProduct.id,
+                      name: previewProduct.name,
+                      variant: previewVariant || previewProduct.variants[0] || 'Standard',
+                      price: previewProduct.price,
+                      qty: 1,
+                      img: previewProduct.img,
+                    });
+                    showToast(`${previewProduct.name} ditambahkan ke keranjang`);
+                    setPreviewProduct(null);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors whitespace-nowrap"
+                >
+                  + Keranjang
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Floating Bottom Navigation Below Footer */}
       <MobileFloatingFooterDock activeScreen="ai-assistant" variant="home" />

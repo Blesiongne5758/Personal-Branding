@@ -4,6 +4,7 @@ import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock
 import { useAtelier } from '../context/AtelierContext';
 import { CATEGORY_META, formatRp } from '../data/initialData';
 import { CategoryId, ProductAvailability } from '../types/atelier';
+import { getFrameScaleClass } from '../utils/imageTransform';
 
 type CatFilter = 'all' | CategoryId;
 type AvailFilter = 'all' | ProductAvailability;
@@ -264,12 +265,12 @@ export function EtalaseScreen() {
               <button
                 type="button"
                 onClick={() => navigate('detail', { productId: spotlight.id })}
-                className="shrink-0 rounded-md overflow-hidden"
+                className="w-24 h-24 md:w-36 md:h-36 shrink-0 rounded-md overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant/40 flex items-center justify-center p-1"
               >
                 <AtelierImage
                   src={spotlight.img}
                   alt={spotlight.name}
-                  className="w-24 h-24 md:w-36 md:h-36 rounded-md object-cover bg-light-surface-container-lowest"
+                  className={`${getFrameScaleClass(spotlight.photoScaleMode)} rounded-sm`}
                 />
               </button>
               <div className="flex-1 min-w-0 flex flex-col gap-1">
@@ -349,16 +350,16 @@ export function EtalaseScreen() {
                     className="h-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between"
                   >
                     <div>
-                      <div className="relative aspect-square bg-light-surface-container-low">
+                      <div className="relative aspect-square bg-light-surface-container-low overflow-hidden">
                         <button
                           type="button"
                           onClick={() => navigate('detail', { productId: item.id })}
-                          className="block w-full h-full"
+                          className="w-full h-full flex items-center justify-center p-1.5"
                         >
                           <AtelierImage
                             src={item.img}
                             alt={item.name}
-                            className="w-full h-full object-cover"
+                            className={`${getFrameScaleClass(item.photoScaleMode)} rounded-sm`}
                           />
                         </button>
                         <span

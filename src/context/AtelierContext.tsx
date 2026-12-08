@@ -51,6 +51,8 @@ import {
   DiaryFilterId,
   DiaryMediaType,
   DiaryMusicTrackId,
+  DiaryPhotoRotation,
+  DiaryPhotoScaleMode,
   DiaryPost,
   DiarySettings,
   HotCategoryConfig,
@@ -226,6 +228,13 @@ function migratePreloved(rawPreloved?: PrelovedItem[], allowEmpty = false): Prel
 }
 
 function normalizeDiarySettings(raw?: Partial<DiarySettings> | null): DiarySettings {
+  const migrateLegacyDefault = !raw?.fullFrameDefaultApplied;
+  const normalizeScale = (val: unknown): DiaryPhotoScaleMode => {
+    if (val === 'shrink-fit') return 'shrink-fit';
+    if (val === 'full-frame') return 'full-frame';
+    if (val === 'scale-fit') return migrateLegacyDefault ? 'full-frame' : 'scale-fit';
+    return 'full-frame';
+  };
   const merged: DiarySettings = {
     ...INITIAL_DIARY_SETTINGS,
     ...(raw || {}),
@@ -239,6 +248,10 @@ function normalizeDiarySettings(raw?: Partial<DiarySettings> | null): DiarySetti
   ) {
     merged.headerSubtitle = INITIAL_DIARY_SETTINGS.headerSubtitle;
   }
+  merged.photoScaleMobile = normalizeScale(raw?.photoScaleMobile ?? merged.photoScaleMobile);
+  merged.photoScaleTablet = normalizeScale(raw?.photoScaleTablet ?? merged.photoScaleTablet);
+  merged.photoScaleDesktop = normalizeScale(raw?.photoScaleDesktop ?? merged.photoScaleDesktop);
+  merged.fullFrameDefaultApplied = true;
   return merged;
 }
 
@@ -676,6 +689,7 @@ interface AtelierContextValue {
     editionLabel?: string;
     showcase?: boolean;
     img?: string;
+    photoScaleMode?: DiaryPhotoScaleMode;
   }) => void;
   updateProduct: (
     id: number,
@@ -697,6 +711,7 @@ interface AtelierContextValue {
         | 'editionLabel'
         | 'showcase'
         | 'img'
+        | 'photoScaleMode'
       >
     >
   ) => void;
@@ -715,10 +730,17 @@ interface AtelierContextValue {
     items: Array<{ productId: number; sku: string; name: string; price: number; qty: number }>;
   }) => OrderRecord;
 
-  addPreloved: (p: { name: string; cat: PrelovedItem['cat']; cond: string; price: number; img?: string }) => void;
+  addPreloved: (p: {
+    name: string;
+    cat: PrelovedItem['cat'];
+    cond: string;
+    price: number;
+    img?: string;
+    photoScaleMode?: DiaryPhotoScaleMode;
+  }) => void;
   updatePreloved: (
     id: number,
-    patch: Partial<Pick<PrelovedItem, 'name' | 'cat' | 'cond' | 'price' | 'img'>>
+    patch: Partial<Pick<PrelovedItem, 'name' | 'cat' | 'cond' | 'price' | 'img' | 'photoScaleMode'>>
   ) => void;
   deletePreloved: (id: number) => void;
   togglePrelovedSold: (id: number) => void;
@@ -782,6 +804,11 @@ interface AtelierContextValue {
     mediaType: DiaryMediaType;
     mediaUrl?: string;
     filterId: DiaryFilterId;
+    rotation?: DiaryPhotoRotation;
+    photoScaleMode?: DiaryPhotoScaleMode;
+    photoOffsetX?: number;
+    photoOffsetY?: number;
+    photoZoom?: number;
     musicTrackId: DiaryMusicTrackId;
     customMusicUrl?: string;
     mood?: string;
@@ -2151,6 +2178,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     editionLabel?: string;
     showcase?: boolean;
     img?: string;
+    photoScaleMode?: DiaryPhotoScaleMode;
   }) => {
     const catId = CAT_LABEL_TO_ID[p.catLabel] || 'aksesori-kepala';
     const now = Date.now();
@@ -2182,6 +2210,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       editionLabel: p.editionLabel?.trim() || undefined,
       variants: cleanVariants.length > 0 ? cleanVariants : ['Signature', 'Champagne'],
       img: p.img || INITIAL_PRODUCTS[0].img,
+      photoScaleMode: p.photoScaleMode || 'scale-fit',
     };
     const pubNotif: PublicNotificationItem = {
       id: `pub-prod-${newProd.id}`,
@@ -2378,6 +2407,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     cond: string;
     price: number;
     img?: string;
+    photoScaleMode?: DiaryPhotoScaleMode;
   }) => {
     const newItem: PrelovedItem = {
       id: Date.now(),
@@ -2388,6 +2418,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       sold: false,
       showcase: false,
       img: p.img || INITIAL_PRELOVED[0].img,
+      photoScaleMode: p.photoScaleMode || 'scale-fit',
     };
     commitAdminState((prev) => ({ ...prev, preloved: [newItem, ...prev.preloved] }));
     showToast(`${p.name} disimpan ke Preloved & Database`);
@@ -2395,7 +2426,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const updatePreloved = (
     id: number,
-    patch: Partial<Pick<PrelovedItem, 'name' | 'cat' | 'cond' | 'price' | 'img'>>
+    patch: Partial<Pick<PrelovedItem, 'name' | 'cat' | 'cond' | 'price' | 'img' | 'photoScaleMode'>>
   ) => {
     commitAdminState((prev) => ({
       ...prev,
@@ -2808,6 +2839,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     mediaType: DiaryMediaType;
     mediaUrl?: string;
     filterId: DiaryFilterId;
+    rotation?: DiaryPhotoRotation;
+    photoScaleMode?: DiaryPhotoScaleMode;
+    photoOffsetX?: number;
+    photoOffsetY?: number;
+    photoZoom?: number;
     musicTrackId: DiaryMusicTrackId;
     customMusicUrl?: string;
     mood?: string;
@@ -2827,6 +2863,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       mediaType: post.mediaType,
       mediaUrl: post.mediaUrl?.trim() || undefined,
       filterId: post.filterId || 'none',
+      rotation: post.rotation ?? 0,
+      photoScaleMode: post.photoScaleMode,
+      photoOffsetX: typeof post.photoOffsetX === 'number' ? post.photoOffsetX : 50,
+      photoOffsetY: typeof post.photoOffsetY === 'number' ? post.photoOffsetY : 50,
+      photoZoom: typeof post.photoZoom === 'number' ? post.photoZoom : 100,
       musicTrackId: post.musicTrackId || 'none',
       customMusicUrl: post.customMusicUrl?.trim() || undefined,
       mood: post.mood?.trim() || undefined,
@@ -2873,7 +2914,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateDiarySettings = (settings: DiarySettings) => {
-    commitAdminState((prev) => ({ ...prev, diarySettings: settings }));
+    commitAdminState((prev) => ({
+      ...prev,
+      diarySettings: normalizeDiarySettings({ ...settings, fullFrameDefaultApplied: true }),
+    }));
     showToast('Pengaturan My Diary & backsound default disimpan');
   };
 

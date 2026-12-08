@@ -3,6 +3,7 @@ import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp, IMAGES } from '../data/initialData';
+import { getFrameScaleClass } from '../utils/imageTransform';
 
 const CATS = ['Semua', 'Tas', 'Pakaian', 'Sepatu', 'Aksesoris'] as const;
 
@@ -110,11 +111,13 @@ export function PrelovedScreen() {
                 className="h-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between"
               >
                 <div>
-                  <div className="relative aspect-square bg-light-surface-container-low">
+                  <div className="relative aspect-square bg-light-surface-container-low flex items-center justify-center p-1.5 overflow-hidden">
                     <AtelierImage
                       src={item.img}
                       alt={item.name}
-                      className={`w-full h-full object-cover ${item.sold ? 'opacity-55 grayscale' : ''}`}
+                      className={`${getFrameScaleClass(item.photoScaleMode)} rounded-sm ${
+                        item.sold ? 'opacity-55 grayscale' : ''
+                      }`}
                     />
                     <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
                       {item.sold ? 'Terjual' : item.cond}

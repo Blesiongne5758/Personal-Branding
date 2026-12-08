@@ -1282,6 +1282,10 @@ export const INITIAL_DIARY_SETTINGS: DiarySettings = {
   headerSubtitle:
     'Catatan harian visual di balik layar Bunawan Atelier: inspirasi gaya, momen perjalanan (Traveling) dan Kisah menjadi Kesan.',
   defaultMusicTrackId: 'morning-atelier',
+  photoScaleMobile: 'full-frame',
+  photoScaleTablet: 'full-frame',
+  photoScaleDesktop: 'full-frame',
+  fullFrameDefaultApplied: true,
 };
 
 export const INITIAL_DIARY_POSTS: DiaryPost[] = [

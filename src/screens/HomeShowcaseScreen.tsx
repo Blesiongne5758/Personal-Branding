@@ -5,6 +5,7 @@ import { useAtelier } from '../context/AtelierContext';
 import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { formatRp, IMAGES } from '../data/initialData';
 import { CategoryId, Product } from '../types/atelier';
+import { getFrameScaleClass } from '../utils/imageTransform';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
 type PartKey = 'topi' | 'kecantikan' | 'pakaian' | 'tas' | 'sepatu' | 'cake' | 'pony';
@@ -893,11 +894,11 @@ export function HomeShowcaseScreen() {
                     }}
                     className="flex flex-col items-start gap-1 p-1.5 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/70 border border-on-glass-surface/15 transition-colors duration-state-change text-left"
                   >
-                    <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/50">
+                    <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/50 bg-black/20 flex items-center justify-center p-1">
                       <AtelierImage
                         src={prod.img}
                         alt={prod.name}
-                        className="w-full h-full object-cover"
+                        className={`${getFrameScaleClass(prod.photoScaleMode)} rounded-sm`}
                       />
                       {idx === 0 && (
                         <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">
@@ -1303,11 +1304,11 @@ export function HomeShowcaseScreen() {
                       }}
                       className="flex flex-col items-start gap-1.5 p-2 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/70 border border-on-glass-surface/15 transition-colors duration-state-change text-left"
                     >
-                      <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/55">
+                      <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/55 bg-black/20 flex items-center justify-center p-1">
                         <AtelierImage
                           src={prod.img}
                           alt={prod.name}
-                          className="w-full h-full object-cover"
+                          className={`${getFrameScaleClass(prod.photoScaleMode)} rounded-sm`}
                         />
                         {idx === 0 && (
                           <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">

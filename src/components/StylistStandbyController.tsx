@@ -1,8 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
+import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
+import { Product } from '../types/atelier';
+import { getFrameScaleClass } from '../utils/imageTransform';
 import { parseStylistVoiceCommand } from '../utils/voiceCommands';
+import { AtelierImage } from './AtelierImage';
 
 interface BrowserSpeechRecognitionAlternative {
   transcript: string;
@@ -62,6 +66,7 @@ export function StylistStandbyController() {
     paymentSettings,
     navigate,
     addComment,
+    addToCart,
     showToast,
   } = useAtelier();
 
@@ -69,6 +74,7 @@ export function StylistStandbyController() {
   const [interimText, setInterimText] = useState('');
   const [lastHeardText, setLastHeardText] = useState('');
   const [lastReplyText, setLastReplyText] = useState('');
+  const [matchedProducts, setMatchedProducts] = useState<Product[]>([]);
   const [minimized, setMinimized] = useState(false);
 
   const activeRef = useRef(aiStandbyActive);
@@ -206,7 +212,17 @@ export function StylistStandbyController() {
             addComment(voiceCmd.showcaseKey, voiceCmd.authorName, voiceCmd.commentText);
             showToast('Komentar suara dipublikasikan');
           }
-          navigate(voiceCmd.screen, voiceCmd.params);
+          if (voiceCmd.kind === 'search-product' && voiceCmd.matchedProductIds) {
+            const hits = products.filter((p) => voiceCmd.matchedProductIds?.includes(p.id));
+            setMatchedProducts(hits.slice(0, 2));
+          } else {
+            setMatchedProducts([]);
+          }
+          const stayInHud =
+            voiceCmd.kind === 'search-product' && Boolean(voiceCmd.preferInlinePreview);
+          if (!stayInHud) {
+            navigate(voiceCmd.screen, voiceCmd.params);
+          }
           setLastReplyText(voiceCmd.replyText);
           speakStandbyReply(voiceCmd.replyText);
           return;
@@ -244,6 +260,13 @@ export function StylistStandbyController() {
           data.reply?.trim() ||
           data.error ||
           'Maaf, silakan ulangi pertanyaan Anda seputar fashion, pastry, jewelry, food, travelling, atau produk Bunawan Atelier.';
+
+        const prodMatch = matchRecommendedProducts(clean, replyText, products, preloved, 2);
+        setMatchedProducts(
+          prodMatch.productIds.length > 0
+            ? products.filter((p) => prodMatch.productIds.includes(p.id)).slice(0, 2)
+            : []
+        );
 
         historyRef.current = [
           ...historyRef.current.slice(-5),
@@ -478,6 +501,60 @@ export function StylistStandbyController() {
               <p className="font-body text-label-sm text-on-glass-surface/90 leading-snug line-clamp-3">
                 {lastReplyText}
               </p>
+            )}
+
+            {matchedProducts.length > 0 && (
+              <div className="flex flex-col gap-1.5">
+                {matchedProducts.map((prod) => (
+                  <div
+                    key={prod.id}
+                    className="rounded-xl bg-on-glass-surface/10 border border-champagne-cream/30 p-2 flex items-center gap-2"
+                  >
+                    <div className="w-11 h-11 rounded-lg shrink-0 bg-glass-surface border border-champagne-cream/30 flex items-center justify-center p-0.5 overflow-hidden">
+                      <AtelierImage
+                        src={prod.img}
+                        alt={prod.name}
+                        className={`${getFrameScaleClass(prod.photoScaleMode)} rounded`}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-body text-[11px] font-semibold text-on-glass-surface truncate">
+                        {prod.name}
+                      </p>
+                      <p className="font-mono text-[10px] tabular-nums text-champagne-cream">
+                        {formatRp(prod.price)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => navigate('detail', { productId: prod.id })}
+                        className="px-2 py-1 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-[10px] font-semibold"
+                      >
+                        Lihat
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addToCart({
+                            productId: prod.id,
+                            name: prod.name,
+                            variant: prod.variants[0] || 'Standard',
+                            price: prod.price,
+                            qty: 1,
+                            img: prod.img,
+                          });
+                          showToast(`${prod.name} masuk keranjang`);
+                        }}
+                        aria-label={`Tambah ${prod.name} ke keranjang`}
+                        className="px-2 py-1 rounded-md bg-on-glass-surface/20 text-on-glass-surface font-body text-[10px] font-semibold"
+                      >
+                        +Tas
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
