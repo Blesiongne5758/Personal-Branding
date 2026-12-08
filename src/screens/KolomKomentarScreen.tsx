@@ -101,6 +101,7 @@ export function KolomKomentarScreen() {
   const [username, setUsername] = useState('');
   const [commentText, setCommentText] = useState('');
   const [error, setError] = useState(false);
+  const [moderationError, setModerationError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -112,10 +113,19 @@ export function KolomKomentarScreen() {
     const t = commentText.trim();
     if (!u || !t) {
       setError(true);
+      setModerationError(null);
       return;
     }
     setError(false);
-    addComment(activeItem.key, u, t);
+    const res = addComment(activeItem.key, u, t);
+    if (!res.allowed) {
+      setModerationError(
+        res.reason ||
+          'Komentar ditahan oleh filter moderasi Balqis karena mengandung bahasa yang tidak pantas.'
+      );
+      return;
+    }
+    setModerationError(null);
     setCommentText('');
   };
 
@@ -281,7 +291,12 @@ export function KolomKomentarScreen() {
         >
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-body text-title-md text-light-on-surface">Tulis Komentar</h2>
-            <span className="font-body text-label-sm text-light-primary">Wajib isi username</span>
+            <span className="inline-flex items-center gap-1 font-body text-label-sm text-light-primary">
+              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                verified_user
+              </span>
+              <span>Dijaga Balqis</span>
+            </span>
           </div>
 
           <div className="flex flex-col gap-1">
@@ -297,7 +312,10 @@ export function KolomKomentarScreen() {
                 id="comment-username"
                 type="text"
                 value={username}
-                onChange={(e) => setUsername(e.target.value)}
+                onChange={(e) => {
+                  setUsername(e.target.value);
+                  if (moderationError) setModerationError(null);
+                }}
                 placeholder="contoh: nadia_putri"
                 className="w-full bg-transparent border-none p-0 font-body text-body-md text-light-on-surface focus:outline-none focus:ring-0"
               />
@@ -315,7 +333,10 @@ export function KolomKomentarScreen() {
               id="comment-text"
               rows={2}
               value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
+              onChange={(e) => {
+                setCommentText(e.target.value);
+                if (moderationError) setModerationError(null);
+              }}
               placeholder="Tanyakan stok, ukuran, atau beri ulasan untuk produk showcase..."
               className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
             />
@@ -325,6 +346,18 @@ export function KolomKomentarScreen() {
             <p className="font-body text-label-sm text-light-error">
               Mohon isi nama username dan komentar terlebih dahulu.
             </p>
+          )}
+
+          {moderationError && (
+            <div
+              role="alert"
+              className="rounded-lg bg-light-error-container text-light-on-error-container border border-light-error/30 px-3 py-2 flex items-start gap-2"
+            >
+              <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">
+                shield
+              </span>
+              <p className="font-body text-label-sm leading-snug">{moderationError}</p>
+            </div>
           )}
 
           <button

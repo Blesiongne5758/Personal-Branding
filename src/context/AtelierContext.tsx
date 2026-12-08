@@ -76,6 +76,7 @@ import {
   WebappThemePreset,
   WebSocketSettings,
 } from '../types/atelier';
+import { CommentModerationResult, moderateCommentByBalqis } from '../utils/commentModeration';
 
 const STORAGE_KEY = 'bunawan_atelier_state_v1';
 const PUBLIC_CLEAN_V1_KEY = 'bunawan_public_clean_v1';
@@ -252,6 +253,21 @@ function normalizeDiarySettings(raw?: Partial<DiarySettings> | null): DiarySetti
   merged.photoScaleTablet = normalizeScale(raw?.photoScaleTablet ?? merged.photoScaleTablet);
   merged.photoScaleDesktop = normalizeScale(raw?.photoScaleDesktop ?? merged.photoScaleDesktop);
   merged.fullFrameDefaultApplied = true;
+  return merged;
+}
+
+function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssistantSettings {
+  const merged: AiAssistantSettings = {
+    ...INITIAL_AI_ASSISTANT_SETTINGS,
+    ...(raw || {}),
+  };
+  const cleanName = (merged.assistantName || '').trim();
+  if (!cleanName || cleanName === 'My AI Stylist' || cleanName === 'AI Stylist') {
+    merged.assistantName = 'Balqis';
+  }
+  if (merged.welcomeMessage.trim().startsWith('Halo! Saya My AI Stylist')) {
+    merged.welcomeMessage = INITIAL_AI_ASSISTANT_SETTINGS.welcomeMessage;
+  }
   return merged;
 }
 
@@ -445,7 +461,7 @@ function loadInitialState(): PersistedState {
         wsSettings: { ...INITIAL_WS_SETTINGS, ...(parsed.wsSettings || {}) },
         movieApiSettings: { ...INITIAL_MOVIE_API_SETTINGS, ...(parsed.movieApiSettings || {}) },
         adminProfile: mergedProfile,
-        aiSettings: { ...INITIAL_AI_ASSISTANT_SETTINGS, ...(parsed.aiSettings || {}) },
+        aiSettings: normalizeAiSettings(parsed.aiSettings),
         apkSettings: { ...INITIAL_APK_SETTINGS, ...(parsed.apkSettings || {}) },
         diaryPosts: Array.isArray(parsed.diaryPosts)
           ? parsed.diaryPosts.map((dp) => ({
@@ -666,7 +682,7 @@ interface AtelierContextValue {
     proof: string;
   }) => OrderRecord;
 
-  addComment: (showcaseKey: string, user: string, text: string) => void;
+  addComment: (showcaseKey: string, user: string, text: string) => CommentModerationResult;
   deleteComment: (showcaseKey: string, commentId: string) => Promise<boolean>;
 
   // Admin actions
@@ -822,6 +838,7 @@ interface AtelierContextValue {
   deleteDiaryPost: (id: string) => void;
   toggleDiaryPostPublished: (id: string) => void;
   updateDiarySettings: (settings: DiarySettings) => void;
+  uploadDiaryAudio: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>;
   addCalendarEvent: (evt: {
     title: string;
     category: CalendarEventCategory;
@@ -1124,10 +1141,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
       }
       if (catalog.aiSettings && typeof catalog.aiSettings === 'object') {
-        next.aiSettings = {
+        next.aiSettings = normalizeAiSettings({
           ...prev.aiSettings,
           ...(catalog.aiSettings as Partial<AiAssistantSettings>),
-        };
+        });
       }
       if (catalog.apkSettings && typeof catalog.apkSettings === 'object') {
         next.apkSettings = {
@@ -1723,7 +1740,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     setAiStandbyActiveState(active);
     setToastMessage(
       active
-        ? `${stateRef.current.aiSettings.assistantName || 'AI Stylist'} Standby Aktif — silakan berbicara`
+        ? `${stateRef.current.aiSettings.assistantName || 'Balqis'} Standby Aktif — silakan berbicara`
         : 'Mode Standby AI Stylist dimatikan'
     );
   };
@@ -1737,7 +1754,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
       setToastMessage(
         next
-          ? `${stateRef.current.aiSettings.assistantName || 'AI Stylist'} Standby Aktif — silakan berbicara`
+          ? `${stateRef.current.aiSettings.assistantName || 'Balqis'} Standby Aktif — silakan berbicara`
           : 'Mode Standby AI Stylist dimatikan'
       );
       return next;
@@ -2051,12 +2068,25 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return newOrder;
   };
 
-  const addComment = (showcaseKey: string, userName: string, text: string) => {
+  const addComment = (
+    showcaseKey: string,
+    userName: string,
+    text: string
+  ): CommentModerationResult => {
+    const cleanUser = userName.replace(/^@/, '').trim();
+    const cleanText = text.trim();
+    const modCheck = moderateCommentByBalqis({ user: cleanUser, text: cleanText });
+    if (!modCheck.allowed) {
+      showToast(modCheck.reason || 'Komentar ditahan oleh filter moderasi Balqis.');
+      return modCheck;
+    }
+
+    const commentId = `c-${Date.now()}`;
     const newComment: CommentItem = {
-      id: `c-${Date.now()}`,
-      user: userName.replace(/^@/, ''),
+      id: commentId,
+      user: cleanUser,
       time: 'Baru saja',
-      text,
+      text: cleanText,
     };
     setState((prev) => ({
       ...prev,
@@ -2078,10 +2108,26 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         text: newComment.text,
       }),
     })
-      .then(() => {
+      .then(async (res) => {
+        if (!res.ok) {
+          const err = (await res.json().catch(() => ({}))) as { error?: string };
+          setState((prev) => ({
+            ...prev,
+            commentsByItem: {
+              ...prev.commentsByItem,
+              [showcaseKey]: (prev.commentsByItem[showcaseKey] || []).filter(
+                (c) => c.id !== commentId
+              ),
+            },
+          }));
+          if (err.error) showToast(err.error);
+          return;
+        }
         if (adminTokenRef.current) void refreshAdminNotifications();
       })
       .catch(() => {});
+
+    return { allowed: true };
   };
 
   const deleteComment = async (showcaseKey: string, commentId: string): Promise<boolean> => {
@@ -2921,6 +2967,73 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast('Pengaturan My Diary & backsound default disimpan');
   };
 
+  const uploadDiaryAudio = async (
+    file: File
+  ): Promise<{ ok: boolean; url?: string; error?: string }> => {
+    const maxBytes = 20 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      return { ok: false, error: 'Ukuran file audio/musik maksimal 20 MB.' };
+    }
+    const lowerName = file.name.toLowerCase();
+    const hasAudioExt = /\.(mp3|wav|ogg|m4a|aac|webm)$/i.test(lowerName);
+    if (!file.type.startsWith('audio/') && !hasAudioExt) {
+      return {
+        ok: false,
+        error: 'Format audio tidak didukung. Gunakan MP3, WAV, M4A, AAC, OGG, atau WebM.',
+      };
+    }
+
+    const token = adminTokenRef.current;
+    if (token) {
+      try {
+        const res = await fetch('/api/admin/diary/upload-audio', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': file.type || 'audio/mpeg',
+            'X-File-Name': encodeURIComponent(file.name),
+          },
+          body: file,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          url?: string;
+          error?: string;
+        };
+        if (res.ok && data.ok && data.url) {
+          return { ok: true, url: data.url };
+        }
+        return {
+          ok: false,
+          error: data.error || 'Gagal mengunggah file audio backsound ke server.',
+        };
+      } catch {
+        // Fallback to local Data URL below only if file <= 3 MB
+      }
+    }
+
+    if (file.size <= 3 * 1024 * 1024) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (typeof reader.result === 'string') {
+            resolve({ ok: true, url: reader.result });
+          } else {
+            resolve({ ok: false, error: 'Gagal membaca file audio.' });
+          }
+        };
+        reader.onerror = () => resolve({ ok: false, error: 'Gagal membaca file audio.' });
+        reader.readAsDataURL(file);
+      });
+    }
+
+    return {
+      ok: false,
+      error:
+        'Sesi admin belum terhubung ke server. Login ulang sebagai admin untuk mengunggah file audio di atas 3 MB (maks. 20 MB).',
+    };
+  };
+
   const addCalendarEvent = (evt: {
     title: string;
     category: CalendarEventCategory;
@@ -3647,6 +3760,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         deleteDiaryPost,
         toggleDiaryPostPublished,
         updateDiarySettings,
+        uploadDiaryAudio,
         addCalendarEvent,
         updateCalendarEvent,
         deleteCalendarEvent,

@@ -1087,15 +1087,15 @@ export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
 
 export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
-  assistantName: 'My AI Stylist',
+  assistantName: 'Balqis',
   tagline: 'Personal Fit Stylist, Fashion, Pastry, Jewelry, Food & Travelling',
   model: 'gemini-4-hydrogen',
   thinkingLevel: 'MEDIUM',
   personaTone: 'ramah-butik',
   welcomeMessage:
-    'Halo! Saya My AI Stylist Bunawan Atelier. Saya siap merekomendasikan outfit untuk berbagai aktivitas sesuai tinggi badan, berat badan, lingkar pinggang, warna kulit, dan ukuran sepatu Anda — serta tanya bebas seputar fashion, pastry, jewelry, food, dan travelling!',
+    'Halo! Saya Balqis, AI Stylist Bunawan Atelier. Saya siap merekomendasikan outfit untuk berbagai aktivitas sesuai tinggi badan, berat badan, lingkar pinggang, warna kulit, dan ukuran sepatu Anda — serta tanya bebas seputar fashion, pastry, jewelry, food, dan travelling!',
   systemPrompt:
-    'Bantu pengguna merekomendasikan jenis outfit untuk berbagai kegiatan & aktivitas secara presisi sesuai tinggi badan, berat badan, lingkar pinggang, warna kulit, dan ukuran kaki/sepatu, serta jawab bebas koridor fashion, pastry, jewelry, food, travelling, dan katalog/webapp Bunawan Atelier.',
+    'Kamu adalah Balqis, personal AI Stylist Bunawan Atelier. Bantu pengguna merekomendasikan jenis outfit untuk berbagai kegiatan & aktivitas secara presisi sesuai tinggi badan, berat badan, lingkar pinggang, warna kulit, dan ukuran kaki/sepatu, serta jawab bebas koridor fashion, pastry, jewelry, food, travelling, dan katalog/webapp Bunawan Atelier.',
   includeCatalogContext: true,
   showFloatingLauncher: false,
   quickPrompts: [

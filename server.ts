@@ -34,6 +34,11 @@ import {
   generateBuiltinFreeStylistReply,
   type PublicCatalogSnapshot,
 } from './src/lib/stylistChatEngine.ts';
+import {
+  fetchExternalFashionResearch,
+  shouldPerformExternalFashionSearch,
+} from './src/lib/externalFashionSearch.ts';
+import { moderateCommentByBalqis } from './src/utils/commentModeration.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -834,9 +839,113 @@ async function getOrInitVisitorAnalyticsStore(): Promise<ServerVisitorAnalyticsS
   };
 }
 
+const DIARY_AUDIO_UPLOAD_DIR = path.resolve(__dirname, '.uploads', 'diary-audio');
+const MAX_DIARY_AUDIO_BYTES = 20 * 1024 * 1024;
+const ALLOWED_AUDIO_MIME_TO_EXT: Record<string, string> = {
+  'audio/mpeg': '.mp3',
+  'audio/mp3': '.mp3',
+  'audio/wav': '.wav',
+  'audio/x-wav': '.wav',
+  'audio/wave': '.wav',
+  'audio/ogg': '.ogg',
+  'audio/mp4': '.m4a',
+  'audio/m4a': '.m4a',
+  'audio/x-m4a': '.m4a',
+  'audio/aac': '.aac',
+  'audio/webm': '.webm',
+};
+const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.webm']);
+const SAFE_DIARY_AUDIO_FILENAME_RE = /^diary-audio-\d+-[a-f0-9]{12}\.(mp3|wav|ogg|m4a|aac|webm)$/i;
+
+function resolveUploadedAudioExt(contentTypeHeader: string | undefined, fileNameHeader: string | undefined): string | null {
+  const mime = String(contentTypeHeader || '').split(';')[0].trim().toLowerCase();
+  if (mime && ALLOWED_AUDIO_MIME_TO_EXT[mime]) {
+    return ALLOWED_AUDIO_MIME_TO_EXT[mime];
+  }
+  if (fileNameHeader) {
+    let decoded = fileNameHeader;
+    try {
+      decoded = decodeURIComponent(fileNameHeader);
+    } catch {
+      // keep raw
+    }
+    const ext = path.extname(decoded).toLowerCase();
+    if (ALLOWED_AUDIO_EXTS.has(ext)) {
+      return ext;
+    }
+  }
+  return null;
+}
+
 async function startServer() {
+  fs.mkdirSync(DIARY_AUDIO_UPLOAD_DIR, { recursive: true });
   const app = express();
   app.use(express.json({ limit: '20mb' }));
+
+  app.get('/uploads/diary-audio/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!SAFE_DIARY_AUDIO_FILENAME_RE.test(rawName)) {
+      res.status(404).json({ error: 'File audio tidak ditemukan.' });
+      return;
+    }
+    const resolved = path.resolve(DIARY_AUDIO_UPLOAD_DIR, rawName);
+    if (!resolved.startsWith(DIARY_AUDIO_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+      res.status(404).json({ error: 'File audio tidak ditemukan.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved);
+  });
+
+  app.post(
+    '/api/admin/diary/upload-audio',
+    express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '21mb' }),
+    async (req: Request, res: Response) => {
+      const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+      if (!adminSession) {
+        res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+        return;
+      }
+      if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('diary')) {
+        res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke modul My Diary.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(400).json({ error: 'File audio kosong atau format tidak didukung.' });
+        return;
+      }
+      if (req.body.length > MAX_DIARY_AUDIO_BYTES) {
+        res.status(413).json({ error: 'Ukuran file audio/musik maksimal 20 MB.' });
+        return;
+      }
+      const ext = resolveUploadedAudioExt(
+        req.headers['content-type'],
+        typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : undefined
+      );
+      if (!ext) {
+        res.status(400).json({
+          error: 'Format audio tidak didukung. Gunakan MP3, WAV, M4A, AAC, OGG, atau WebM.',
+        });
+        return;
+      }
+      const fileName = `diary-audio-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+      const targetPath = path.resolve(DIARY_AUDIO_UPLOAD_DIR, fileName);
+      if (!targetPath.startsWith(DIARY_AUDIO_UPLOAD_DIR + path.sep)) {
+        res.status(400).json({ error: 'Lokasi file tidak valid.' });
+        return;
+      }
+      try {
+        await fs.promises.writeFile(targetPath, req.body);
+        res.status(201).json({
+          ok: true,
+          url: `/uploads/diary-audio/${fileName}`,
+          size: req.body.length,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal menyimpan file audio backsound di server.' });
+      }
+    }
+  );
 
   app.get('/healthz', (_req: Request, res: Response) => {
     res.status(200).json({ ok: true });
@@ -913,6 +1022,8 @@ async function startServer() {
     }
 
     const systemInstruction = buildSystemInstruction(settings, body?.catalogSummary);
+    const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
+    const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const gemini = getGeminiClient();
 
     if (gemini) {
@@ -928,9 +1039,14 @@ async function startServer() {
       const config: {
         systemInstruction: string;
         thinkingConfig?: { thinkingLevel: ThinkingLevel };
+        tools?: Array<{ googleSearch: Record<string, never> }>;
       } = {
         systemInstruction,
       };
+
+      if (needsExternalSearch) {
+        config.tools = [{ googleSearch: {} }];
+      }
 
       if (model === 'gemini-4-hydrogen') {
         const level = settings.thinkingLevel;
@@ -960,7 +1076,33 @@ async function startServer() {
           return;
         }
 
-        res.json({ reply, modelUsed: model });
+        const groundingChunks = (
+          response as {
+            candidates?: Array<{
+              groundingMetadata?: {
+                groundingChunks?: Array<{ web?: { uri?: string; title?: string } }>;
+              };
+            }>;
+          }
+        )?.candidates?.[0]?.groundingMetadata?.groundingChunks;
+
+        const sources: Array<{ title: string; url: string }> = [];
+        const seenUrls = new Set<string>();
+        if (Array.isArray(groundingChunks)) {
+          for (const chunk of groundingChunks) {
+            const url = chunk?.web?.uri?.trim();
+            if (url && /^https?:\/\//i.test(url) && !seenUrls.has(url)) {
+              seenUrls.add(url);
+              sources.push({
+                title: chunk?.web?.title?.trim() || 'Referensi Web Fashion',
+                url,
+              });
+              if (sources.length >= 5) break;
+            }
+          }
+        }
+
+        res.json({ reply, modelUsed: model, sources });
         return;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Terjadi gangguan pada layanan AI.';
@@ -969,6 +1111,15 @@ async function startServer() {
         return;
       }
     }
+
+    const externalResearch = needsExternalSearch
+      ? await fetchExternalFashionResearch(lastUserText)
+      : { triggered: false, query: '', sources: [], contextText: '' };
+
+    const enrichedSystemInstruction = externalResearch.contextText
+      ? `${systemInstruction}\n\n${externalResearch.contextText}`
+      : systemInstruction;
+    const responseSources = externalResearch.sources.map(({ title, url }) => ({ title, url }));
 
     const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
     if (groqKey) {
@@ -986,7 +1137,7 @@ async function startServer() {
               temperature: 0.5,
               max_tokens: 1400,
               messages: [
-                { role: 'system', content: systemInstruction },
+                { role: 'system', content: enrichedSystemInstruction },
                 ...cleanedMessages.map((m) => ({
                   role: m.role,
                   content: m.text.trim().slice(0, 2000),
@@ -1000,7 +1151,7 @@ async function startServer() {
           };
           const reply = groqJson?.choices?.[0]?.message?.content?.trim();
           if (groqRes.ok && reply) {
-            res.json({ reply, modelUsed: groqModel });
+            res.json({ reply, modelUsed: groqModel, sources: responseSources });
             return;
           }
           console.warn(
@@ -1038,7 +1189,7 @@ async function startServer() {
               temperature: 0.5,
               max_tokens: 1400,
               messages: [
-                { role: 'system', content: systemInstruction },
+                { role: 'system', content: enrichedSystemInstruction },
                 ...cleanedMessages.map((m) => ({
                   role: m.role,
                   content: m.text.trim().slice(0, 2000),
@@ -1052,7 +1203,7 @@ async function startServer() {
           };
           const reply = orJson?.choices?.[0]?.message?.content?.trim();
           if (orRes.ok && reply) {
-            res.json({ reply, modelUsed: orModel });
+            res.json({ reply, modelUsed: orModel, sources: responseSources });
             return;
           }
           console.warn(
@@ -1076,8 +1227,9 @@ async function startServer() {
         catalogSnapshot: publicCatalog,
         catalogSummary: body?.catalogSummary,
         settings,
+        externalSources: externalResearch.sources,
       });
-      res.json({ reply, modelUsed: 'stylist-free-public' });
+      res.json({ reply, modelUsed: 'stylist-free-public', sources: responseSources });
     } catch {
       res.status(500).json({
         error: 'Layanan AI Stylist sedang sibuk. Silakan coba lagi sebentar lagi.',
@@ -1379,6 +1531,18 @@ async function startServer() {
       return;
     }
 
+    const cleanAuthorPreview = String(body.user || u.name || 'Tamu Atelier').replace(/^@/, '').slice(0, 80);
+    const modCheck = moderateCommentByBalqis({ user: cleanAuthorPreview, text });
+    if (!modCheck.allowed) {
+      res.status(422).json({
+        error: modCheck.reason || 'Komentar ditahan oleh filter moderasi Balqis.',
+        moderatedBy: 'Balqis',
+        category: modCheck.category,
+        field: modCheck.field,
+      });
+      return;
+    }
+
     try {
       await getOrCreateUser({
         uid: u.uid,
@@ -1386,7 +1550,7 @@ async function startServer() {
         displayName: u.name || body.user || '',
         photoUrl: u.picture || '',
       });
-      const cleanAuthor = String(body.user || u.name || 'Tamu Atelier').replace(/^@/, '').slice(0, 80);
+      const cleanAuthor = cleanAuthorPreview;
       const saved = await saveUserComment({
         commentKey: String(body.id || `c-${Date.now()}`).slice(0, 80),
         showcaseKey,
@@ -1440,6 +1604,17 @@ async function startServer() {
 
     if (!text || !showcaseKey) {
       res.status(400).json({ error: 'Isi komentar dan target showcase wajib diisi.' });
+      return;
+    }
+
+    const modCheck = moderateCommentByBalqis({ user: cleanUser, text });
+    if (!modCheck.allowed) {
+      res.status(422).json({
+        error: modCheck.reason || 'Komentar ditahan oleh filter moderasi Balqis.',
+        moderatedBy: 'Balqis',
+        category: modCheck.category,
+        field: modCheck.field,
+      });
       return;
     }
 
@@ -2671,6 +2846,9 @@ async function startServer() {
           typeof incoming.diarySettings === 'object'
         ) {
           const rawSettings = incoming.diarySettings as Record<string, unknown>;
+          const safeDefaultCustomAudio = sanitizeSafeMediaUrl(rawSettings.defaultCustomMusicUrl);
+          const normalizeDiaryScale = (v: unknown) =>
+            v === 'full-frame' || v === 'scale-fit' || v === 'shrink-fit' ? v : 'full-frame';
           nextPublic.diarySettings = {
             headerTitle:
               typeof rawSettings.headerTitle === 'string'
@@ -2684,6 +2862,15 @@ async function startServer() {
               typeof rawSettings.defaultMusicTrackId === 'string'
                 ? rawSettings.defaultMusicTrackId
                 : 'morning-atelier',
+            defaultCustomMusicUrl: safeDefaultCustomAudio || undefined,
+            defaultCustomMusicLabel:
+              typeof rawSettings.defaultCustomMusicLabel === 'string'
+                ? rawSettings.defaultCustomMusicLabel.slice(0, 120)
+                : undefined,
+            photoScaleMobile: normalizeDiaryScale(rawSettings.photoScaleMobile),
+            photoScaleTablet: normalizeDiaryScale(rawSettings.photoScaleTablet),
+            photoScaleDesktop: normalizeDiaryScale(rawSettings.photoScaleDesktop),
+            fullFrameDefaultApplied: true,
           };
         }
         if (canTab('calendar') && Array.isArray(incoming.calendarEvents)) {
@@ -3663,7 +3850,7 @@ async function startServer() {
     }
     const ai = gemini.client;
 
-    const assistantName = url.searchParams.get('name') || 'Bunawan Voice Stylist';
+    const assistantName = url.searchParams.get('name') || 'Balqis';
     const rawVoice = url.searchParams.get('voice') || 'Zephyr';
     const voiceName = ALLOWED_VOICES.has(rawVoice) ? rawVoice : 'Zephyr';
     const tone = url.searchParams.get('tone') || 'ramah-butik';

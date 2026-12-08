@@ -5,51 +5,20 @@ import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
 import { Product } from '../types/atelier';
 import { getFrameScaleClass } from '../utils/imageTransform';
-import { parseStylistVoiceCommand } from '../utils/voiceCommands';
+import {
+  BrowserSpeechRecognition,
+  cancelAllBrowserSpeech,
+  classifySpeechRecognitionError,
+  getSpeechRecognitionCtor,
+  SpeakBrowserHandle,
+  speakWithBrowserSpeech,
+} from '../utils/stylistSpeech';
+import {
+  FeatureNavigationSuggestion,
+  inferFeatureLinkFromQuestion,
+  parseStylistVoiceCommand,
+} from '../utils/voiceCommands';
 import { AtelierImage } from './AtelierImage';
-
-interface BrowserSpeechRecognitionAlternative {
-  transcript: string;
-}
-
-interface BrowserSpeechRecognitionResult {
-  isFinal: boolean;
-  0: BrowserSpeechRecognitionAlternative;
-}
-
-interface BrowserSpeechRecognitionEvent {
-  resultIndex: number;
-  results: ArrayLike<BrowserSpeechRecognitionResult>;
-}
-
-interface BrowserSpeechRecognition {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
-  onerror: ((event: { error?: string }) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === 'undefined') return null;
-  const w = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
-}
-
-function cleanTextForSpeech(raw: string): string {
-  return raw
-    .replace(/[*_`#>]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 const STOP_STANDBY_PATTERN =
   /\b(matikan|nonaktifkan|hentikan|berhenti|tutup|stop)\s+(mode\s+)?standby\b|\bstandby\s+(off|mati)\b/i;
@@ -64,25 +33,32 @@ export function StylistStandbyController() {
     trips,
     movies,
     paymentSettings,
+    isAdminAuthed,
     navigate,
     addComment,
     addToCart,
     showToast,
   } = useAtelier();
 
-  const [standbyPhase, setStandbyPhase] = useState<'listening' | 'thinking' | 'speaking' | 'unsupported' | 'denied'>('listening');
+  const [standbyPhase, setStandbyPhase] = useState<
+    'listening' | 'thinking' | 'speaking' | 'unsupported' | 'denied' | 'error'
+  >('listening');
   const [interimText, setInterimText] = useState('');
   const [lastHeardText, setLastHeardText] = useState('');
   const [lastReplyText, setLastReplyText] = useState('');
   const [matchedProducts, setMatchedProducts] = useState<Product[]>([]);
+  const [suggestedAction, setSuggestedAction] = useState<FeatureNavigationSuggestion | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
 
   const activeRef = useRef(aiStandbyActive);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const restartTimerRef = useRef<number | null>(null);
+  const speechHandleRef = useRef<SpeakBrowserHandle | null>(null);
   const isSpeakingRef = useRef(false);
   const isProcessingRef = useRef(false);
   const fatalErrorRef = useRef(false);
+  const consecutiveNetErrorsRef = useRef(0);
   const processedIdxRef = useRef(0);
   const historyRef = useRef<{ role: 'user' | 'assistant'; text: string }[]>([]);
 
@@ -152,43 +128,58 @@ export function StylistStandbyController() {
 
   const speakStandbyReply = useCallback(
     (rawText: string, onDone?: () => void) => {
-      const clean = cleanTextForSpeech(rawText);
-      if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        onDone?.();
-        return;
-      }
-
+      speechHandleRef.current?.cancel();
+      speechHandleRef.current = null;
       isSpeakingRef.current = true;
       setStandbyPhase('speaking');
       stopRecognitionOnly();
 
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(clean);
-        utter.lang = 'id-ID';
-        utter.rate = 1.02;
-
-        const finish = () => {
+      const handle = speakWithBrowserSpeech({
+        text: rawText,
+        rate: 1.02,
+        onEnd: () => {
+          speechHandleRef.current = null;
           isSpeakingRef.current = false;
           onDone?.();
           if (activeRef.current && !fatalErrorRef.current) {
             setStandbyPhase('listening');
             restartTimerRef.current = window.setTimeout(() => {
               startRecognitionRef.current();
-            }, 320);
+            }, 300);
           }
-        };
-
-        utter.onend = finish;
-        utter.onerror = finish;
-        window.speechSynthesis.speak(utter);
-      } catch {
+        },
+      });
+      if (!handle.supported) {
         isSpeakingRef.current = false;
         onDone?.();
+        if (activeRef.current && !fatalErrorRef.current) {
+          setStandbyPhase('listening');
+          restartTimerRef.current = window.setTimeout(() => {
+            startRecognitionRef.current();
+          }, 300);
+        }
+        return;
       }
+      speechHandleRef.current = handle;
     },
     [stopRecognitionOnly]
   );
+
+  const interruptSpeechAndListen = useCallback(() => {
+    speechHandleRef.current?.cancel();
+    speechHandleRef.current = null;
+    cancelAllBrowserSpeech();
+    isSpeakingRef.current = false;
+    fatalErrorRef.current = false;
+    consecutiveNetErrorsRef.current = 0;
+    setErrorDetail(null);
+    if (activeRef.current) {
+      setStandbyPhase('listening');
+      restartTimerRef.current = window.setTimeout(() => {
+        startRecognitionRef.current();
+      }, 150);
+    }
+  }, []);
 
   const handleSpokenUtterance = useCallback(
     async (utterance: string) => {
@@ -198,18 +189,40 @@ export function StylistStandbyController() {
       isProcessingRef.current = true;
       setLastHeardText(clean);
       setInterimText('');
+      setErrorDetail(null);
 
       try {
         if (STOP_STANDBY_PATTERN.test(clean)) {
-          setLastReplyText('Mode Standby AI Stylist dimatikan.');
+          setLastReplyText('Mode Standby Balqis dimatikan.');
+          setSuggestedAction(null);
           setAiStandbyActive(false);
           return;
         }
 
-        const voiceCmd = parseStylistVoiceCommand(clean, { products, movies, preloved, trips });
+        const voiceCmd = parseStylistVoiceCommand(clean, {
+          products,
+          movies,
+          preloved,
+          trips,
+          isAdminAuthed,
+        });
         if (voiceCmd) {
           if (voiceCmd.kind === 'add-comment') {
-            addComment(voiceCmd.showcaseKey, voiceCmd.authorName, voiceCmd.commentText);
+            const modRes = addComment(
+              voiceCmd.showcaseKey,
+              voiceCmd.authorName,
+              voiceCmd.commentText
+            );
+            if (!modRes.allowed) {
+              const blockedMsg =
+                modRes.reason ||
+                'Maaf, Balqis menahan komentar tersebut karena mengandung bahasa yang tidak pantas.';
+              setMatchedProducts([]);
+              setSuggestedAction(null);
+              setLastReplyText(blockedMsg);
+              speakStandbyReply(blockedMsg);
+              return;
+            }
             showToast('Komentar suara dipublikasikan');
           }
           if (voiceCmd.kind === 'search-product' && voiceCmd.matchedProductIds) {
@@ -218,6 +231,11 @@ export function StylistStandbyController() {
           } else {
             setMatchedProducts([]);
           }
+          setSuggestedAction({
+            screen: voiceCmd.screen,
+            params: voiceCmd.params,
+            label: voiceCmd.actionLabel,
+          });
           const stayInHud =
             voiceCmd.kind === 'search-product' && Boolean(voiceCmd.preferInlinePreview);
           if (!stayInHud) {
@@ -267,6 +285,8 @@ export function StylistStandbyController() {
             ? products.filter((p) => prodMatch.productIds.includes(p.id)).slice(0, 2)
             : []
         );
+        const guideLink = inferFeatureLinkFromQuestion(clean, { trips, isAdminAuthed });
+        setSuggestedAction(guideLink);
 
         historyRef.current = [
           ...historyRef.current.slice(-5),
@@ -292,6 +312,7 @@ export function StylistStandbyController() {
       aiSettings.systemPrompt,
       aiSettings.thinkingLevel,
       catalogSummary,
+      isAdminAuthed,
       movies,
       navigate,
       preloved,
@@ -304,6 +325,9 @@ export function StylistStandbyController() {
     ]
   );
 
+  const handleSpokenUtteranceRef = useRef(handleSpokenUtterance);
+  handleSpokenUtteranceRef.current = handleSpokenUtterance;
+
   const startRecognition = useCallback(() => {
     if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current || fatalErrorRef.current) {
       return;
@@ -313,6 +337,7 @@ export function StylistStandbyController() {
     if (!Ctor) {
       fatalErrorRef.current = true;
       setStandbyPhase('unsupported');
+      setErrorDetail('Browser belum mendukung pengenalan suara langsung.');
       return;
     }
 
@@ -327,6 +352,7 @@ export function StylistStandbyController() {
 
       recognition.onresult = (event) => {
         if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current) return;
+        consecutiveNetErrorsRef.current = 0;
 
         let interim = '';
         let newlyFinal = '';
@@ -346,15 +372,26 @@ export function StylistStandbyController() {
 
         const finalClean = newlyFinal.trim();
         if (finalClean) {
-          void handleSpokenUtterance(finalClean);
+          void handleSpokenUtteranceRef.current(finalClean);
         }
       };
 
       recognition.onerror = (evt) => {
-        if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed') {
+        const info = classifySpeechRecognitionError(evt.error);
+        if (info.fatal) {
           fatalErrorRef.current = true;
-          setStandbyPhase('denied');
-          showToast('Izin mikrofon diperlukan untuk mode Standby suara');
+          setStandbyPhase(evt.error === 'audio-capture' ? 'error' : 'denied');
+          setErrorDetail(info.userMessage);
+          showToast(info.userMessage);
+          return;
+        }
+        if (evt.error === 'network') {
+          consecutiveNetErrorsRef.current += 1;
+          if (consecutiveNetErrorsRef.current >= 3) {
+            fatalErrorRef.current = true;
+            setStandbyPhase('error');
+            setErrorDetail(info.userMessage);
+          }
         }
       };
 
@@ -373,6 +410,7 @@ export function StylistStandbyController() {
       };
 
       recognitionRef.current = recognition;
+      setErrorDetail(null);
       setStandbyPhase('listening');
       recognition.start();
     } catch {
@@ -382,7 +420,7 @@ export function StylistStandbyController() {
         }, 700);
       }
     }
-  }, [handleSpokenUtterance, showToast, stopRecognitionOnly]);
+  }, [showToast, stopRecognitionOnly]);
 
   useEffect(() => {
     startRecognitionRef.current = startRecognition;
@@ -391,44 +429,51 @@ export function StylistStandbyController() {
   useEffect(() => {
     if (!aiStandbyActive || !aiSettings.enabled) {
       fatalErrorRef.current = false;
+      consecutiveNetErrorsRef.current = 0;
       isSpeakingRef.current = false;
       isProcessingRef.current = false;
+      speechHandleRef.current?.cancel();
+      speechHandleRef.current = null;
       stopRecognitionOnly();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      cancelAllBrowserSpeech();
       setInterimText('');
+      setErrorDetail(null);
       return;
     }
 
     fatalErrorRef.current = false;
+    consecutiveNetErrorsRef.current = 0;
     setMinimized(false);
+    setErrorDetail(null);
+    setSuggestedAction(null);
     setStandbyPhase('listening');
     setLastReplyText(
-      'Mode Standby aktif. Silakan beri perintah halaman atau tanya seputar fashion, pastry, jewelry, food & travelling.'
+      'Mode Standby aktif. Silakan bicara dengan Balqis untuk membuka halaman, cari produk, atau tanya cara pakai fitur.'
     );
-    startRecognition();
+    startRecognitionRef.current();
 
     return () => {
+      speechHandleRef.current?.cancel();
+      speechHandleRef.current = null;
       stopRecognitionOnly();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
+      cancelAllBrowserSpeech();
     };
-  }, [aiSettings.enabled, aiStandbyActive, startRecognition, stopRecognitionOnly]);
+  }, [aiSettings.enabled, aiStandbyActive, stopRecognitionOnly]);
 
   if (!aiStandbyActive || !aiSettings.enabled) return null;
 
   const statusLabel =
     standbyPhase === 'denied'
-      ? 'Izin mikrofon ditolak'
-      : standbyPhase === 'unsupported'
-        ? 'Suara browser belum didukung'
-        : standbyPhase === 'thinking'
-          ? 'Memproses perintah & jawaban...'
-          : standbyPhase === 'speaking'
-            ? 'Menjawab lewat suara...'
-            : 'Standby · Mendengarkan perintah...';
+      ? 'Izin mikrofon diperlukan'
+      : standbyPhase === 'error'
+        ? 'Koneksi suara terhenti'
+        : standbyPhase === 'unsupported'
+          ? 'Suara browser belum didukung'
+          : standbyPhase === 'thinking'
+            ? 'Memproses perintah & jawaban...'
+            : standbyPhase === 'speaking'
+              ? 'Balqis sedang menjawab...'
+              : 'Standby · Mendengarkan Anda...';
 
   return (
     <aside
@@ -497,11 +542,51 @@ export function StylistStandbyController() {
               </div>
             )}
 
+            {errorDetail && (
+              <div className="rounded-xl bg-rose-500/20 border border-rose-300/40 px-2.5 py-2 flex flex-col gap-1.5">
+                <p className="font-body text-[11px] text-white leading-snug">{errorDetail}</p>
+                <button
+                  type="button"
+                  onClick={interruptSpeechAndListen}
+                  className="self-start px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold"
+                >
+                  Hubungkan Mic Ulang
+                </button>
+              </div>
+            )}
+
             {lastReplyText && (
               <p className="font-body text-label-sm text-on-glass-surface/90 leading-snug line-clamp-3">
                 {lastReplyText}
               </p>
             )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {standbyPhase === 'speaking' && (
+                <button
+                  type="button"
+                  onClick={interruptSpeechAndListen}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-on-glass-surface/20 hover:bg-on-glass-surface/30 text-champagne-cream font-body text-[11px] font-semibold"
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    mic
+                  </span>
+                  <span>Jeda &amp; Bicara</span>
+                </button>
+              )}
+              {suggestedAction && (
+                <button
+                  type="button"
+                  onClick={() => navigate(suggestedAction.screen, suggestedAction.params)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold"
+                >
+                  <span>{suggestedAction.label}</span>
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    arrow_forward
+                  </span>
+                </button>
+              )}
+            </div>
 
             {matchedProducts.length > 0 && (
               <div className="flex flex-col gap-1.5">
@@ -559,7 +644,7 @@ export function StylistStandbyController() {
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <span className="font-body text-[10px] text-champagne-cream/85 truncate">
-                Topik: Fashion · Pastry · Jewelry · Food · Travel
+                Ucapkan: Buka halaman · Cari produk · Cara pakai fitur
               </span>
               <button
                 type="button"

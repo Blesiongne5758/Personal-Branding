@@ -75,6 +75,20 @@ export function MyDiaryScreen() {
     await diaryAudioEngine.play(post.musicTrackId, post.customMusicUrl);
   };
 
+  const handleToggleDefaultBacksound = async () => {
+    if (diarySettings.defaultMusicTrackId === 'none') return;
+    if (audioState.playing && activePostAudioId === '__default__') {
+      diaryAudioEngine.stop();
+      setActivePostAudioId(null);
+      return;
+    }
+    setActivePostAudioId('__default__');
+    await diaryAudioEngine.play(
+      diarySettings.defaultMusicTrackId,
+      diarySettings.defaultCustomMusicUrl
+    );
+  };
+
   // Scale mode controlled from Admin per viewport: Mobile (<768px), Tablet (md), Desktop (lg+)
   const resolveViewportScales = (postOverride?: DiaryPost['photoScaleMode']) => ({
     mobile: postOverride || diarySettings.photoScaleMobile || 'full-frame',
@@ -143,6 +157,36 @@ export function MyDiaryScreen() {
               </h1>
             </div>
           </div>
+
+          {diarySettings.defaultMusicTrackId !== 'none' &&
+            (diarySettings.defaultMusicTrackId !== 'custom' ||
+              Boolean(diarySettings.defaultCustomMusicUrl)) && (
+              <button
+                type="button"
+                onClick={() => void handleToggleDefaultBacksound()}
+                aria-label={
+                  audioState.playing && activePostAudioId === '__default__'
+                    ? 'Matikan backsound My Diary'
+                    : 'Putar backsound My Diary'
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-body text-label-sm border transition-colors whitespace-nowrap shrink-0 ${
+                  audioState.playing && activePostAudioId === '__default__'
+                    ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                    : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant/60 hover:border-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  {audioState.playing && activePostAudioId === '__default__'
+                    ? 'volume_up'
+                    : 'music_note'}
+                </span>
+                <span>
+                  {audioState.playing && activePostAudioId === '__default__'
+                    ? 'Backsound Aktif'
+                    : 'Putar Backsound'}
+                </span>
+              </button>
+            )}
         </div>
       </header>
 

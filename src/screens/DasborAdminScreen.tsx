@@ -208,6 +208,7 @@ export function DasborAdminScreen() {
     deleteDiaryPost,
     toggleDiaryPostPublished,
     updateDiarySettings,
+    uploadDiaryAudio,
     calendarEvents,
     calendarSettings,
     addCalendarEvent,
@@ -511,6 +512,16 @@ export function DasborAdminScreen() {
   const [diaryDefaultMusic, setDiaryDefaultMusic] = useState<DiaryMusicTrackId>(
     diarySettings.defaultMusicTrackId
   );
+  const [diaryDefaultCustomMusicUrl, setDiaryDefaultCustomMusicUrl] = useState(
+    diarySettings.defaultCustomMusicUrl || ''
+  );
+  const [diaryDefaultCustomMusicLabel, setDiaryDefaultCustomMusicLabel] = useState(
+    diarySettings.defaultCustomMusicLabel ||
+      (diarySettings.defaultCustomMusicUrl ? 'File audio default tersimpan' : 'Belum ada file audio')
+  );
+  const [diaryAudioUploading, setDiaryAudioUploading] = useState(false);
+  const [diarySettingsAudioUploading, setDiarySettingsAudioUploading] = useState(false);
+  const [diarySettingsError, setDiarySettingsError] = useState<string | null>(null);
   const [diaryScaleMobile, setDiaryScaleMobile] = useState<DiaryPhotoScaleMode>(
     diarySettings.photoScaleMobile || 'full-frame'
   );
@@ -532,6 +543,11 @@ export function DasborAdminScreen() {
     setDiaryHeaderTitle(diarySettings.headerTitle);
     setDiaryHeaderSubtitle(diarySettings.headerSubtitle);
     setDiaryDefaultMusic(diarySettings.defaultMusicTrackId);
+    setDiaryDefaultCustomMusicUrl(diarySettings.defaultCustomMusicUrl || '');
+    setDiaryDefaultCustomMusicLabel(
+      diarySettings.defaultCustomMusicLabel ||
+        (diarySettings.defaultCustomMusicUrl ? 'File audio default tersimpan' : 'Belum ada file audio')
+    );
     setDiaryScaleMobile(diarySettings.photoScaleMobile || 'full-frame');
     setDiaryScaleTablet(diarySettings.photoScaleTablet || 'full-frame');
     setDiaryScaleDesktop(diarySettings.photoScaleDesktop || 'full-frame');
@@ -560,12 +576,6 @@ export function DasborAdminScreen() {
     }, 15000);
     return () => window.clearInterval(timer);
   }, [activeTab, autoRefreshAnalytics]);
-
-  useEffect(() => {
-    setDiaryHeaderTitle(diarySettings.headerTitle);
-    setDiaryHeaderSubtitle(diarySettings.headerSubtitle);
-    setDiaryDefaultMusic(diarySettings.defaultMusicTrackId);
-  }, [diarySettings]);
 
   // Kalender & Agenda Admin state
   const [editingCalId, setEditingCalId] = useState<string | null>(null);
@@ -1125,14 +1135,14 @@ export function DasborAdminScreen() {
 
   const buildAiPayload = () => ({
     enabled: aiEnabled,
-    assistantName: aiName.trim() || 'My AI Stylist',
+    assistantName: aiName.trim() || 'Balqis',
     tagline: aiTagline.trim() || 'Asisten Kurasi Produk, Jastip & Gaya Butik',
     model: aiModel,
     thinkingLevel: aiThinking,
     personaTone: aiTone,
     welcomeMessage:
       aiWelcome.trim() ||
-      'Halo! Saya My AI Assistant dari Bunawan Atelier. Ada yang bisa saya bantu?',
+      'Halo! Saya Balqis, AI Stylist dari Bunawan Atelier. Ada yang bisa saya bantu?',
     systemPrompt: aiSystemPrompt.trim(),
     includeCatalogContext: aiIncludeCatalog,
     showFloatingLauncher: false,
@@ -1344,22 +1354,50 @@ export function DasborAdminScreen() {
     reader.readAsDataURL(file);
   };
 
-  const handleDiaryAudioUpload = (file: File) => {
-    const maxBytes = 4 * 1024 * 1024;
+  const handleDiaryAudioUpload = async (file: File) => {
+    const maxBytes = 20 * 1024 * 1024;
     if (file.size > maxBytes) {
-      setDiaryError('Ukuran file audio/musik maksimal 4 MB.');
+      setDiaryError('Ukuran file audio/musik maksimal 20 MB.');
       return;
     }
     setDiaryError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
+    setDiaryAudioUploading(true);
+    try {
+      const res = await uploadDiaryAudio(file);
+      if (res.ok && res.url) {
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
         setDiaryMusicTrackId('custom');
-        setDiaryCustomMusicUrl(reader.result);
-        setDiaryCustomMusicLabel(file.name);
+        setDiaryCustomMusicUrl(res.url);
+        setDiaryCustomMusicLabel(`${file.name} (${sizeMb} MB)`);
+      } else {
+        setDiaryError(res.error || 'Gagal mengunggah file audio backsound.');
       }
-    };
-    reader.readAsDataURL(file);
+    } finally {
+      setDiaryAudioUploading(false);
+    }
+  };
+
+  const handleDiaryDefaultAudioUpload = async (file: File) => {
+    const maxBytes = 20 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setDiarySettingsError('Ukuran file audio/musik default maksimal 20 MB.');
+      return;
+    }
+    setDiarySettingsError(null);
+    setDiarySettingsAudioUploading(true);
+    try {
+      const res = await uploadDiaryAudio(file);
+      if (res.ok && res.url) {
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+        setDiaryDefaultMusic('custom');
+        setDiaryDefaultCustomMusicUrl(res.url);
+        setDiaryDefaultCustomMusicLabel(`${file.name} (${sizeMb} MB)`);
+      } else {
+        setDiarySettingsError(res.error || 'Gagal mengunggah file backsound default.');
+      }
+    } finally {
+      setDiarySettingsAudioUploading(false);
+    }
   };
 
   const handleSaveDiaryPost = (e: React.FormEvent) => {
@@ -1439,10 +1477,27 @@ export function DasborAdminScreen() {
 
   const handleSaveDiarySettings = (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      diaryDefaultMusic === 'custom' &&
+      diaryDefaultCustomMusicUrl.trim() &&
+      !isSafeMediaUrl(diaryDefaultCustomMusicUrl)
+    ) {
+      setDiarySettingsError('URL musik backsound default tidak valid.');
+      return;
+    }
+    setDiarySettingsError(null);
     updateDiarySettings({
       headerTitle: diaryHeaderTitle.trim() || 'My Diary · Jurnal Harian.',
       headerSubtitle: diaryHeaderSubtitle.trim(),
       defaultMusicTrackId: diaryDefaultMusic,
+      defaultCustomMusicUrl:
+        diaryDefaultMusic === 'custom'
+          ? diaryDefaultCustomMusicUrl.trim() || undefined
+          : undefined,
+      defaultCustomMusicLabel:
+        diaryDefaultMusic === 'custom'
+          ? diaryDefaultCustomMusicLabel
+          : undefined,
       photoScaleMobile: diaryScaleMobile,
       photoScaleTablet: diaryScaleTablet,
       photoScaleDesktop: diaryScaleDesktop,
@@ -5861,7 +5916,7 @@ export function DasborAdminScreen() {
                   type="text"
                   value={aiName}
                   onChange={(e) => setAiName(e.target.value)}
-                  placeholder="Contoh: My AI Stylist"
+                  placeholder="Contoh: Balqis"
                   className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                 />
               </div>
@@ -5883,7 +5938,7 @@ export function DasborAdminScreen() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="flex flex-col gap-1">
                   <label htmlFor="ai-model" className="font-body text-label-sm text-light-on-surface-variant">
-                    Model Gemini
+                    Model Gemini (Gratis)
                   </label>
                   <select
                     id="ai-model"
@@ -5891,8 +5946,8 @@ export function DasborAdminScreen() {
                     onChange={(e) => setAiModel(e.target.value as AiAssistantModel)}
                     className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   >
-                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Cerdas &amp; Seimbang)</option>
-                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite (Super Cepat)</option>
+                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen — Gratis &amp; Cerdas</option>
+                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite — Gratis &amp; Super Cepat</option>
                   </select>
                 </div>
 
@@ -7067,19 +7122,27 @@ export function DasborAdminScreen() {
                       <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                         audio_file
                       </span>
-                      <span>Upload File Sound / Musik (≤ 4MB)</span>
+                      <span>
+                        {diaryAudioUploading
+                          ? 'Mengunggah Audio...'
+                          : 'Upload File Sound / Musik (≤ 20 MB)'}
+                      </span>
                       <input
                         type="file"
-                        accept="audio/*"
+                        accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.webm"
+                        disabled={diaryAudioUploading}
                         className="sr-only"
                         onChange={(e) => {
                           const f = e.target.files?.[0];
-                          if (f) handleDiaryAudioUpload(f);
+                          if (f) void handleDiaryAudioUpload(f);
+                          e.target.value = '';
                         }}
                       />
                     </label>
                     <span className="font-body text-[11px] text-light-on-surface-variant truncate max-w-[200px]">
-                      {diaryMusicTrackId === 'custom' ? diaryCustomMusicLabel : 'Opsional: unggah MP3/WAV'}
+                      {diaryMusicTrackId === 'custom'
+                        ? diaryCustomMusicLabel
+                        : 'Opsional: unggah MP3/WAV/M4A (maks. 20 MB)'}
                     </span>
                   </div>
 
@@ -7087,7 +7150,12 @@ export function DasborAdminScreen() {
                     <>
                       <input
                         type="url"
-                        value={diaryCustomMusicUrl.startsWith('data:') ? '' : diaryCustomMusicUrl}
+                        value={
+                          diaryCustomMusicUrl.startsWith('data:') ||
+                          diaryCustomMusicUrl.startsWith('/uploads/')
+                            ? ''
+                            : diaryCustomMusicUrl
+                        }
                         onChange={(e) => {
                           setDiaryCustomMusicUrl(e.target.value);
                           setDiaryCustomMusicLabel(
@@ -7311,8 +7379,152 @@ export function DasborAdminScreen() {
                   </p>
                 </div>
 
+                {/* Pengaturan Backsound Musik Default Halaman My Diary (≤ 20 MB) */}
+                <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-body text-label-sm text-light-on-surface flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                        music_note
+                      </span>
+                      <span>Backsound Musik Halaman My Diary (≤ 20 MB)</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (diaryAudioState.playing) {
+                          diaryAudioEngine.stop();
+                        } else {
+                          void diaryAudioEngine.play(
+                            diaryDefaultMusic,
+                            diaryDefaultCustomMusicUrl
+                          );
+                        }
+                      }}
+                      disabled={
+                        diaryDefaultMusic === 'none' ||
+                        (diaryDefaultMusic === 'custom' && !diaryDefaultCustomMusicUrl.trim())
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                        {diaryAudioState.playing ? 'stop' : 'play_arrow'}
+                      </span>
+                      <span>{diaryAudioState.playing ? 'Stop Preview' : 'Putar Preview'}</span>
+                    </button>
+                  </div>
+
+                  {diarySettingsError && (
+                    <div className="rounded-md bg-light-error-container text-light-on-error-container px-3 py-1.5 font-body text-[11px]">
+                      {diarySettingsError}
+                    </div>
+                  )}
+
+                  <select
+                    value={diaryDefaultMusic}
+                    onChange={(e) => {
+                      const nextId = e.target.value as DiaryMusicTrackId;
+                      setDiaryDefaultMusic(nextId);
+                      if (diaryAudioState.playing) {
+                        if (
+                          nextId === 'none' ||
+                          (nextId === 'custom' && !diaryDefaultCustomMusicUrl.trim())
+                        ) {
+                          diaryAudioEngine.stop();
+                        } else {
+                          void diaryAudioEngine.play(nextId, diaryDefaultCustomMusicUrl);
+                        }
+                      }
+                    }}
+                    aria-label="Pilih backsound musik default halaman My Diary"
+                    className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  >
+                    {FREE_DIARY_MUSIC_TRACKS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.title} — {t.mood} ({t.license})
+                      </option>
+                    ))}
+                    <option value="custom">
+                      File Backsound Musik Unggahan Admin (MP3/WAV/M4A/OGG)
+                    </option>
+                  </select>
+
+                  <div className="rounded-md bg-light-surface-container-low/70 border border-light-outline-variant/50 p-2.5 flex flex-col gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-primary-container/30 text-light-primary font-body text-label-sm cursor-pointer hover:bg-light-primary-container/50 transition-colors">
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          upload_file
+                        </span>
+                        <span>
+                          {diarySettingsAudioUploading
+                            ? 'Mengunggah Musik...'
+                            : 'Upload Backsound Musik (≤ 20 MB)'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.webm"
+                          disabled={diarySettingsAudioUploading}
+                          className="sr-only"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleDiaryDefaultAudioUpload(f);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      <span className="font-body text-[11px] text-light-on-surface-variant truncate max-w-[200px]">
+                        {diaryDefaultMusic === 'custom'
+                          ? diaryDefaultCustomMusicLabel
+                          : 'Maksimal 20 MB (MP3/WAV/M4A/OGG)'}
+                      </span>
+                    </div>
+
+                    {diaryDefaultMusic === 'custom' && (
+                      <>
+                        <input
+                          type="url"
+                          value={
+                            diaryDefaultCustomMusicUrl.startsWith('data:') ||
+                            diaryDefaultCustomMusicUrl.startsWith('/uploads/')
+                              ? ''
+                              : diaryDefaultCustomMusicUrl
+                          }
+                          onChange={(e) => {
+                            setDiaryDefaultCustomMusicUrl(e.target.value);
+                            setDiaryDefaultCustomMusicLabel(
+                              e.target.value ? 'URL Audio Eksternal' : 'Belum ada file audio'
+                            );
+                          }}
+                          placeholder="Atau tempel URL file musik https://.../musik.mp3"
+                          className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                        />
+                        {diaryDefaultCustomMusicUrl && isSafeMediaUrl(diaryDefaultCustomMusicUrl) && (
+                          <div className="flex flex-col gap-1.5">
+                            <audio
+                              controls
+                              src={diaryDefaultCustomMusicUrl}
+                              className="w-full h-9"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                diaryAudioEngine.stop();
+                                setDiaryDefaultCustomMusicUrl('');
+                                setDiaryDefaultCustomMusicLabel('Belum ada file audio');
+                                setDiaryDefaultMusic('morning-atelier');
+                              }}
+                              className="self-start font-body text-[11px] text-light-error hover:underline"
+                            >
+                              Hapus file backsound default
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
                 <p className="font-body text-[12px] text-light-on-surface-variant">
-                  Pemilihan foto, video, filter visual, skala bingkai per layar, dan upload file backsound dilakukan melalui sisi admin sehingga halaman My Diary publik hanya menyajikan hasil feed final.
+                  Pemilihan foto, video, filter visual, skala bingkai per layar, dan upload file backsound hingga 20 MB dilakukan melalui sisi admin sehingga halaman My Diary publik hanya menyajikan hasil feed final.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-2 pt-1">

@@ -29,6 +29,7 @@ export interface ScreenParams {
   movieId?: number;
   autoPlay?: boolean;
   showcaseKey?: string;
+  aiMode?: 'text' | 'live';
 }
 
 export type CategoryId =
@@ -343,6 +344,11 @@ export interface AiAssistantSettings {
   quickPrompts: string[];
 }
 
+export interface AiChatSource {
+  title: string;
+  url: string;
+}
+
 export interface AiChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -352,6 +358,7 @@ export interface AiChatMessage {
   error?: boolean;
   recommendedProductIds?: number[];
   recommendedPrelovedIds?: number[];
+  sources?: AiChatSource[];
 }
 
 export interface CheckoutContext {
@@ -463,6 +470,8 @@ export interface DiarySettings {
   headerTitle: string;
   headerSubtitle: string;
   defaultMusicTrackId: DiaryMusicTrackId;
+  defaultCustomMusicUrl?: string;
+  defaultCustomMusicLabel?: string;
   photoScaleMobile?: DiaryPhotoScaleMode;
   photoScaleTablet?: DiaryPhotoScaleMode;
   photoScaleDesktop?: DiaryPhotoScaleMode;

@@ -45,11 +45,18 @@ export type StylistVoiceCommand =
       actionLabel: string;
     };
 
+export interface FeatureNavigationSuggestion {
+  screen: ScreenId;
+  params?: ScreenParams;
+  label: string;
+}
+
 interface ParseVoiceCommandContext {
   products: Product[];
   movies: MovieItem[];
   preloved: PrelovedItem[];
   trips: JastipTrip[];
+  isAdminAuthed?: boolean;
 }
 
 const CATEGORY_HINTS: Array<{ catId: CategoryId; label: string; pattern: RegExp }> = [
@@ -99,6 +106,190 @@ function detectCategoryHint(text: string): { catId: CategoryId; label: string } 
   return null;
 }
 
+function stripLeadingPolitePrefix(text: string): string {
+  let result = text.trim();
+  // Remove conversational greetings / assistant name at the start so "Balqis, buka My Diary" works
+  for (let i = 0; i < 3; i++) {
+    const next = result
+      .replace(
+        /^(?:hai|halo|hi|permisi|tolong|coba|mohon|bisa|boleh|bantu|silakan|silahkan|balqis|stylist|asisten|saya\s+(?:mau|ingin)|aku\s+(?:mau|ingin)|mau|ingin|antar\s+saya)\b[\s,.:!?-]*/i,
+        ''
+      )
+      .trim();
+    if (next === result) break;
+    result = next;
+  }
+  return result;
+}
+
+const HOW_TO_QUESTION_PATTERN =
+  /\b(bagaimana|gimana|cara(?:nya)?|petunjuk|panduan|tutorial|fungsi|kegunaan|apa\s+itu|jelaskan|menggunakan|memakai|mengoperasikan|fitur\s+apa\s+saja|semua\s+fitur)\b/i;
+
+function resolveScreenTarget(
+  lowerText: string,
+  ctx: Pick<ParseVoiceCommandContext, 'trips' | 'isAdminAuthed'>
+): FeatureNavigationSuggestion | null {
+  if (/\b(free\s*tv|tv\s*live|siaran\s*tv|nonton\s*tv|live\s*tv|tv\s*gratis|televisi)\b/i.test(lowerText)) {
+    return {
+      screen: 'hiburan',
+      params: { hiburanMode: 'tv' },
+      label: 'Buka Free TV Live',
+    };
+  }
+  if (/\b(game|game\s*4\s*fun|permainan|onet|tetris|mario|pow\s*pet|mahjong|othello)\b/i.test(lowerText)) {
+    return {
+      screen: 'hiburan',
+      params: { hiburanMode: 'games' },
+      label: 'Buka Game 4 Fun',
+    };
+  }
+  if (/\b(hiburan|streaming|my\s*channel|youtube)\b/i.test(lowerText)) {
+    return {
+      screen: 'hiburan',
+      params: { hiburanMode: 'movies', autoPlay: true },
+      label: 'Buka Halaman Hiburan',
+    };
+  }
+  if (/\b(3d|atelier\s*3d|showroom\s*3d|ruang\s*3d|showroom|galeri\s*3d)\b/i.test(lowerText)) {
+    return {
+      screen: '3d-showroom',
+      label: 'Buka Atelier 3D',
+    };
+  }
+  if (/\b(live\s*voice|panggilan\s*suara|voice\s*call|telepon\s*balqis|bicara\s*langsung)\b/i.test(lowerText)) {
+    return {
+      screen: 'ai-assistant',
+      params: { aiMode: 'live' },
+      label: 'Buka Live Voice Call',
+    };
+  }
+  if (/\b(chat\s*balqis|halaman\s*ai|halaman\s*balqis|my\s*ai|ai\s*stylist|ai\s*assistant|asisten\s*ai|ruang\s*chat|chat\s*ai)\b/i.test(lowerText)) {
+    return {
+      screen: 'ai-assistant',
+      params: { aiMode: 'text' },
+      label: 'Buka Halaman Balqis AI',
+    };
+  }
+  if (/\b(login\s*admin|dasbor\s*admin|dashboard\s*admin|portal\s*admin|panel\s*admin|halaman\s*admin|menu\s*admin|\badmin\b)\b/i.test(lowerText)) {
+    return ctx.isAdminAuthed
+      ? { screen: 'admin', label: 'Buka Dasbor Admin' }
+      : { screen: 'login-admin', label: 'Buka Login Admin' };
+  }
+  if (/\b(keranjang|cart|tas\s*belanja|promo\s*bunawan10|kode\s*promo)\b/i.test(lowerText)) {
+    return {
+      screen: 'cart',
+      label: 'Buka Keranjang Belanja',
+    };
+  }
+  if (/\b(daftar\s*pemesan|data\s*pemesan|pesanan\s*saya|status\s*pesanan|riwayat\s*pesanan|cek\s*pesanan|cek\s*booking)\b/i.test(lowerText)) {
+    return {
+      screen: 'pemesan',
+      label: 'Buka Daftar Pemesan',
+    };
+  }
+  if (/\b(checkout|pembayaran|bayar|qris|transfer\s*bank)\b/i.test(lowerText)) {
+    return {
+      screen: 'checkout',
+      label: 'Buka Checkout & Pembayaran',
+    };
+  }
+  if (/\b(booking|private\s*fitting|fitting)\b/i.test(lowerText)) {
+    return {
+      screen: 'booking',
+      label: 'Buka Booking Private Fitting',
+    };
+  }
+  if (/\b(my\s*trip|mytrip|jadwal\s*trip|jadwal\s*jastip|jadwal\s*keberangkatan)\b/i.test(lowerText)) {
+    const matchedTrip = ctx.trips.find(
+      (t) =>
+        lowerText.includes(t.city.toLowerCase()) ||
+        lowerText.includes(t.dest.toLowerCase()) ||
+        lowerText.includes(t.key.toLowerCase())
+    );
+    return {
+      screen: 'mytrip',
+      params: matchedTrip ? { tripKey: matchedTrip.key } : undefined,
+      label: matchedTrip ? `Buka My Trip ${matchedTrip.city}` : 'Buka My Trip',
+    };
+  }
+  if (/\b(jastip|jasa\s*titip|pemesanan\s*jastip)\b/i.test(lowerText)) {
+    const matchedTrip = ctx.trips.find(
+      (t) =>
+        lowerText.includes(t.city.toLowerCase()) ||
+        lowerText.includes(t.dest.toLowerCase()) ||
+        lowerText.includes(t.key.toLowerCase())
+    );
+    return {
+      screen: 'jastip',
+      params: matchedTrip ? { tripKey: matchedTrip.key } : undefined,
+      label: 'Buka Pemesanan Jastip',
+    };
+  }
+  if (/\b(preloved|second)\b/i.test(lowerText)) {
+    return {
+      screen: 'preloved',
+      label: 'Buka Koleksi Preloved',
+    };
+  }
+  if (/\b(komentar|ulasan|review|testimoni)\b/i.test(lowerText)) {
+    return {
+      screen: 'komentar',
+      label: 'Buka Kolom Komentar',
+    };
+  }
+  if (/\b(diary|my\s*diary|jurnal|backsound)\b/i.test(lowerText)) {
+    return {
+      screen: 'my-diary',
+      label: 'Buka My Diary',
+    };
+  }
+  if (/\b(kalender|calendar|jadwal\s*acara|agenda|event|hari\s*libur)\b/i.test(lowerText)) {
+    return {
+      screen: 'kalender',
+      label: 'Buka Kalender & Agenda',
+    };
+  }
+  if (/\b(apk|download\s*apk|unduh\s*apk|aplikasi\s*android|personal\s*branding\s*app|pesan\s*aplikasi)\b/i.test(lowerText)) {
+    return {
+      screen: 'download-apk',
+      label: 'Buka Download APK',
+    };
+  }
+  if (/\b(home|beranda|halaman\s*utama|showcase|tema\s*ootd)\b/i.test(lowerText)) {
+    return {
+      screen: 'home',
+      label: 'Buka Beranda Utama',
+    };
+  }
+  return null;
+}
+
+export function inferFeatureLinkFromQuestion(
+  rawText: string,
+  ctx: Pick<ParseVoiceCommandContext, 'trips' | 'isAdminAuthed'>
+): FeatureNavigationSuggestion | null {
+  const lower = rawText.toLowerCase();
+  const target = resolveScreenTarget(lower, ctx);
+  if (target) return target;
+
+  const catHint = detectCategoryHint(lower);
+  if (catHint) {
+    return {
+      screen: 'etalase',
+      params: { cat: catHint.catId },
+      label: `Lihat Kategori ${catHint.label}`,
+    };
+  }
+  if (/\b(etalase|produk|katalog|toko|belanja|qr\s*produk|qr\s*code)\b/i.test(lower)) {
+    return {
+      screen: 'etalase',
+      params: { cat: 'all' },
+      label: 'Buka Etalase Produk',
+    };
+  }
+  return null;
+}
+
 export function parseStylistVoiceCommand(
   rawText: string,
   ctx: ParseVoiceCommandContext
@@ -107,18 +298,29 @@ export function parseStylistVoiceCommand(
   const lower = clean.toLowerCase();
   if (!clean) return null;
 
+  const normalizedLead = stripLeadingPolitePrefix(clean);
+  const normalizedLower = normalizedLead.toLowerCase();
+
+  // If the user is clearly asking "how to use / explain / what is", DO NOT hijack navigation away from the Q&A guide
+  const isExplicitOpenCommand =
+    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|mainkan|nyalakan)\b/i.test(
+      normalizedLower
+    );
+  if (HOW_TO_QUESTION_PATTERN.test(lower) && !isExplicitOpenCommand) {
+    return null;
+  }
+
   // 1. Memutar Playlist YouTube pada Halaman Hiburan
   const playYoutubeIntent =
     /(?:^|\b)(putar|play|mainkan|nyalakan|tonton|buka|jalankan|lanjut(?:kan)?)\b.*\b(youtube|playlist|my\s*channel|video hiburan|musik youtube|channel)\b/i.test(
       lower
-    ) ||
-    /^(putar|play|mainkan)\s+(playlist|video|youtube)/i.test(lower);
+    ) || /^(putar|play|mainkan)\s+(playlist|video|youtube)/i.test(normalizedLower);
 
   if (playYoutubeIntent) {
     const publishedMovies = ctx.movies.filter((m) => m.published);
     const cleanedMovieQuery = clean
       .replace(
-        /\b(tolong|coba|silakan|mohon|buka(?:kan)?|putar(?:kan)?|play|mainkan|nyalakan|tonton|jalankan|halaman|menu|fitur|hiburan|playlist|youtube|my\s*channel|video|di)\b/gi,
+        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|putar(?:kan)?|play|mainkan|nyalakan|tonton|jalankan|halaman|menu|fitur|hiburan|playlist|youtube|my\s*channel|video|di)\b/gi,
         ' '
       )
       .replace(/\s+/g, ' ')
@@ -152,8 +354,8 @@ export function parseStylistVoiceCommand(
   }
 
   // 2. Memberi Komentar Publik via Voice
-  const commentLeadMatch = clean.match(
-    /^(?:tolong\s+|coba\s+|mohon\s+)?(?:beri|tulis|kirim|kasih|buat|tambahkan|isi)\s+(?:komentar|ulasan|review)\b(.*)$/i
+  const commentLeadMatch = normalizedLead.match(
+    /^(?:beri|tulis|kirim|kasih|buat|tambahkan|isi)\s+(?:komentar|ulasan|review)\b(.*)$/i
   );
   if (commentLeadMatch) {
     let remainder = (commentLeadMatch[1] || '').trim();
@@ -167,7 +369,6 @@ export function parseStylistVoiceCommand(
       };
     }
 
-    // Extract optional author name ("atas nama Rani" / "dari Siti" / "nama saya Putri")
     let authorName = 'Tamu Atelier';
     const authorMatch = remainder.match(
       /\b(?:atas\s+nama|nama\s+saya|oleh|dari)\s+([a-zA-Z0-9 ._-]{2,35})$/i
@@ -177,7 +378,6 @@ export function parseStylistVoiceCommand(
       remainder = remainder.slice(0, authorMatch.index).trim();
     }
 
-    // Match target product/preloved/trip if mentioned ("untuk <nama> bahwa <isi>")
     const activeProducts = ctx.products.filter((p) => p.active);
     let targetShowcaseKey = activeProducts[0] ? `prod-${activeProducts[0].id}` : 'prod-1';
     let targetTitle = activeProducts[0]?.name || 'Produk Unggulan';
@@ -231,17 +431,17 @@ export function parseStylistVoiceCommand(
   }
 
   // 3. Mencari / Preview Produk via Voice
-  const searchLeadMatch = clean.match(
-    /^(?:tolong\s+|coba\s+|mohon\s+|bantu\s+)?(?:cari(?:kan|in)?|temukan|search|tampilkan|tunjukkan|tunjukan|lihat(?:kan)?|preview|rekomendasikan)\s+(?:product\s+preview\s+|preview\s+produk\s+|preview\s+|produk\s+|koleksi\s+|item\s+|barang\s+)?(.+)$/i
+  const searchLeadMatch = normalizedLead.match(
+    /^(?:cari(?:kan|in)?|temukan|search|tampilkan|tunjukkan|tunjukan|lihat(?:kan)?|preview|rekomendasikan)\s+(?:product\s+preview\s+|preview\s+produk\s+|preview\s+|produk\s+|koleksi\s+|item\s+|barang\s+)?(.+)$/i
   );
   const explicitProductWord = /\b(produk|etalase|katalog|preview|item\s+toko|barang\s+toko)\b/i.test(lower);
   const wantsInlinePreviewOnly =
     /\b(preview|tunjukkan|tunjukan|tampilkan|rekomendasi(?:kan)?)\b/i.test(lower) &&
-    !/\b(buka\s+halaman|masuk\s+ke|pergi\s+ke|pindah\s+ke)\b/i.test(lower);
+    !/\b(buka\s+halaman|masuk\s+ke|pergi\s+ke|pindah\s+ke|buka\s+detail)\b/i.test(lower);
   if (
     searchLeadMatch &&
     (explicitProductWord ||
-      !/\b(halaman|menu|fitur|tv|youtube|diary|kalender|3d|komentar|booking|keranjang|checkout|apk|wisata|travel|travelling|liburan|hotel|itinerary|restoran|resto|kafe|cafe|kuliner|makanan|resep|cara\s+membuat)\b/i.test(
+      !/\b(halaman|menu|fitur|tv|youtube|diary|kalender|3d|showroom|komentar|booking|keranjang|checkout|pemesan|apk|admin|login|balqis|ai|voice|wisata|travel|travelling|liburan|hotel|itinerary|restoran|resto|kafe|cafe|kuliner|makanan|resep|cara\s+membuat)\b/i.test(
         searchLeadMatch[1]
       ))
   ) {
@@ -287,7 +487,6 @@ export function parseStylistVoiceCommand(
             }`
         );
 
-      // Open detail directly if user explicitly asked to open detail of 1 matching product
       if (/\bdetail\b/i.test(lower) && matches[0]) {
         return {
           kind: 'search-product',
@@ -331,146 +530,64 @@ export function parseStylistVoiceCommand(
     }
   }
 
-  // 4. Membuka Fitur & Halaman Webapp via Voice
+  // 4. Membuka Fitur & Halaman Webapp via Voice (mendukung awalan sopan / nama Balqis / bahasa Inggris)
   const openPageIntent =
-    /^(?:tolong\s+|coba\s+|mohon\s+)?(?:buka(?:kan)?|masuk(?:\s+ke)?|tampilkan|lihat(?:kan)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|nyalakan|main(?:kan)?)\b/i.test(
-      lower
+    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|tampilkan|lihat(?:kan)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|nyalakan|main(?:kan)?|open|go\s+to|show(?:\s+me)?|launch)\b/i.test(
+      normalizedLower
     );
 
   if (openPageIntent) {
-    if (/\b(free\s*tv|tv\s*live|siaran\s*tv|nonton\s*tv|live\s*tv)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'hiburan',
-        params: { hiburanMode: 'tv' },
-        actionLabel: 'Buka Free TV Live',
-        replyText: 'Baik! Membuka fitur **Free TV Live** pada halaman Hiburan.',
-      };
+    // Check if user specifically wants to open a product detail ("buka detail <nama produk>")
+    if (/\bdetail(?:\s+produk)?\b/i.test(normalizedLower)) {
+      const cleanedProdQuery = normalizedLower
+        .replace(/^(?:buka(?:kan)?|lihat(?:kan)?|tampilkan|masuk\s+ke)\s+(?:halaman\s+)?detail(?:\s+produk)?\s*/i, '')
+        .trim();
+      const activeProducts = ctx.products.filter((p) => p.active);
+      const hit = cleanedProdQuery
+        ? activeProducts.find((p) => p.name.toLowerCase().includes(cleanedProdQuery))
+        : activeProducts[0];
+      if (hit) {
+        return {
+          kind: 'search-product',
+          screen: 'detail',
+          params: { productId: hit.id },
+          matchedProductIds: [hit.id],
+          preferInlinePreview: false,
+          actionLabel: `Buka Detail ${hit.name}`,
+          replyText: `Baik! Membuka halaman detail produk **${hit.name}** (${formatRp(hit.price)}).`,
+        };
+      }
     }
-    if (/\b(game|game\s*4\s*fun|permainan|onet|tetris|mario|pow\s*pet|mahjong|othello)\b/i.test(lower)) {
+
+    const screenTarget = resolveScreenTarget(normalizedLower, ctx);
+    if (screenTarget) {
+      if (screenTarget.screen === 'login-admin') {
+        return {
+          kind: 'navigate',
+          screen: 'login-admin',
+          actionLabel: screenTarget.label,
+          replyText:
+            'Baik! Membuka halaman **Login Admin**. Silakan masuk menggunakan akun Owner atau Staf berwenang untuk membuka Dasbor Admin.',
+        };
+      }
+      if (screenTarget.screen === 'admin') {
+        return {
+          kind: 'navigate',
+          screen: 'admin',
+          actionLabel: screenTarget.label,
+          replyText: 'Baik! Membuka **Dasbor Admin Bunawan Atelier**.',
+        };
+      }
       return {
         kind: 'navigate',
-        screen: 'hiburan',
-        params: { hiburanMode: 'games' },
-        actionLabel: 'Buka Game 4 Fun',
-        replyText: 'Baik! Membuka halaman **Hiburan · Game 4 Fun**.',
-      };
-    }
-    if (/\b(hiburan|streaming|my\s*channel|youtube)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'hiburan',
-        params: { hiburanMode: 'movies', autoPlay: true },
-        actionLabel: 'Buka Halaman Hiburan',
-        replyText: 'Baik! Membuka halaman **Hiburan & Streaming**.',
-      };
-    }
-    if (/\b(3d|atelier\s*3d|showroom\s*3d|ruang\s*3d)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: '3d-showroom',
-        actionLabel: 'Buka Atelier 3D',
-        replyText: 'Baik! Membuka showroom interaktif **Atelier 3D**.',
-      };
-    }
-    if (/\b(keranjang|cart|tas\s*belanja)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'cart',
-        actionLabel: 'Buka Keranjang',
-        replyText: 'Baik! Membuka halaman **Keranjang Belanja** Anda.',
-      };
-    }
-    if (/\b(checkout|pembayaran|bayar|data\s*pemesan)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'checkout',
-        actionLabel: 'Buka Checkout',
-        replyText: 'Baik! Membuka halaman **Checkout & Pembayaran**.',
-      };
-    }
-    if (/\b(booking|private\s*fitting|fitting)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'booking',
-        actionLabel: 'Buka Booking Fitting',
-        replyText: 'Baik! Membuka halaman **Booking Private Fitting**.',
-      };
-    }
-    if (/\b(my\s*trip|jadwal\s*trip|jadwal\s*jastip)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'mytrip',
-        actionLabel: 'Buka My Trip',
-        replyText: 'Baik! Membuka jadwal keberangkatan **My Trip Jastip**.',
-      };
-    }
-    if (/\b(jastip|jasa\s*titip|pemesanan\s*jastip)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'jastip',
-        actionLabel: 'Buka Pemesanan Jastip',
-        replyText: 'Baik! Membuka halaman **Pemesanan Jastip**.',
-      };
-    }
-    if (/\b(preloved|second)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'preloved',
-        actionLabel: 'Buka Koleksi Preloved',
-        replyText: 'Baik! Membuka halaman **Koleksi Preloved**.',
-      };
-    }
-    if (/\b(komentar|ulasan|review)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'komentar',
-        actionLabel: 'Buka Kolom Komentar',
-        replyText: 'Baik! Membuka halaman **Kolom Komentar Publik**.',
-      };
-    }
-    if (/\b(diary|my\s*diary|jurnal)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'my-diary',
-        actionLabel: 'Buka My Diary',
-        replyText: 'Baik! Membuka halaman **My Diary**.',
-      };
-    }
-    if (/\b(kalender|calendar|jadwal\s*acara|event)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'kalender',
-        actionLabel: 'Buka Kalender',
-        replyText: 'Baik! Membuka halaman **Kalender & Acara**.',
-      };
-    }
-    if (/\b(apk|download\s*apk|aplikasi\s*android)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'download-apk',
-        actionLabel: 'Buka Download APK',
-        replyText: 'Baik! Membuka halaman **Download APK Android**.',
-      };
-    }
-    if (/\b(daftar\s*pemesan|pesanan\s*saya|status\s*pesanan|riwayat\s*pesanan)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'pemesan',
-        actionLabel: 'Buka Daftar Pemesan',
-        replyText: 'Baik! Membuka halaman **Daftar Pemesan**.',
-      };
-    }
-    if (/\b(home|beranda|halaman\s*utama|showcase)\b/i.test(lower)) {
-      return {
-        kind: 'navigate',
-        screen: 'home',
-        actionLabel: 'Buka Halaman Utama',
-        replyText: 'Baik! Mengarahkan ke **Halaman Utama (Home Showcase)**.',
+        screen: screenTarget.screen,
+        params: screenTarget.params,
+        actionLabel: screenTarget.label,
+        replyText: `Baik! Membuka halaman **${screenTarget.label.replace(/^Buka\s+/i, '')}**.`,
       };
     }
 
-    const catHint = detectCategoryHint(lower);
+    const catHint = detectCategoryHint(normalizedLower);
     if (catHint) {
       return {
         kind: 'navigate',
@@ -481,7 +598,7 @@ export function parseStylistVoiceCommand(
       };
     }
 
-    if (/\b(etalase|produk|katalog|toko|belanja)\b/i.test(lower)) {
+    if (/\b(etalase|produk|katalog|toko|belanja|qr\s*produk|qr\s*code)\b/i.test(normalizedLower)) {
       return {
         kind: 'navigate',
         screen: 'etalase',
