@@ -571,9 +571,9 @@ export function HomeShowcaseScreen() {
             className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
           >
             <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
-              view_in_ar
+              diamond
             </span>
-            <span>Atelier 3D Showroom</span>
+            <span>High Value &amp; Branded</span>
           </button>
           {aiSettings.enabled && (
             <button
@@ -1079,9 +1079,9 @@ export function HomeShowcaseScreen() {
               className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                view_in_ar
+                diamond
               </span>
-              <span>Atelier 3D</span>
+              <span>High Value &amp; Branded</span>
             </button>
             {aiSettings.enabled && (
               <>

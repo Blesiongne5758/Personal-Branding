@@ -1879,7 +1879,7 @@ export function MyAiAssistantScreen() {
                 onClick={() => navigate('3d-showroom')}
                 className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-label-sm text-light-on-surface text-left"
               >
-                Atelier 3D
+                High Value &amp; Branded
               </button>
               <button
                 type="button"

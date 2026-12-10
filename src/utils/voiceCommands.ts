@@ -150,10 +150,10 @@ function resolveScreenTarget(
       label: 'Buka Halaman Hiburan',
     };
   }
-  if (/\b(3d|atelier\s*3d|showroom\s*3d|ruang\s*3d|showroom|galeri\s*3d)\b/i.test(lowerText)) {
+  if (/\b(high\s*value|branded|circle\s*spin|3d|atelier\s*3d|showroom\s*3d|ruang\s*3d|showroom|galeri\s*3d)\b/i.test(lowerText)) {
     return {
       screen: '3d-showroom',
-      label: 'Buka Atelier 3D',
+      label: 'Buka High Value & Branded',
     };
   }
   if (/\b(live\s*voice|panggilan\s*suara|voice\s*call|telepon\s*balqis|bicara\s*langsung)\b/i.test(lowerText)) {

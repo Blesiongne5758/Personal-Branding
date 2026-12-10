@@ -104,8 +104,26 @@ export function KolomKomentarScreen() {
   const [moderationError, setModerationError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [showCommentModal, setShowCommentModal] = useState(false);
 
   const activeComments = activeItem ? commentsByItem[activeItem.key] || [] : [];
+
+  useEffect(() => {
+    if (!showCommentModal) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setShowCommentModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showCommentModal]);
+
+  const openCommentModal = () => {
+    setError(false);
+    setModerationError(null);
+    setShowCommentModal(true);
+  };
 
   const handleSend = () => {
     if (!activeItem) return;
@@ -127,6 +145,7 @@ export function KolomKomentarScreen() {
     }
     setModerationError(null);
     setCommentText('');
+    setShowCommentModal(false);
   };
 
   const handleAdminDelete = async (commentId: string) => {
@@ -284,14 +303,24 @@ export function KolomKomentarScreen() {
           </div>
         </section>
 
-        {/* Form Komentar Publik */}
+        {/* Action Bar: Tombol "Comment" untuk membuka form overlay */}
         <section
-          aria-label="Tulis Komentar Publik"
-          className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5"
+          aria-label="Aksi Tulis Komentar"
+          className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/70 p-3.5 flex flex-col gap-3 shadow-sm"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-body text-title-md text-light-on-surface">Tulis Komentar</h2>
-            <span className="inline-flex items-center gap-1 font-body text-label-sm text-light-primary">
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-body text-title-md text-light-on-surface flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                  rate_review
+                </span>
+                <span>Bagikan Pertanyaan atau Ulasan</span>
+              </p>
+              <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                Tanyakan stok, ukuran, atau tinggalkan ulasan untuk {activeItem.title}.
+              </p>
+            </div>
+            <span className="inline-flex items-center gap-1 font-body text-[11px] text-light-primary shrink-0">
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 verified_user
               </span>
@@ -299,73 +328,17 @@ export function KolomKomentarScreen() {
             </span>
           </div>
 
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="comment-username"
-              className="font-body text-label-sm text-light-on-surface-variant"
-            >
-              Nama Username *
-            </label>
-            <div className="flex items-center gap-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5">
-              <span className="font-mono text-mono-sm text-light-primary">@</span>
-              <input
-                id="comment-username"
-                type="text"
-                value={username}
-                onChange={(e) => {
-                  setUsername(e.target.value);
-                  if (moderationError) setModerationError(null);
-                }}
-                placeholder="contoh: nadia_putri"
-                className="w-full bg-transparent border-none p-0 font-body text-body-md text-light-on-surface focus:outline-none focus:ring-0"
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="comment-text"
-              className="font-body text-label-sm text-light-on-surface-variant"
-            >
-              Komentar Anda *
-            </label>
-            <textarea
-              id="comment-text"
-              rows={2}
-              value={commentText}
-              onChange={(e) => {
-                setCommentText(e.target.value);
-                if (moderationError) setModerationError(null);
-              }}
-              placeholder="Tanyakan stok, ukuran, atau beri ulasan untuk produk showcase..."
-              className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
-            />
-          </div>
-
-          {error && (
-            <p className="font-body text-label-sm text-light-error">
-              Mohon isi nama username dan komentar terlebih dahulu.
-            </p>
-          )}
-
-          {moderationError && (
-            <div
-              role="alert"
-              className="rounded-lg bg-light-error-container text-light-on-error-container border border-light-error/30 px-3 py-2 flex items-start gap-2"
-            >
-              <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">
-                shield
-              </span>
-              <p className="font-body text-label-sm leading-snug">{moderationError}</p>
-            </div>
-          )}
-
           <button
             type="button"
-            onClick={handleSend}
-            className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+            onClick={openCommentModal}
+            aria-haspopup="dialog"
+            aria-expanded={showCommentModal}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg font-semibold shadow-md hover:bg-light-primary-container active:scale-[0.99] transition-all duration-state-change"
           >
-            Kirim Komentar
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              add_comment
+            </span>
+            <span>Comment</span>
           </button>
         </section>
         </div>
@@ -384,10 +357,20 @@ export function KolomKomentarScreen() {
             )}
           </div>
           {activeComments.length === 0 ? (
-            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-4 text-center">
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-5 text-center flex flex-col items-center gap-3">
               <p className="font-body text-label-sm text-light-on-surface-variant">
                 Belum ada komentar untuk item ini. Jadilah yang pertama berkomentar!
               </p>
+              <button
+                type="button"
+                onClick={openCommentModal}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  add_comment
+                </span>
+                <span>Comment</span>
+              </button>
             </div>
           ) : (
             <div className="flex flex-col gap-2.5">
@@ -449,6 +432,151 @@ export function KolomKomentarScreen() {
           )}
         </section>
       </main>
+
+      {/* Overlay Modal: Form Pengisian Komentar Publik */}
+      {showCommentModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Form Pengisian Komentar Publik"
+          className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowCommentModal(false);
+            }
+          }}
+        >
+          <div className="w-full sm:max-w-md max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-light-surface text-light-on-surface border border-light-outline-variant shadow-2xl p-4 sm:p-6 flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-2 border-b border-light-outline-variant/50 pb-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-full bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    add_comment
+                  </span>
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <p className="font-body text-[11px] font-semibold text-light-primary">
+                      Kolom Komentar
+                    </p>
+                    <span className="inline-flex items-center gap-0.5 font-body text-[11px] text-light-primary">
+                      ·
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                        verified_user
+                      </span>
+                      <span>Dijaga Balqis</span>
+                    </span>
+                  </div>
+                  <h2 className="font-headline text-title-lg text-light-on-surface">
+                    Tulis Komentar
+                  </h2>
+                  <p className="font-body text-label-sm text-light-on-surface-variant truncate mt-0.5">
+                    {activeItem.type}: {activeItem.title}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCommentModal(false)}
+                aria-label="Tutup form komentar"
+                className="w-8 h-8 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface-variant hover:text-light-primary shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleSend();
+              }}
+              className="flex flex-col gap-3"
+            >
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="comment-username"
+                  className="font-body text-label-sm text-light-on-surface-variant"
+                >
+                  Nama Username *
+                </label>
+                <div className="flex items-center gap-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-2 focus-within:border-light-primary">
+                  <span className="font-mono text-mono-sm text-light-primary">@</span>
+                  <input
+                    id="comment-username"
+                    type="text"
+                    autoFocus
+                    value={username}
+                    onChange={(e) => {
+                      setUsername(e.target.value);
+                      if (moderationError) setModerationError(null);
+                      if (error) setError(false);
+                    }}
+                    placeholder="contoh: nadia_putri"
+                    className="w-full bg-transparent border-none p-0 font-body text-body-md text-light-on-surface focus:outline-none focus:ring-0"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="comment-text"
+                  className="font-body text-label-sm text-light-on-surface-variant"
+                >
+                  Komentar Anda *
+                </label>
+                <textarea
+                  id="comment-text"
+                  rows={3}
+                  value={commentText}
+                  onChange={(e) => {
+                    setCommentText(e.target.value);
+                    if (moderationError) setModerationError(null);
+                    if (error) setError(false);
+                  }}
+                  placeholder="Tanyakan stok, ukuran, atau beri ulasan untuk produk showcase..."
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              {error && (
+                <p className="font-body text-label-sm text-light-error">
+                  Mohon isi nama username dan komentar terlebih dahulu.
+                </p>
+              )}
+
+              {moderationError && (
+                <div
+                  role="alert"
+                  className="rounded-lg bg-light-error-container text-light-on-error-container border border-light-error/30 px-3 py-2 flex items-start gap-2"
+                >
+                  <span className="material-symbols-outlined text-[18px] shrink-0 mt-0.5" aria-hidden="true">
+                    shield
+                  </span>
+                  <p className="font-body text-label-sm leading-snug">{moderationError}</p>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowCommentModal(false)}
+                  className="px-4 py-2.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm font-semibold hover:text-light-on-surface transition-colors"
+                >
+                  Tutup
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg font-semibold hover:bg-light-primary-container transition-colors duration-state-change"
+                >
+                  Kirim Komentar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Floating Bottom Navigation Above Footer */}
       <MobileFloatingFooterDock activeScreen="komentar" variant="store" />

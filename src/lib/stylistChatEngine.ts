@@ -650,11 +650,11 @@ function buildWebappHelpReply(lowerText: string, bankName: string, rekHolder: st
     ].join('\n');
   }
 
-  if (/(3d|atelier\s*3d|showroom)/i.test(lowerText)) {
+  if (/(high\s*value|branded|circle\s*spin|3d|atelier\s*3d|showroom)/i.test(lowerText)) {
     return [
-      'Cara menjelajahi **Atelier 3D Showroom**:',
-      '1. Buka menu **Atelier 3D** dari navigasi atau ucapkan *"Buka Atelier 3D"*.',
-      '2. Geser layar untuk memutar sudut pandang ruang 3D, ketuk objek/kartu produk unggulan untuk pratinjau, lalu langsung masuk ke **Detail Produk**.',
+      'Cara menjelajahi halaman **High Value & Branded**:',
+      '1. Buka menu **High Value** dari navigasi atau ucapkan *"Buka High Value"* / *"Buka Atelier 3D"*.',
+      '2. Geser layar atau gunakan tombol panah untuk memutar **Circle Spin Showcase** dengan latar butik mewah, filter kategori busana, lalu ketuk **Detail Koleksi** atau **Private Fitting**.',
     ].join('\n');
   }
 

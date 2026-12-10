@@ -22,7 +22,7 @@ const PRIMARY_LINKS: DesktopNavLink[] = [
 
 const SECONDARY_LINKS: DesktopNavLink[] = [
   { id: 'mytrip', label: 'My Trip' },
-  { id: '3d-showroom', label: 'Atelier 3D' },
+  { id: '3d-showroom', label: 'High Value' },
   { id: 'komentar', label: 'Komentar' },
   { id: 'hiburan', label: 'Hiburan' },
 ];

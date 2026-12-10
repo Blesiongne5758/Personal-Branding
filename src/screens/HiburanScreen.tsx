@@ -437,10 +437,9 @@ export function HiburanScreen() {
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-glass-surface text-champagne-cream font-body text-label-sm hover:opacity-90 transition-opacity"
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                view_in_ar
+                diamond
               </span>
-              <span className="hidden sm:inline">Atelier </span>
-              <span>3D</span>
+              <span>High Value</span>
             </button>
             <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
               {mode === 'games' ? 'Game 4 Fun' : mode === 'movies' ? 'YouTube HD' : movieApiSettings.defaultQuality}
