@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>id</string>
+	<key>CFBundleDisplayName</key>
+	<string>Bunawan Atelier</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.shopping</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Bunawan Atelier membutuhkan akses kamera untuk memindai QR Code produk, mengambil foto perjalanan Post Trip, dan mengunggah foto ke etalase atau My Diary.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Bunawan Atelier membutuhkan akses mikrofon untuk berbicara dengan AI Stylist Balqis, panggilan suara langsung (Live Voice Call), dan perintah suara hands-free.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Bunawan Atelier membutuhkan akses lokasi GPS perangkat Anda untuk menandai koordinat foto Post Trip di peta publik dan mengisi titik lokasi pengiriman pesanan.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Bunawan Atelier membutuhkan akses lokasi GPS untuk akurasi koordinat peta Post Trip dan pengiriman pesanan.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Bunawan Atelier membutuhkan akses galeri foto untuk memilih dan mengunggah foto produk, foto perjalanan Post Trip, My Diary, serta bukti pembayaran.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Bunawan Atelier membutuhkan izin penyimpanan foto untuk menyimpan kode QRIS pembayaran ke galeri iPhone/iPad Anda.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIMainStoryboardFile</key>
+	<string>Main</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>armv7</string>
+	</array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIViewControllerBasedStatusBarAppearance</key>
+	<true/>
+</dict>
+</plist>

@@ -2,12 +2,15 @@ import L from 'leaflet';
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
 import { MAP_PROVIDER_PRESETS } from '../data/initialData';
-import { JastipTrip, MapProviderPreset } from '../types/atelier';
+import { JastipTrip, MapProviderPreset, PublicTripPost } from '../types/atelier';
 
 interface OpenSourceMapProps {
   trips: JastipTrip[];
   selectedTripKey?: string;
   onSelectTrip?: (tripKey: string) => void;
+  tripPosts?: PublicTripPost[];
+  selectedTripPostId?: string | null;
+  onSelectTripPost?: (postId: string) => void;
   showRoutes?: boolean;
   pickPinCoords?: { lat: number; lng: number } | null;
   pickPinLabel?: string;
@@ -25,10 +28,42 @@ const QUICK_LAYER_PRESETS: { id: MapProviderPreset; short: string }[] = [
   { id: 'esri-sat', short: 'Satelit' },
 ];
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeMarkerPhotoUrl(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-zA-Z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    // invalid url
+  }
+  return '';
+}
+
 export function OpenSourceMap({
   trips,
   selectedTripKey,
   onSelectTrip,
+  tripPosts = [],
+  selectedTripPostId = null,
+  onSelectTripPost,
   showRoutes = false,
   pickPinCoords = null,
   pickPinLabel = 'Pin Baru',
@@ -46,8 +81,10 @@ export function OpenSourceMap({
   const [overrideLayer, setOverrideLayer] = useState<MapProviderPreset | null>(null);
 
   const onSelectRef = useRef(onSelectTrip);
+  const onSelectPostRef = useRef(onSelectTripPost);
   const onPickRef = useRef(onPickLocation);
   onSelectRef.current = onSelectTrip;
+  onSelectPostRef.current = onSelectTripPost;
   onPickRef.current = onPickLocation;
 
   useEffect(() => {
@@ -146,7 +183,7 @@ export function OpenSourceMap({
     tileLayerRef.current = tileLayer;
   }, [mapSettings.tileUrl, mapSettings.apiKey, mapSettings.attribution, overrideLayer]);
 
-  // Render markers, routes, and picked pin
+  // Render markers, routes, public trip photo posts, and picked pin
   useEffect(() => {
     const map = mapRef.current;
     const group = layerGroupRef.current;
@@ -188,12 +225,15 @@ export function OpenSourceMap({
       const border = isActive ? '#F5DFBB' : '#981652';
       const labelBg = isActive ? '#981652' : 'rgba(255,255,255,0.95)';
       const labelFg = isActive ? '#FFFFFF' : '#24181C';
+      const safeCity = escapeHtml(t.city || '');
+      const safeDest = escapeHtml(t.dest || '');
+      const safeSpot = escapeHtml(t.spot || '');
 
       const icon = L.divIcon({
         className: 'atelier-trip-pin',
         html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:pointer">
           <div style="width:${isActive ? 28 : 24}px;height:${isActive ? 28 : 24}px;border-radius:9999px;background:${bg};color:${fg};border:2px solid ${border};display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;box-shadow:0 2px 8px rgba(90,17,52,0.3)">★</div>
-          <span style="margin-top:2px;padding:1px 6px;border-radius:4px;background:${labelBg};color:${labelFg};border:1px solid #DDBFC6;font-size:10px;font-weight:600;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,0.16)">${t.city}</span>
+          <span style="margin-top:2px;padding:1px 6px;border-radius:4px;background:${labelBg};color:${labelFg};border:1px solid #DDBFC6;font-size:10px;font-weight:600;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,0.16)">${safeCity}</span>
         </div>`,
         iconSize: [0, 0],
       });
@@ -202,35 +242,91 @@ export function OpenSourceMap({
       marker.on('click', () => {
         if (onSelectRef.current) onSelectRef.current(t.key);
       });
-      marker.bindTooltip(`${t.dest} • ${t.spot}`, { direction: 'top', offset: [0, -14] });
+      marker.bindTooltip(`${safeDest} • ${safeSpot}`, { direction: 'top', offset: [0, -14] });
       marker.addTo(group);
     });
 
-    if (pickPinCoords) {
-      const safePinLabel = pickPinLabel.replace(/[<>&"']/g, '');
-      const pickIcon = L.divIcon({
-        className: 'atelier-new-pin',
-        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%)">
-          <div style="width:26px;height:26px;border-radius:9999px;background:#F5DFBB;color:#981652;border:2px solid #981652;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,0.28)">+</div>
-          <span style="margin-top:2px;padding:1px 5px;border-radius:4px;background:#5A1134;color:#FFFFFF;font-size:9px;font-weight:600;white-space:nowrap">${safePinLabel}</span>
+    tripPosts.forEach((post) => {
+      if (!Number.isFinite(post.lat) || !Number.isFinite(post.lng)) return;
+      const isActive = selectedTripPostId === post.id;
+      const safePhoto = sanitizeMarkerPhotoUrl(post.photoUrl);
+      const safeLoc = escapeHtml((post.locationName || 'Lokasi Trip').slice(0, 24));
+      const safeAuthor = escapeHtml((post.authorName || 'Tamu').slice(0, 24));
+      const size = isActive ? 44 : 36;
+      const borderColor = isActive ? '#F5DFBB' : '#981652';
+      const ringShadow = isActive
+        ? '0 0 0 3px #981652, 0 6px 14px rgba(0,0,0,0.35)'
+        : '0 3px 8px rgba(0,0,0,0.28)';
+
+      const imgHtml = safePhoto
+        ? `<img src="${escapeHtml(safePhoto)}" alt="${safeLoc}" style="width:100%;height:100%;object-fit:cover;display:block" />`
+        : `<span style="font-size:14px;font-weight:700;color:#981652">📷</span>`;
+
+      const postIcon = L.divIcon({
+        className: 'atelier-trip-post-pin',
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-86%);cursor:pointer">
+          <div style="width:${size}px;height:${size}px;border-radius:12px;overflow:hidden;border:2.5px solid ${borderColor};background:#FFF8F6;display:flex;align-items:center;justify-content:center;box-shadow:${ringShadow}">${imgHtml}</div>
+          <span style="margin-top:2px;padding:1px 6px;border-radius:4px;background:${isActive ? '#981652' : 'rgba(255,255,255,0.96)'};color:${isActive ? '#FFFFFF' : '#24181C'};border:1px solid #DDBFC6;font-size:9px;font-weight:600;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,0.18)">${safeLoc}</span>
         </div>`,
         iconSize: [0, 0],
       });
-      L.marker([pickPinCoords.lat, pickPinCoords.lng], { icon: pickIcon }).addTo(group);
-    }
-  }, [trips, selectedTripKey, showRoutes, pickPinCoords, pickPinLabel]);
 
-  // Smooth pan/fit when selected trip or standalone GPS pin changes
+      const postMarker = L.marker([post.lat, post.lng], {
+        icon: postIcon,
+        zIndexOffset: isActive ? 900 : 400,
+      });
+      postMarker.on('click', (evt) => {
+        L.DomEvent.stopPropagation(evt);
+        if (onSelectPostRef.current) onSelectPostRef.current(post.id);
+      });
+      postMarker.bindTooltip(`@${safeAuthor} · ${safeLoc}`, {
+        direction: 'top',
+        offset: [0, -34],
+      });
+      postMarker.addTo(group);
+    });
+
+    if (pickPinCoords) {
+      const safePinLabel = escapeHtml(pickPinLabel);
+      const pickIcon = L.divIcon({
+        className: 'atelier-new-pin',
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%)">
+          <div style="width:28px;height:28px;border-radius:9999px;background:#F5DFBB;color:#981652;border:2.5px solid #981652;display:flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,0.32)">+</div>
+          <span style="margin-top:2px;padding:1px 6px;border-radius:4px;background:#5A1134;color:#FFFFFF;font-size:9px;font-weight:600;white-space:nowrap">${safePinLabel}</span>
+        </div>`,
+        iconSize: [0, 0],
+      });
+      L.marker([pickPinCoords.lat, pickPinCoords.lng], {
+        icon: pickIcon,
+        zIndexOffset: 1000,
+      }).addTo(group);
+    }
+  }, [trips, selectedTripKey, tripPosts, selectedTripPostId, showRoutes, pickPinCoords, pickPinLabel]);
+
+  // Smooth pan/fit when selected trip post, GPS pin, or trips change
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    if (trips.length === 0) {
-      if (pickPinCoords) {
-        map.flyTo([pickPinCoords.lat, pickPinCoords.lng], 16, { duration: 0.5 });
-      } else {
-        map.setView(JAKARTA_COORDS, 12);
+    if (selectedTripPostId) {
+      const chosenPost = tripPosts.find((p) => p.id === selectedTripPostId);
+      if (chosenPost) {
+        map.flyTo([chosenPost.lat, chosenPost.lng], Math.max(map.getZoom(), 14), {
+          duration: 0.55,
+        });
+        return;
       }
+    }
+
+    if (pickPinCoords) {
+      map.flyTo([pickPinCoords.lat, pickPinCoords.lng], Math.max(map.getZoom(), 15), {
+        duration: 0.5,
+      });
+      return;
+    }
+
+    if (trips.length === 0 && tripPosts.length === 0) {
+      map.setView(JAKARTA_COORDS, 11);
       return;
     }
 
@@ -240,16 +336,32 @@ export function OpenSourceMap({
         map.flyTo([target.lat, target.lng], Math.max(mapSettings.defaultZoom || 3, 4), {
           duration: 0.6,
         });
-      }
-    } else {
-      const pts: [number, number][] = trips.map((t) => [t.lat, t.lng]);
-      if (showRoutes) pts.push(JAKARTA_COORDS);
-      if (pts.length > 1) {
-        const bounds = L.latLngBounds(pts);
-        map.fitBounds(bounds, { padding: [26, 26], maxZoom: 4 });
+        return;
       }
     }
-  }, [selectedTripKey, trips.length, showRoutes, pickPinCoords?.lat, pickPinCoords?.lng]);
+
+    const pts: [number, number][] = [
+      ...trips.map((t): [number, number] => [t.lat, t.lng]),
+      ...tripPosts
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))
+        .map((p): [number, number] => [p.lat, p.lng]),
+    ];
+    if (showRoutes) pts.push(JAKARTA_COORDS);
+    if (pts.length === 1) {
+      map.flyTo(pts[0], 13, { duration: 0.5 });
+    } else if (pts.length > 1) {
+      const bounds = L.latLngBounds(pts);
+      map.fitBounds(bounds, { padding: [30, 30], maxZoom: tripPosts.length > 0 && trips.length === 0 ? 14 : 6 });
+    }
+  }, [
+    selectedTripPostId,
+    selectedTripKey,
+    trips.length,
+    tripPosts.length,
+    showRoutes,
+    pickPinCoords?.lat,
+    pickPinCoords?.lng,
+  ]);
 
   const currentLayerId = overrideLayer || mapSettings.provider;
 

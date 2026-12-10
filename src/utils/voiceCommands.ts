@@ -199,6 +199,12 @@ function resolveScreenTarget(
       label: 'Buka Booking Private Fitting',
     };
   }
+  if (/\b(post\s*trip|posting\s*(?:foto\s*)?trip|peta\s*trip\s*publik|map\s*trip|pin\s*foto\s*trip)\b/i.test(lowerText)) {
+    return {
+      screen: 'post-trip',
+      label: 'Buka Post Trip Map',
+    };
+  }
   if (/\b(my\s*trip|mytrip|jadwal\s*trip|jadwal\s*jastip|jadwal\s*keberangkatan)\b/i.test(lowerText)) {
     const matchedTrip = ctx.trips.find(
       (t) =>

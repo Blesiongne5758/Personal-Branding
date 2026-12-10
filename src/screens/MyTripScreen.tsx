@@ -5,7 +5,7 @@ import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 
 export function MyTripScreen() {
-  const { goBack, navigate, trips } = useAtelier();
+  const { goBack, navigate, trips, tripPosts } = useAtelier();
   const [activeFilter, setActiveFilter] = useState<string>('all');
 
   const filteredTrips = useMemo(
@@ -42,9 +42,21 @@ export function MyTripScreen() {
             </div>
           </div>
 
-          <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
-            {trips.length} Trip Aktif
-          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden sm:inline-flex px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
+              {trips.length} Trip Aktif
+            </span>
+            <button
+              type="button"
+              onClick={() => navigate('post-trip')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold shadow-sm hover:bg-light-primary-container transition-colors duration-state-change"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                add_location_alt
+              </span>
+              <span>Post Trip</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -76,12 +88,14 @@ export function MyTripScreen() {
             trips={trips}
             selectedTripKey={activeFilter}
             onSelectTrip={(key) => setActiveFilter(key)}
+            tripPosts={tripPosts}
+            onSelectTripPost={(postId) => navigate('post-trip', { postId })}
             showRoutes
             heightClass="h-56 md:h-72 lg:h-80"
           />
 
           <p className="font-body text-label-sm text-on-glass-surface/85">
-            Ketuk pin tujuan pada peta interaktif untuk melihat jadwal perjalanan dan daftar titik belanja Jastip.
+            Ketuk pin tujuan pada peta interaktif untuk melihat jadwal Jastip, atau klik <strong>Post Trip</strong> di atas untuk memposting foto &amp; koordinat GPS lokasi Anda ke peta publik ({tripPosts.length} foto terpin).
           </p>
         </section>
 

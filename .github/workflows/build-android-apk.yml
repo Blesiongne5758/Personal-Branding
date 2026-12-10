@@ -1,0 +1,81 @@
+name: Build & Save Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+    paths-ignore:
+      - 'apk/*.apk'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Java JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Dependencies & Build Web App
+        run: |
+          npm ci
+          npm run build
+
+      - name: Prepare Capacitor Android Project & Permissions
+        run: |
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          if [ ! -f "android/gradlew" ]; then
+            cp -r android/app/src/main/AndroidManifest.xml /tmp/AtelierManifest.xml
+            cp -r android/app/src/main/res/xml/file_paths.xml /tmp/atelier_file_paths.xml
+            rm -rf android
+            npx cap add android
+            mkdir -p android/app/src/main/res/xml
+            cp /tmp/AtelierManifest.xml android/app/src/main/AndroidManifest.xml
+            cp /tmp/atelier_file_paths.xml android/app/src/main/res/xml/file_paths.xml
+          fi
+          npx cap sync android
+
+      - name: Compile Android APK (Gradle)
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug
+
+      - name: Save APK to apk/ Folder
+        run: |
+          mkdir -p apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk apk/bunawan-atelier.apk
+          ls -lh apk/bunawan-atelier.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bunawan-atelier-apk
+          path: apk/bunawan-atelier.apk
+
+      - name: Commit & Push Compiled APK to Repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add apk/bunawan-atelier.apk
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(mobile): build & save apk/bunawan-atelier.apk [skip ci]"
+            git push
+          fi

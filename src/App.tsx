@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { DesktopTopNav } from './components/DesktopTopNav';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { StylistStandbyController } from './components/StylistStandbyController';
 import { TermsNoticeModal } from './components/TermsNoticeModal';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
@@ -21,10 +22,11 @@ import { MyAiAssistantScreen } from './screens/MyAiAssistantScreen';
 import { MyDiaryScreen } from './screens/MyDiaryScreen';
 import { MyTripScreen } from './screens/MyTripScreen';
 import { PemesananJastipScreen } from './screens/PemesananJastipScreen';
+import { PostTripMapScreen } from './screens/PostTripMapScreen';
 import { PrelovedScreen } from './screens/PrelovedScreen';
 
 const TERMS_NOTICE_SESSION_KEY = 'bunawan_terms_notice_ack_v1';
-const TERMS_ELIGIBLE_SCREENS = new Set(['etalase', 'detail', 'jastip', 'mytrip', 'preloved']);
+const TERMS_ELIGIBLE_SCREENS = new Set(['etalase', 'detail', 'jastip', 'mytrip', 'post-trip', 'preloved']);
 
 function readTermsAck(): boolean {
   if (typeof window === 'undefined') return false;
@@ -87,6 +89,8 @@ function AtelierStage() {
         return <PemesananJastipScreen />;
       case 'mytrip':
         return <MyTripScreen />;
+      case 'post-trip':
+        return <PostTripMapScreen />;
       case 'komentar':
         return <KolomKomentarScreen />;
       case 'hiburan':
@@ -149,6 +153,7 @@ function AtelierStage() {
         )}
 
         <StylistStandbyController />
+        <OfflineIndicator />
         <TermsNoticeModal open={showTermsModal} onAcknowledge={handleAcknowledgeTerms} />
       </div>
     </div>

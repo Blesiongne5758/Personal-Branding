@@ -9,15 +9,19 @@ import {
 } from '@vis.gl/react-google-maps';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { formatRp } from '../data/initialData';
-import { JastipTrip } from '../types/atelier';
+import { JastipTrip, PublicTripPost } from '../types/atelier';
 import { OpenSourceMap } from './OpenSourceMap';
 
 interface GoogleMapsViewProps {
   trips: JastipTrip[];
   selectedTripKey?: string;
   onSelectTrip?: (tripKey: string) => void;
+  tripPosts?: PublicTripPost[];
+  selectedTripPostId?: string | null;
+  onSelectTripPost?: (postId: string) => void;
   showRoutes?: boolean;
   pickPinCoords?: { lat: number; lng: number } | null;
+  pickPinLabel?: string;
   onPickLocation?: (lat: number, lng: number) => void;
   heightClass?: string;
 }
@@ -27,11 +31,17 @@ const MAPS_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
 
 function TripMapOverlays({
   trips,
+  tripPosts,
   selectedTripKey,
+  selectedTripPostId,
+  pickPinCoords,
   showRoutes,
 }: {
   trips: JastipTrip[];
+  tripPosts: PublicTripPost[];
   selectedTripKey?: string;
+  selectedTripPostId?: string | null;
+  pickPinCoords?: { lat: number; lng: number } | null;
   showRoutes: boolean;
 }) {
   const map = useMap();
@@ -89,15 +99,32 @@ function TripMapOverlays({
   }, [map, mapsLib, trips, selectedTripKey, showRoutes]);
 
   useEffect(() => {
-    if (!map || trips.length === 0) return;
+    if (!map) return;
+
+    if (selectedTripPostId) {
+      const targetPost = tripPosts.find((p) => p.id === selectedTripPostId);
+      if (targetPost) {
+        map.panTo({ lat: targetPost.lat, lng: targetPost.lng });
+        map.setZoom(14);
+        return;
+      }
+    }
+
+    if (pickPinCoords) {
+      map.panTo(pickPinCoords);
+      map.setZoom(15);
+      return;
+    }
+
+    if (trips.length === 0 && tripPosts.length === 0) return;
 
     if (selectedTripKey && selectedTripKey !== 'all') {
       const target = trips.find((t) => t.key === selectedTripKey);
       if (target) {
         map.panTo({ lat: target.lat, lng: target.lng });
         map.setZoom(5);
+        return;
       }
-      return;
     }
 
     if (!coreLib) return;
@@ -106,8 +133,19 @@ function TripMapOverlays({
       bounds.extend(JAKARTA_COORDS);
     }
     trips.forEach((t) => bounds.extend({ lat: t.lat, lng: t.lng }));
+    tripPosts.forEach((p) => bounds.extend({ lat: p.lat, lng: p.lng }));
     map.fitBounds(bounds, 44);
-  }, [map, coreLib, trips, selectedTripKey, showRoutes]);
+  }, [
+    map,
+    coreLib,
+    trips,
+    tripPosts,
+    selectedTripKey,
+    selectedTripPostId,
+    pickPinCoords?.lat,
+    pickPinCoords?.lng,
+    showRoutes,
+  ]);
 
   return null;
 }
@@ -116,17 +154,27 @@ export function GoogleMapsView({
   trips,
   selectedTripKey,
   onSelectTrip,
+  tripPosts = [],
+  selectedTripPostId = null,
+  onSelectTripPost,
   showRoutes = false,
   pickPinCoords = null,
+  pickPinLabel = 'Pin Baru',
   onPickLocation,
   heightClass = 'h-56 md:h-72 lg:h-80',
 }: GoogleMapsViewProps) {
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim() || '';
   const [infoTripKey, setInfoTripKey] = useState<string | null>(null);
+  const [infoPostId, setInfoPostId] = useState<string | null>(null);
 
   const selectedTrip = useMemo(
     () => trips.find((t) => t.key === infoTripKey) || null,
     [trips, infoTripKey]
+  );
+
+  const selectedPost = useMemo(
+    () => tripPosts.find((p) => p.id === (selectedTripPostId || infoPostId)) || null,
+    [tripPosts, selectedTripPostId, infoPostId]
   );
 
   if (!apiKey) {
@@ -135,8 +183,12 @@ export function GoogleMapsView({
         trips={trips}
         selectedTripKey={selectedTripKey}
         onSelectTrip={onSelectTrip}
+        tripPosts={tripPosts}
+        selectedTripPostId={selectedTripPostId}
+        onSelectTripPost={onSelectTripPost}
         showRoutes={showRoutes}
         pickPinCoords={pickPinCoords}
+        pickPinLabel={pickPinLabel}
         onPickLocation={onPickLocation}
         heightClass={heightClass}
       />
@@ -161,13 +213,16 @@ export function GoogleMapsView({
           onClick={(evt) => {
             const latLng = evt.detail?.latLng;
             if (onPickLocation && latLng) {
-              onPickLocation(Number(latLng.lat.toFixed(4)), Number(latLng.lng.toFixed(4)));
+              onPickLocation(Number(latLng.lat.toFixed(6)), Number(latLng.lng.toFixed(6)));
             }
           }}
         >
           <TripMapOverlays
             trips={trips}
+            tripPosts={tripPosts}
             selectedTripKey={selectedTripKey}
+            selectedTripPostId={selectedTripPostId}
+            pickPinCoords={pickPinCoords}
             showRoutes={showRoutes}
           />
 
@@ -194,6 +249,7 @@ export function GoogleMapsView({
                 position={{ lat: trip.lat, lng: trip.lng }}
                 title={`${trip.dest} — ${trip.spot}`}
                 onClick={() => {
+                  setInfoPostId(null);
                   setInfoTripKey(trip.key);
                   onSelectTrip?.(trip.key);
                 }}
@@ -219,8 +275,47 @@ export function GoogleMapsView({
             );
           })}
 
+          {tripPosts.map((post) => {
+            const isActive = selectedTripPostId === post.id;
+            return (
+              <AdvancedMarker
+                key={post.id}
+                position={{ lat: post.lat, lng: post.lng }}
+                title={`@${post.authorName} · ${post.locationName}`}
+                onClick={() => {
+                  setInfoTripKey(null);
+                  setInfoPostId(post.id);
+                  onSelectTripPost?.(post.id);
+                }}
+              >
+                <div className="flex flex-col items-center cursor-pointer">
+                  <div
+                    className={`w-10 h-10 rounded-xl overflow-hidden border-2 bg-light-surface shadow-md ${
+                      isActive ? 'border-champagne-cream ring-2 ring-light-primary scale-110' : 'border-light-primary'
+                    }`}
+                  >
+                    <img
+                      src={post.photoUrl}
+                      alt={post.locationName}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <span
+                    className={`mt-0.5 px-1.5 py-0.5 rounded font-body text-[10px] font-semibold shadow-sm whitespace-nowrap ${
+                      isActive
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'bg-light-surface text-light-on-surface border border-light-outline-variant'
+                    }`}
+                  >
+                    {post.locationName}
+                  </span>
+                </div>
+              </AdvancedMarker>
+            );
+          })}
+
           {pickPinCoords && (
-            <AdvancedMarker position={pickPinCoords} title="Lokasi Pin Trip Baru">
+            <AdvancedMarker position={pickPinCoords} title={pickPinLabel}>
               <Pin
                 background="#F5DFBB"
                 borderColor="#981652"
@@ -246,6 +341,30 @@ export function GoogleMapsView({
                 <p className="font-body text-[11px] mt-1">
                   {selectedTrip.dates} · Fee {formatRp(selectedTrip.fee)}
                 </p>
+              </div>
+            </InfoWindow>
+          )}
+
+          {selectedPost && (
+            <InfoWindow
+              position={{ lat: selectedPost.lat, lng: selectedPost.lng }}
+              onCloseClick={() => setInfoPostId(null)}
+            >
+              <div className="p-1 max-w-[210px] text-light-on-surface">
+                <img
+                  src={selectedPost.photoUrl}
+                  alt={selectedPost.locationName}
+                  className="w-full h-24 object-cover rounded mb-1.5"
+                />
+                <p className="font-headline text-xs font-semibold text-light-primary">
+                  {selectedPost.locationName}
+                </p>
+                <p className="font-body text-[11px] text-light-on-surface-variant">
+                  oleh @{selectedPost.authorName}
+                </p>
+                {selectedPost.caption && (
+                  <p className="font-body text-[11px] mt-1 line-clamp-2">{selectedPost.caption}</p>
+                )}
               </div>
             </InfoWindow>
           )}

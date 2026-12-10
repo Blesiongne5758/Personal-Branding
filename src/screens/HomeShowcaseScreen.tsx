@@ -608,9 +608,9 @@ export function HomeShowcaseScreen() {
             className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-emerald-300 hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
           >
             <span className="material-symbols-outlined text-[17px] text-emerald-300" aria-hidden="true">
-              android
+              install_mobile
             </span>
-            <span>Download APK</span>
+            <span>Install App &amp; APK</span>
           </button>
           <button
             type="button"

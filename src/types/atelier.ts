@@ -16,6 +16,7 @@ export type ScreenId =
   | 'download-apk'
   | 'my-diary'
   | 'kalender'
+  | 'post-trip'
   | 'login-admin'
   | 'admin';
 
@@ -24,6 +25,7 @@ export interface ScreenParams {
   sub?: string;
   productId?: number;
   tripKey?: string;
+  postId?: string;
   query?: string;
   hiburanMode?: 'movies' | 'tv' | 'games';
   movieId?: number;
@@ -138,6 +140,20 @@ export interface JastipTrip {
   lng: number;
   storePlaceholder: string;
   stops: TripStop[];
+}
+
+export interface PublicTripPost {
+  id: string;
+  authorName: string;
+  locationName: string;
+  caption: string;
+  photoUrl: string;
+  lat: number;
+  lng: number;
+  accuracy?: number;
+  coordSource: 'gps' | 'map';
+  createdAt: string;
+  timestamp: number;
 }
 
 export interface MovieItem {

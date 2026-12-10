@@ -66,6 +66,7 @@ import {
   Product,
   ProductAvailability,
   PublicNotificationItem,
+  PublicTripPost,
   ScreenId,
   ScreenParams,
   StreamProtocol,
@@ -146,6 +147,7 @@ interface PersistedState {
   cart: CartItem[];
   orders: OrderRecord[];
   trips: JastipTrip[];
+  tripPosts: PublicTripPost[];
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
   commentsByItem: Record<string, CommentItem[]>;
@@ -431,6 +433,7 @@ function loadInitialState(): PersistedState {
         cart: nextCart,
         orders: Array.isArray(parsed.orders) ? parsed.orders : INITIAL_ORDERS,
         trips: migrateTrips(parsed.trips, true),
+        tripPosts: Array.isArray(parsed.tripPosts) ? parsed.tripPosts : [],
         movies: migrateMovies(parsed.movies, true),
         tvChannels: migrateTvChannels(parsed.tvChannels, true),
         commentsByItem: (() => {
@@ -502,6 +505,7 @@ function loadInitialState(): PersistedState {
     cart: INITIAL_CART,
     orders: INITIAL_ORDERS,
     trips: INITIAL_TRIPS,
+    tripPosts: [],
     movies: INITIAL_MOVIES,
     tvChannels: INITIAL_TV_CHANNELS,
     commentsByItem: INITIAL_COMMENTS,
@@ -552,6 +556,7 @@ interface AtelierContextValue {
   cartTotal: number;
   orders: OrderRecord[];
   trips: JastipTrip[];
+  tripPosts: PublicTripPost[];
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
   commentsByItem: Record<string, CommentItem[]>;
@@ -776,6 +781,20 @@ interface AtelierContextValue {
   deleteTrip: (id: number) => void;
   toggleTripOpen: (id: number) => void;
   toggleTripShowcase: (id: number) => void;
+
+  uploadTripPostPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>;
+  addTripPost: (post: {
+    authorName: string;
+    locationName: string;
+    caption?: string;
+    photoUrl: string;
+    lat: number;
+    lng: number;
+    accuracy?: number;
+    coordSource: 'gps' | 'map';
+  }) => Promise<{ ok: boolean; post?: PublicTripPost; error?: string }>;
+  deleteTripPost: (postId: string) => Promise<boolean>;
+  refreshTripPosts: () => Promise<void>;
 
   addMovie: (m: {
     title: string;
@@ -1109,6 +1128,16 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
       if (Array.isArray(catalog.trips)) {
         next.trips = migrateTrips(catalog.trips as JastipTrip[], true);
+      }
+      if (Array.isArray(catalog.tripPosts)) {
+        next.tripPosts = (catalog.tripPosts as PublicTripPost[]).filter(
+          (item) =>
+            item &&
+            typeof item.id === 'string' &&
+            typeof item.lat === 'number' &&
+            typeof item.lng === 'number' &&
+            typeof item.photoUrl === 'string'
+        );
       }
       if (Array.isArray(catalog.movies)) {
         next.movies = migrateMovies(catalog.movies as MovieItem[], true);
@@ -2592,6 +2621,208 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const compressTripImageBlob = async (file: File): Promise<Blob> => {
+    const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
+    if (isGif || file.size <= 900 * 1024 || typeof document === 'undefined') {
+      return file;
+    }
+    return new Promise((resolve) => {
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxDim = 1600;
+          let targetW = img.naturalWidth || 1200;
+          let targetH = img.naturalHeight || 900;
+          if (targetW > maxDim || targetH > maxDim) {
+            const ratio = Math.min(maxDim / targetW, maxDim / targetH);
+            targetW = Math.max(1, Math.round(targetW * ratio));
+            targetH = Math.max(1, Math.round(targetH * ratio));
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(objectUrl);
+            resolve(file);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          canvas.toBlob(
+            (blob) => {
+              URL.revokeObjectURL(objectUrl);
+              resolve(blob && blob.size > 0 && blob.size < file.size ? blob : file);
+            },
+            'image/jpeg',
+            0.84
+          );
+        } catch {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      };
+      img.src = objectUrl;
+    });
+  };
+
+  const uploadTripPostPhoto = async (
+    file: File
+  ): Promise<{ ok: boolean; url?: string; error?: string }> => {
+    const maxRawBytes = 15 * 1024 * 1024;
+    if (file.size > maxRawBytes) {
+      return { ok: false, error: 'Ukuran file foto terlalu besar (maksimal 15 MB sebelum kompresi).' };
+    }
+    const hasImageExt = /\.(jpg|jpeg|png|webp|gif|heic|heif)$/i.test(file.name);
+    if (!file.type.startsWith('image/') && !hasImageExt) {
+      return { ok: false, error: 'Pilih file foto dengan format JPG, PNG, WebP, atau GIF.' };
+    }
+
+    const preparedBlob = await compressTripImageBlob(file);
+    if (preparedBlob.size > 10 * 1024 * 1024) {
+      return { ok: false, error: 'Ukuran foto setelah kompresi masih melebihi 10 MB.' };
+    }
+
+    const mimeType = preparedBlob.type || file.type || 'image/jpeg';
+    try {
+      const res = await fetch('/api/trip-posts/upload-photo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': mimeType,
+          'X-File-Name': encodeURIComponent(file.name || 'trip-photo.jpg'),
+        },
+        body: preparedBlob,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        url?: string;
+        error?: string;
+      };
+      if (res.ok && data.ok && data.url) {
+        return { ok: true, url: data.url };
+      }
+      return { ok: false, error: data.error || 'Gagal mengunggah foto trip ke server.' };
+    } catch {
+      return { ok: false, error: 'Tidak dapat menghubungi server untuk mengunggah foto.' };
+    }
+  };
+
+  const refreshTripPosts = async () => {
+    try {
+      const res = await fetch('/api/trip-posts');
+      if (!res.ok) return;
+      const data = (await res.json().catch(() => ({}))) as { tripPosts?: PublicTripPost[] };
+      if (Array.isArray(data.tripPosts)) {
+        setState((prev) => ({
+          ...prev,
+          tripPosts: data.tripPosts || [],
+        }));
+      }
+    } catch {
+      // ignore network error
+    }
+  };
+
+  const addTripPost = async (post: {
+    authorName: string;
+    locationName: string;
+    caption?: string;
+    photoUrl: string;
+    lat: number;
+    lng: number;
+    accuracy?: number;
+    coordSource: 'gps' | 'map';
+  }): Promise<{ ok: boolean; post?: PublicTripPost; error?: string }> => {
+    const cleanAuthor = post.authorName.replace(/^@/, '').trim().slice(0, 60);
+    const cleanLocation = post.locationName.trim().slice(0, 100);
+    const cleanCaption = (post.caption || '').trim().slice(0, 500);
+
+    if (!cleanAuthor || !cleanLocation) {
+      return { ok: false, error: 'Nama pengirim dan nama lokasi wajib diisi.' };
+    }
+
+    const modCheck = moderateCommentByBalqis({
+      user: cleanAuthor,
+      text: `${cleanLocation}. ${cleanCaption}`.trim(),
+    });
+    if (!modCheck.allowed) {
+      const reason = modCheck.reason || 'Konten postingan ditahan oleh filter moderasi Balqis.';
+      showToast(reason);
+      return { ok: false, error: reason };
+    }
+
+    try {
+      const res = await fetch('/api/trip-posts/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authorName: cleanAuthor,
+          locationName: cleanLocation,
+          caption: cleanCaption,
+          photoUrl: post.photoUrl,
+          lat: post.lat,
+          lng: post.lng,
+          accuracy: post.accuracy,
+          coordSource: post.coordSource,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        post?: PublicTripPost;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.post) {
+        const msg = data.error || 'Gagal menyimpan postingan foto trip ke peta.';
+        showToast(msg);
+        return { ok: false, error: msg };
+      }
+
+      setState((prev) => ({
+        ...prev,
+        tripPosts: [data.post!, ...prev.tripPosts.filter((p) => p.id !== data.post!.id)].slice(0, 200),
+      }));
+      showToast(`Foto trip di "${cleanLocation}" berhasil disimpan pada peta`);
+      if (adminTokenRef.current) void refreshAdminNotifications();
+      return { ok: true, post: data.post };
+    } catch {
+      const msg = 'Gagal terhubung ke server saat menyimpan postingan trip.';
+      showToast(msg);
+      return { ok: false, error: msg };
+    }
+  };
+
+  const deleteTripPost = async (postId: string): Promise<boolean> => {
+    const token = adminTokenRef.current;
+    if (!token) {
+      showToast('Login admin diperlukan untuk menghapus postingan trip');
+      return false;
+    }
+    try {
+      const res = await fetch(`/api/admin/trip-posts/${encodeURIComponent(postId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = (await res.json().catch(() => ({}))) as { error?: string };
+        showToast(err.error || 'Gagal menghapus postingan trip');
+        return false;
+      }
+      setState((prev) => ({
+        ...prev,
+        tripPosts: prev.tripPosts.filter((p) => p.id !== postId),
+      }));
+      showToast('Postingan foto trip berhasil dihapus dari peta');
+      return true;
+    } catch {
+      showToast('Terjadi kendala saat menghapus postingan trip');
+      return false;
+    }
+  };
+
   const addMovie = (m: {
     title: string;
     genre: string;
@@ -3652,6 +3883,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         cartTotal,
         orders: state.orders,
         trips: state.trips,
+        tripPosts: state.tripPosts,
         movies: state.movies,
         tvChannels: state.tvChannels,
         commentsByItem: state.commentsByItem,
@@ -3737,6 +3969,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         deleteTrip,
         toggleTripOpen,
         toggleTripShowcase,
+        uploadTripPostPhoto,
+        addTripPost,
+        deleteTripPost,
+        refreshTripPosts,
         addMovie,
         updateMovie,
         deleteMovie,

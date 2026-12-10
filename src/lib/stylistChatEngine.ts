@@ -83,8 +83,9 @@ export const WEBAPP_USAGE_GUIDE = `
    - Tersedia di menu Preloved; setiap barang kurasi pribadi tersedia eksklusif 1 unit sesuai keterangan kondisi.
 6. Booking Private Fitting:
    - Buka menu Booking, pilih tanggal & jam kunjungan privat butik serta catatan ukuran/gaya, lalu konfirmasi DP Rp 150.000.
-7. My Trip & Pemesanan Jastip:
+7. My Trip, Post Trip Map & Pemesanan Jastip:
    - Cek jadwal keberangkatan, tanggal tutup PO, estimasi tiba, dan peta lokasi di menu My Trip, lalu ajukan titipan barang luar negeri di menu Pemesanan Jastip.
+   - Ketuk tombol "Post Trip" di header My Trip untuk membuka halaman Peta Default publik: pengunjung bisa mengambil koordinat GPS perangkat (atau mengetuk titik peta), mengunggah foto perjalanan, dan menyimpan pin lokasi ke peta agar terlihat oleh semua pengguna lainnya.
 8. Atelier 3D Showroom:
    - Menu Atelier 3D menampilkan galeri showroom 3D interaktif yang dapat diputar 360° dan diperbesar sebelum membuka Detail Produk.
 9. My Diary:
@@ -236,6 +237,9 @@ const WEBAPP_KEYWORDS = [
   'fitting',
   'dp',
   'jadwal',
+  'post trip',
+  'peta trip',
+  'gps',
   'komentar',
   'ulasan',
   'diary',
@@ -568,9 +572,9 @@ function buildWebappHelpReply(lowerText: string, bankName: string, rekHolder: st
       'Berikut **Panduan Lengkap Fitur & Halaman Webapp Bunawan Atelier**:',
       '1. **Beranda & Etalase Produk**: Ketuk 7 kategori cepat di Beranda atau buka **Shop/Etalase** untuk filter kategori, cek status *Ready Stock / Pre-Order*, lihat **Detail & QR Produk**, dan tambah ke Keranjang.',
       `2. **Keranjang, Checkout & Daftar Pemesan**: Pakai kode promo **BUNAWAN10** (diskon 10%) di Keranjang, bayar via **Transfer Bank (${bankName})** atau **QRIS (${rekHolder})**, lalu pantau status *Booking/Lunas* di halaman **Daftar Pemesan**.`,
-      '3. **Preloved, Private Fitting & Jastip/My Trip**: Temukan item kurasi 1 unit di **Preloved**, reservasi **Private Fitting** (DP Rp 150.000) di **Booking**, cek jadwal keberangkatan di **My Trip**, dan titip belanja luar negeri di **Jastip**.',
-      '4. **Atelier 3D, My Diary, Kalender & Komentar**: Jelajahi galeri 360° di **Atelier 3D**, foto full-frame & musik di **My Diary**, jadwal PO/libur di **Kalender**, dan ulasan pelanggan di **Komentar**.',
-      '5. **Hiburan & Download APK**: Tonton **My Channel (YouTube)**, **Free TV Live** (pakai VPN jika siaran luar negeri terkunci wilayah), main **Game 4 Fun**, atau unduh **APK Android**.',
+      '3. **Preloved, Private Fitting & Jastip/My Trip**: Temukan item kurasi 1 unit di **Preloved**, reservasi **Private Fitting** (DP Rp 150.000) di **Booking**, cek jadwal keberangkatan & fitur **Post Trip** (unggah foto + koordinat GPS) di **My Trip**, dan titip belanja luar negeri di **Jastip**.',
+      '4. **Atelier 3D, My Diary, Kalender & Komentar**: Jelajahi galeri 360° di **Atelier 3D**, foto full-frame & musik di **My Diary**, jadwal PO/libur di **Kalender**, dan ulasan pelanggan di **Komentar** (otomatis terfilter rapi).',
+      '5. **Hiburan, Install App & Akses Perangkat**: Tonton **My Channel (YouTube)**, **Free TV Live** (pakai VPN jika siaran luar negeri terkunci wilayah), main **Game 4 Fun**, atau pasang aplikasi di **Android & iOS** serta atur izin **Kamera/Mikrofon/GPS/Galeri** di menu **Install App & APK**.',
       '6. **Asisten Suara Balqis**: Gunakan **Chat & Dikte**, **Live Voice Call** 2 arah, atau tahan tombol **My AI 3 detik** untuk **Mode Standby**. Ucapkan misal *"Buka My Diary"* atau *"Tunjukkan preview tas"* agar saya langsung membukakannya.',
     ].join('\n');
   }
@@ -612,11 +616,12 @@ function buildWebappHelpReply(lowerText: string, bankName: string, rekHolder: st
     ].join('\n');
   }
 
-  if (/(my\s*trip|mytrip|jastip|jasa\s*titip|titip\s*barang)/i.test(lowerText)) {
+  if (/(post\s*trip|posting\s*(?:foto\s*)?trip|my\s*trip|mytrip|jastip|jasa\s*titip|titip\s*barang|peta\s*trip|gps\s*trip)/i.test(lowerText)) {
     return [
-      'Cara menggunakan fitur **My Trip & Pemesanan Jastip**:',
+      'Cara menggunakan fitur **My Trip, Post Trip Map & Pemesanan Jastip**:',
       '1. Buka **My Trip** untuk melihat kota tujuan (seperti Tokyo, Seoul, Paris), tanggal perjalanan, tanggal tutup PO, estimasi tiba, dan peta lokasi belanja.',
-      '2. Buka **Pemesanan Jastip**, pilih trip tujuan yang sedang *Open PO*, isi detail barang titipan (nama barang, varian, catatan/link), lalu kirim pesanan Anda.',
+      '2. Ketuk tombol **Post Trip** pada bagian atas (header) My Trip untuk membuka **Peta Default Publik**. Di halaman tersebut Anda dapat menekan **Ambil GPS Perangkat** (untuk mendaftarkan koordinat dari GPS perangkat Anda), memilih/memotret foto perjalanan, lalu mempostingnya agar pin foto muncul di peta dan dapat dilihat pengguna lain.',
+      '3. Buka **Pemesanan Jastip**, pilih trip tujuan yang sedang *Open PO*, isi detail barang titipan (nama barang, varian, catatan/link), lalu kirim pesanan Anda.',
     ].join('\n');
   }
 
@@ -674,11 +679,12 @@ function buildWebappHelpReply(lowerText: string, bankName: string, rekHolder: st
     ].join('\n');
   }
 
-  if (/(apk|download\s*apk|unduh\s*apk|android|app\s*branding)/i.test(lowerText)) {
+  if (/(apk|download\s*apk|unduh\s*apk|android|ios|iphone|ipad|install|izin\s*perangkat|akses\s*perangkat|app\s*branding)/i.test(lowerText)) {
     return [
-      'Cara menggunakan halaman **Download APK & Pemesanan Aplikasi**:',
-      '1. Buka menu **Download APK** untuk mengunduh file instalasi Android (`.apk`) Bunawan Atelier ke ponsel Anda.',
-      '2. Di halaman yang sama, tersedia juga paket & formulir pemesanan **Personal Branding / Business Webapp** apabila Anda ingin memesan aplikasi serupa untuk brand Anda.',
+      'Cara menggunakan halaman **Install App, Pengaturan Perangkat & APK**:',
+      '1. Buka menu **Install App & APK** (atau ketuk tombol **Install** di navigasi atas) untuk memasang aplikasi langsung ke Layar Utama **Android** maupun **iOS (Safari -> Bagikan -> Tambahkan ke Layar Utama)**, atau mengunduh paket instalasi `.apk` dari folder `apk/`.',
+      '2. Di panel **Pengaturan Akses Perangkat (Android & iOS)**, Anda dapat menguji dan mengaktifkan izin **Kamera, Mikrofon, GPS/Lokasi, Media/Galeri, dan Notifikasi** serta melihat panduan pengaturan per OS.',
+      '3. Di halaman yang sama tersedia formulir pemesanan **Personal Branding / Business Webapp** untuk brand Anda.',
     ].join('\n');
   }
 
@@ -695,7 +701,7 @@ function buildWebappHelpReply(lowerText: string, bankName: string, rekHolder: st
       'Panduan ringkas Webapp **Bunawan Atelier**:',
       '• **Belanja & Pesanan**: Jelajahi **Beranda** & **Etalase**, scan/buka **QR Produk**, masukkan **Keranjang** (promo `BUNAWAN10`), selesaikan **Checkout** (Transfer/QRIS), dan pantau status di **Daftar Pemesan**.',
       '• **Layanan Kurasi**: Tersedia **Preloved** (1 unit/item), **Booking Private Fitting** (DP Rp 150.000), serta **My Trip & Jastip**.',
-      '• **Gaya, Jurnal & Hiburan**: Coba **Atelier 3D**, **My Diary** (+musik), **Kalender**, **Komentar Publik**, **Hiburan** (YouTube, Free TV Live, Game 4 Fun), **Download APK**, dan asisten suara **Balqis** (tahan My AI 3 detik untuk Mode Standby).',
+      '• **Gaya, Jurnal & Hiburan**: Coba **Atelier 3D**, **My Diary** (+musik), **Kalender**, **Komentar Publik**, **Hiburan** (YouTube, Free TV Live, Game 4 Fun), **Install App & APK** (Android/iOS + izin perangkat), dan asisten suara **Balqis** (tahan My AI 3 detik untuk Mode Standby).',
     ].join('\n');
   }
 

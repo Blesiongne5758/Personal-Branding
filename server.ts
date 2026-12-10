@@ -42,7 +42,9 @@ import { moderateCommentByBalqis } from './src/utils/commentModeration.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PORT = Number(process.env.PORT || 3000);
+const cliPortIdx = process.argv.indexOf('--port');
+const cliPort = cliPortIdx !== -1 ? Number(process.argv[cliPortIdx + 1]) : NaN;
+const PORT = Number.isFinite(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 const ALLOWED_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
@@ -877,10 +879,122 @@ function resolveUploadedAudioExt(contentTypeHeader: string | undefined, fileName
   return null;
 }
 
+const TRIP_PHOTO_UPLOAD_DIR = path.resolve(__dirname, '.uploads', 'trip-photos');
+const APK_DIST_DIR = path.resolve(__dirname, 'apk');
+const SAFE_APK_FILENAME_RE = /^[a-z0-9._-]+\.apk$/i;
+const MAX_TRIP_PHOTO_BYTES = 10 * 1024 * 1024;
+const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+};
+const ALLOWED_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
+const SAFE_TRIP_PHOTO_FILENAME_RE = /^trip-photo-\d+-[a-f0-9]{12}\.(jpg|jpeg|png|webp|gif)$/i;
+
+const tripUploadRateBuckets = new Map<string, number[]>();
+function checkTripUploadRateLimit(ipKey: string): boolean {
+  const now = Date.now();
+  const prev = (tripUploadRateBuckets.get(ipKey) || []).filter((ts) => now - ts < 60_000);
+  if (prev.length >= 25) {
+    tripUploadRateBuckets.set(ipKey, prev);
+    return false;
+  }
+  prev.push(now);
+  tripUploadRateBuckets.set(ipKey, prev);
+  return true;
+}
+
+function resolveUploadedImageExt(contentTypeHeader: string | undefined, fileNameHeader: string | undefined): string | null {
+  const mime = String(contentTypeHeader || '').split(';')[0].trim().toLowerCase();
+  if (mime && ALLOWED_IMAGE_MIME_TO_EXT[mime]) {
+    return ALLOWED_IMAGE_MIME_TO_EXT[mime];
+  }
+  if (fileNameHeader) {
+    let decoded = fileNameHeader;
+    try {
+      decoded = decodeURIComponent(fileNameHeader);
+    } catch {
+      // keep raw
+    }
+    const ext = path.extname(decoded).toLowerCase();
+    if (ALLOWED_IMAGE_EXTS.has(ext)) {
+      return ext;
+    }
+  }
+  return null;
+}
+
+function hasValidImageMagicBytes(buf: Buffer): boolean {
+  if (buf.length < 12) return false;
+  // JPEG
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  // PNG
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  // GIF
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+  // WebP
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
+  return false;
+}
+
 async function startServer() {
   fs.mkdirSync(DIARY_AUDIO_UPLOAD_DIR, { recursive: true });
+  fs.mkdirSync(TRIP_PHOTO_UPLOAD_DIR, { recursive: true });
+  fs.mkdirSync(APK_DIST_DIR, { recursive: true });
   const app = express();
   app.use(express.json({ limit: '20mb' }));
+
+  app.get('/apk/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!SAFE_APK_FILENAME_RE.test(rawName)) {
+      res.status(404).json({ error: 'File APK tidak ditemukan.' });
+      return;
+    }
+    const resolved = path.resolve(APK_DIST_DIR, rawName);
+    if (!resolved.startsWith(APK_DIST_DIR + path.sep) || !fs.existsSync(resolved)) {
+      res.status(404).json({ error: 'File APK belum tersedia di folder apk/.' });
+      return;
+    }
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', `attachment; filename="${rawName}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved);
+  });
+
+  app.get('/api/apk/status', (_req: Request, res: Response) => {
+    try {
+      const files = fs.existsSync(APK_DIST_DIR)
+        ? fs.readdirSync(APK_DIST_DIR).filter((name) => SAFE_APK_FILENAME_RE.test(name))
+        : [];
+      const primary = files.find((name) => name === 'bunawan-atelier.apk') || files[0] || null;
+      if (!primary) {
+        res.json({
+          hasRepoApk: false,
+          fileName: null,
+          apkUrl: null,
+          sizeBytes: 0,
+        });
+        return;
+      }
+      const stat = fs.statSync(path.resolve(APK_DIST_DIR, primary));
+      res.json({
+        hasRepoApk: stat.size > 0,
+        fileName: primary,
+        apkUrl: `/apk/${primary}`,
+        sizeBytes: stat.size,
+        updatedAt: stat.mtime.toISOString(),
+      });
+    } catch {
+      res.json({
+        hasRepoApk: false,
+        fileName: null,
+        apkUrl: null,
+        sizeBytes: 0,
+      });
+    }
+  });
 
   app.get('/uploads/diary-audio/:filename', (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '').trim();
@@ -896,6 +1010,69 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(resolved);
   });
+
+  app.get('/uploads/trip-photos/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!SAFE_TRIP_PHOTO_FILENAME_RE.test(rawName)) {
+      res.status(404).json({ error: 'Foto trip tidak ditemukan.' });
+      return;
+    }
+    const resolved = path.resolve(TRIP_PHOTO_UPLOAD_DIR, rawName);
+    if (!resolved.startsWith(TRIP_PHOTO_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+      res.status(404).json({ error: 'Foto trip tidak ditemukan.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.sendFile(resolved);
+  });
+
+  app.post(
+    '/api/trip-posts/upload-photo',
+    express.raw({ type: ['image/*', 'application/octet-stream'], limit: '11mb' }),
+    async (req: Request, res: Response) => {
+      const ipKey = req.ip || 'anon';
+      if (!checkTripUploadRateLimit(ipKey)) {
+        res.status(429).json({ error: 'Terlalu banyak unggahan dalam waktu singkat. Coba lagi sebentar.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(400).json({ error: 'File foto kosong atau format tidak didukung.' });
+        return;
+      }
+      if (req.body.length > MAX_TRIP_PHOTO_BYTES) {
+        res.status(413).json({ error: 'Ukuran file foto trip maksimal 10 MB.' });
+        return;
+      }
+      const ext = resolveUploadedImageExt(
+        req.headers['content-type'],
+        typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : undefined
+      );
+      if (!ext || !hasValidImageMagicBytes(req.body)) {
+        res.status(400).json({
+          error: 'Format gambar tidak valid. Gunakan file JPG, PNG, WebP, atau GIF.',
+        });
+        return;
+      }
+      const normalizedExt = ext === '.jpeg' ? '.jpg' : ext;
+      const fileName = `trip-photo-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${normalizedExt}`;
+      const targetPath = path.resolve(TRIP_PHOTO_UPLOAD_DIR, fileName);
+      if (!targetPath.startsWith(TRIP_PHOTO_UPLOAD_DIR + path.sep)) {
+        res.status(400).json({ error: 'Lokasi penyimpanan foto tidak valid.' });
+        return;
+      }
+      try {
+        await fs.promises.writeFile(targetPath, req.body);
+        res.status(201).json({
+          ok: true,
+          url: `/uploads/trip-photos/${fileName}`,
+          size: req.body.length,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal menyimpan foto trip di server.' });
+      }
+    }
+  );
 
   app.post(
     '/api/admin/diary/upload-audio',
@@ -1758,6 +1935,220 @@ async function startServer() {
       res.json({ ok: true, deletedCommentId: commentId, deletedCommentIds: nextDeleted });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal menghapus komentar publik.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.get('/api/trip-posts', async (_req: Request, res: Response) => {
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const list = Array.isArray(existingPublic.tripPosts) ? existingPublic.tripPosts : [];
+      res.json({ tripPosts: list });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal memuat foto trip publik.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post('/api/trip-posts/submit', async (req: Request, res: Response) => {
+    const ipKey = req.ip || 'anon';
+    if (!checkTripUploadRateLimit(ipKey)) {
+      res.status(429).json({ error: 'Terlalu banyak kiriman dalam waktu singkat. Coba sebentar lagi.' });
+      return;
+    }
+
+    const body = req.body as {
+      id?: string;
+      authorName?: string;
+      locationName?: string;
+      caption?: string;
+      photoUrl?: string;
+      lat?: number;
+      lng?: number;
+      accuracy?: number;
+      coordSource?: string;
+      createdAt?: string;
+      timestamp?: number;
+    };
+
+    const authorName =
+      typeof body?.authorName === 'string' && body.authorName.trim()
+        ? body.authorName.trim().replace(/^@/, '').slice(0, 60)
+        : '';
+    const locationName =
+      typeof body?.locationName === 'string' ? body.locationName.trim().slice(0, 100) : '';
+    const caption = typeof body?.caption === 'string' ? body.caption.trim().slice(0, 500) : '';
+    const safePhotoUrl = sanitizeSafeMediaUrl(body?.photoUrl);
+    const lat = typeof body?.lat === 'number' ? Number(body.lat.toFixed(6)) : NaN;
+    const lng = typeof body?.lng === 'number' ? Number(body.lng.toFixed(6)) : NaN;
+    const accuracy =
+      typeof body?.accuracy === 'number' && Number.isFinite(body.accuracy) && body.accuracy >= 0
+        ? Math.round(body.accuracy)
+        : undefined;
+    const coordSource: 'gps' | 'map' = body?.coordSource === 'map' ? 'map' : 'gps';
+
+    if (!authorName || !locationName) {
+      res.status(400).json({ error: 'Nama pengirim dan nama lokasi wajib diisi.' });
+      return;
+    }
+    if (
+      !safePhotoUrl ||
+      (!safePhotoUrl.startsWith('/uploads/trip-photos/') &&
+        !safePhotoUrl.startsWith('https://') &&
+        !safePhotoUrl.startsWith('http://') &&
+        !safePhotoUrl.startsWith('data:image/'))
+    ) {
+      res.status(400).json({ error: 'Foto trip tidak valid atau belum diunggah.' });
+      return;
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+      res.status(400).json({ error: 'Koordinat lokasi (lat/lng) tidak valid.' });
+      return;
+    }
+
+    const modCheck = moderateCommentByBalqis({
+      user: authorName,
+      text: `${locationName}. ${caption}`.trim(),
+    });
+    if (!modCheck.allowed) {
+      res.status(422).json({
+        error: modCheck.reason || 'Konten postingan trip ditahan oleh filter moderasi Balqis.',
+        moderatedBy: 'Balqis',
+        category: modCheck.category,
+        field: modCheck.field,
+      });
+      return;
+    }
+
+    const postId = String(body.id || `trip-post-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`).slice(
+      0,
+      80
+    );
+    const nowTs = Date.now();
+    const createdAt =
+      typeof body?.createdAt === 'string' && body.createdAt.trim()
+        ? body.createdAt.trim().slice(0, 60)
+        : `${new Date().toLocaleDateString('id-ID', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          })} · ${formatTimeLabelServer()}`;
+
+    const newPost = {
+      id: postId,
+      authorName,
+      locationName,
+      caption,
+      photoUrl: safePhotoUrl,
+      lat,
+      lng,
+      accuracy,
+      coordSource,
+      createdAt,
+      timestamp: nowTs,
+    };
+
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const currentPosts = Array.isArray(existingPublic.tripPosts) ? existingPublic.tripPosts : [];
+      const nextPosts = [
+        newPost,
+        ...currentPosts.filter((item) => (item as { id?: string })?.id !== postId),
+      ].slice(0, 200);
+
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        tripPosts: nextPosts,
+      });
+
+      await appendAdminNotifications([
+        {
+          id: `notif-trippost-${postId}`,
+          type: 'comment',
+          title: 'Postingan Peta Trip Baru',
+          message: `@${authorName} di ${locationName} (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+          actor: `@${authorName}`,
+          refId: postId,
+          targetTab: 'komentar',
+        },
+      ]);
+      await appendActivityLogs([
+        {
+          category: 'visitor',
+          actor: `@${authorName}`,
+          actorRole: 'Pengunjung',
+          action: 'Memposting Foto & Koordinat Trip',
+          detail: `${locationName} (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
+          target: postId,
+        },
+      ]);
+
+      res.status(201).json({ ok: true, post: newPost });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal menyimpan postingan trip.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.delete('/api/admin/trip-posts/:postId', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (
+      adminSession.accountType !== 'owner' &&
+      !adminSession.allowedTabs.includes('jastip') &&
+      !adminSession.allowedTabs.includes('products') &&
+      !adminSession.allowedTabs.includes('notifications')
+    ) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses untuk menghapus postingan trip.' });
+      return;
+    }
+
+    const postId = String(req.params.postId || '').trim().slice(0, 80);
+    if (!postId) {
+      res.status(400).json({ error: 'ID postingan trip tidak valid.' });
+      return;
+    }
+
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const currentPosts = Array.isArray(existingPublic.tripPosts)
+        ? (existingPublic.tripPosts as Array<{ id?: string; locationName?: string; photoUrl?: string }>)
+        : [];
+      const target = currentPosts.find((p) => p?.id === postId);
+      const nextPosts = currentPosts.filter((p) => p?.id !== postId);
+
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        tripPosts: nextPosts,
+      });
+
+      if (target?.photoUrl && target.photoUrl.startsWith('/uploads/trip-photos/')) {
+        const fname = target.photoUrl.replace('/uploads/trip-photos/', '');
+        if (SAFE_TRIP_PHOTO_FILENAME_RE.test(fname)) {
+          const filePath = path.resolve(TRIP_PHOTO_UPLOAD_DIR, fname);
+          if (filePath.startsWith(TRIP_PHOTO_UPLOAD_DIR + path.sep) && fs.existsSync(filePath)) {
+            await fs.promises.unlink(filePath).catch(() => {});
+          }
+        }
+      }
+
+      await appendActivityLogs([
+        {
+          category: 'catalog',
+          actor: adminSession.displayName,
+          actorRole: adminSession.role,
+          action: 'Menghapus Postingan Trip Publik',
+          detail: target?.locationName ? `Menghapus pin trip ${target.locationName}` : `Menghapus pin trip ${postId}`,
+          target: postId,
+        },
+      ]);
+
+      res.json({ ok: true, deletedPostId: postId });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal menghapus postingan trip.';
       res.status(500).json({ error: msg });
     }
   });
@@ -2815,9 +3206,12 @@ async function startServer() {
         }
         if (canTab('apk-apps') && incoming.apkSettings && typeof incoming.apkSettings === 'object') {
           const rawApk = incoming.apkSettings as Record<string, unknown>;
+          const rawUrl = typeof rawApk.apkUrl === 'string' ? rawApk.apkUrl.trim() : '';
+          const safeLocalApk =
+            rawUrl.startsWith('/apk/') && SAFE_APK_FILENAME_RE.test(rawUrl.slice(5)) ? rawUrl : '';
           nextPublic.apkSettings = {
             ...rawApk,
-            apkUrl: sanitizeSafeHttpUrl(rawApk.apkUrl),
+            apkUrl: safeLocalApk || sanitizeSafeHttpUrl(rawApk.apkUrl),
           };
         }
         if (canTab('diary') && Array.isArray(incoming.diaryPosts)) {
@@ -2940,6 +3334,9 @@ async function startServer() {
         }
         if (Array.isArray(existingPublic.deletedCommentIds)) {
           nextPublic.deletedCommentIds = existingPublic.deletedCommentIds;
+        }
+        if (Array.isArray(existingPublic.tripPosts)) {
+          nextPublic.tripPosts = existingPublic.tripPosts;
         }
         nextPublic.publicCleanupV1 = true;
         await upsertStoreSnapshot('public_catalog', nextPublic);
@@ -3798,17 +4195,63 @@ async function startServer() {
   });
 
   const httpServer = http.createServer(app);
+  const disableHmr = process.env.DISABLE_HMR === 'true';
 
   if (!IS_PROD) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
-      },
-      appType: 'spa',
+    let viteMiddleware: express.RequestHandler | null = null;
+    let viteDevServer: Awaited<ReturnType<(typeof import('vite'))['createServer']>> | null = null;
+    let viteInitError: Error | null = null;
+
+    const viteInitPromise = (async () => {
+      try {
+        const { createServer: createViteServer } = await import('vite');
+        const vite = await createViteServer({
+          server: {
+            middlewareMode: true,
+            hmr: disableHmr ? false : { server: httpServer },
+            ws: disableHmr ? false : undefined,
+          },
+          appType: 'spa',
+        });
+        viteDevServer = vite;
+        viteMiddleware = vite.middlewares;
+      } catch (err) {
+        viteInitError = err instanceof Error ? err : new Error(String(err));
+        console.error('Failed to initialize Vite dev middleware:', viteInitError);
+      }
+    })();
+
+    app.use(async (req, res, next) => {
+      await viteInitPromise;
+      if (disableHmr && req.path === '/@vite/client' && viteDevServer) {
+        try {
+          const transformed = await viteDevServer.transformRequest('/@vite/client');
+          if (transformed?.code) {
+            const patchedCode = transformed.code
+              .replace('await wsTransport.connect(handlers);', 'return;')
+              .replace(
+                'ws.send(JSON.stringify(data));',
+                'if (ws && ws.readyState === ws.OPEN) ws.send(JSON.stringify(data));'
+              );
+            res.status(200);
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.send(patchedCode);
+            return;
+          }
+        } catch {
+          // Fall back to standard Vite middleware if transform fails
+        }
+      }
+      if (viteMiddleware) {
+        return viteMiddleware(req, res, next);
+      }
+      if (viteInitError) {
+        res.status(500).send(`Vite middleware error: ${viteInitError.message}`);
+        return;
+      }
+      next();
     });
-    app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
@@ -3835,6 +4278,10 @@ async function startServer() {
     } catch {
       socket.destroy();
     }
+  });
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Bunawan Atelier server running on http://0.0.0.0:${PORT}`);
   });
 
   liveWss.on('connection', async (clientWs: WebSocket, _req: http.IncomingMessage, url: URL) => {
@@ -3963,10 +4410,6 @@ async function startServer() {
         }
       }
     });
-  });
-
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Bunawan Atelier server running on http://0.0.0.0:${PORT}`);
   });
 }
 

@@ -3,6 +3,7 @@ import { useAtelier } from '../context/AtelierContext';
 import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { ScreenId } from '../types/atelier';
 import { AtelierImage } from './AtelierImage';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface DesktopNavLink {
   id: ScreenId;
@@ -247,6 +248,8 @@ export function DesktopTopNav() {
               </span>
             </button>
           )}
+
+          <PWAInstallButton variant="compact" />
 
           {/* Public Notification Bell (Produk Baru & Perjalanan Baru) */}
           <div ref={notifContainerRef} className="relative">
