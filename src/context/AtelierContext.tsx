@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  extractTripCountry,
   formatRp,
   hashAdminPassword,
   IMAGES,
@@ -16,6 +17,7 @@ import {
   INITIAL_MAP_SETTINGS,
   INITIAL_MOVIE_API_SETTINGS,
   INITIAL_MOVIES,
+  INITIAL_MY_TRIP_SETTINGS,
   INITIAL_ORDERS,
   INITIAL_PAYMENT_SETTINGS,
   INITIAL_PRELOVED,
@@ -60,6 +62,7 @@ import {
   MapApiSettings,
   MovieApiSettings,
   MovieItem,
+  MyTripCountrySettings,
   OrderRecord,
   PaymentSettings,
   PrelovedItem,
@@ -147,6 +150,7 @@ interface PersistedState {
   cart: CartItem[];
   orders: OrderRecord[];
   trips: JastipTrip[];
+  myTripSettings: MyTripCountrySettings;
   tripPosts: PublicTripPost[];
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
@@ -183,13 +187,60 @@ function migrateTrips(rawTrips?: JastipTrip[], allowEmpty = false): JastipTrip[]
   if (!rawTrips) return INITIAL_TRIPS;
   if (rawTrips.length === 0) return allowEmpty ? [] : INITIAL_TRIPS;
   return rawTrips.map((t) => {
-    if (typeof t.lat === 'number' && typeof t.lng === 'number') return t;
+    const resolvedCountry = extractTripCountry(t);
+    const resolvedScope: 'mancanegara' | 'domestik' =
+      t.regionScope || (resolvedCountry.toLowerCase() === 'indonesia' ? 'domestik' : 'mancanegara');
+    if (typeof t.lat === 'number' && typeof t.lng === 'number') {
+      return t.country === resolvedCountry && t.regionScope === resolvedScope
+        ? t
+        : { ...t, country: resolvedCountry, regionScope: resolvedScope };
+    }
     const match = CITY_COORD_FALLBACK[t.key] || CITY_COORD_FALLBACK[t.city?.toLowerCase() || ''];
-    if (match) return { ...t, lat: match.lat, lng: match.lng };
+    if (match) {
+      return {
+        ...t,
+        country: resolvedCountry,
+        regionScope: resolvedScope,
+        lat: match.lat,
+        lng: match.lng,
+      };
+    }
     const lat = Number((55 - ((t.y || 45) / 100) * 90).toFixed(4));
     const lng = Number((((t.x || 70) / 100) * 280 - 100).toFixed(4));
-    return { ...t, lat, lng };
+    return { ...t, country: resolvedCountry, regionScope: resolvedScope, lat, lng };
   });
+}
+
+function normalizeMyTripSettings(
+  raw?: Partial<MyTripCountrySettings> | null
+): MyTripCountrySettings {
+  const rawMode = raw?.displayMode;
+  const displayMode =
+    rawMode === 'mancanegara' || rawMode === 'domestik' || rawMode === 'all' ? rawMode : 'all';
+  const countries = Array.isArray(raw?.selectedCountries)
+    ? Array.from(
+        new Set(
+          raw.selectedCountries
+            .map((c) => (typeof c === 'string' ? c.trim() : ''))
+            .filter(Boolean)
+        )
+      )
+    : [];
+  const domesticCities = Array.isArray(raw?.selectedDomesticCities)
+    ? Array.from(
+        new Set(
+          raw.selectedDomesticCities
+            .map((c) => (typeof c === 'string' ? c.trim() : ''))
+            .filter(Boolean)
+        )
+      )
+    : [];
+  return {
+    displayMode,
+    selectedCountries: countries,
+    selectedDomesticCities: domesticCities,
+    showCountryFilterOnPublicPage: Boolean(raw?.showCountryFilterOnPublicPage),
+  };
 }
 
 function isExpiredAidaUrl(url?: string): boolean {
@@ -433,6 +484,7 @@ function loadInitialState(): PersistedState {
         cart: nextCart,
         orders: Array.isArray(parsed.orders) ? parsed.orders : INITIAL_ORDERS,
         trips: migrateTrips(parsed.trips, true),
+        myTripSettings: normalizeMyTripSettings(parsed.myTripSettings),
         tripPosts: Array.isArray(parsed.tripPosts) ? parsed.tripPosts : [],
         movies: migrateMovies(parsed.movies, true),
         tvChannels: migrateTvChannels(parsed.tvChannels, true),
@@ -505,6 +557,7 @@ function loadInitialState(): PersistedState {
     cart: INITIAL_CART,
     orders: INITIAL_ORDERS,
     trips: INITIAL_TRIPS,
+    myTripSettings: INITIAL_MY_TRIP_SETTINGS,
     tripPosts: [],
     movies: INITIAL_MOVIES,
     tvChannels: INITIAL_TV_CHANNELS,
@@ -556,6 +609,7 @@ interface AtelierContextValue {
   cartTotal: number;
   orders: OrderRecord[];
   trips: JastipTrip[];
+  myTripSettings: MyTripCountrySettings;
   tripPosts: PublicTripPost[];
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
@@ -770,6 +824,9 @@ interface AtelierContextValue {
   toggleHotCategory: (id: CategoryId) => void;
 
   addTrip: (t: {
+    country?: string;
+    regionScope?: 'mancanegara' | 'domestik';
+    city?: string;
     dest: string;
     spot: string;
     closePo: string;
@@ -781,6 +838,7 @@ interface AtelierContextValue {
   deleteTrip: (id: number) => void;
   toggleTripOpen: (id: number) => void;
   toggleTripShowcase: (id: number) => void;
+  updateMyTripSettings: (settings: MyTripCountrySettings) => void;
 
   uploadTripPostPhoto: (file: File) => Promise<{ ok: boolean; url?: string; error?: string }>;
   addTripPost: (post: {
@@ -917,6 +975,7 @@ function buildSyncPayloads(next: PersistedState) {
     products: next.products,
     preloved: next.preloved,
     trips: next.trips,
+    myTripSettings: next.myTripSettings,
     movies: next.movies,
     tvChannels: next.tvChannels,
     hotCategories: next.hotCategories,
@@ -1136,6 +1195,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
       if (Array.isArray(catalog.trips)) {
         next.trips = migrateTrips(catalog.trips as JastipTrip[], true);
+      }
+      if (catalog.myTripSettings && typeof catalog.myTripSettings === 'object') {
+        next.myTripSettings = normalizeMyTripSettings(
+          catalog.myTripSettings as Partial<MyTripCountrySettings>
+        );
       }
       if (Array.isArray(catalog.tripPosts)) {
         next.tripPosts = (catalog.tripPosts as PublicTripPost[]).filter(
@@ -2552,6 +2616,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const addTrip = (t: {
+    country?: string;
+    regionScope?: 'mancanegara' | 'domestik';
+    city?: string;
     dest: string;
     spot: string;
     closePo: string;
@@ -2560,7 +2627,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     lat: number;
     lng: number;
   }) => {
-    const cityName = t.dest.split('(')[0].trim().split(' ')[0];
+    const fallbackCity = t.dest.split('(')[0].trim().split(' ')[0];
+    const resolvedScope: 'mancanegara' | 'domestik' =
+      t.regionScope ||
+      ((t.country || '').trim().toLowerCase() === 'indonesia' ? 'domestik' : 'mancanegara');
+    const resolvedCountry =
+      resolvedScope === 'domestik'
+        ? 'Indonesia'
+        : t.country?.trim() || extractTripCountry({ dest: t.dest, city: t.city || fallbackCity });
+    const cityName = t.city?.trim() || fallbackCity;
     const key = cityName.toLowerCase().replace(/[^a-z0-9]/g, '') + '-' + Date.now().toString().slice(-3);
     const x = Math.max(8, Math.min(92, Math.round(((t.lng + 180) / 360) * 100)));
     const y = Math.max(12, Math.min(88, Math.round(((90 - t.lat) / 180) * 100)));
@@ -2568,6 +2643,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     const newTrip: JastipTrip = {
       id: Date.now(),
       key,
+      country: resolvedCountry,
+      regionScope: resolvedScope,
       city: cityName,
       dest: t.dest,
       badge: `${cityName} • ${t.closePo}`,
@@ -3116,6 +3193,18 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const updateApkSettings = (settings: ApkSettings) => {
     commitAdminState((prev) => ({ ...prev, apkSettings: settings }));
     showToast('Pengaturan & link file APK berhasil disimpan ke Cloud SQL');
+  };
+
+  const updateMyTripSettings = (settings: MyTripCountrySettings) => {
+    const normalized = normalizeMyTripSettings(settings);
+    commitAdminState((prev) => ({ ...prev, myTripSettings: normalized }));
+    const modeLabel =
+      normalized.displayMode === 'mancanegara'
+        ? 'Mancanegara'
+        : normalized.displayMode === 'domestik'
+          ? 'Domestik Indonesia'
+          : 'Mancanegara & Domestik';
+    showToast(`Pengaturan filter My Trip (${modeLabel}) berhasil disimpan`);
   };
 
   const addDiaryPost = (post: {
@@ -3833,6 +3922,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       preloved: INITIAL_PRELOVED,
       orders: INITIAL_ORDERS,
       trips: INITIAL_TRIPS,
+      myTripSettings: INITIAL_MY_TRIP_SETTINGS,
       movies: INITIAL_MOVIES,
       tvChannels: INITIAL_TV_CHANNELS,
       commentsByItem: INITIAL_COMMENTS,
@@ -3891,6 +3981,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         cartTotal,
         orders: state.orders,
         trips: state.trips,
+        myTripSettings: state.myTripSettings,
+        updateMyTripSettings,
         tripPosts: state.tripPosts,
         movies: state.movies,
         tvChannels: state.tvChannels,

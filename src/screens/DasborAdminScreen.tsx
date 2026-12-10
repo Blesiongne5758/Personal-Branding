@@ -8,13 +8,17 @@ import {
   ADMIN_PERMISSION_MODULES,
   CATEGORY_META,
   DIARY_PHOTO_FILTERS,
+  extractTripCountry,
   formatRp,
   FREE_DIARY_MUSIC_TRACKS,
   getDiaryCssFilter,
   IMAGES,
+  INDONESIA_DOMESTIC_CITY_OPTIONS,
   INITIAL_ADMIN_PROFILE,
+  isDomesticIndonesianTrip,
   isSafeHttpUrl,
   isSafeMediaUrl,
+  MANCANEGARA_COUNTRY_OPTIONS,
   MAP_PROVIDER_PRESETS,
   STREAMING_PROVIDER_PRESETS,
   WEBAPP_THEMES,
@@ -42,6 +46,7 @@ import {
   MapProviderPreset,
   MovieApiSettings,
   MovieItem,
+  MyTripDisplayMode,
   PrelovedItem,
   ProductAvailability,
   StreamingProviderPreset,
@@ -136,6 +141,7 @@ export function DasborAdminScreen() {
     preloved,
     hotCategories,
     trips,
+    myTripSettings,
     movies,
     tvChannels,
     commentsByItem,
@@ -181,6 +187,7 @@ export function DasborAdminScreen() {
     deleteTrip,
     toggleTripOpen,
     toggleTripShowcase,
+    updateMyTripSettings,
     addMovie,
     updateMovie,
     deleteMovie,
@@ -342,16 +349,22 @@ export function DasborAdminScreen() {
   const [newPreImg, setNewPreImg] = useState<string | undefined>(undefined);
   const [newPreImgLabel, setNewPreImgLabel] = useState('Upload Foto');
 
-  // Jastip form & interactive Leaflet map pin state
+  // Jastip form & interactive Leaflet map pin state + My Trip Mancanegara & Domestik Indonesia filters
   const [newPinCoords, setNewPinCoords] = useState<{ lat: number; lng: number }>({
     lat: 1.3048,
     lng: 103.8318,
   });
+  const [newJastipScope, setNewJastipScope] = useState<'mancanegara' | 'domestik'>('mancanegara');
+  const [newJastipCountry, setNewJastipCountry] = useState('Singapura');
+  const [newJastipDomesticCity, setNewJastipDomesticCity] = useState('Jakarta');
   const [newJastipDest, setNewJastipDest] = useState('');
   const [newJastipSpot, setNewJastipSpot] = useState('');
   const [newJastipPo, setNewJastipPo] = useState('');
   const [newJastipEta, setNewJastipEta] = useState('');
   const [newJastipFee, setNewJastipFee] = useState('');
+  const [customFilterCountry, setCustomFilterCountry] = useState('');
+  const [customDomesticCity, setCustomDomesticCity] = useState('');
+  const [adminTripCountryPreview, setAdminTripCountryPreview] = useState<string>('all');
 
   // My Channel (YouTube) & TV form state
   const [mediaSubTab, setMediaSubTab] = useState<'movie' | 'tv'>('movie');
@@ -762,20 +775,129 @@ export function DasborAdminScreen() {
   };
 
   const handleAddTrip = () => {
-    addTrip({
-      dest: newJastipDest.trim() || 'Singapura',
-      spot: newJastipSpot.trim() || 'Orchard Road',
-      closePo: newJastipPo.trim() || '28 Des',
-      eta: newJastipEta.trim() || '03 Jan',
-      fee: Number(newJastipFee) || 35000,
-      lat: newPinCoords.lat,
-      lng: newPinCoords.lng,
-    });
+    if (newJastipScope === 'domestik') {
+      const resolvedCity = newJastipDomesticCity.trim() || 'Jakarta';
+      const resolvedDest = newJastipDest.trim() || `Indonesia (${resolvedCity})`;
+      addTrip({
+        country: 'Indonesia',
+        regionScope: 'domestik',
+        city: resolvedCity,
+        dest: resolvedDest,
+        spot: newJastipSpot.trim() || `Pusat Belanja ${resolvedCity}`,
+        closePo: newJastipPo.trim() || '28 Des',
+        eta: newJastipEta.trim() || '03 Jan',
+        fee: Number(newJastipFee) || 20000,
+        lat: newPinCoords.lat,
+        lng: newPinCoords.lng,
+      });
+    } else {
+      const resolvedCountry = newJastipCountry.trim() || 'Singapura';
+      const rawDest = newJastipDest.trim();
+      const resolvedDest = rawDest || `${resolvedCountry} (Pusat Kota)`;
+      addTrip({
+        country: resolvedCountry,
+        regionScope: 'mancanegara',
+        dest: resolvedDest,
+        spot: newJastipSpot.trim() || 'Orchard Road',
+        closePo: newJastipPo.trim() || '28 Des',
+        eta: newJastipEta.trim() || '03 Jan',
+        fee: Number(newJastipFee) || 35000,
+        lat: newPinCoords.lat,
+        lng: newPinCoords.lng,
+      });
+    }
     setNewJastipDest('');
     setNewJastipSpot('');
     setNewJastipPo('');
     setNewJastipEta('');
     setNewJastipFee('');
+  };
+
+  const availableMancanegaraCountries = Array.from(
+    new Set([
+      ...MANCANEGARA_COUNTRY_OPTIONS,
+      ...trips
+        .filter((t) => !isDomesticIndonesianTrip(t))
+        .map((t) => extractTripCountry(t)),
+      ...(myTripSettings?.selectedCountries || []),
+    ])
+  ).filter((c) => Boolean(c) && c.toLowerCase() !== 'indonesia');
+
+  const availableIndonesianCities = Array.from(
+    new Set([
+      ...INDONESIA_DOMESTIC_CITY_OPTIONS,
+      ...trips.filter((t) => isDomesticIndonesianTrip(t)).map((t) => t.city),
+      ...(myTripSettings?.selectedDomesticCities || []),
+    ])
+  ).filter(Boolean);
+
+  const handleSetMyTripDisplayMode = (displayMode: MyTripDisplayMode) => {
+    updateMyTripSettings({
+      displayMode,
+      selectedCountries: myTripSettings?.selectedCountries || [],
+      selectedDomesticCities: myTripSettings?.selectedDomesticCities || [],
+      showCountryFilterOnPublicPage: Boolean(myTripSettings?.showCountryFilterOnPublicPage),
+    });
+  };
+
+  const handleToggleMyTripCountry = (country: string) => {
+    const current = myTripSettings?.selectedCountries || [];
+    const exists = current.some((c) => c.toLowerCase() === country.toLowerCase());
+    const next = exists
+      ? current.filter((c) => c.toLowerCase() !== country.toLowerCase())
+      : [...current, country];
+    updateMyTripSettings({
+      displayMode: myTripSettings?.displayMode || 'all',
+      selectedCountries: next,
+      selectedDomesticCities: myTripSettings?.selectedDomesticCities || [],
+      showCountryFilterOnPublicPage: Boolean(myTripSettings?.showCountryFilterOnPublicPage),
+    });
+  };
+
+  const handleToggleDomesticCity = (city: string) => {
+    const current = myTripSettings?.selectedDomesticCities || [];
+    const exists = current.some((c) => c.toLowerCase() === city.toLowerCase());
+    const next = exists
+      ? current.filter((c) => c.toLowerCase() !== city.toLowerCase())
+      : [...current, city];
+    updateMyTripSettings({
+      displayMode: myTripSettings?.displayMode || 'all',
+      selectedCountries: myTripSettings?.selectedCountries || [],
+      selectedDomesticCities: next,
+      showCountryFilterOnPublicPage: Boolean(myTripSettings?.showCountryFilterOnPublicPage),
+    });
+  };
+
+  const handleAddCustomFilterCountry = () => {
+    const cleaned = customFilterCountry.trim();
+    if (!cleaned || cleaned.toLowerCase() === 'indonesia') return;
+    const current = myTripSettings?.selectedCountries || [];
+    const exists = current.some((c) => c.toLowerCase() === cleaned.toLowerCase());
+    if (!exists) {
+      updateMyTripSettings({
+        displayMode: myTripSettings?.displayMode || 'all',
+        selectedCountries: [...current, cleaned],
+        selectedDomesticCities: myTripSettings?.selectedDomesticCities || [],
+        showCountryFilterOnPublicPage: Boolean(myTripSettings?.showCountryFilterOnPublicPage),
+      });
+    }
+    setCustomFilterCountry('');
+  };
+
+  const handleAddCustomDomesticCity = () => {
+    const cleaned = customDomesticCity.trim();
+    if (!cleaned) return;
+    const current = myTripSettings?.selectedDomesticCities || [];
+    const exists = current.some((c) => c.toLowerCase() === cleaned.toLowerCase());
+    if (!exists) {
+      updateMyTripSettings({
+        displayMode: myTripSettings?.displayMode || 'all',
+        selectedCountries: myTripSettings?.selectedCountries || [],
+        selectedDomesticCities: [...current, cleaned],
+        showCountryFilterOnPublicPage: Boolean(myTripSettings?.showCountryFilterOnPublicPage),
+      });
+    }
+    setCustomDomesticCity('');
   };
 
   const resetMovieForm = () => {
@@ -1615,7 +1737,7 @@ export function DasborAdminScreen() {
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
     { id: 'kasir-qr', label: 'Kasir & QR', icon: 'qr_code_scanner' },
     { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
-    { id: 'jastip', label: 'Jastip', icon: 'flight_takeoff' },
+    { id: 'jastip', label: 'Jastip & My Trip', icon: 'flight_takeoff' },
     { id: 'movies', label: 'Channel & TV', icon: 'smart_display' },
     { id: 'diary', label: 'My Diary', icon: 'auto_stories' },
     { id: 'calendar', label: 'Kalender', icon: 'event_note' },
@@ -4528,9 +4650,268 @@ export function DasborAdminScreen() {
           </section>
         )}
 
-        {/* TAB 4: Manajemen Pengaturan Jasa Titip (Open-Source Free Map) */}
+        {/* TAB 4: Manajemen Pengaturan Jasa Titip, My Trip Mancanegara & My Trip Domestik */}
         {activeTab === 'jastip' && (
           <section className="flex flex-col gap-3">
+            {/* Pengaturan Filter Pilihan Negara (Mancanegara) & Kota di Indonesia (My Trip Domestik) */}
+            <div className="rounded-lg bg-light-surface-container-low border border-light-primary/35 p-3.5 flex flex-col gap-3.5 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0">
+                  <span
+                    className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  >
+                    public
+                  </span>
+                  <div>
+                    <h2 className="font-body text-title-md text-light-on-surface">
+                      Pengaturan Filter My Trip — Mancanegara &amp; Domestik (Indonesia)
+                    </h2>
+                    <p className="font-body text-label-sm text-light-on-surface-variant">
+                      Atur negara mancanegara dan kota di Indonesia yang tampil pada halaman publik <strong>My Trip</strong>.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold">
+                    {(myTripSettings?.selectedCountries || []).length === 0
+                      ? 'Mancanegara: Semua Negara'
+                      : `Mancanegara: ${myTripSettings.selectedCountries.length} Negara`}
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 font-body text-[11px] font-semibold">
+                    {(myTripSettings?.selectedDomesticCities || []).length === 0
+                      ? 'Domestik: Semua Kota ID'
+                      : `Domestik: ${myTripSettings.selectedDomesticCities?.length || 0} Kota`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Mode Tampilan Halaman My Trip */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-light-outline-variant/40">
+                <span className="font-body text-label-sm text-light-on-surface-variant mr-1">
+                  Mode Tampil My Trip:
+                </span>
+                {[
+                  { id: 'all' as MyTripDisplayMode, label: 'Mancanegara & Domestik' },
+                  { id: 'mancanegara' as MyTripDisplayMode, label: 'Hanya Mancanegara' },
+                  { id: 'domestik' as MyTripDisplayMode, label: 'Hanya Domestik (Indonesia)' },
+                ].map((opt) => {
+                  const activeMode = (myTripSettings?.displayMode || 'all') === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleSetMyTripDisplayMode(opt.id)}
+                      className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors ${
+                        activeMode
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sub-panel 1: Filter Pilihan Negara (My Trip Mancanegara) */}
+              <div className="rounded-lg bg-light-surface border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-body text-label-lg font-semibold text-light-on-surface flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                      flight_takeoff
+                    </span>
+                    <span>Filter Pilihan Negara — My Trip Mancanegara</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMyTripSettings({
+                        displayMode: myTripSettings?.displayMode || 'all',
+                        selectedCountries: [],
+                        selectedDomesticCities: myTripSettings?.selectedDomesticCities || [],
+                        showCountryFilterOnPublicPage: Boolean(
+                          myTripSettings?.showCountryFilterOnPublicPage
+                        ),
+                      })
+                    }
+                    className={`px-2.5 py-0.5 rounded-full font-body text-[11px] font-semibold transition-colors ${
+                      (myTripSettings?.selectedCountries || []).length === 0
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-primary'
+                    }`}
+                  >
+                    Semua Negara Mancanegara
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {availableMancanegaraCountries.map((country) => {
+                    const selected = (myTripSettings?.selectedCountries || []).some(
+                      (c) => c.toLowerCase() === country.toLowerCase()
+                    );
+                    const countInTrips = trips.filter(
+                      (t) =>
+                        !isDomesticIndonesianTrip(t) &&
+                        extractTripCountry(t).toLowerCase() === country.toLowerCase()
+                    ).length;
+                    return (
+                      <button
+                        key={country}
+                        type="button"
+                        onClick={() => handleToggleMyTripCountry(country)}
+                        aria-pressed={selected}
+                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-body text-label-sm transition-colors ${
+                          selected
+                            ? 'bg-light-primary text-light-on-primary font-semibold shadow-sm'
+                            : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                        }`}
+                      >
+                        <span>{country}</span>
+                        {countInTrips > 0 && (
+                          <span
+                            className={`text-[10px] px-1.5 rounded-full ${
+                              selected
+                                ? 'bg-white/25 text-white'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant'
+                            }`}
+                          >
+                            {countInTrips}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 max-w-sm">
+                  <input
+                    type="text"
+                    value={customFilterCountry}
+                    onChange={(e) => setCustomFilterCountry(e.target.value)}
+                    placeholder="Tambah negara mancanegara lain (mis. Belanda)"
+                    className="flex-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomFilterCountry}
+                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container shrink-0"
+                  >
+                    + Negara
+                  </button>
+                </div>
+              </div>
+
+              {/* Sub-panel 2: Filter Pilihan Kota di Indonesia (My Trip Domestik) */}
+              <div className="rounded-lg bg-light-surface border border-emerald-500/35 p-3 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-body text-label-lg font-semibold text-light-on-surface flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px] text-emerald-700" aria-hidden="true">
+                      location_city
+                    </span>
+                    <span>Filter Pilihan Kota di Indonesia — My Trip Domestik</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateMyTripSettings({
+                        displayMode: myTripSettings?.displayMode || 'all',
+                        selectedCountries: myTripSettings?.selectedCountries || [],
+                        selectedDomesticCities: [],
+                        showCountryFilterOnPublicPage: Boolean(
+                          myTripSettings?.showCountryFilterOnPublicPage
+                        ),
+                      })
+                    }
+                    className={`px-2.5 py-0.5 rounded-full font-body text-[11px] font-semibold transition-colors ${
+                      (myTripSettings?.selectedDomesticCities || []).length === 0
+                        ? 'bg-emerald-700 text-white'
+                        : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-emerald-700'
+                    }`}
+                  >
+                    Semua Kota Indonesia
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {availableIndonesianCities.map((city) => {
+                    const selected = (myTripSettings?.selectedDomesticCities || []).some(
+                      (c) => c.toLowerCase() === city.toLowerCase()
+                    );
+                    const countInTrips = trips.filter(
+                      (t) =>
+                        isDomesticIndonesianTrip(t) &&
+                        t.city.trim().toLowerCase() === city.toLowerCase()
+                    ).length;
+                    return (
+                      <button
+                        key={city}
+                        type="button"
+                        onClick={() => handleToggleDomesticCity(city)}
+                        aria-pressed={selected}
+                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-body text-label-sm transition-colors ${
+                          selected
+                            ? 'bg-emerald-700 text-white font-semibold shadow-sm'
+                            : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-emerald-600'
+                        }`}
+                      >
+                        <span>{city}</span>
+                        {countInTrips > 0 && (
+                          <span
+                            className={`text-[10px] px-1.5 rounded-full ${
+                              selected
+                                ? 'bg-white/25 text-white'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant'
+                            }`}
+                          >
+                            {countInTrips}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 max-w-sm">
+                  <input
+                    type="text"
+                    value={customDomesticCity}
+                    onChange={(e) => setCustomDomesticCity(e.target.value)}
+                    placeholder="Tambah kota Indonesia lain (mis. Malang)"
+                    className="flex-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-label-sm text-light-on-surface focus:border-emerald-700 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddCustomDomesticCity}
+                    className="px-3 py-1.5 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 shrink-0"
+                  >
+                    + Kota ID
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/40">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(myTripSettings?.showCountryFilterOnPublicPage)}
+                    onChange={(e) =>
+                      updateMyTripSettings({
+                        displayMode: myTripSettings?.displayMode || 'all',
+                        selectedCountries: myTripSettings?.selectedCountries || [],
+                        selectedDomesticCities: myTripSettings?.selectedDomesticCities || [],
+                        showCountryFilterOnPublicPage: e.target.checked,
+                      })
+                    }
+                    className="w-4 h-4 accent-light-primary rounded"
+                  />
+                  <span className="font-body text-label-sm text-light-on-surface">
+                    Tampilkan tab &amp; chip filter Negara / Kota di halaman publik My Trip
+                  </span>
+                </label>
+              </div>
+            </div>
+
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -4541,7 +4922,7 @@ export function DasborAdminScreen() {
                     map
                   </span>
                   <h2 className="font-body text-title-md text-light-on-surface truncate">
-                    Peta Interaktif Lokasi Tujuan
+                    Peta Interaktif Lokasi Tujuan Mancanegara &amp; Domestik
                   </h2>
                 </div>
                 <button
@@ -4566,22 +4947,109 @@ export function DasborAdminScreen() {
             </div>
 
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
-              <h2 className="font-body text-title-md text-light-on-surface">
-                Tambah Jadwal &amp; Lokasi Tujuan
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-body text-title-md text-light-on-surface">
+                  Tambah Jadwal &amp; Lokasi Tujuan
+                </h2>
+                <div className="inline-flex rounded-full bg-light-surface-container-high p-0.5 border border-light-outline-variant/60">
+                  <button
+                    type="button"
+                    onClick={() => setNewJastipScope('mancanegara')}
+                    className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors ${
+                      newJastipScope === 'mancanegara'
+                        ? 'bg-light-primary text-light-on-primary'
+                        : 'text-light-on-surface-variant'
+                    }`}
+                  >
+                    Mancanegara
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewJastipScope('domestik');
+                      setNewPinCoords({ lat: -6.1931, lng: 106.8218 });
+                    }}
+                    className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors ${
+                      newJastipScope === 'domestik'
+                        ? 'bg-emerald-700 text-white'
+                        : 'text-light-on-surface-variant'
+                    }`}
+                  >
+                    Domestik (Indonesia)
+                  </button>
+                </div>
+              </div>
+
               <div className="flex flex-col gap-2">
-                <input
-                  type="text"
-                  value={newJastipDest}
-                  onChange={(e) => setNewJastipDest(e.target.value)}
-                  placeholder="Negara / Kota (mis. Singapura)"
-                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {newJastipScope === 'domestik' ? (
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="new-jastip-domestic-city" className="font-body text-[11px] text-light-on-surface-variant">
+                        Kota di Indonesia (My Trip Domestik)
+                      </label>
+                      <input
+                        id="new-jastip-domestic-city"
+                        list="indonesia-city-list"
+                        type="text"
+                        value={newJastipDomesticCity}
+                        onChange={(e) => setNewJastipDomesticCity(e.target.value)}
+                        placeholder="Pilih / ketik kota Indonesia (mis. Surabaya)"
+                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-emerald-700 focus:outline-none"
+                      />
+                      <datalist id="indonesia-city-list">
+                        {availableIndonesianCities.map((city) => (
+                          <option key={city} value={city} />
+                        ))}
+                      </datalist>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="new-jastip-country" className="font-body text-[11px] text-light-on-surface-variant">
+                        Negara Mancanegara
+                      </label>
+                      <input
+                        id="new-jastip-country"
+                        list="mancanegara-country-list"
+                        type="text"
+                        value={newJastipCountry}
+                        onChange={(e) => setNewJastipCountry(e.target.value)}
+                        placeholder="Pilih / ketik negara (mis. Jepang)"
+                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                      <datalist id="mancanegara-country-list">
+                        {availableMancanegaraCountries.map((country) => (
+                          <option key={country} value={country} />
+                        ))}
+                      </datalist>
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1">
+                    <label htmlFor="new-jastip-dest" className="font-body text-[11px] text-light-on-surface-variant">
+                      Label Destinasi Lengkap (Opsional)
+                    </label>
+                    <input
+                      id="new-jastip-dest"
+                      type="text"
+                      value={newJastipDest}
+                      onChange={(e) => setNewJastipDest(e.target.value)}
+                      placeholder={
+                        newJastipScope === 'domestik'
+                          ? `mis. Indonesia (${newJastipDomesticCity || 'Surabaya'})`
+                          : 'mis. Singapura (Orchard) / Jepang (Tokyo)'
+                      }
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
                 <input
                   type="text"
                   value={newJastipSpot}
                   onChange={(e) => setNewJastipSpot(e.target.value)}
-                  placeholder="Area / Titik Belanja (mis. Orchard Road)"
+                  placeholder={
+                    newJastipScope === 'domestik'
+                      ? 'Area / Titik Belanja (mis. Tunjungan Plaza)'
+                      : 'Area / Titik Belanja (mis. Orchard Road)'
+                  }
                   className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                 />
                 <div className="grid grid-cols-2 gap-2">
@@ -4612,100 +5080,177 @@ export function DasborAdminScreen() {
                   onClick={handleAddTrip}
                   className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
                 >
-                  + Simpan Trip &amp; Pin Peta
+                  + Simpan Trip {newJastipScope === 'domestik' ? 'Domestik' : 'Mancanegara'} &amp; Pin Peta
                 </button>
               </div>
             </div>
 
-            <div className="flex items-center justify-between px-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <h3 className="font-body text-title-md text-light-on-surface">
                 Pengaturan Trip &amp; Lokasi Jastip
               </h3>
-              <span className="font-body text-label-sm text-light-on-surface-variant">
-                Open / Tutup PO
-              </span>
+              <div className="flex items-center gap-2">
+                <label htmlFor="admin-trip-country-filter" className="font-body text-label-sm text-light-on-surface-variant">
+                  Lihat Wilayah:
+                </label>
+                <select
+                  id="admin-trip-country-filter"
+                  value={adminTripCountryPreview}
+                  onChange={(e) => setAdminTripCountryPreview(e.target.value)}
+                  className="rounded-full bg-light-surface-container-low border border-light-outline-variant px-3 py-1 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                >
+                  <option value="all">Semua Trip ({trips.length})</option>
+                  <option value="__mancanegara__">Semua Mancanegara</option>
+                  <option value="__domestik__">Semua Domestik (Indonesia)</option>
+                  {Array.from(new Set(trips.map((t) => extractTripCountry(t))))
+                    .filter((c) => c.toLowerCase() !== 'indonesia')
+                    .map((c) => (
+                      <option key={c} value={c}>
+                        Mancanegara: {c}
+                      </option>
+                    ))}
+                  {Array.from(new Set(trips.filter(isDomesticIndonesianTrip).map((t) => t.city))).map(
+                    (city) => (
+                      <option key={`id-${city}`} value={`city:${city}`}>
+                        Domestik: {city}
+                      </option>
+                    )
+                  )}
+                </select>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {trips.map((t) => (
-                <article
-                  key={t.id}
-                  className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 shadow-sm flex flex-col gap-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h4 className="font-body text-title-md text-light-on-surface truncate">
-                      {t.dest}
-                    </h4>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => toggleTripShowcase(t.id)}
-                        className={`px-2 py-0.5 rounded-full font-body text-label-sm ${
-                          t.showcase
-                            ? 'bg-champagne-cream text-on-champagne-cream'
-                            : 'bg-light-surface-container-high text-light-on-surface-variant'
-                        }`}
-                      >
-                        {t.showcase ? '★ Showcase' : 'Showcase'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => toggleTripOpen(t.id)}
-                        className={`px-2.5 py-0.5 rounded-full font-body text-label-sm ${
-                          t.open
-                            ? 'bg-light-primary text-light-on-primary'
-                            : 'bg-light-surface-container-high text-light-on-surface-variant'
-                        }`}
-                      >
-                        {t.open ? 'Open PO' : 'Tutup PO'}
-                      </button>
-                    </div>
-                  </div>
-                  <p className="font-body text-label-sm text-light-on-surface-variant truncate tabular-nums">
-                    Titik: {t.spot} • ({t.lat}, {t.lng})
-                  </p>
-                    <div className="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant">
-                    <span>
-                      Tutup PO: {t.closePo} • Tiba: {t.eta}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <span className="font-body text-label-lg text-light-primary tabular-nums">
-                        Fee {formatRp(t.fee)}
-                      </span>
-                      {confirmDeleteKey === `trip-${t.id}` ? (
-                        <div className="flex items-center gap-1">
+              {trips
+                .filter((t) => {
+                  if (adminTripCountryPreview === 'all') return true;
+                  if (adminTripCountryPreview === '__mancanegara__') {
+                    return !isDomesticIndonesianTrip(t);
+                  }
+                  if (adminTripCountryPreview === '__domestik__') {
+                    return isDomesticIndonesianTrip(t);
+                  }
+                  if (adminTripCountryPreview.startsWith('city:')) {
+                    const targetCity = adminTripCountryPreview.slice(5).toLowerCase();
+                    return isDomesticIndonesianTrip(t) && t.city.toLowerCase() === targetCity;
+                  }
+                  return (
+                    extractTripCountry(t).toLowerCase() === adminTripCountryPreview.toLowerCase()
+                  );
+                })
+                .map((t) => {
+                  const isDomestic = isDomesticIndonesianTrip(t);
+                  const tripCountry = extractTripCountry(t);
+                  const activeMode = myTripSettings?.displayMode || 'all';
+                  const activeCountryFilter = myTripSettings?.selectedCountries || [];
+                  const activeDomesticCities = myTripSettings?.selectedDomesticCities || [];
+                  const visibleOnMyTrip = isDomestic
+                    ? activeMode !== 'mancanegara' &&
+                      (activeDomesticCities.length === 0 ||
+                        activeDomesticCities.some(
+                          (c) => c.toLowerCase() === t.city.trim().toLowerCase()
+                        ))
+                    : activeMode !== 'domestik' &&
+                      (activeCountryFilter.length === 0 ||
+                        activeCountryFilter.some(
+                          (c) => c.toLowerCase() === tripCountry.toLowerCase()
+                        ));
+                  return (
+                    <article
+                      key={t.id}
+                      className={`rounded-lg bg-light-surface-container-lowest border p-3 shadow-sm flex flex-col gap-1.5 ${
+                        visibleOnMyTrip
+                          ? 'border-light-outline-variant/70'
+                          : 'border-dashed border-light-outline-variant/60 opacity-70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold shrink-0 ${
+                              isDomestic
+                                ? 'bg-emerald-500/15 text-emerald-800'
+                                : 'bg-light-primary/10 text-light-primary'
+                            }`}
+                          >
+                            {isDomestic ? `Domestik · ${t.city}` : tripCountry}
+                          </span>
+                          <h4 className="font-body text-title-md text-light-on-surface truncate">
+                            {t.dest}
+                          </h4>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
-                            onClick={() => {
-                              deleteTrip(t.id);
-                              setConfirmDeleteKey(null);
-                            }}
-                            className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                            onClick={() => toggleTripShowcase(t.id)}
+                            className={`px-2 py-0.5 rounded-full font-body text-label-sm ${
+                              t.showcase
+                                ? 'bg-champagne-cream text-on-champagne-cream'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant'
+                            }`}
                           >
-                            Ya, Hapus
+                            {t.showcase ? '★ Showcase' : 'Showcase'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => setConfirmDeleteKey(null)}
-                            className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                            onClick={() => toggleTripOpen(t.id)}
+                            className={`px-2.5 py-0.5 rounded-full font-body text-label-sm ${
+                              t.open
+                                ? 'bg-light-primary text-light-on-primary'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant'
+                            }`}
                           >
-                            Batal
+                            {t.open ? 'Open PO' : 'Tutup PO'}
                           </button>
                         </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteKey(`trip-${t.id}`)}
-                          aria-label={`Hapus trip ${t.dest}`}
-                          className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm"
-                        >
-                          Hapus
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              ))}
+                      </div>
+                      <p className="font-body text-label-sm text-light-on-surface-variant truncate tabular-nums">
+                        Titik: {t.spot} • ({t.lat}, {t.lng})
+                        {!visibleOnMyTrip && ' • Disembunyikan oleh Filter Negara Admin'}
+                      </p>
+                      <div className="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant">
+                        <span>
+                          Tutup PO: {t.closePo} • Tiba: {t.eta}
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-body text-label-lg text-light-primary tabular-nums">
+                            Fee {formatRp(t.fee)}
+                          </span>
+                          {confirmDeleteKey === `trip-${t.id}` ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  deleteTrip(t.id);
+                                  setConfirmDeleteKey(null);
+                                }}
+                                className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                              >
+                                Ya, Hapus
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(`trip-${t.id}`)}
+                              aria-label={`Hapus trip ${t.dest}`}
+                              className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm"
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
             </div>
           </section>
         )}

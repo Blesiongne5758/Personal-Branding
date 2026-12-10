@@ -3194,6 +3194,32 @@ async function startServer() {
         }
         if (canTab('jastip')) {
           if ('trips' in incoming) nextPublic.trips = incoming.trips;
+          if (incoming.myTripSettings && typeof incoming.myTripSettings === 'object') {
+            const rawMt = incoming.myTripSettings as Record<string, unknown>;
+            const rawCountries = Array.isArray(rawMt.selectedCountries)
+              ? rawMt.selectedCountries
+                  .map((c) => (typeof c === 'string' ? c.trim().slice(0, 60) : ''))
+                  .filter(Boolean)
+                  .slice(0, 50)
+              : [];
+            const rawDomesticCities = Array.isArray(rawMt.selectedDomesticCities)
+              ? rawMt.selectedDomesticCities
+                  .map((c) => (typeof c === 'string' ? c.trim().slice(0, 60) : ''))
+                  .filter(Boolean)
+                  .slice(0, 50)
+              : [];
+            const rawMode = rawMt.displayMode;
+            const displayMode =
+              rawMode === 'mancanegara' || rawMode === 'domestik' || rawMode === 'all'
+                ? rawMode
+                : 'all';
+            nextPublic.myTripSettings = {
+              displayMode,
+              selectedCountries: Array.from(new Set(rawCountries)),
+              selectedDomesticCities: Array.from(new Set(rawDomesticCities)),
+              showCountryFilterOnPublicPage: Boolean(rawMt.showCountryFilterOnPublicPage),
+            };
+          }
           if ('publicNotifications' in incoming) {
             nextPublic.publicNotifications = incoming.publicNotifications;
           }
@@ -3407,7 +3433,9 @@ async function startServer() {
         }
         if ('products' in body.publicCatalog) syncedParts.push('Produk');
         if ('preloved' in body.publicCatalog) syncedParts.push('Preloved');
-        if ('trips' in body.publicCatalog) syncedParts.push('Jastip');
+        if ('trips' in body.publicCatalog || 'myTripSettings' in body.publicCatalog) {
+          syncedParts.push('Jastip & My Trip Mancanegara');
+        }
         if ('movies' in body.publicCatalog || 'tvChannels' in body.publicCatalog) syncedParts.push('Channel & TV');
         if ('diaryPosts' in body.publicCatalog) syncedParts.push('My Diary');
         if ('calendarEvents' in body.publicCatalog || 'calendarSettings' in body.publicCatalog) {

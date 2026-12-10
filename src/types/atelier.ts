@@ -124,6 +124,8 @@ export interface TripStop {
 export interface JastipTrip {
   id: number;
   key: string;
+  country?: string;
+  regionScope?: 'mancanegara' | 'domestik';
   city: string;
   dest: string;
   badge: string;
@@ -140,6 +142,15 @@ export interface JastipTrip {
   lng: number;
   storePlaceholder: string;
   stops: TripStop[];
+}
+
+export type MyTripDisplayMode = 'all' | 'mancanegara' | 'domestik';
+
+export interface MyTripCountrySettings {
+  displayMode?: MyTripDisplayMode;
+  selectedCountries: string[];
+  selectedDomesticCities?: string[];
+  showCountryFilterOnPublicPage?: boolean;
 }
 
 export interface PublicTripPost {

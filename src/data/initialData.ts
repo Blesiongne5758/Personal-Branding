@@ -18,6 +18,7 @@ import {
   MapProviderPreset,
   MovieApiSettings,
   MovieItem,
+  MyTripCountrySettings,
   OrderRecord,
   PaymentSettings,
   PrelovedItem,
@@ -502,10 +503,75 @@ export const INITIAL_ORDERS: OrderRecord[] = [
   },
 ];
 
+export const MANCANEGARA_COUNTRY_OPTIONS: string[] = [
+  'Jepang',
+  'Korea Selatan',
+  'Prancis',
+  'Singapura',
+  'Inggris',
+  'Italia',
+  'Swiss',
+  'Amerika Serikat',
+  'Australia',
+  'Thailand',
+  'Malaysia',
+  'Uni Emirat Arab',
+];
+
+export const INDONESIA_DOMESTIC_CITY_OPTIONS: string[] = [
+  'Jakarta',
+  'Bandung',
+  'Surabaya',
+  'Bali',
+  'Yogyakarta',
+  'Medan',
+  'Semarang',
+  'Makassar',
+  'Palembang',
+  'Balikpapan',
+  'Batam',
+  'Solo',
+];
+
+export const INITIAL_MY_TRIP_SETTINGS: MyTripCountrySettings = {
+  displayMode: 'all',
+  selectedCountries: [],
+  selectedDomesticCities: [],
+  showCountryFilterOnPublicPage: false,
+};
+
+export function extractTripCountry(
+  trip: Pick<JastipTrip, 'country' | 'dest' | 'city'>
+): string {
+  const explicit = (trip.country || '').trim();
+  if (explicit) return explicit;
+  const rawDest = (trip.dest || '').trim();
+  if (!rawDest) return (trip.city || 'Mancanegara').trim() || 'Mancanegara';
+  const head = rawDest.split('(')[0].split(',')[0].split(' - ')[0].trim();
+  if (/indonesia|jakarta|bandung|surabaya|bali|yogyakarta|jogja|medan|semarang|makassar|solo/i.test(rawDest)) {
+    return 'Indonesia';
+  }
+  if (/^korea$/i.test(head) || /seoul|busan/i.test(rawDest)) return 'Korea Selatan';
+  if (/japan|jepang|tokyo|osaka|kyoto/i.test(rawDest)) return 'Jepang';
+  if (/france|prancis|paris/i.test(rawDest)) return 'Prancis';
+  if (/singapore|singapura/i.test(rawDest)) return 'Singapura';
+  if (/uk|inggris|london|england|britain/i.test(rawDest)) return 'Inggris';
+  return head || 'Mancanegara';
+}
+
+export function isDomesticIndonesianTrip(
+  trip: Pick<JastipTrip, 'country' | 'dest' | 'city'> & { regionScope?: 'mancanegara' | 'domestik' }
+): boolean {
+  if (trip.regionScope === 'domestik') return true;
+  if (trip.regionScope === 'mancanegara') return false;
+  return extractTripCountry(trip).toLowerCase() === 'indonesia';
+}
+
 export const INITIAL_TRIPS: JastipTrip[] = [
   {
     id: 1,
     key: 'tokyo',
+    country: 'Jepang',
     city: 'Tokyo',
     dest: 'Jepang (Tokyo)',
     badge: 'Tokyo • 12 Des',
@@ -529,8 +595,9 @@ export const INITIAL_TRIPS: JastipTrip[] = [
   {
     id: 2,
     key: 'seoul',
+    country: 'Korea Selatan',
     city: 'Seoul',
-    dest: 'Korea (Seoul)',
+    dest: 'Korea Selatan (Seoul)',
     badge: 'Seoul • 20 Des',
     spot: 'Myeongdong & Hongdae, Seoul',
     dates: '18 – 26 Des 2026',
@@ -552,6 +619,7 @@ export const INITIAL_TRIPS: JastipTrip[] = [
   {
     id: 3,
     key: 'paris',
+    country: 'Prancis',
     city: 'Paris',
     dest: 'Prancis (Paris)',
     badge: 'Paris • 05 Jan',
@@ -570,6 +638,129 @@ export const INITIAL_TRIPS: JastipTrip[] = [
     stops: [
       { day: '03 – 04 Jan', place: 'Champs-Élysées & Galeries Lafayette', note: 'Parfum, tas & koleksi butik Paris' },
       { day: '05 Jan', place: 'Le Marais Boutique', note: 'Aksesoris unik & curated preloved' },
+    ],
+  },
+  {
+    id: 4,
+    key: 'singapura',
+    country: 'Singapura',
+    city: 'Singapura',
+    dest: 'Singapura (Orchard Road)',
+    badge: 'Singapura • 28 Des',
+    spot: 'Orchard Road & Marina Bay Sands',
+    dates: '27 – 30 Des 2026',
+    closePo: '28 Des',
+    eta: '31 Des',
+    fee: 35000,
+    open: true,
+    showcase: false,
+    x: 74,
+    y: 51,
+    lat: 1.3048,
+    lng: 103.8318,
+    storePlaceholder: 'Contoh: ION Orchard / Sephora Singapura',
+    stops: [
+      { day: '27 – 28 Des', place: 'ION Orchard & Takashimaya', note: 'Tas desainer, parfum & kosmetik eksklusif' },
+      { day: '29 Des', place: 'The Shoppes at Marina Bay', note: 'Koleksi butik mewah & suvenir Singapura' },
+    ],
+  },
+  {
+    id: 5,
+    key: 'london',
+    country: 'Inggris',
+    city: 'London',
+    dest: 'Inggris (London)',
+    badge: 'London • 18 Jan',
+    spot: 'Oxford Street & Covent Garden',
+    dates: '15 – 24 Jan 2027',
+    closePo: '18 Jan',
+    eta: '26 Jan',
+    fee: 80000,
+    open: false,
+    showcase: false,
+    x: 16,
+    y: 26,
+    lat: 51.5142,
+    lng: -0.1494,
+    storePlaceholder: 'Contoh: Selfridges Oxford St / Harrods London',
+    stops: [
+      { day: '15 – 17 Jan', place: 'Selfridges & Bond Street', note: 'Koleksi fashion Inggris, parfum & aksesoris' },
+      { day: '18 Jan', place: 'Harrods & Covent Garden', note: 'Teh artisan, cokelat & tas butik London' },
+    ],
+  },
+  {
+    id: 6,
+    key: 'jakarta',
+    country: 'Indonesia',
+    regionScope: 'domestik',
+    city: 'Jakarta',
+    dest: 'Indonesia (Jakarta)',
+    badge: 'Jakarta • 15 Des',
+    spot: 'Plaza Indonesia & Senayan City',
+    dates: '14 – 16 Des 2026',
+    closePo: '15 Des',
+    eta: '17 Des',
+    fee: 20000,
+    open: true,
+    showcase: false,
+    x: 75,
+    y: 55,
+    lat: -6.1931,
+    lng: 106.8218,
+    storePlaceholder: 'Contoh: Plaza Indonesia / Grand Indonesia',
+    stops: [
+      { day: '14 Des', place: 'Plaza Indonesia & Grand Indonesia', note: 'Koleksi butik & dessert pop-up Jakarta' },
+      { day: '15 – 16 Des', place: 'Senayan City & Pacific Place', note: 'Fashion modest, tas & produk kecantikan' },
+    ],
+  },
+  {
+    id: 7,
+    key: 'bandung',
+    country: 'Indonesia',
+    regionScope: 'domestik',
+    city: 'Bandung',
+    dest: 'Indonesia (Bandung)',
+    badge: 'Bandung • 22 Des',
+    spot: 'Paris Van Java & Jalan Dago',
+    dates: '21 – 23 Des 2026',
+    closePo: '22 Des',
+    eta: '24 Des',
+    fee: 18000,
+    open: true,
+    showcase: false,
+    x: 76,
+    y: 56,
+    lat: -6.8898,
+    lng: 107.5957,
+    storePlaceholder: 'Contoh: Paris Van Java / Kue & Roti Artisan Bandung',
+    stops: [
+      { day: '21 Des', place: 'Paris Van Java & Cihampelas', note: 'Kurasi busana lokal & aksesori butik' },
+      { day: '22 Des', place: 'Dago & Braga Culinary', note: 'Oleh-oleh kue & kopi khas Bandung' },
+    ],
+  },
+  {
+    id: 8,
+    key: 'bali',
+    country: 'Indonesia',
+    regionScope: 'domestik',
+    city: 'Bali',
+    dest: 'Indonesia (Bali)',
+    badge: 'Bali • 30 Des',
+    spot: 'Seminyak Village & Beachwalk Kuta',
+    dates: '29 Des – 02 Jan 2027',
+    closePo: '30 Des',
+    eta: '03 Jan',
+    fee: 25000,
+    open: false,
+    showcase: false,
+    x: 78,
+    y: 58,
+    lat: -8.6905,
+    lng: 115.1628,
+    storePlaceholder: 'Contoh: Seminyak Village / Beachwalk Kuta',
+    stops: [
+      { day: '29 – 30 Des', place: 'Seminyak Village & Canggu', note: 'Resort wear, tas rotan artisan & body care' },
+      { day: '31 Des', place: 'Beachwalk & Ubud Craft', note: 'Suvenir eksklusif & kue khas Bali' },
     ],
   },
 ];
