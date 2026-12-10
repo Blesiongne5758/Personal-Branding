@@ -2,30 +2,37 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="id.bunawanatelier.app">
 
-    <!-- Network -->
+    <!-- Network & Connectivity -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 
-    <!-- Camera (QR Scanner, Foto Trip & Produk) -->
+    <!-- Camera & QR Torch (QR Scanner, Foto Trip & Produk) -->
     <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FLASHLIGHT" />
 
-    <!-- Microphone & Audio (Balqis Voice Dictation, Live Voice Call & Backsound) -->
+    <!-- Microphone, Voice & Audio Playback (Balqis Voice Dictation, Live Voice Call & Backsound) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- Device GPS Location (Post Trip Map & Pengiriman Checkout) -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
-    <!-- Media & Storage (Android 13+ Granular Media Permissions & Legacy Fallback) -->
+    <!-- Media Gallery & Storage (Android 13/14+ Granular Media Permissions & Legacy Fallback) -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
-    <!-- Notifications (Android 13+) -->
+    <!-- Notifications, Haptics & Playback Wake Lock (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Optional Hardware Features -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />

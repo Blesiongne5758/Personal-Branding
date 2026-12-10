@@ -28,17 +28,24 @@
 	<string>Bunawan Atelier membutuhkan akses kamera untuk memindai QR Code produk, mengambil foto perjalanan Post Trip, dan mengunggah foto ke etalase atau My Diary.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Bunawan Atelier membutuhkan akses mikrofon untuk berbicara dengan AI Stylist Balqis, panggilan suara langsung (Live Voice Call), dan perintah suara hands-free.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Bunawan Atelier menggunakan pengenalan suara untuk dikte pesan dan navigasi perintah suara ke AI Stylist Balqis.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Bunawan Atelier membutuhkan akses lokasi GPS perangkat Anda untuk menandai koordinat foto Post Trip di peta publik dan mengisi titik lokasi pengiriman pesanan.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Bunawan Atelier membutuhkan akses lokasi GPS untuk akurasi koordinat peta Post Trip dan pengiriman pesanan.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Bunawan Atelier membutuhkan akses galeri foto untuk memilih dan mengunggah foto produk, foto perjalanan Post Trip, My Diary, serta bukti pembayaran.</string>
+	<string>Bunawan Atelier membutuhkan akses galeri media untuk memilih dan mengunggah foto produk, foto perjalanan Post Trip, My Diary, serta bukti pembayaran.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Bunawan Atelier membutuhkan izin penyimpanan foto untuk menyimpan kode QRIS pembayaran ke galeri iPhone/iPad Anda.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Bunawan Atelier membutuhkan akses pustaka audio perangkat agar admin/pengguna dapat memilih file musik backsound My Diary.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Bunawan Atelier menggunakan sensor gerak perangkat untuk interaksi sudut pandang pada Atelier 3D Showroom.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>audio</string>
+		<string>remote-notification</string>
 	</array>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>

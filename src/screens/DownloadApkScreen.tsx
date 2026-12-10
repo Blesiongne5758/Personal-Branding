@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
-import { PWAInstallButton } from '../components/PWAInstallButton';
+import { InstallGuideDialog, PWAInstallButton } from '../components/PWAInstallButton';
 import { useAtelier } from '../context/AtelierContext';
 import { isSafeHttpUrl } from '../data/initialData';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { AppPurchaseRequest } from '../types/atelier';
 import {
   detectMobilePlatform,
@@ -11,6 +12,7 @@ import {
   DevicePermissionStatus,
   loadDeviceAccessPrefs,
   queryAllDevicePermissions,
+  requestAllDevicePermissions,
   requestDeviceFeaturePermission,
   saveDeviceAccessPrefs,
 } from '../utils/devicePermissions';
@@ -28,11 +30,28 @@ function AndroidLogoMark({ className = 'w-6 h-6' }: { className?: string }) {
   );
 }
 
+function AppleLogoMark({ className = 'w-6 h-6' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M18.71 19.5c-.83 1.24-1.71 2.45-3.05 2.47-1.34.03-1.77-.79-3.29-.79-1.53 0-2 .77-3.27.82-1.31.05-2.3-1.32-3.14-2.53C4.25 17 2.94 12.45 4.7 9.39c.87-1.52 2.43-2.48 4.12-2.51 1.28-.02 2.5.87 3.29.87.78 0 2.26-1.07 3.81-.91.65.03 2.47.26 3.64 1.98-.09.06-2.17 1.28-2.15 3.81.03 3.02 2.65 4.03 2.68 4.04-.03.07-.42 1.44-1.38 2.83M15.97 6.33c.64-.78 1.08-1.86.96-2.94-.93.04-2.06.62-2.72 1.4-.58.68-1.1 1.79-.96 2.84 1.04.08 2.08-.52 2.72-1.3z" />
+    </svg>
+  );
+}
+
 interface RepoApkStatus {
   hasRepoApk: boolean;
   fileName: string | null;
   apkUrl: string | null;
   sizeBytes: number;
+  hasRepoIos?: boolean;
+  iosFileName?: string | null;
+  iosUrl?: string | null;
+  iosSizeBytes?: number;
 }
 
 const PERMISSION_ITEMS: Array<{
@@ -44,44 +63,52 @@ const PERMISSION_ITEMS: Array<{
   iosKey: string;
 }> = [
   {
+    key: 'notifications',
+    icon: 'notifications_active',
+    label: 'Notifikasi Perangkat',
+    usage: 'Info status pesanan, jadwal Open PO jastip, chat klien & pengingat agenda butik.',
+    androidKey: 'POST_NOTIFICATIONS',
+    iosKey: 'remote-notification & Web Push (iOS 16.4+)',
+  },
+  {
+    key: 'media',
+    icon: 'perm_media',
+    label: 'Galeri Media, Foto & Audio',
+    usage: 'Pilih foto/video dari galeri, unggah backsound musik (maks 20 MB) & simpan QRIS.',
+    androidKey: 'READ_MEDIA_IMAGES / VIDEO / AUDIO / VISUAL_USER_SELECTED',
+    iosKey: 'NSPhotoLibraryUsageDescription / NSAppleMusicUsageDescription',
+  },
+  {
     key: 'camera',
     icon: 'photo_camera',
     label: 'Kamera Perangkat',
     usage: 'Scan QR Produk, foto perjalanan Post Trip & unggah foto etalase/My Diary.',
-    androidKey: 'CAMERA',
+    androidKey: 'CAMERA / FLASHLIGHT',
     iosKey: 'NSCameraUsageDescription',
   },
   {
     key: 'microphone',
     icon: 'mic',
-    label: 'Mikrofon & Audio',
+    label: 'Mikrofon & Pengenalan Suara',
     usage: 'Dikte suara AI Stylist Balqis, Live Voice Call 2 arah & Mode Standby 3 detik.',
-    androidKey: 'RECORD_AUDIO',
-    iosKey: 'NSMicrophoneUsageDescription',
+    androidKey: 'RECORD_AUDIO / MODIFY_AUDIO_SETTINGS / FOREGROUND_SERVICE_MICROPHONE',
+    iosKey: 'NSMicrophoneUsageDescription / NSSpeechRecognitionUsageDescription',
   },
   {
     key: 'geolocation',
     icon: 'my_location',
     label: 'Lokasi GPS Perangkat',
     usage: 'Ambil koordinat GPS pada Post Trip Map publik & titik antar saat Checkout.',
-    androidKey: 'ACCESS_FINE_LOCATION',
-    iosKey: 'NSLocationWhenInUseUsageDescription',
+    androidKey: 'ACCESS_FINE_LOCATION / ACCESS_COARSE_LOCATION',
+    iosKey: 'NSLocationWhenInUseUsageDescription / NSLocationAlwaysAndWhenInUse',
   },
   {
-    key: 'media',
-    icon: 'perm_media',
-    label: 'Galeri Foto & File Musik',
-    usage: 'Pilih foto dari galeri, unggah backsound musik (maks 20 MB) & simpan QRIS.',
-    androidKey: 'READ_MEDIA_IMAGES / READ_MEDIA_AUDIO',
-    iosKey: 'NSPhotoLibraryUsageDescription',
-  },
-  {
-    key: 'notifications',
-    icon: 'notifications_active',
-    label: 'Notifikasi Aplikasi',
-    usage: 'Info status pesanan, jadwal Open PO jastip & pengingat agenda butik.',
-    androidKey: 'POST_NOTIFICATIONS',
-    iosKey: 'Web Push (iOS 16.4+ Standalone)',
+    key: 'storage',
+    icon: 'devices_other',
+    label: 'Fitur Perangkat Lain (Offline, 3D & Share)',
+    usage: 'Penyimpanan cache offline persisten, sensor gerak 3D, Wake Lock, Clipboard & Native Share.',
+    androidKey: 'WAKE_LOCK / VIBRATE / ACCESS_WIFI_STATE',
+    iosKey: 'NSMotionUsageDescription & Persistent Storage',
   },
 ];
 
@@ -117,6 +144,7 @@ function getStatusBadge(status: DevicePermissionStatus): { label: string; cls: s
 
 export function DownloadApkScreen() {
   const { goBack, apkSettings, submitAppPurchaseRequest, showToast } = useAtelier();
+  const { isInstallable, install } = usePWAInstall();
 
   const [showClientForm, setShowClientForm] = useState(false);
   const [clientName, setClientName] = useState('');
@@ -135,18 +163,25 @@ export function DownloadApkScreen() {
     fileName: null,
     apkUrl: null,
     sizeBytes: 0,
+    hasRepoIos: false,
+    iosFileName: null,
+    iosUrl: null,
+    iosSizeBytes: 0,
   });
 
+  const [guideModal, setGuideModal] = useState<'ios' | 'android' | null>(null);
   const [platform] = useState(() => detectMobilePlatform());
   const [accessPrefs, setAccessPrefs] = useState<DeviceAccessPrefs>(() => loadDeviceAccessPrefs());
   const [permStatuses, setPermStatuses] = useState<Record<DeviceFeatureKey, DevicePermissionStatus>>({
+    notifications: 'prompt',
+    media: 'granted',
     camera: 'prompt',
     microphone: 'prompt',
     geolocation: 'prompt',
-    media: 'granted',
-    notifications: 'prompt',
+    storage: 'prompt',
   });
   const [testingFeature, setTestingFeature] = useState<DeviceFeatureKey | null>(null);
+  const [requestingAll, setRequestingAll] = useState(false);
   const [permFeedback, setPermFeedback] = useState<string | null>(null);
 
   const clientFormRef = useRef<HTMLElement | null>(null);
@@ -164,6 +199,15 @@ export function DownloadApkScreen() {
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const installTarget = params.get('install');
+    if (installTarget === 'ios' || installTarget === 'android') {
+      setGuideModal(installTarget);
+    }
+  }, []);
+
   const configuredApkUrl = apkSettings.apkUrl.trim();
   const hasConfiguredApk =
     isSafeHttpUrl(configuredApkUrl) ||
@@ -175,6 +219,35 @@ export function DownloadApkScreen() {
       : '';
   const hasDownloadableApk = Boolean(effectiveApkUrl);
 
+  const configuredIosUrl = (apkSettings.iosUrl || '').trim();
+  const hasConfiguredIos =
+    isSafeHttpUrl(configuredIosUrl) ||
+    (configuredIosUrl.startsWith('/apk/') && configuredIosUrl.endsWith('.ipa'));
+  const effectiveIosUrl = hasConfiguredIos
+    ? configuredIosUrl
+    : repoApk.hasRepoIos && repoApk.iosUrl
+      ? repoApk.iosUrl
+      : '';
+  const hasDownloadableIos = Boolean(effectiveIosUrl);
+
+  const androidShareUrl =
+    typeof window !== 'undefined'
+      ? hasDownloadableApk
+        ? effectiveApkUrl.startsWith('/')
+          ? `${window.location.origin}${effectiveApkUrl}`
+          : effectiveApkUrl
+        : `${window.location.origin}/?screen=download-apk&install=android`
+      : '';
+
+  const iosShareUrl =
+    typeof window !== 'undefined'
+      ? hasDownloadableIos
+        ? effectiveIosUrl.startsWith('/')
+          ? `${window.location.origin}${effectiveIosUrl}`
+          : effectiveIosUrl
+        : `${window.location.origin}/?screen=download-apk&install=ios`
+      : '';
+
   const handleTogglePref = (key: DeviceFeatureKey) => {
     const next: DeviceAccessPrefs = {
       ...accessPrefs,
@@ -184,8 +257,8 @@ export function DownloadApkScreen() {
     saveDeviceAccessPrefs(next);
     showToast(
       next[key]
-        ? `Akses fitur perangkat diaktifkan`
-        : `Penggunaan fitur perangkat ditandai nonaktif`
+        ? 'Akses fitur perangkat diaktifkan'
+        : 'Penggunaan fitur perangkat ditandai nonaktif'
     );
   };
 
@@ -206,6 +279,29 @@ export function DownloadApkScreen() {
     }
   };
 
+  const handleRequestAllPermissions = async () => {
+    setRequestingAll(true);
+    try {
+      const result = await requestAllDevicePermissions();
+      setPermStatuses(result.statuses);
+      const nextPrefs: DeviceAccessPrefs = {
+        notifications: result.statuses.notifications === 'granted' || accessPrefs.notifications,
+        media: result.statuses.media === 'granted' || accessPrefs.media,
+        camera: result.statuses.camera === 'granted' || accessPrefs.camera,
+        microphone: result.statuses.microphone === 'granted' || accessPrefs.microphone,
+        geolocation: result.statuses.geolocation === 'granted' || accessPrefs.geolocation,
+        storage: result.statuses.storage === 'granted' || accessPrefs.storage,
+      };
+      setAccessPrefs(nextPrefs);
+      saveDeviceAccessPrefs(nextPrefs);
+      const summary = `${result.grantedCount} dari ${result.totalCount} izin perangkat aktif (Notifikasi, Media, Kamera, Mic, GPS & Penyimpanan).`;
+      setPermFeedback(summary);
+      showToast(summary);
+    } finally {
+      setRequestingAll(false);
+    }
+  };
+
   const handleOpenClientForm = () => {
     setShowClientForm(true);
     setSubmittedRequest(null);
@@ -216,17 +312,35 @@ export function DownloadApkScreen() {
     }, 60);
   };
 
-  const handleCopyApkLink = async () => {
-    if (!hasDownloadableApk) return;
-    const fullUrl = effectiveApkUrl.startsWith('/')
-      ? `${window.location.origin}${effectiveApkUrl}`
-      : effectiveApkUrl;
+  const handleCopyDownloadLink = async (target: 'android' | 'ios') => {
+    const urlToCopy = target === 'android' ? androidShareUrl : iosShareUrl;
+    if (!urlToCopy) return;
     try {
-      await navigator.clipboard.writeText(fullUrl);
-      showToast('Link file APK berhasil disalin');
+      await navigator.clipboard.writeText(urlToCopy);
+      showToast(
+        target === 'android'
+          ? 'Link download versi Android berhasil disalin'
+          : 'Link download versi iOS berhasil disalin'
+      );
     } catch {
-      showToast('Link APK siap diunduh lewat tombol Download APK');
+      showToast('Gunakan tombol download langsung untuk memasang aplikasi.');
     }
+  };
+
+  const handleTriggerAndroidDirectInstall = async (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (hasDownloadableApk) return;
+    e.preventDefault();
+    if (isInstallable) {
+      await install();
+      return;
+    }
+    setGuideModal('android');
+  };
+
+  const handleTriggerIosDirectInstall = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (hasDownloadableIos) return;
+    e.preventDefault();
+    setGuideModal('ios');
   };
 
   const handleSubmitClientRequest = async (e: React.FormEvent) => {
@@ -304,10 +418,10 @@ export function DownloadApkScreen() {
 
       {/* Main Content */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-4 md:pt-7 pb-48 md:pb-14 flex flex-col gap-6">
-        {/* Banner 0: Install App Android & iOS (Standalone PWA) */}
+        {/* Banner 0: Install App & Link Download Versi Android + iOS */}
         <section
-          aria-label="Pasang Aplikasi ke Layar Utama Android dan iOS"
-          className="rounded-2xl bg-light-surface-container-low border border-light-primary/35 p-5 md:p-6 shadow-md flex flex-col gap-4"
+          aria-label="Link Download Aplikasi Versi Android dan iOS"
+          className="rounded-2xl bg-light-surface-container-low border border-light-primary/35 p-5 md:p-6 shadow-md flex flex-col gap-5"
         >
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
@@ -319,18 +433,135 @@ export function DownloadApkScreen() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-[11px] font-semibold">
-                    Android &amp; iOS Siap Pasang
+                    Tersedia Versi Android &amp; iOS
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px]">
                     {platformBadgeLabel}
                   </span>
                 </div>
                 <h2 className="font-headline text-headline-md text-light-on-surface mt-1">
-                  Pasang Bunawan Atelier di Android &amp; iPhone/iPad
+                  Download &amp; Pasang Bunawan Atelier (Android &amp; iPhone/iPad)
                 </h2>
                 <p className="font-body text-body-sm text-light-on-surface-variant mt-0.5">
-                  Install langsung sebagai aplikasi layar penuh (standalone) dengan dukungan cache offline, kamera QR, mikrofon Balqis AI, dan GPS Post Trip.
+                  Pilih link unduhan resmi untuk Android (<span className="font-mono">.apk</span> / Web App) atau iOS (iPhone &amp; iPad) lengkap dengan dukungan notifikasi, galeri media, kamera, mikrofon &amp; GPS.
                 </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Dual Direct Download Link Cards: Android & iOS */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {/* Link Download Versi Android */}
+            <div
+              id="install-android"
+              className="rounded-xl bg-light-surface border border-emerald-500/35 p-4 flex flex-col gap-3 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 flex items-center justify-center shrink-0">
+                    <AndroidLogoMark className="w-6 h-6" />
+                  </span>
+                  <div>
+                    <h3 className="font-body text-title-md font-semibold text-light-on-surface">
+                      Versi Android (.APK &amp; Mobile App)
+                    </h3>
+                    <p className="font-body text-label-sm text-light-on-surface-variant">
+                      {hasDownloadableApk
+                        ? `Installer .apk siap diunduh (${repoApk.hasRepoApk && !hasConfiguredApk ? `${(repoApk.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : apkSettings.fileSize})`
+                        : 'Pasang langsung via Chrome / Edge Android atau build .apk GitHub CI'}
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 font-mono text-[10px] font-semibold">
+                  Android 8+
+                </span>
+              </div>
+
+              <div className="font-mono text-[11px] text-light-on-surface-variant bg-light-surface-container-low rounded-lg px-3 py-2 truncate border border-light-outline-variant/50">
+                {androidShareUrl || 'bunawan-atelier.apk'}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 mt-auto">
+                <a
+                  href={hasDownloadableApk ? effectiveApkUrl : '#install-android'}
+                  target={hasDownloadableApk && !effectiveApkUrl.startsWith('/') ? '_blank' : undefined}
+                  rel="noopener noreferrer"
+                  download={hasDownloadableApk ? repoApk.fileName || 'bunawan-atelier.apk' : undefined}
+                  onClick={handleTriggerAndroidDirectInstall}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-emerald-700 text-white font-body text-label-lg font-semibold shadow hover:bg-emerald-800 transition-colors"
+                >
+                  <AndroidLogoMark className="w-4 h-4" />
+                  <span>{hasDownloadableApk ? 'Download Versi Android (.apk)' : 'Download / Install Android'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDownloadLink('android')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    content_copy
+                  </span>
+                  <span>Salin Link Android</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Link Download Versi iOS */}
+            <div
+              id="install-ios"
+              className="rounded-xl bg-light-surface border border-light-primary/35 p-4 flex flex-col gap-3 shadow-sm"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-10 h-10 rounded-xl bg-light-primary/15 text-light-primary flex items-center justify-center shrink-0">
+                    <AppleLogoMark className="w-6 h-6" />
+                  </span>
+                  <div>
+                    <h3 className="font-body text-title-md font-semibold text-light-on-surface">
+                      Versi iOS (iPhone &amp; iPad)
+                    </h3>
+                    <p className="font-body text-label-sm text-light-on-surface-variant">
+                      {hasDownloadableIos
+                        ? 'Tautan resmi App Store / TestFlight / .ipa iOS tersedia'
+                        : 'Install langsung via Safari iPhone/iPad (Layar Utama & Notifikasi iOS 16.4+)'}
+                    </p>
+                  </div>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-light-primary/15 text-light-primary font-mono text-[10px] font-semibold">
+                  iOS 15+
+                </span>
+              </div>
+
+              <div className="font-mono text-[11px] text-light-on-surface-variant bg-light-surface-container-low rounded-lg px-3 py-2 truncate border border-light-outline-variant/50">
+                {iosShareUrl || 'https://apps.apple.com/'}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 mt-auto">
+                <a
+                  href={hasDownloadableIos ? effectiveIosUrl : '#install-ios'}
+                  target={hasDownloadableIos && !effectiveIosUrl.startsWith('/') ? '_blank' : undefined}
+                  rel="noopener noreferrer"
+                  download={
+                    hasDownloadableIos && effectiveIosUrl.endsWith('.ipa')
+                      ? repoApk.iosFileName || 'bunawan-atelier.ipa'
+                      : undefined
+                  }
+                  onClick={handleTriggerIosDirectInstall}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg font-semibold shadow hover:bg-light-primary-container transition-colors"
+                >
+                  <AppleLogoMark className="w-4 h-4" />
+                  <span>{hasDownloadableIos ? 'Download Versi iOS' : 'Download / Install iOS'}</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyDownloadLink('ios')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    content_copy
+                  </span>
+                  <span>Salin Link iOS</span>
+                </button>
               </div>
             </div>
           </div>
@@ -343,28 +574,41 @@ export function DownloadApkScreen() {
           aria-label="Pengaturan Akses Fitur Perangkat Android dan iOS"
           className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/80 p-5 md:p-6 shadow-sm flex flex-col gap-4"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-light-outline-variant/50 pb-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-light-outline-variant/50 pb-3">
             <div>
               <h2 className="font-headline text-title-lg md:text-headline-md text-light-on-surface flex items-center gap-2">
                 <span className="material-symbols-outlined text-[22px] text-light-primary" aria-hidden="true">
                   phonelink_setup
                 </span>
-                <span>Pengaturan Akses Perangkat (Android &amp; iOS)</span>
+                <span>Izin Perangkat (Notifikasi, Galeri, Kamera, Mic, GPS &amp; Lainnya)</span>
               </h2>
               <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
-                Kelola dan uji izin akses perangkat keras agar fitur kamera QR, suara AI Balqis, GPS peta trip, dan unggahan media berjalan lancar.
+                Aktifkan dan uji seluruh izin perangkat keras agar notifikasi push, galeri media, kamera QR, mikrofon Balqis AI, peta GPS, dan penyimpanan offline berjalan penuh di Android &amp; iOS.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => void queryAllDevicePermissions().then(setPermStatuses)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary shrink-0 self-start sm:self-auto"
-            >
-              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                refresh
-              </span>
-              <span>Periksa Status Izin</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-start sm:self-auto">
+              <button
+                type="button"
+                disabled={requestingAll}
+                onClick={() => void handleRequestAllPermissions()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors disabled:opacity-60"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  {requestingAll ? 'progress_activity' : 'done_all'}
+                </span>
+                <span>{requestingAll ? 'Meminta Semua Izin...' : 'Aktifkan Semua Izin'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void queryAllDevicePermissions().then(setPermStatuses)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary"
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  refresh
+                </span>
+                <span>Periksa Status Izin</span>
+              </button>
+            </div>
           </div>
 
           {permFeedback && (
@@ -469,7 +713,7 @@ export function DownloadApkScreen() {
                 <span>Pengaturan Native &amp; Browser Android</span>
               </p>
               <p className="font-body text-light-on-surface-variant mt-1">
-                Manifest APK (<span className="font-mono">AndroidManifest.xml</span>) mencakup izin Kamera, Mikrofon, GPS, Media/Audio Android 13+, dan Notifikasi. Jika ditolak di browser Chrome Android: ketuk ikon gembok di bar URL &rarr; <strong>Izin / Permissions</strong> &rarr; aktifkan.
+                Manifest APK (<span className="font-mono">AndroidManifest.xml</span>) mencakup izin Notifikasi, Galeri Media Android 13+/14+, Kamera, Mikrofon, GPS, Wake Lock &amp; Vibrate. Jika ditolak di Chrome Android: ketuk ikon gembok di bar URL &rarr; <strong>Izin / Permissions</strong> &rarr; aktifkan.
               </p>
             </div>
             <div className="rounded-xl bg-light-surface border border-light-outline-variant/70 p-3 text-[12px]">
@@ -480,26 +724,29 @@ export function DownloadApkScreen() {
                 <span>Pengaturan Native &amp; Safari iOS</span>
               </p>
               <p className="font-body text-light-on-surface-variant mt-1">
-                Konfigurasi iOS (<span className="font-mono">Info.plist</span>) mencakup deskripsi izin Kamera, Mikrofon, GPS, Galeri Foto, dan Background Audio. Pada iPhone/iPad: buka <strong>Pengaturan &rarr; Safari &rarr; Kamera / Mikrofon / Lokasi</strong> dan pilih <strong>Tanya / Izinkan</strong>.
+                Konfigurasi iOS (<span className="font-mono">Info.plist</span>) mencakup deskripsi izin Kamera, Mikrofon, Speech Recognition, GPS, Galeri Foto/Musik, Sensor Gerak &amp; Background Audio/Notification. Pada iPhone/iPad: buka <strong>Pengaturan &rarr; Safari &rarr; Kamera / Mikrofon / Lokasi</strong> dan pilih <strong>Izinkan</strong>.
               </p>
             </div>
           </div>
         </section>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-7 items-start">
-          {/* Card 1: Download APK Android & Folder /apk/ */}
+          {/* Card 1: Download APK Android & iOS Info */}
           <section className="lg:col-span-7 rounded-2xl bg-glass-surface text-on-glass-surface border border-champagne-cream/35 p-5 md:p-7 shadow-xl flex flex-col gap-5 relative overflow-hidden">
             <div className="flex flex-col sm:flex-row sm:items-center gap-4">
               <div className="w-16 h-16 md:w-20 md:h-20 rounded-2xl bg-gradient-to-br from-emerald-500/25 via-champagne-cream/20 to-light-primary-container/40 border border-champagne-cream/50 flex flex-col items-center justify-center shadow-lg shrink-0">
-                <AndroidLogoMark className="w-9 h-9 md:w-10 md:h-10 text-emerald-400" />
-                <span className="font-mono text-[10px] tracking-wider text-champagne-cream mt-0.5">
-                  .APK
+                <div className="flex items-center gap-1">
+                  <AndroidLogoMark className="w-6 h-6 text-emerald-400" />
+                  <AppleLogoMark className="w-5 h-5 text-champagne-cream" />
+                </div>
+                <span className="font-mono text-[10px] tracking-wider text-champagne-cream mt-1">
+                  APK · iOS
                 </span>
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-body text-[11px]">
-                    Android &amp; GitHub CI Ready
+                    Android &amp; iOS Ready
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-on-glass-surface/10 text-champagne-cream font-mono text-[11px]">
                     {apkSettings.version} ·{' '}
@@ -519,43 +766,56 @@ export function DownloadApkScreen() {
 
             {/* Download CTA Box */}
             <div className="rounded-xl bg-on-glass-surface/10 border border-on-glass-surface/20 p-4 flex flex-col gap-3">
-              {hasDownloadableApk ? (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-body text-label-sm text-champagne-cream">
-                      {repoApk.hasRepoApk && !hasConfiguredApk
-                        ? `Installer Tersedia di Folder Repositori (${repoApk.apkUrl})`
-                        : 'Tautan Resmi File APK Tersedia'}
-                    </p>
-                    <p className="font-mono text-[11px] text-on-glass-surface/75 truncate mt-0.5">
-                      {effectiveApkUrl}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <a
-                      href={effectiveApkUrl}
-                      target={effectiveApkUrl.startsWith('/') ? undefined : '_blank'}
-                      rel="noopener noreferrer"
-                      download={repoApk.fileName || 'bunawan-atelier.apk'}
-                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg shadow-lg hover:opacity-95 active:scale-95 transition-transform"
-                    >
-                      <AndroidLogoMark className="w-5 h-5 text-emerald-700" />
-                      <span>Download APK</span>
-                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                        download
-                      </span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyApkLink()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-on-glass-surface/15 text-on-glass-surface border border-on-glass-surface/25 font-body text-label-sm hover:bg-on-glass-surface/25 transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                        content_copy
-                      </span>
-                      <span>Salin Link</span>
-                    </button>
-                  </div>
+              {hasDownloadableApk || hasDownloadableIos ? (
+                <div className="flex flex-col gap-3">
+                  {hasDownloadableApk && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-on-glass-surface/15">
+                      <div className="min-w-0">
+                        <p className="font-body text-label-sm text-champagne-cream">
+                          Installer Android (.apk)
+                        </p>
+                        <p className="font-mono text-[11px] text-on-glass-surface/75 truncate">
+                          {effectiveApkUrl}
+                        </p>
+                      </div>
+                      <a
+                        href={effectiveApkUrl}
+                        target={effectiveApkUrl.startsWith('/') ? undefined : '_blank'}
+                        rel="noopener noreferrer"
+                        download={repoApk.fileName || 'bunawan-atelier.apk'}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold shadow hover:opacity-95 shrink-0"
+                      >
+                        <AndroidLogoMark className="w-4 h-4 text-emerald-700" />
+                        <span>Download Android (.apk)</span>
+                      </a>
+                    </div>
+                  )}
+                  {hasDownloadableIos && (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-body text-label-sm text-champagne-cream">
+                          Installer iOS (iPhone / iPad)
+                        </p>
+                        <p className="font-mono text-[11px] text-on-glass-surface/75 truncate">
+                          {effectiveIosUrl}
+                        </p>
+                      </div>
+                      <a
+                        href={effectiveIosUrl}
+                        target={effectiveIosUrl.startsWith('/') ? undefined : '_blank'}
+                        rel="noopener noreferrer"
+                        download={
+                          effectiveIosUrl.endsWith('.ipa')
+                            ? repoApk.iosFileName || 'bunawan-atelier.ipa'
+                            : undefined
+                        }
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-on-glass-surface text-glass-surface font-body text-label-sm font-semibold shadow hover:opacity-95 shrink-0"
+                      >
+                        <AppleLogoMark className="w-4 h-4" />
+                        <span>Download Versi iOS</span>
+                      </a>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-start gap-3">
@@ -564,10 +824,10 @@ export function DownloadApkScreen() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="font-body text-label-lg text-champagne-cream">
-                      Pipeline Build APK ke Folder <span className="font-mono">apk/</span> Sudah Disiapkan
+                      Pipeline Build Native Android (<span className="font-mono">.apk</span>) &amp; iOS Ready
                     </p>
                     <p className="font-body text-label-sm text-on-glass-surface/85 mt-1 leading-relaxed">
-                      Kompilasi biner <span className="font-mono">.apk</span> membutuhkan Java JDK 17 + Android SDK (tidak tersedia di runtime preview cloud). Saat proyek ini di-push ke GitHub, workflow <span className="font-mono">.github/workflows/build-android-apk.yml</span> akan otomatis mem-build dan menyimpan <span className="font-mono">apk/bunawan-atelier.apk</span> ke folder <span className="font-mono">apk/</span> repositori (atau Anda bisa langsung memasang aplikasi lewat tombol <strong>Pasang Bunawan Atelier</strong> di atas).
+                      Saat proyek ini di-push ke GitHub, workflow <span className="font-mono">.github/workflows/build-android-apk.yml</span> otomatis mem-build <span className="font-mono">apk/bunawan-atelier.apk</span>. Anda juga dapat langsung meng-install versi Android maupun iOS dari kartu link unduhan di atas.
                     </p>
                   </div>
                 </div>
@@ -580,14 +840,14 @@ export function DownloadApkScreen() {
                 {
                   step: '01',
                   icon: 'install_mobile',
-                  title: 'Install Langsung / APK',
-                  desc: 'Gunakan tombol Pasang Aplikasi (Android & iOS) atau unduh .apk hasil build repositori.',
+                  title: 'Pilih Link Android / iOS',
+                  desc: 'Unduh .apk / install Android Chrome, atau pasang langsung lewat Safari iPhone/iPad.',
                 },
                 {
                   step: '02',
                   icon: 'verified_user',
-                  title: 'Aktifkan Izin Fitur',
-                  desc: 'Izinkan Kamera, Mikrofon & Lokasi GPS pada panel Pengaturan Akses Perangkat di atas.',
+                  title: 'Aktifkan Semua Izin',
+                  desc: 'Klik "Aktifkan Semua Izin" agar notifikasi, galeri, kamera, mic & GPS aktif penuh.',
                 },
                 {
                   step: '03',
@@ -875,6 +1135,10 @@ export function DownloadApkScreen() {
           </section>
         )}
       </main>
+
+      {guideModal && (
+        <InstallGuideDialog mode={guideModal} onClose={() => setGuideModal(null)} />
+      )}
 
       {/* Mobile Floating Bottom Navigation Above Footer */}
       <MobileFloatingFooterDock activeScreen="download-apk" variant="store" />

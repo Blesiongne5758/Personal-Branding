@@ -417,6 +417,7 @@ export interface ApkSettings {
   version: string;
   fileSize: string;
   apkUrl: string;
+  iosUrl?: string;
   releaseNotes: string;
   brandPriceLabel: string;
 }

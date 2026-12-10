@@ -1,11 +1,12 @@
 export type MobilePlatformType = 'android' | 'ios' | 'desktop';
 
 export type DeviceFeatureKey =
+  | 'notifications'
+  | 'media'
   | 'camera'
   | 'microphone'
   | 'geolocation'
-  | 'media'
-  | 'notifications';
+  | 'storage';
 
 export type DevicePermissionStatus =
   | 'granted'
@@ -15,21 +16,23 @@ export type DevicePermissionStatus =
   | 'insecure';
 
 export interface DeviceAccessPrefs {
+  notifications: boolean;
+  media: boolean;
   camera: boolean;
   microphone: boolean;
   geolocation: boolean;
-  media: boolean;
-  notifications: boolean;
+  storage: boolean;
 }
 
 const PREFS_STORAGE_KEY = 'bunawan_device_access_prefs_v1';
 
 export const DEFAULT_DEVICE_ACCESS_PREFS: DeviceAccessPrefs = {
+  notifications: true,
+  media: true,
   camera: true,
   microphone: true,
   geolocation: true,
-  media: true,
-  notifications: false,
+  storage: true,
 };
 
 export function detectMobilePlatform(): MobilePlatformType {
@@ -55,11 +58,12 @@ export function loadDeviceAccessPrefs(): DeviceAccessPrefs {
     if (!raw) return DEFAULT_DEVICE_ACCESS_PREFS;
     const parsed = JSON.parse(raw) as Partial<DeviceAccessPrefs>;
     return {
+      notifications: typeof parsed.notifications === 'boolean' ? parsed.notifications : true,
+      media: typeof parsed.media === 'boolean' ? parsed.media : true,
       camera: typeof parsed.camera === 'boolean' ? parsed.camera : true,
       microphone: typeof parsed.microphone === 'boolean' ? parsed.microphone : true,
       geolocation: typeof parsed.geolocation === 'boolean' ? parsed.geolocation : true,
-      media: typeof parsed.media === 'boolean' ? parsed.media : true,
-      notifications: typeof parsed.notifications === 'boolean' ? parsed.notifications : false,
+      storage: typeof parsed.storage === 'boolean' ? parsed.storage : true,
     };
   } catch {
     return DEFAULT_DEVICE_ACCESS_PREFS;
@@ -114,25 +118,47 @@ async function querySinglePermission(
   return 'prompt';
 }
 
+async function queryStoragePermission(): Promise<DevicePermissionStatus> {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') {
+    return 'unsupported';
+  }
+  if (navigator.storage && typeof navigator.storage.persisted === 'function') {
+    try {
+      const persisted = await navigator.storage.persisted();
+      return persisted ? 'granted' : 'prompt';
+    } catch {
+      // fall through
+    }
+  }
+  try {
+    const hasLocal = typeof window.localStorage !== 'undefined';
+    return hasLocal ? 'granted' : 'unsupported';
+  } catch {
+    return 'unsupported';
+  }
+}
+
 export async function queryAllDevicePermissions(): Promise<
   Record<DeviceFeatureKey, DevicePermissionStatus>
 > {
-  const [camera, microphone, geolocation, notifications] = await Promise.all([
+  const [camera, microphone, geolocation, notifications, storage] = await Promise.all([
     querySinglePermission('camera'),
     querySinglePermission('microphone'),
     querySinglePermission('geolocation'),
     querySinglePermission('notifications'),
+    queryStoragePermission(),
   ]);
 
   const mediaSupported =
     typeof window !== 'undefined' && typeof FileReader !== 'undefined' && typeof Blob !== 'undefined';
 
   return {
+    notifications,
+    media: mediaSupported ? 'granted' : 'unsupported',
     camera,
     microphone,
     geolocation,
-    media: mediaSupported ? 'granted' : 'unsupported',
-    notifications,
+    storage,
   };
 }
 
@@ -145,10 +171,37 @@ export async function requestDeviceFeaturePermission(feature: DeviceFeatureKey):
   }
 
   if (feature === 'media') {
+    const mediaSupported = typeof FileReader !== 'undefined' && typeof Blob !== 'undefined';
     return {
-      status: 'granted',
-      message: 'Akses galeri foto, file audio MP3/WAV, dan unduhan QRIS siap digunakan.',
+      status: mediaSupported ? 'granted' : 'unsupported',
+      message: mediaSupported
+        ? 'Akses galeri foto, video, audio MP3/WAV, & unduhan QRIS siap digunakan.'
+        : 'Pemilih file galeri media tidak didukung di lingkungan ini.',
     };
+  }
+
+  if (feature === 'storage') {
+    try {
+      let persisted = false;
+      if (navigator.storage && typeof navigator.storage.persist === 'function') {
+        persisted = await navigator.storage.persist();
+      }
+      // Request device motion permission on iOS 13+ Safari if present and inside user gesture
+      const devMotion = (window as unknown as { DeviceMotionEvent?: { requestPermission?: () => Promise<string> } }).DeviceMotionEvent;
+      if (devMotion && typeof devMotion.requestPermission === 'function') {
+        await devMotion.requestPermission().catch(() => {});
+      }
+      return {
+        status: persisted || typeof window.localStorage !== 'undefined' ? 'granted' : 'prompt',
+        message:
+          'Penyimpanan offline persisten, clipboard, berbagi native & sensor perangkat 3D aktif.',
+      };
+    } catch {
+      return {
+        status: typeof window.localStorage !== 'undefined' ? 'granted' : 'unsupported',
+        message: 'Penyimpanan lokal & fitur berbagi perangkat siap digunakan.',
+      };
+    }
   }
 
   if (!window.isSecureContext && feature !== 'notifications') {
@@ -202,7 +255,7 @@ export async function requestDeviceFeaturePermission(feature: DeviceFeatureKey):
       stream.getTracks().forEach((t) => t.stop());
       return {
         status: 'granted',
-        message: 'Akses mikrofon aktif untuk AI Stylist Balqis & Live Voice Call.',
+        message: 'Akses mikrofon & pengenalan suara aktif untuk AI Stylist Balqis & Voice Call.',
       };
     } catch (err) {
       const name = err instanceof Error ? err.name : '';
@@ -276,4 +329,30 @@ export async function requestDeviceFeaturePermission(feature: DeviceFeatureKey):
       message: 'Gagal meminta izin notifikasi.',
     };
   }
+}
+
+export async function requestAllDevicePermissions(): Promise<{
+  statuses: Record<DeviceFeatureKey, DevicePermissionStatus>;
+  grantedCount: number;
+  totalCount: number;
+}> {
+  const orderedKeys: DeviceFeatureKey[] = [
+    'notifications',
+    'media',
+    'camera',
+    'microphone',
+    'geolocation',
+    'storage',
+  ];
+  const current = await queryAllDevicePermissions();
+  for (const key of orderedKeys) {
+    const res = await requestDeviceFeaturePermission(key);
+    current[key] = res.status;
+  }
+  const grantedCount = orderedKeys.filter((k) => current[k] === 'granted').length;
+  return {
+    statuses: current,
+    grantedCount,
+    totalCount: orderedKeys.length,
+  };
 }

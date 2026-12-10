@@ -108,7 +108,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   );
 };
 
-function InstallGuideDialog({
+export function InstallGuideDialog({
   mode,
   onClose,
 }: {

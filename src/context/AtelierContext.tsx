@@ -961,10 +961,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       const qs = new URLSearchParams(window.location.search);
       const pid = qs.get('pid') || qs.get('productId') || qs.get('id');
       const sku = qs.get('sku');
-      if (!pid && !sku) return null;
+      const screen = qs.get('screen');
+      if (!pid && !sku && screen !== 'download-apk') return null;
       return {
         pid: pid ? pid.trim() : null,
         sku: sku ? sku.trim().toLowerCase() : null,
+        screen: screen === 'download-apk' ? 'download-apk' : null,
       };
     } catch {
       return null;
@@ -972,6 +974,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   })();
 
   const [history, setHistory] = useState<NavEntry[]>(() => {
+    if (initialQueryTarget?.screen === 'download-apk') {
+      return [
+        { screen: 'home', params: {} },
+        { screen: 'download-apk', params: {} },
+      ];
+    }
     if (initialQueryTarget) {
       const matched = state.products.find(
         (p) =>

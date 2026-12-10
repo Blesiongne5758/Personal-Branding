@@ -458,14 +458,16 @@ export function DasborAdminScreen() {
   const [aiTestError, setAiTestError] = useState<string | null>(null);
   const [aiTesting, setAiTesting] = useState(false);
 
-  // APK Download & Client App Requests form state
+  // APK & iOS Download + Client App Requests form state
   const [apkAppName, setApkAppName] = useState(apkSettings.appName);
   const [apkVersion, setApkVersion] = useState(apkSettings.version);
   const [apkFileSize, setApkFileSize] = useState(apkSettings.fileSize);
   const [apkUrl, setApkUrl] = useState(apkSettings.apkUrl);
+  const [apkIosUrl, setApkIosUrl] = useState(apkSettings.iosUrl || '');
   const [apkReleaseNotes, setApkReleaseNotes] = useState(apkSettings.releaseNotes);
   const [apkBrandPriceLabel, setApkBrandPriceLabel] = useState(apkSettings.brandPriceLabel);
   const [apkUrlError, setApkUrlError] = useState<string | null>(null);
+  const [iosUrlError, setIosUrlError] = useState<string | null>(null);
   const [apkSaved, setApkSaved] = useState(false);
   const [appReqFilter, setAppReqFilter] = useState<'Semua' | AppRequestStatus>('Semua');
 
@@ -673,6 +675,7 @@ export function DasborAdminScreen() {
     setApkVersion(apkSettings.version);
     setApkFileSize(apkSettings.fileSize);
     setApkUrl(apkSettings.apkUrl);
+    setApkIosUrl(apkSettings.iosUrl || '');
     setApkReleaseNotes(apkSettings.releaseNotes);
     setApkBrandPriceLabel(apkSettings.brandPriceLabel);
   }, [apkSettings]);
@@ -1206,16 +1209,31 @@ export function DasborAdminScreen() {
   const handleSaveApkSettings = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedUrl = apkUrl.trim();
-    if (trimmedUrl && !isSafeHttpUrl(trimmedUrl)) {
-      setApkUrlError('Tautan APK wajib diawali http:// atau https://.');
+    const trimmedIosUrl = apkIosUrl.trim();
+    const isValidAndroidUrl =
+      !trimmedUrl ||
+      isSafeHttpUrl(trimmedUrl) ||
+      (trimmedUrl.startsWith('/apk/') && trimmedUrl.endsWith('.apk'));
+    if (!isValidAndroidUrl) {
+      setApkUrlError('Tautan Android APK wajib diawali http://, https://, atau /apk/*.apk.');
+      return;
+    }
+    const isValidIosUrl =
+      !trimmedIosUrl ||
+      isSafeHttpUrl(trimmedIosUrl) ||
+      (trimmedIosUrl.startsWith('/apk/') && trimmedIosUrl.endsWith('.ipa'));
+    if (!isValidIosUrl) {
+      setIosUrlError('Tautan iOS wajib diawali http://, https://, atau /apk/*.ipa.');
       return;
     }
     setApkUrlError(null);
+    setIosUrlError(null);
     updateApkSettings({
-      appName: apkAppName.trim() || 'Bunawan Atelier Android',
+      appName: apkAppName.trim() || 'Bunawan Atelier Mobile',
       version: apkVersion.trim() || 'v2.4.0',
       fileSize: apkFileSize.trim() || '24 MB',
       apkUrl: trimmedUrl,
+      iosUrl: trimmedIosUrl,
       releaseNotes: apkReleaseNotes.trim(),
       brandPriceLabel: apkBrandPriceLabel.trim() || 'Mulai Rp 3.500.000',
     });
@@ -6129,16 +6147,16 @@ export function DasborAdminScreen() {
               </div>
 
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                Isi tautan file <span className="font-mono">.apk</span> (Google Drive, GitHub Releases, CDN, atau server hosting HTTPS). Tautan ini otomatis dipakai di halaman Download APK publik.
+                Isi tautan installer Android (<span className="font-mono">.apk</span>) dan iOS (App Store / TestFlight / <span className="font-mono">.ipa</span>). Tautan ini otomatis tampil pada tombol download versi Android &amp; iOS.
               </p>
 
               <div className="flex flex-col gap-1">
                 <label htmlFor="apk-url" className="font-body text-label-sm text-light-on-surface-variant">
-                  Tautan File APK (http:// atau https://)
+                  Tautan Download Android (.apk / HTTPS)
                 </label>
                 <input
                   id="apk-url"
-                  type="url"
+                  type="text"
                   value={apkUrl}
                   onChange={(e) => {
                     setApkUrl(e.target.value);
@@ -6153,8 +6171,28 @@ export function DasborAdminScreen() {
               </div>
 
               <div className="flex flex-col gap-1">
+                <label htmlFor="apk-ios-url" className="font-body text-label-sm text-light-on-surface-variant">
+                  Tautan Download iOS (App Store / TestFlight / .ipa / HTTPS)
+                </label>
+                <input
+                  id="apk-ios-url"
+                  type="text"
+                  value={apkIosUrl}
+                  onChange={(e) => {
+                    setApkIosUrl(e.target.value);
+                    if (iosUrlError) setIosUrlError(null);
+                  }}
+                  placeholder="https://testflight.apple.com/join/..."
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-mono text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+                {iosUrlError && (
+                  <p className="font-body text-label-sm text-light-error mt-0.5">{iosUrlError}</p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
                 <label htmlFor="apk-app-name" className="font-body text-label-sm text-light-on-surface-variant">
-                  Nama Aplikasi Android
+                  Nama Aplikasi Android &amp; iOS
                 </label>
                 <input
                   id="apk-app-name"

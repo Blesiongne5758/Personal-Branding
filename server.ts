@@ -882,6 +882,8 @@ function resolveUploadedAudioExt(contentTypeHeader: string | undefined, fileName
 const TRIP_PHOTO_UPLOAD_DIR = path.resolve(__dirname, '.uploads', 'trip-photos');
 const APK_DIST_DIR = path.resolve(__dirname, 'apk');
 const SAFE_APK_FILENAME_RE = /^[a-z0-9._-]+\.apk$/i;
+const SAFE_IOS_FILENAME_RE = /^[a-z0-9._-]+\.ipa$/i;
+const SAFE_MOBILE_PKG_FILENAME_RE = /^[a-z0-9._-]+\.(apk|ipa)$/i;
 const MAX_TRIP_PHOTO_BYTES = 10 * 1024 * 1024;
 const ALLOWED_IMAGE_MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': '.jpg',
@@ -948,16 +950,20 @@ async function startServer() {
 
   app.get('/apk/:filename', (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '').trim();
-    if (!SAFE_APK_FILENAME_RE.test(rawName)) {
-      res.status(404).json({ error: 'File APK tidak ditemukan.' });
+    if (!SAFE_MOBILE_PKG_FILENAME_RE.test(rawName)) {
+      res.status(404).json({ error: 'File installer tidak ditemukan.' });
       return;
     }
     const resolved = path.resolve(APK_DIST_DIR, rawName);
     if (!resolved.startsWith(APK_DIST_DIR + path.sep) || !fs.existsSync(resolved)) {
-      res.status(404).json({ error: 'File APK belum tersedia di folder apk/.' });
+      res.status(404).json({ error: 'File installer belum tersedia di folder apk/.' });
       return;
     }
-    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    const isIpa = rawName.toLowerCase().endsWith('.ipa');
+    res.setHeader(
+      'Content-Type',
+      isIpa ? 'application/octet-stream' : 'application/vnd.android.package-archive'
+    );
     res.setHeader('Content-Disposition', `attachment; filename="${rawName}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(resolved);
@@ -965,26 +971,27 @@ async function startServer() {
 
   app.get('/api/apk/status', (_req: Request, res: Response) => {
     try {
-      const files = fs.existsSync(APK_DIST_DIR)
-        ? fs.readdirSync(APK_DIST_DIR).filter((name) => SAFE_APK_FILENAME_RE.test(name))
-        : [];
-      const primary = files.find((name) => name === 'bunawan-atelier.apk') || files[0] || null;
-      if (!primary) {
-        res.json({
-          hasRepoApk: false,
-          fileName: null,
-          apkUrl: null,
-          sizeBytes: 0,
-        });
-        return;
-      }
-      const stat = fs.statSync(path.resolve(APK_DIST_DIR, primary));
+      const files = fs.existsSync(APK_DIST_DIR) ? fs.readdirSync(APK_DIST_DIR) : [];
+      const apkFiles = files.filter((name) => SAFE_APK_FILENAME_RE.test(name));
+      const iosFiles = files.filter((name) => SAFE_IOS_FILENAME_RE.test(name));
+      const primaryApk =
+        apkFiles.find((name) => name === 'bunawan-atelier.apk') || apkFiles[0] || null;
+      const primaryIos =
+        iosFiles.find((name) => name === 'bunawan-atelier.ipa') || iosFiles[0] || null;
+
+      const apkStat = primaryApk ? fs.statSync(path.resolve(APK_DIST_DIR, primaryApk)) : null;
+      const iosStat = primaryIos ? fs.statSync(path.resolve(APK_DIST_DIR, primaryIos)) : null;
+
       res.json({
-        hasRepoApk: stat.size > 0,
-        fileName: primary,
-        apkUrl: `/apk/${primary}`,
-        sizeBytes: stat.size,
-        updatedAt: stat.mtime.toISOString(),
+        hasRepoApk: Boolean(apkStat && apkStat.size > 0),
+        fileName: primaryApk,
+        apkUrl: primaryApk ? `/apk/${primaryApk}` : null,
+        sizeBytes: apkStat ? apkStat.size : 0,
+        updatedAt: apkStat ? apkStat.mtime.toISOString() : undefined,
+        hasRepoIos: Boolean(iosStat && iosStat.size > 0),
+        iosFileName: primaryIos,
+        iosUrl: primaryIos ? `/apk/${primaryIos}` : null,
+        iosSizeBytes: iosStat ? iosStat.size : 0,
       });
     } catch {
       res.json({
@@ -992,6 +999,10 @@ async function startServer() {
         fileName: null,
         apkUrl: null,
         sizeBytes: 0,
+        hasRepoIos: false,
+        iosFileName: null,
+        iosUrl: null,
+        iosSizeBytes: 0,
       });
     }
   });
@@ -3207,11 +3218,17 @@ async function startServer() {
         if (canTab('apk-apps') && incoming.apkSettings && typeof incoming.apkSettings === 'object') {
           const rawApk = incoming.apkSettings as Record<string, unknown>;
           const rawUrl = typeof rawApk.apkUrl === 'string' ? rawApk.apkUrl.trim() : '';
+          const rawIosUrl = typeof rawApk.iosUrl === 'string' ? rawApk.iosUrl.trim() : '';
           const safeLocalApk =
             rawUrl.startsWith('/apk/') && SAFE_APK_FILENAME_RE.test(rawUrl.slice(5)) ? rawUrl : '';
+          const safeLocalIos =
+            rawIosUrl.startsWith('/apk/') && SAFE_IOS_FILENAME_RE.test(rawIosUrl.slice(5))
+              ? rawIosUrl
+              : '';
           nextPublic.apkSettings = {
             ...rawApk,
             apkUrl: safeLocalApk || sanitizeSafeHttpUrl(rawApk.apkUrl),
+            iosUrl: safeLocalIos || sanitizeSafeHttpUrl(rawApk.iosUrl),
           };
         }
         if (canTab('diary') && Array.isArray(incoming.diaryPosts)) {

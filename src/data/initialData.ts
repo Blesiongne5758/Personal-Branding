@@ -1109,12 +1109,13 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
 export const INITIAL_PUBLIC_NOTIFICATIONS: PublicNotificationItem[] = [];
 
 export const INITIAL_APK_SETTINGS: ApkSettings = {
-  appName: 'Bunawan Atelier Android',
+  appName: 'Bunawan Atelier Mobile',
   version: 'v1.4.0',
   fileSize: '28.4 MB',
   apkUrl: '',
+  iosUrl: '',
   releaseNotes:
-    'Nikmati pengalaman etalase kurasi butik, pemesanan jastip real-time, peta destinasi interaktif, serta ruang hiburan langsung dari aplikasi Android.',
+    'Nikmati pengalaman etalase kurasi butik, pemesanan jastip real-time, peta destinasi GPS interaktif, AI Stylist Balqis, serta ruang hiburan langsung di Android & iOS.',
   brandPriceLabel: 'Paket Custom Personal Branding Apps',
 };
 
