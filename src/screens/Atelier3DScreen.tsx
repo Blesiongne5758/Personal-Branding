@@ -348,6 +348,9 @@ export function Atelier3DScreen() {
           <img
             src={LUXURY_STORE_BG}
             alt="Interior butik pakaian mewah dengan lantai marmer dan lampu gantung kristal"
+            loading="eager"
+            decoding="async"
+            fetchPriority="high"
             referrerPolicy="no-referrer"
             onError={() => setBgLoaded(false)}
             className="w-full h-full object-cover scale-[1.06] transition-transform duration-300 ease-out"
@@ -592,6 +595,7 @@ export function Atelier3DScreen() {
                   <img
                     src={look.img}
                     alt={look.title}
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     draggable={false}
                     className="w-full h-full object-cover"

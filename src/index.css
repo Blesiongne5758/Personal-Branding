@@ -404,11 +404,62 @@
   scrollbar-width: none;
 }
 
+@keyframes atelier-neon-trace {
+  0% {
+    stroke-dashoffset: 1000;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes atelier-neon-trace-sub {
+  0% {
+    stroke-dashoffset: 600;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes atelier-neon-aura {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+.atelier-neon-trace {
+  stroke-dasharray: 280 720;
+  stroke-dashoffset: 1000;
+  animation: atelier-neon-trace 2.6s linear infinite;
+}
+
+.atelier-neon-trace-sub {
+  stroke-dasharray: 180 420;
+  stroke-dashoffset: 600;
+  animation: atelier-neon-trace-sub 2.6s linear infinite;
+}
+
+.atelier-neon-aura {
+  animation: atelier-neon-aura 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .atelier-neon-trace,
+  .atelier-neon-trace-sub {
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
   }
 }
 

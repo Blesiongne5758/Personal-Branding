@@ -5,6 +5,9 @@ interface AtelierImageProps {
   alt: string;
   className?: string;
   fallbackIcon?: string;
+  loading?: 'lazy' | 'eager';
+  decoding?: 'async' | 'sync' | 'auto';
+  fetchPriority?: 'high' | 'low' | 'auto';
 }
 
 export function AtelierImage({
@@ -12,6 +15,9 @@ export function AtelierImage({
   alt,
   className = '',
   fallbackIcon = 'auto_awesome',
+  loading = 'lazy',
+  decoding = 'async',
+  fetchPriority,
 }: AtelierImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -37,6 +43,9 @@ export function AtelierImage({
     <img
       src={src}
       alt={alt}
+      loading={loading}
+      decoding={decoding}
+      fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className={className}

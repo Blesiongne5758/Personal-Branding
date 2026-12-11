@@ -1,29 +1,83 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { DesktopTopNav } from './components/DesktopTopNav';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { StylistStandbyController } from './components/StylistStandbyController';
-import { TermsNoticeModal } from './components/TermsNoticeModal';
+import { SilhouetteLoader } from './components/SilhouetteLoader';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
-import { Atelier3DScreen } from './screens/Atelier3DScreen';
-import { DaftarPemesanScreen } from './screens/DaftarPemesanScreen';
-import { DasborAdminScreen } from './screens/DasborAdminScreen';
-import { DetailProdukScreen } from './screens/DetailProdukScreen';
-import { DownloadApkScreen } from './screens/DownloadApkScreen';
-import { EtalaseScreen } from './screens/EtalaseScreen';
-import { HalamanBookingScreen } from './screens/HalamanBookingScreen';
-import { HiburanScreen } from './screens/HiburanScreen';
 import { HomeShowcaseScreen } from './screens/HomeShowcaseScreen';
-import { InfoDataPemesanScreen } from './screens/InfoDataPemesanScreen';
-import { KalenderScreen } from './screens/KalenderScreen';
-import { KeranjangScreen } from './screens/KeranjangScreen';
-import { KolomKomentarScreen } from './screens/KolomKomentarScreen';
-import { LoginAdminScreen } from './screens/LoginAdminScreen';
-import { MyAiAssistantScreen } from './screens/MyAiAssistantScreen';
-import { MyDiaryScreen } from './screens/MyDiaryScreen';
-import { MyTripScreen } from './screens/MyTripScreen';
-import { PemesananJastipScreen } from './screens/PemesananJastipScreen';
-import { PostTripMapScreen } from './screens/PostTripMapScreen';
-import { PrelovedScreen } from './screens/PrelovedScreen';
+
+const Atelier3DScreen = lazy(() =>
+  import('./screens/Atelier3DScreen').then((m) => ({ default: m.Atelier3DScreen }))
+);
+const DaftarPemesanScreen = lazy(() =>
+  import('./screens/DaftarPemesanScreen').then((m) => ({ default: m.DaftarPemesanScreen }))
+);
+const DasborAdminScreen = lazy(() =>
+  import('./screens/DasborAdminScreen').then((m) => ({ default: m.DasborAdminScreen }))
+);
+const DetailProdukScreen = lazy(() =>
+  import('./screens/DetailProdukScreen').then((m) => ({ default: m.DetailProdukScreen }))
+);
+const DownloadApkScreen = lazy(() =>
+  import('./screens/DownloadApkScreen').then((m) => ({ default: m.DownloadApkScreen }))
+);
+const EtalaseScreen = lazy(() =>
+  import('./screens/EtalaseScreen').then((m) => ({ default: m.EtalaseScreen }))
+);
+const HalamanBookingScreen = lazy(() =>
+  import('./screens/HalamanBookingScreen').then((m) => ({ default: m.HalamanBookingScreen }))
+);
+const HiburanScreen = lazy(() =>
+  import('./screens/HiburanScreen').then((m) => ({ default: m.HiburanScreen }))
+);
+const InfoDataPemesanScreen = lazy(() =>
+  import('./screens/InfoDataPemesanScreen').then((m) => ({ default: m.InfoDataPemesanScreen }))
+);
+const KalenderScreen = lazy(() =>
+  import('./screens/KalenderScreen').then((m) => ({ default: m.KalenderScreen }))
+);
+const KeranjangScreen = lazy(() =>
+  import('./screens/KeranjangScreen').then((m) => ({ default: m.KeranjangScreen }))
+);
+const KolomKomentarScreen = lazy(() =>
+  import('./screens/KolomKomentarScreen').then((m) => ({ default: m.KolomKomentarScreen }))
+);
+const LoginAdminScreen = lazy(() =>
+  import('./screens/LoginAdminScreen').then((m) => ({ default: m.LoginAdminScreen }))
+);
+const MyAiAssistantScreen = lazy(() =>
+  import('./screens/MyAiAssistantScreen').then((m) => ({ default: m.MyAiAssistantScreen }))
+);
+const MyDiaryScreen = lazy(() =>
+  import('./screens/MyDiaryScreen').then((m) => ({ default: m.MyDiaryScreen }))
+);
+const MyTripScreen = lazy(() =>
+  import('./screens/MyTripScreen').then((m) => ({ default: m.MyTripScreen }))
+);
+const PemesananJastipScreen = lazy(() =>
+  import('./screens/PemesananJastipScreen').then((m) => ({ default: m.PemesananJastipScreen }))
+);
+const PostTripMapScreen = lazy(() =>
+  import('./screens/PostTripMapScreen').then((m) => ({ default: m.PostTripMapScreen }))
+);
+const PrelovedScreen = lazy(() =>
+  import('./screens/PrelovedScreen').then((m) => ({ default: m.PrelovedScreen }))
+);
+const StylistStandbyController = lazy(() =>
+  import('./components/StylistStandbyController').then((m) => ({
+    default: m.StylistStandbyController,
+  }))
+);
+const TermsNoticeModal = lazy(() =>
+  import('./components/TermsNoticeModal').then((m) => ({ default: m.TermsNoticeModal }))
+);
+
+function ScreenLoadingFallback() {
+  return (
+    <div className="w-full min-h-[65vh] flex items-center justify-center bg-light-surface text-light-on-surface">
+      <SilhouetteLoader label="Menyiapkan halaman..." />
+    </div>
+  );
+}
 
 const TERMS_NOTICE_SESSION_KEY = 'bunawan_terms_notice_ack_v1';
 const TERMS_ELIGIBLE_SCREENS = new Set(['etalase', 'detail', 'jastip', 'mytrip', 'post-trip', 'preloved']);
@@ -38,7 +92,7 @@ function readTermsAck(): boolean {
 }
 
 function AtelierStage() {
-  const { screen, isAdminAuthed, toastMessage } = useAtelier();
+  const { screen, isAdminAuthed, toastMessage, aiStandbyActive } = useAtelier();
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [hasAckedTerms, setHasAckedTerms] = useState<boolean>(readTermsAck);
   const [showTermsModal, setShowTermsModal] = useState(false);
@@ -135,7 +189,9 @@ function AtelierStage() {
 
       <div className="relative w-full min-h-screen flex flex-col overflow-x-clip">
         {showDesktopTopNav && <DesktopTopNav />}
-        <div className="flex-1 w-full">{renderScreen()}</div>
+        <div className="flex-1 w-full">
+          <Suspense fallback={<ScreenLoadingFallback />}>{renderScreen()}</Suspense>
+        </div>
 
         {toastMessage && (
           <div
@@ -152,9 +208,17 @@ function AtelierStage() {
           </div>
         )}
 
-        <StylistStandbyController />
+        {aiStandbyActive && (
+          <Suspense fallback={null}>
+            <StylistStandbyController />
+          </Suspense>
+        )}
         <OfflineIndicator />
-        <TermsNoticeModal open={showTermsModal} onAcknowledge={handleAcknowledgeTerms} />
+        {showTermsModal && (
+          <Suspense fallback={null}>
+            <TermsNoticeModal open={showTermsModal} onAcknowledge={handleAcknowledgeTerms} />
+          </Suspense>
+        )}
       </div>
     </div>
   );

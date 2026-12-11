@@ -228,6 +228,8 @@ export function HomeShowcaseScreen() {
           <AtelierImage
             src={activeTheme.heroMobile}
             alt={`Bunawan Atelier · ${activeTheme.name}`}
+            loading="eager"
+            fetchPriority="high"
             className={activeTheme.heroMobileObjClass}
           />
           <div className="absolute inset-0 bg-gradient-to-b from-glass-surface/25 via-transparent to-glass-surface/65 pointer-events-none" />
@@ -236,6 +238,8 @@ export function HomeShowcaseScreen() {
           <AtelierImage
             src={activeTheme.heroDesktop}
             alt={`Bunawan Atelier · ${activeTheme.name}`}
+            loading="eager"
+            fetchPriority="high"
             className={activeTheme.heroDesktopObjClass}
           />
           <div className="absolute inset-0 bg-gradient-to-r from-glass-surface/55 via-glass-surface/15 to-transparent pointer-events-none" />

@@ -1083,18 +1083,50 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
   const visitorIdRef = useRef<string>(getOrCreateVisitorId());
 
+  const lastPublicCatalogRawRef = useRef<string>('');
+  const lastPublicFetchAtRef = useRef<number>(0);
+  const lastAdminPollAtRef = useRef<number>(0);
+  const storagePersistTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     activeSessionRef.current = activeAdminSession;
   }, [activeAdminSession]);
 
   useEffect(() => {
     stateRef.current = state;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // ignore storage quota errors
+    if (storagePersistTimerRef.current !== null) {
+      window.clearTimeout(storagePersistTimerRef.current);
     }
+    storagePersistTimerRef.current = window.setTimeout(() => {
+      storagePersistTimerRef.current = null;
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 300);
   }, [state]);
+
+  useEffect(() => {
+    const flushStateToStorage = () => {
+      if (storagePersistTimerRef.current !== null) {
+        window.clearTimeout(storagePersistTimerRef.current);
+        storagePersistTimerRef.current = null;
+      }
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(stateRef.current));
+      } catch {
+        // ignore storage quota errors
+      }
+    };
+    window.addEventListener('pagehide', flushStateToStorage);
+    window.addEventListener('beforeunload', flushStateToStorage);
+    return () => {
+      flushStateToStorage();
+      window.removeEventListener('pagehide', flushStateToStorage);
+      window.removeEventListener('beforeunload', flushStateToStorage);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -1389,14 +1421,27 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return next;
   };
 
-  // Hydrate persisted store catalog & feature settings from Cloud SQL on boot and keep public view fresh
+  // Hydrate persisted store catalog & feature settings from server on boot and keep public view fresh
   useEffect(() => {
     let cancelled = false;
-    const fetchPublicCatalog = async () => {
+    const fetchPublicCatalog = async (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      const now = Date.now();
+      if (!force && now - lastPublicFetchAtRef.current < 8000) {
+        return;
+      }
+      lastPublicFetchAtRef.current = now;
       try {
         const res = await fetch('/api/store/public');
-        if (!res.ok) return;
-        const data = (await res.json()) as {
+        if (res.status === 304 || !res.ok) return;
+        const rawText = await res.text();
+        if (cancelled || !rawText) return;
+        if (rawText === lastPublicCatalogRawRef.current) return;
+        lastPublicCatalogRawRef.current = rawText;
+
+        const data = JSON.parse(rawText) as {
           catalog?: Record<string, unknown> | null;
           adminMeta?: Record<string, unknown> | null;
         };
@@ -1436,20 +1481,24 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    void fetchPublicCatalog();
+    void fetchPublicCatalog(true);
 
     if (!isAdminAuthed) {
       const intervalId = window.setInterval(() => {
-        void fetchPublicCatalog();
-      }, 25000);
-      const onFocus = () => {
-        void fetchPublicCatalog();
+        void fetchPublicCatalog(false);
+      }, 30000);
+      const onFocusOrVisible = () => {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+          void fetchPublicCatalog(false);
+        }
       };
-      window.addEventListener('focus', onFocus);
+      window.addEventListener('focus', onFocusOrVisible);
+      document.addEventListener('visibilitychange', onFocusOrVisible);
       return () => {
         cancelled = true;
         window.clearInterval(intervalId);
-        window.removeEventListener('focus', onFocus);
+        window.removeEventListener('focus', onFocusOrVisible);
+        document.removeEventListener('visibilitychange', onFocusOrVisible);
       };
     }
 
@@ -1685,15 +1734,24 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isAdminAuthed) return;
-    void refreshAdminNotifications();
-    void refreshAppRequests();
+    const pollAdminData = (force = false) => {
+      if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      const now = Date.now();
+      if (!force && now - lastAdminPollAtRef.current < 8000) {
+        return;
+      }
+      lastAdminPollAtRef.current = now;
+      void refreshAdminNotifications();
+      void refreshAppRequests();
+    };
+    pollAdminData(true);
     const intervalId = window.setInterval(() => {
-      void refreshAdminNotifications();
-      void refreshAppRequests();
-    }, 12000);
+      pollAdminData(false);
+    }, 20000);
     const onFocus = () => {
-      void refreshAdminNotifications();
-      void refreshAppRequests();
+      pollAdminData(false);
     };
     window.addEventListener('focus', onFocus);
     return () => {
@@ -1702,7 +1760,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isAdminAuthed]);
 
-  // Hydrate public comments from Cloud SQL silently
+  // Hydrate public comments silently
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -1721,18 +1779,20 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         if (cancelled || !data.comments?.length) return;
         setState((prev) => {
           const deletedSet = new Set(prev.deletedCommentIds || []);
+          let changed = false;
           const nextMap: Record<string, CommentItem[]> = { ...prev.commentsByItem };
           for (const row of data.comments!) {
             if (deletedSet.has(row.id)) continue;
             const existing = nextMap[row.showcaseKey] || [];
             if (!existing.some((c) => c.id === row.id)) {
+              changed = true;
               nextMap[row.showcaseKey] = [
                 { id: row.id, user: row.user, time: row.time, text: row.text },
                 ...existing,
               ];
             }
           }
-          return { ...prev, commentsByItem: nextMap };
+          return changed ? { ...prev, commentsByItem: nextMap } : prev;
         });
       } catch {
         // Ignore network fetch error in background hydration
@@ -1939,7 +1999,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     pendingQrDeepLinkRef.current = null;
     clearQrSearchParamsIfPresent();
     setHistory((prev) => [...prev.slice(-18), { screen, params }]);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   };
 
   const goBack = (fallback: ScreenId = 'home') => {
@@ -1949,7 +2009,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (prev.length > 1) return prev.slice(0, -1);
       return [{ screen: fallback, params: {} }];
     });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   };
 
   const cartCount = useMemo(

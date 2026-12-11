@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { GoogleGenAI, Modality, ThinkingLevel } from '@google/genai';
 import type { LiveServerMessage } from '@google/genai';
+import compression from 'compression';
 import express from 'express';
 import type { Request, Response } from 'express';
 import http from 'node:http';
@@ -946,6 +947,15 @@ async function startServer() {
   fs.mkdirSync(TRIP_PHOTO_UPLOAD_DIR, { recursive: true });
   fs.mkdirSync(APK_DIST_DIR, { recursive: true });
   const app = express();
+  app.use(
+    compression({
+      threshold: 1024,
+      filter: (req, res) => {
+        if (req.path.startsWith('/api/tv/proxy')) return false;
+        return compression.filter(req, res);
+      },
+    })
+  );
   app.use(express.json({ limit: '20mb' }));
 
   app.get('/apk/:filename', (req: Request, res: Response) => {
@@ -2251,7 +2261,7 @@ async function startServer() {
   });
 
   // ---------------- Public Store Catalog & Settings Hydration ----------------
-  app.get('/api/store/public', async (_req: Request, res: Response) => {
+  app.get('/api/store/public', async (req: Request, res: Response) => {
     try {
       const [rawPublicCatalog, authRec] = await Promise.all([
         getStoreSnapshot('public_catalog'),
@@ -2285,10 +2295,20 @@ async function startServer() {
           }
         : null;
 
-      res.json({
+      const payloadJson = JSON.stringify({
         catalog: publicCatalog,
         adminMeta: safeAdminMeta,
       });
+      const etag = `W/"${crypto.createHash('sha1').update(payloadJson).digest('base64url')}"`;
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'no-cache');
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.send(payloadJson);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal memuat data toko.';
       res.status(500).json({ error: msg });
@@ -4289,6 +4309,9 @@ async function startServer() {
         }
       }
       if (viteMiddleware) {
+        if (req.path.startsWith('/src/assets/images/')) {
+          res.setHeader('Cache-Control', 'public, max-age=3600');
+        }
         return viteMiddleware(req, res, next);
       }
       if (viteInitError) {
@@ -4299,10 +4322,25 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        etag: true,
+        setHeaders: (res, filePath) => {
+          const normalized = filePath.replace(/\\/g, '/');
+          if (normalized.endsWith('/index.html') || normalized.endsWith('/sw.js')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (normalized.includes('/assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (normalized.includes('/src/assets/')) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-cache');
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build output not found. Run npm run build first.');

@@ -114,6 +114,24 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      chunkSizeWarningLimit: 650,
+      rolldownOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes('node_modules')) return undefined;
+            if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react';
+            if (id.includes('hls.js')) return 'vendor-hls';
+            if (id.includes('leaflet') || id.includes('@vis.gl/react-google-maps')) {
+              return 'vendor-maps';
+            }
+            if (id.includes('qrcode') || id.includes('jsqr')) return 'vendor-qr';
+            if (id.includes('lucide-react') || id.includes('motion')) return 'vendor-ui';
+            return undefined;
+          },
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),
