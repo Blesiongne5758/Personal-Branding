@@ -1364,9 +1364,12 @@ export function KasirQrPosModule({
                               }
                               setEditingSkuId(null);
                             }}
-                            className="min-h-[28px] px-2.5 py-0.5 rounded bg-light-primary text-light-on-primary font-body text-[11px]"
+                            className="min-h-[28px] px-2.5 py-0.5 rounded bg-light-primary text-light-on-primary font-body text-[11px] inline-flex items-center justify-center gap-1 whitespace-nowrap"
                           >
-                            Simpan
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              save
+                            </span>
+                            <span>Simpan</span>
                           </button>
                           <button
                             type="button"

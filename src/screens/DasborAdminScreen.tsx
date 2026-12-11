@@ -1892,7 +1892,7 @@ export function DasborAdminScreen() {
             className="w-full px-3 py-2 rounded-lg bg-champagne-cream text-on-champagne-cream hover:opacity-90 font-body text-label-lg flex items-center justify-center gap-2 transition-opacity disabled:opacity-60"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              cloud_done
+              save
             </span>
             <span>{isSyncingAdmin ? 'Menyimpan...' : 'Simpan Semua'}</span>
           </button>
@@ -2052,7 +2052,7 @@ export function DasborAdminScreen() {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors disabled:opacity-60"
             >
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                cloud_done
+                save
               </span>
               <span>
                 {isSyncingAdmin
@@ -4006,9 +4006,12 @@ export function DasborAdminScreen() {
                                 });
                                 setEditingProdId(null);
                               }}
-                              className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
+                              className="inline-flex items-center justify-center gap-1 px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm whitespace-nowrap"
                             >
-                              Simpan
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                save
+                              </span>
+                              <span>Simpan</span>
                             </button>
                           </div>
                         </div>
@@ -4556,9 +4559,12 @@ export function DasborAdminScreen() {
                                 });
                                 setEditingPreId(null);
                               }}
-                              className="px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm"
+                              className="inline-flex items-center justify-center gap-1 px-3 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm whitespace-nowrap"
                             >
-                              Simpan
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                save
+                              </span>
+                              <span>Simpan</span>
                             </button>
                           </div>
                         </div>
@@ -4652,10 +4658,10 @@ export function DasborAdminScreen() {
 
         {/* TAB 4: Manajemen Pengaturan Jasa Titip, My Trip Mancanegara & My Trip Domestik */}
         {activeTab === 'jastip' && (
-          <section className="flex flex-col gap-3">
+          <section className="flex flex-col gap-4">
             {/* Pengaturan Filter Pilihan Negara (Mancanegara) & Kota di Indonesia (My Trip Domestik) */}
-            <div className="rounded-lg bg-light-surface-container-low border border-light-primary/35 p-3.5 flex flex-col gap-3.5 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/80 p-4 flex flex-col gap-4 shadow-sm">
+              <div className="flex flex-col gap-1.5">
                 <div className="flex items-start gap-2 min-w-0">
                   <span
                     className="material-symbols-outlined text-[20px] text-light-primary shrink-0 mt-0.5"
@@ -4663,65 +4669,69 @@ export function DasborAdminScreen() {
                   >
                     public
                   </span>
-                  <div>
-                    <h2 className="font-body text-title-md text-light-on-surface">
-                      Pengaturan Filter My Trip — Mancanegara &amp; Domestik (Indonesia)
+                  <div className="min-w-0">
+                    <h2 className="font-body text-title-md text-light-on-surface text-balance">
+                      Pengaturan Filter My Trip — Mancanegara &amp; Domestik
                     </h2>
-                    <p className="font-body text-label-sm text-light-on-surface-variant">
-                      Atur negara mancanegara dan kota di Indonesia yang tampil pada halaman publik <strong>My Trip</strong>.
+                    <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                      Atur negara mancanegara dan kota di Indonesia yang tampil pada halaman publik{' '}
+                      <strong className="text-light-on-surface">My Trip</strong>.
                     </p>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold">
+                <p className="font-body text-xs text-light-on-surface-variant pl-7 tabular-nums">
+                  <span className="font-semibold text-light-primary">
                     {(myTripSettings?.selectedCountries || []).length === 0
                       ? 'Mancanegara: Semua Negara'
                       : `Mancanegara: ${myTripSettings.selectedCountries.length} Negara`}
                   </span>
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 font-body text-[11px] font-semibold">
+                  <span className="mx-1.5" aria-hidden="true">·</span>
+                  <span className="font-semibold text-emerald-800">
                     {(myTripSettings?.selectedDomesticCities || []).length === 0
                       ? 'Domestik: Semua Kota ID'
                       : `Domestik: ${myTripSettings.selectedDomesticCities?.length || 0} Kota`}
                   </span>
-                </div>
+                </p>
               </div>
 
               {/* Mode Tampilan Halaman My Trip */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-light-outline-variant/40">
-                <span className="font-body text-label-sm text-light-on-surface-variant mr-1">
-                  Mode Tampil My Trip:
+              <div className="flex flex-col gap-2 pt-3.5 border-t border-light-outline-variant/40">
+                <span className="font-body text-label-sm font-semibold text-light-on-surface-variant">
+                  Mode Tampil My Trip
                 </span>
-                {[
-                  { id: 'all' as MyTripDisplayMode, label: 'Mancanegara & Domestik' },
-                  { id: 'mancanegara' as MyTripDisplayMode, label: 'Hanya Mancanegara' },
-                  { id: 'domestik' as MyTripDisplayMode, label: 'Hanya Domestik (Indonesia)' },
-                ].map((opt) => {
-                  const activeMode = (myTripSettings?.displayMode || 'all') === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => handleSetMyTripDisplayMode(opt.id)}
-                      className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors ${
-                        activeMode
-                          ? 'bg-light-primary text-light-on-primary shadow-sm'
-                          : 'bg-light-surface border border-light-outline-variant text-light-on-surface hover:border-light-primary'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
+                <div className="grid grid-cols-1 sm:inline-grid sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-light-surface-container-high border border-light-outline-variant/60">
+                  {[
+                    { id: 'all' as MyTripDisplayMode, label: 'Mancanegara & Domestik' },
+                    { id: 'mancanegara' as MyTripDisplayMode, label: 'Hanya Mancanegara' },
+                    { id: 'domestik' as MyTripDisplayMode, label: 'Hanya Domestik (ID)' },
+                  ].map((opt) => {
+                    const activeMode = (myTripSettings?.displayMode || 'all') === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleSetMyTripDisplayMode(opt.id)}
+                        className={`min-h-[42px] sm:min-h-[36px] px-3.5 py-2 sm:py-1.5 rounded-lg font-body text-xs sm:text-label-sm font-semibold whitespace-nowrap transition-colors ${
+                          activeMode
+                            ? 'bg-light-primary text-light-on-primary shadow-sm'
+                            : 'text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface/70'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {/* Sub-panel 1: Filter Pilihan Negara (My Trip Mancanegara) */}
-              <div className="rounded-lg bg-light-surface border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Sub-bagian 1: Filter Pilihan Negara (My Trip Mancanegara) */}
+              <div className="flex flex-col gap-2.5 pt-3.5 border-t border-light-outline-variant/40">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <p className="font-body text-label-lg font-semibold text-light-on-surface flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                    <span className="material-symbols-outlined text-[17px] text-light-primary shrink-0" aria-hidden="true">
                       flight_takeoff
                     </span>
-                    <span>Filter Pilihan Negara — My Trip Mancanegara</span>
+                    <span>Filter Negara — My Trip Mancanegara</span>
                   </p>
                   <button
                     type="button"
@@ -4735,7 +4745,7 @@ export function DasborAdminScreen() {
                         ),
                       })
                     }
-                    className={`px-2.5 py-0.5 rounded-full font-body text-[11px] font-semibold transition-colors ${
+                    className={`self-start sm:self-auto min-h-[40px] sm:min-h-[32px] px-3.5 py-2 sm:py-1 rounded-lg font-body text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                       (myTripSettings?.selectedCountries || []).length === 0
                         ? 'bg-light-primary text-light-on-primary'
                         : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-primary'
@@ -4745,7 +4755,7 @@ export function DasborAdminScreen() {
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {availableMancanegaraCountries.map((country) => {
                     const selected = (myTripSettings?.selectedCountries || []).some(
                       (c) => c.toLowerCase() === country.toLowerCase()
@@ -4761,22 +4771,20 @@ export function DasborAdminScreen() {
                         type="button"
                         onClick={() => handleToggleMyTripCountry(country)}
                         aria-pressed={selected}
-                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-body text-label-sm transition-colors ${
+                        className={`inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3.5 py-2 sm:py-1.5 rounded-lg font-body text-label-sm whitespace-nowrap transition-colors ${
                           selected
                             ? 'bg-light-primary text-light-on-primary font-semibold shadow-sm'
-                            : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                            : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-light-primary'
                         }`}
                       >
                         <span>{country}</span>
                         {countInTrips > 0 && (
                           <span
-                            className={`text-[10px] px-1.5 rounded-full ${
-                              selected
-                                ? 'bg-white/25 text-white'
-                                : 'bg-light-surface-container-high text-light-on-surface-variant'
+                            className={`text-[11px] tabular-nums ${
+                              selected ? 'text-white/85' : 'text-light-on-surface-variant'
                             }`}
                           >
-                            {countInTrips}
+                            · {countInTrips}
                           </span>
                         )}
                       </button>
@@ -4784,32 +4792,32 @@ export function DasborAdminScreen() {
                   })}
                 </div>
 
-                <div className="flex items-center gap-2 max-w-sm">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:max-w-md pt-1">
                   <input
                     type="text"
                     value={customFilterCountry}
                     onChange={(e) => setCustomFilterCountry(e.target.value)}
-                    placeholder="Tambah negara mancanegara lain (mis. Belanda)"
-                    className="flex-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                    placeholder="Tambah negara lain (mis. Belanda)"
+                    className="min-w-0 flex-1 min-h-[44px] sm:min-h-[38px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleAddCustomFilterCountry}
-                    className="px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container shrink-0"
+                    className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container whitespace-nowrap shrink-0 transition-colors"
                   >
-                    + Negara
+                    + Tambah Negara
                   </button>
                 </div>
               </div>
 
-              {/* Sub-panel 2: Filter Pilihan Kota di Indonesia (My Trip Domestik) */}
-              <div className="rounded-lg bg-light-surface border border-emerald-500/35 p-3 flex flex-col gap-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Sub-bagian 2: Filter Pilihan Kota di Indonesia (My Trip Domestik) */}
+              <div className="flex flex-col gap-2.5 pt-3.5 border-t border-light-outline-variant/40">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <p className="font-body text-label-lg font-semibold text-light-on-surface flex items-center gap-1.5">
-                    <span className="material-symbols-outlined text-[16px] text-emerald-700" aria-hidden="true">
+                    <span className="material-symbols-outlined text-[17px] text-emerald-700 shrink-0" aria-hidden="true">
                       location_city
                     </span>
-                    <span>Filter Pilihan Kota di Indonesia — My Trip Domestik</span>
+                    <span>Filter Kota Indonesia — My Trip Domestik</span>
                   </p>
                   <button
                     type="button"
@@ -4823,7 +4831,7 @@ export function DasborAdminScreen() {
                         ),
                       })
                     }
-                    className={`px-2.5 py-0.5 rounded-full font-body text-[11px] font-semibold transition-colors ${
+                    className={`self-start sm:self-auto min-h-[40px] sm:min-h-[32px] px-3.5 py-2 sm:py-1 rounded-lg font-body text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
                       (myTripSettings?.selectedDomesticCities || []).length === 0
                         ? 'bg-emerald-700 text-white'
                         : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-emerald-700'
@@ -4833,7 +4841,7 @@ export function DasborAdminScreen() {
                   </button>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-2">
                   {availableIndonesianCities.map((city) => {
                     const selected = (myTripSettings?.selectedDomesticCities || []).some(
                       (c) => c.toLowerCase() === city.toLowerCase()
@@ -4849,22 +4857,20 @@ export function DasborAdminScreen() {
                         type="button"
                         onClick={() => handleToggleDomesticCity(city)}
                         aria-pressed={selected}
-                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-body text-label-sm transition-colors ${
+                        className={`inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-[34px] px-3.5 py-2 sm:py-1.5 rounded-lg font-body text-label-sm whitespace-nowrap transition-colors ${
                           selected
                             ? 'bg-emerald-700 text-white font-semibold shadow-sm'
-                            : 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface hover:border-emerald-600'
+                            : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface hover:border-emerald-600'
                         }`}
                       >
                         <span>{city}</span>
                         {countInTrips > 0 && (
                           <span
-                            className={`text-[10px] px-1.5 rounded-full ${
-                              selected
-                                ? 'bg-white/25 text-white'
-                                : 'bg-light-surface-container-high text-light-on-surface-variant'
+                            className={`text-[11px] tabular-nums ${
+                              selected ? 'text-white/85' : 'text-light-on-surface-variant'
                             }`}
                           >
-                            {countInTrips}
+                            · {countInTrips}
                           </span>
                         )}
                       </button>
@@ -4872,26 +4878,26 @@ export function DasborAdminScreen() {
                   })}
                 </div>
 
-                <div className="flex items-center gap-2 max-w-sm">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:max-w-md pt-1">
                   <input
                     type="text"
                     value={customDomesticCity}
                     onChange={(e) => setCustomDomesticCity(e.target.value)}
                     placeholder="Tambah kota Indonesia lain (mis. Malang)"
-                    className="flex-1 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-label-sm text-light-on-surface focus:border-emerald-700 focus:outline-none"
+                    className="min-w-0 flex-1 min-h-[44px] sm:min-h-[38px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-label-sm text-light-on-surface focus:border-emerald-700 focus:outline-none"
                   />
                   <button
                     type="button"
                     onClick={handleAddCustomDomesticCity}
-                    className="px-3 py-1.5 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 shrink-0"
+                    className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 whitespace-nowrap shrink-0 transition-colors"
                   >
-                    + Kota ID
+                    + Tambah Kota
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/40">
-                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <div className="pt-3 border-t border-light-outline-variant/40">
+                <label className="inline-flex items-center gap-2.5 min-h-[44px] py-1 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={Boolean(myTripSettings?.showCountryFilterOnPublicPage)}
@@ -4903,7 +4909,7 @@ export function DasborAdminScreen() {
                         showCountryFilterOnPublicPage: e.target.checked,
                       })
                     }
-                    className="w-4 h-4 accent-light-primary rounded"
+                    className="w-5 h-5 accent-light-primary rounded shrink-0"
                   />
                   <span className="font-body text-label-sm text-light-on-surface">
                     Tampilkan tab &amp; chip filter Negara / Kota di halaman publik My Trip
@@ -4912,23 +4918,23 @@ export function DasborAdminScreen() {
               </div>
             </div>
 
-            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
+            <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/80 p-4 flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2 min-w-0">
                   <span
-                    className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
+                    className="material-symbols-outlined text-[19px] text-light-primary shrink-0 mt-0.5"
                     aria-hidden="true"
                   >
                     map
                   </span>
-                  <h2 className="font-body text-title-md text-light-on-surface truncate">
+                  <h2 className="font-body text-title-md text-light-on-surface text-balance">
                     Peta Interaktif Lokasi Tujuan Mancanegara &amp; Domestik
                   </h2>
                 </div>
                 <button
                   type="button"
                   onClick={() => setActiveTab('integrations')}
-                  className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90"
+                  className="self-start sm:self-auto min-h-[40px] sm:min-h-[34px] px-3.5 py-2 sm:py-1 rounded-lg bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold whitespace-nowrap shrink-0 hover:opacity-90"
                 >
                   Atur Integrasi
                 </button>
@@ -4942,22 +4948,22 @@ export function DasborAdminScreen() {
               />
 
               <p className="font-body text-label-sm text-light-on-surface-variant tabular-nums">
-                Koordinat pin baru: Lat {newPinCoords.lat} • Lng {newPinCoords.lng} (ketuk peta untuk memindah)
+                Koordinat pin baru: Lat {newPinCoords.lat} · Lng {newPinCoords.lng} (ketuk peta untuk memindah)
               </p>
             </div>
 
-            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/80 p-4 flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <h2 className="font-body text-title-md text-light-on-surface">
                   Tambah Jadwal &amp; Lokasi Tujuan
                 </h2>
-                <div className="inline-flex rounded-full bg-light-surface-container-high p-0.5 border border-light-outline-variant/60">
+                <div className="grid grid-cols-2 w-full sm:w-auto sm:inline-grid rounded-xl bg-light-surface-container-high p-1 border border-light-outline-variant/60 gap-1">
                   <button
                     type="button"
                     onClick={() => setNewJastipScope('mancanegara')}
-                    className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors ${
+                    className={`min-h-[42px] sm:min-h-[34px] px-3.5 py-2 sm:py-1 rounded-lg font-body text-label-sm font-semibold whitespace-nowrap transition-colors ${
                       newJastipScope === 'mancanegara'
-                        ? 'bg-light-primary text-light-on-primary'
+                        ? 'bg-light-primary text-light-on-primary shadow-sm'
                         : 'text-light-on-surface-variant'
                     }`}
                   >
@@ -4969,22 +4975,22 @@ export function DasborAdminScreen() {
                       setNewJastipScope('domestik');
                       setNewPinCoords({ lat: -6.1931, lng: 106.8218 });
                     }}
-                    className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors ${
+                    className={`min-h-[42px] sm:min-h-[34px] px-3.5 py-2 sm:py-1 rounded-lg font-body text-label-sm font-semibold whitespace-nowrap transition-colors ${
                       newJastipScope === 'domestik'
-                        ? 'bg-emerald-700 text-white'
+                        ? 'bg-emerald-700 text-white shadow-sm'
                         : 'text-light-on-surface-variant'
                     }`}
                   >
-                    Domestik (Indonesia)
+                    Domestik (ID)
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-col gap-2">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="flex flex-col gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {newJastipScope === 'domestik' ? (
                     <div className="flex flex-col gap-1">
-                      <label htmlFor="new-jastip-domestic-city" className="font-body text-[11px] text-light-on-surface-variant">
+                      <label htmlFor="new-jastip-domestic-city" className="font-body text-xs text-light-on-surface-variant">
                         Kota di Indonesia (My Trip Domestik)
                       </label>
                       <input
@@ -4994,7 +5000,7 @@ export function DasborAdminScreen() {
                         value={newJastipDomesticCity}
                         onChange={(e) => setNewJastipDomesticCity(e.target.value)}
                         placeholder="Pilih / ketik kota Indonesia (mis. Surabaya)"
-                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-emerald-700 focus:outline-none"
+                        className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-emerald-700 focus:outline-none"
                       />
                       <datalist id="indonesia-city-list">
                         {availableIndonesianCities.map((city) => (
@@ -5004,7 +5010,7 @@ export function DasborAdminScreen() {
                     </div>
                   ) : (
                     <div className="flex flex-col gap-1">
-                      <label htmlFor="new-jastip-country" className="font-body text-[11px] text-light-on-surface-variant">
+                      <label htmlFor="new-jastip-country" className="font-body text-xs text-light-on-surface-variant">
                         Negara Mancanegara
                       </label>
                       <input
@@ -5014,7 +5020,7 @@ export function DasborAdminScreen() {
                         value={newJastipCountry}
                         onChange={(e) => setNewJastipCountry(e.target.value)}
                         placeholder="Pilih / ketik negara (mis. Jepang)"
-                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                        className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                       />
                       <datalist id="mancanegara-country-list">
                         {availableMancanegaraCountries.map((country) => (
@@ -5024,7 +5030,7 @@ export function DasborAdminScreen() {
                     </div>
                   )}
                   <div className="flex flex-col gap-1">
-                    <label htmlFor="new-jastip-dest" className="font-body text-[11px] text-light-on-surface-variant">
+                    <label htmlFor="new-jastip-dest" className="font-body text-xs text-light-on-surface-variant">
                       Label Destinasi Lengkap (Opsional)
                     </label>
                     <input
@@ -5037,7 +5043,7 @@ export function DasborAdminScreen() {
                           ? `mis. Indonesia (${newJastipDomesticCity || 'Surabaya'})`
                           : 'mis. Singapura (Orchard) / Jepang (Tokyo)'
                       }
-                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                      className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                     />
                   </div>
                 </div>
@@ -5050,22 +5056,22 @@ export function DasborAdminScreen() {
                       ? 'Area / Titik Belanja (mis. Tunjungan Plaza)'
                       : 'Area / Titik Belanja (mis. Orchard Road)'
                   }
-                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                 />
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     type="text"
                     value={newJastipPo}
                     onChange={(e) => setNewJastipPo(e.target.value)}
                     placeholder="Tutup PO (mis. 28 Des)"
-                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   />
                   <input
                     type="text"
                     value={newJastipEta}
                     onChange={(e) => setNewJastipEta(e.target.value)}
                     placeholder="Tiba (mis. 03 Jan)"
-                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   />
                 </div>
                 <input
@@ -5073,31 +5079,36 @@ export function DasborAdminScreen() {
                   value={newJastipFee}
                   onChange={(e) => setNewJastipFee(e.target.value)}
                   placeholder="Fee Jasa Titip / Item (Rp)"
-                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
+                  className="w-full min-h-[44px] sm:min-h-[40px] rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={handleAddTrip}
-                  className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+                  className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-light-primary text-light-on-primary font-body text-label-lg font-semibold hover:bg-light-primary-container transition-colors duration-state-change shadow-sm inline-flex items-center justify-center gap-2"
                 >
-                  + Simpan Trip {newJastipScope === 'domestik' ? 'Domestik' : 'Mancanegara'} &amp; Pin Peta
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    save
+                  </span>
+                  <span>
+                    Simpan Trip {newJastipScope === 'domestik' ? 'Domestik' : 'Mancanegara'} &amp; Pin Peta
+                  </span>
                 </button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-0.5 pt-1">
               <h3 className="font-body text-title-md text-light-on-surface">
                 Pengaturan Trip &amp; Lokasi Jastip
               </h3>
-              <div className="flex items-center gap-2">
-                <label htmlFor="admin-trip-country-filter" className="font-body text-label-sm text-light-on-surface-variant">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+                <label htmlFor="admin-trip-country-filter" className="font-body text-label-sm text-light-on-surface-variant shrink-0">
                   Lihat Wilayah:
                 </label>
                 <select
                   id="admin-trip-country-filter"
                   value={adminTripCountryPreview}
                   onChange={(e) => setAdminTripCountryPreview(e.target.value)}
-                  className="rounded-full bg-light-surface-container-low border border-light-outline-variant px-3 py-1 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                  className="w-full sm:w-auto min-h-[44px] sm:min-h-[38px] rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
                 >
                   <option value="all">Semua Trip ({trips.length})</option>
                   <option value="__mancanegara__">Semua Mancanegara</option>
@@ -5120,138 +5131,184 @@ export function DasborAdminScreen() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {trips
-                .filter((t) => {
-                  if (adminTripCountryPreview === 'all') return true;
-                  if (adminTripCountryPreview === '__mancanegara__') {
-                    return !isDomesticIndonesianTrip(t);
-                  }
-                  if (adminTripCountryPreview === '__domestik__') {
-                    return isDomesticIndonesianTrip(t);
-                  }
-                  if (adminTripCountryPreview.startsWith('city:')) {
-                    const targetCity = adminTripCountryPreview.slice(5).toLowerCase();
-                    return isDomesticIndonesianTrip(t) && t.city.toLowerCase() === targetCity;
-                  }
-                  return (
-                    extractTripCountry(t).toLowerCase() === adminTripCountryPreview.toLowerCase()
-                  );
-                })
-                .map((t) => {
-                  const isDomestic = isDomesticIndonesianTrip(t);
-                  const tripCountry = extractTripCountry(t);
-                  const activeMode = myTripSettings?.displayMode || 'all';
-                  const activeCountryFilter = myTripSettings?.selectedCountries || [];
-                  const activeDomesticCities = myTripSettings?.selectedDomesticCities || [];
-                  const visibleOnMyTrip = isDomestic
-                    ? activeMode !== 'mancanegara' &&
-                      (activeDomesticCities.length === 0 ||
-                        activeDomesticCities.some(
-                          (c) => c.toLowerCase() === t.city.trim().toLowerCase()
-                        ))
-                    : activeMode !== 'domestik' &&
-                      (activeCountryFilter.length === 0 ||
-                        activeCountryFilter.some(
-                          (c) => c.toLowerCase() === tripCountry.toLowerCase()
-                        ));
-                  return (
-                    <article
-                      key={t.id}
-                      className={`rounded-lg bg-light-surface-container-lowest border p-3 shadow-sm flex flex-col gap-1.5 ${
-                        visibleOnMyTrip
-                          ? 'border-light-outline-variant/70'
-                          : 'border-dashed border-light-outline-variant/60 opacity-70'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <span
-                            className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold shrink-0 ${
-                              isDomestic
-                                ? 'bg-emerald-500/15 text-emerald-800'
-                                : 'bg-light-primary/10 text-light-primary'
-                            }`}
-                          >
-                            {isDomestic ? `Domestik · ${t.city}` : tripCountry}
-                          </span>
-                          <h4 className="font-body text-title-md text-light-on-surface truncate">
-                            {t.dest}
-                          </h4>
+            {(() => {
+              const filteredTrips = trips.filter((t) => {
+                if (adminTripCountryPreview === 'all') return true;
+                if (adminTripCountryPreview === '__mancanegara__') {
+                  return !isDomesticIndonesianTrip(t);
+                }
+                if (adminTripCountryPreview === '__domestik__') {
+                  return isDomesticIndonesianTrip(t);
+                }
+                if (adminTripCountryPreview.startsWith('city:')) {
+                  const targetCity = adminTripCountryPreview.slice(5).toLowerCase();
+                  return isDomesticIndonesianTrip(t) && t.city.toLowerCase() === targetCity;
+                }
+                return (
+                  extractTripCountry(t).toLowerCase() === adminTripCountryPreview.toLowerCase()
+                );
+              });
+
+              if (filteredTrips.length === 0) {
+                return (
+                  <div className="rounded-xl bg-light-surface-container-low border border-dashed border-light-outline-variant p-6 text-center flex flex-col items-center gap-2.5">
+                    <p className="font-body text-body-md text-light-on-surface">
+                      Belum ada jadwal trip pada filter wilayah ini.
+                    </p>
+                    {adminTripCountryPreview !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => setAdminTripCountryPreview('all')}
+                        className="min-h-[42px] px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors"
+                      >
+                        Tampilkan Semua Trip
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  {filteredTrips.map((t) => {
+                    const isDomestic = isDomesticIndonesianTrip(t);
+                    const tripCountry = extractTripCountry(t);
+                    const activeMode = myTripSettings?.displayMode || 'all';
+                    const activeCountryFilter = myTripSettings?.selectedCountries || [];
+                    const activeDomesticCities = myTripSettings?.selectedDomesticCities || [];
+                    const visibleOnMyTrip = isDomestic
+                      ? activeMode !== 'mancanegara' &&
+                        (activeDomesticCities.length === 0 ||
+                          activeDomesticCities.some(
+                            (c) => c.toLowerCase() === t.city.trim().toLowerCase()
+                          ))
+                      : activeMode !== 'domestik' &&
+                        (activeCountryFilter.length === 0 ||
+                          activeCountryFilter.some(
+                            (c) => c.toLowerCase() === tripCountry.toLowerCase()
+                          ));
+                    const isConfirmingDelete = confirmDeleteKey === `trip-${t.id}`;
+
+                    return (
+                      <article
+                        key={t.id}
+                        className={`rounded-xl bg-light-surface-container-lowest border p-4 shadow-sm flex flex-col gap-3 ${
+                          visibleOnMyTrip
+                            ? 'border-light-outline-variant/80'
+                            : 'border-dashed border-light-outline-variant/70 opacity-75'
+                        }`}
+                      >
+                        <div className="flex flex-col gap-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-body text-xs">
+                            <span
+                              className={`font-semibold ${
+                                isDomestic ? 'text-emerald-800' : 'text-light-primary'
+                              }`}
+                            >
+                              {isDomestic ? `Domestik · ${t.city}` : `Mancanegara · ${tripCountry}`}
+                            </span>
+                            {!visibleOnMyTrip && (
+                              <>
+                                <span className="text-light-on-surface-variant" aria-hidden="true">·</span>
+                                <span className="text-light-on-surface-variant">
+                                  Disembunyikan filter My Trip
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <div className="flex items-start justify-between gap-3">
+                            <h4 className="font-headline text-title-md text-light-on-surface leading-snug text-pretty min-w-0">
+                              {t.dest}
+                            </h4>
+                            <span className="font-body text-title-md font-semibold text-light-primary tabular-nums whitespace-nowrap shrink-0">
+                              Fee {formatRp(t.fee)}
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => toggleTripShowcase(t.id)}
-                            className={`px-2 py-0.5 rounded-full font-body text-label-sm ${
-                              t.showcase
-                                ? 'bg-champagne-cream text-on-champagne-cream'
-                                : 'bg-light-surface-container-high text-light-on-surface-variant'
-                            }`}
-                          >
-                            {t.showcase ? '★ Showcase' : 'Showcase'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleTripOpen(t.id)}
-                            className={`px-2.5 py-0.5 rounded-full font-body text-label-sm ${
-                              t.open
-                                ? 'bg-light-primary text-light-on-primary'
-                                : 'bg-light-surface-container-high text-light-on-surface-variant'
-                            }`}
-                          >
-                            {t.open ? 'Open PO' : 'Tutup PO'}
-                          </button>
+
+                        <div className="flex flex-col gap-1 font-body text-label-sm text-light-on-surface-variant">
+                          <p className="text-light-on-surface truncate">
+                            Titik: {t.spot}{' '}
+                            <span className="text-light-on-surface-variant font-mono text-xs tabular-nums">
+                              ({t.lat}, {t.lng})
+                            </span>
+                          </p>
+                          <p className="tabular-nums">
+                            Tutup PO: <span className="text-light-on-surface font-medium">{t.closePo}</span>
+                            <span className="mx-1.5" aria-hidden="true">·</span>
+                            Tiba: <span className="text-light-on-surface font-medium">{t.eta}</span>
+                          </p>
                         </div>
-                      </div>
-                      <p className="font-body text-label-sm text-light-on-surface-variant truncate tabular-nums">
-                        Titik: {t.spot} • ({t.lat}, {t.lng})
-                        {!visibleOnMyTrip && ' • Disembunyikan oleh Filter Negara Admin'}
-                      </p>
-                      <div className="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant">
-                        <span>
-                          Tutup PO: {t.closePo} • Tiba: {t.eta}
-                        </span>
-                        <div className="flex items-center gap-2">
-                          <span className="font-body text-label-lg text-light-primary tabular-nums">
-                            Fee {formatRp(t.fee)}
-                          </span>
-                          {confirmDeleteKey === `trip-${t.id}` ? (
-                            <div className="flex items-center gap-1">
+
+                        <div className="pt-3 mt-auto border-t border-light-outline-variant/40">
+                          {isConfirmingDelete ? (
+                            <div className="grid grid-cols-2 gap-2">
                               <button
                                 type="button"
                                 onClick={() => {
                                   deleteTrip(t.id);
                                   setConfirmDeleteKey(null);
                                 }}
-                                className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                                className="min-h-[42px] px-3 py-2 rounded-lg bg-light-error text-light-on-error font-body text-label-sm font-semibold whitespace-nowrap transition-colors"
                               >
-                                Ya, Hapus
+                                Ya, Hapus Trip
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteKey(null)}
-                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                                className="min-h-[42px] px-3 py-2 rounded-lg bg-light-surface-container-high text-light-on-surface font-body text-label-sm font-semibold whitespace-nowrap transition-colors"
                               >
                                 Batal
                               </button>
                             </div>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteKey(`trip-${t.id}`)}
-                              aria-label={`Hapus trip ${t.dest}`}
-                              className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm"
-                            >
-                              Hapus
-                            </button>
+                            <div className="grid grid-cols-3 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => toggleTripShowcase(t.id)}
+                                aria-pressed={t.showcase}
+                                className={`min-h-[42px] px-2.5 py-2 rounded-lg font-body text-xs sm:text-label-sm font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors ${
+                                  t.showcase
+                                    ? 'bg-champagne-cream text-on-champagne-cream shadow-sm'
+                                    : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                                }`}
+                              >
+                                <span aria-hidden="true">{t.showcase ? '★' : '☆'}</span>
+                                <span>Showcase</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleTripOpen(t.id)}
+                                aria-pressed={t.open}
+                                className={`min-h-[42px] px-2.5 py-2 rounded-lg font-body text-xs sm:text-label-sm font-semibold inline-flex items-center justify-center whitespace-nowrap transition-colors ${
+                                  t.open
+                                    ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                    : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                                }`}
+                              >
+                                {t.open ? 'Open PO' : 'Tutup PO'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(`trip-${t.id}`)}
+                                aria-label={`Hapus trip ${t.dest}`}
+                                className="min-h-[42px] px-2.5 py-2 rounded-lg bg-light-error-container text-light-on-error-container font-body text-xs sm:text-label-sm font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap hover:opacity-90 transition-opacity"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                  delete
+                                </span>
+                                <span>Hapus</span>
+                              </button>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    </article>
-                  );
-                })}
-            </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </section>
         )}
 
@@ -5451,11 +5508,16 @@ export function DasborAdminScreen() {
                     <button
                       type="button"
                       onClick={handleSaveMovie}
-                      className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+                      className="w-full py-2 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change inline-flex items-center justify-center gap-1.5"
                     >
-                      {editingMovieId !== null
-                        ? 'Simpan Perubahan Video My Channel'
-                        : '+ Tambah Video YouTube ke My Channel'}
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        {editingMovieId !== null ? 'save' : 'add'}
+                      </span>
+                      <span>
+                        {editingMovieId !== null
+                          ? 'Simpan Perubahan Video My Channel'
+                          : 'Tambah Video YouTube ke My Channel'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -5910,9 +5972,12 @@ export function DasborAdminScreen() {
               <button
                 type="button"
                 onClick={handleSavePayment}
-                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors duration-state-change inline-flex items-center justify-center gap-2"
               >
-                Simpan QRIS &amp; No. Rekening
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  save
+                </span>
+                <span>Simpan QRIS &amp; No. Rekening</span>
               </button>
             </div>
           </section>
@@ -6055,9 +6120,12 @@ export function DasborAdminScreen() {
               <button
                 type="button"
                 onClick={handleSaveMapApi}
-                className="w-full py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                className="w-full py-2 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
               >
-                {mapSaved ? '✓ Pengaturan Peta Tersimpan' : 'Simpan Pengaturan Peta'}
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  save
+                </span>
+                <span>{mapSaved ? 'Pengaturan Peta Tersimpan' : 'Simpan Pengaturan Peta'}</span>
               </button>
             </div>
 
@@ -6179,9 +6247,12 @@ export function DasborAdminScreen() {
                 <button
                   type="button"
                   onClick={handleSaveWs}
-                  className="py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                  className="py-2 px-3 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-1.5"
                 >
-                  {wsSaved ? '✓ WebSocket Tersimpan' : 'Simpan WebSocket'}
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    save
+                  </span>
+                  <span>{wsSaved ? 'WebSocket Tersimpan' : 'Simpan WebSocket'}</span>
                 </button>
               </div>
             </div>
@@ -6401,9 +6472,14 @@ export function DasborAdminScreen() {
               <button
                 type="button"
                 onClick={handleSaveMovieApi}
-                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
               >
-                {streamSaved ? '✓ Pengaturan Streaming Tersimpan' : 'Simpan Pengaturan TV & My Channel'}
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  save
+                </span>
+                <span>
+                  {streamSaved ? 'Pengaturan Streaming Tersimpan' : 'Simpan Pengaturan TV & My Channel'}
+                </span>
               </button>
             </div>
           </section>
@@ -6554,9 +6630,12 @@ export function DasborAdminScreen() {
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                  className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
                 >
-                  Simpan Pengaturan My AI
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    save
+                  </span>
+                  <span>Simpan Pengaturan My AI</span>
                 </button>
                 <button
                   type="button"
@@ -6807,9 +6886,12 @@ export function DasborAdminScreen() {
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                  className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
                 >
-                  Simpan Link APK
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    save
+                  </span>
+                  <span>Simpan Link APK</span>
                 </button>
                 <button
                   type="button"
@@ -7786,9 +7868,12 @@ export function DasborAdminScreen() {
 
               <button
                 type="submit"
-                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
               >
-                {editingDiaryId ? 'Simpan Perubahan Postingan' : 'Publikasikan ke My Diary'}
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  {editingDiaryId ? 'save' : 'publish'}
+                </span>
+                <span>{editingDiaryId ? 'Simpan Perubahan Postingan' : 'Publikasikan ke My Diary'}</span>
               </button>
             </form>
 
@@ -8113,9 +8198,12 @@ export function DasborAdminScreen() {
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <button
                     type="submit"
-                    className="flex-1 py-2 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                    className="flex-1 py-2 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-1.5"
                   >
-                    Simpan Pengaturan My Diary
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                      save
+                    </span>
+                    <span>Simpan Pengaturan My Diary</span>
                   </button>
                   <button
                     type="button"
@@ -8460,9 +8548,12 @@ export function DasborAdminScreen() {
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
               >
-                {editingCalId ? 'Simpan Perubahan Agenda' : 'Tambahkan ke Kalender Publik'}
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  {editingCalId ? 'save' : 'event_available'}
+                </span>
+                <span>{editingCalId ? 'Simpan Perubahan Agenda' : 'Tambahkan ke Kalender Publik'}</span>
               </button>
             </form>
 
@@ -8545,9 +8636,12 @@ export function DasborAdminScreen() {
                 <div className="flex items-center justify-between gap-2 pt-1">
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors"
+                    className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-1.5"
                   >
-                    Simpan Pengaturan Kalender
+                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                      save
+                    </span>
+                    <span>Simpan Pengaturan Kalender</span>
                   </button>
                   {calSettingsSaved && (
                     <span className="font-body text-label-sm text-emerald-700">
@@ -8919,13 +9013,18 @@ export function DasborAdminScreen() {
               <button
                 type="submit"
                 disabled={staffSubmitting}
-                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-60"
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-60 inline-flex items-center justify-center gap-2"
               >
-                {staffSubmitting
-                  ? 'Menyimpan...'
-                  : editingStaffId
-                    ? 'Simpan Perubahan Akun'
-                    : 'Buat Akun Tugas Baru'}
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  {editingStaffId ? 'save' : 'person_add'}
+                </span>
+                <span>
+                  {staffSubmitting
+                    ? 'Menyimpan...'
+                    : editingStaffId
+                      ? 'Simpan Perubahan Akun'
+                      : 'Buat Akun Tugas Baru'}
+                </span>
               </button>
             </form>
 
@@ -9567,9 +9666,12 @@ export function DasborAdminScreen() {
                 <div className="flex flex-col sm:flex-row gap-2">
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                    className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
                   >
-                    Simpan Profil Owner
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      save
+                    </span>
+                    <span>Simpan Profil Owner</span>
                   </button>
                   <button
                     type="button"
@@ -9754,9 +9856,12 @@ export function DasborAdminScreen() {
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors"
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
               >
-                Simpan Password Baru
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  save
+                </span>
+                <span>Simpan Password Baru</span>
               </button>
             </form>
 
