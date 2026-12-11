@@ -71,6 +71,8 @@ export function PostTripMapScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [brokenImageUrls, setBrokenImageUrls] = useState<Record<string, boolean>>({});
+  const uploadedCacheRef = useRef<{ file: File; url: string } | null>(null);
 
   useEffect(() => {
     void refreshTripPosts();
@@ -324,6 +326,7 @@ export function PostTripMapScreen() {
       return;
     }
     if (previewUrl) URL.revokeObjectURL(previewUrl);
+    uploadedCacheRef.current = null;
     setSelectedFile(file);
     setPreviewUrl(URL.createObjectURL(file));
     setSubmitError(null);
@@ -365,17 +368,23 @@ export function PostTripMapScreen() {
 
     setSubmitting(true);
     try {
-      const uploadRes = await uploadTripPostPhoto(selectedFile);
-      if (!uploadRes.ok || !uploadRes.url) {
-        setSubmitError(uploadRes.error || 'Gagal mengunggah foto ke server.');
-        return;
+      let photoUrl =
+        uploadedCacheRef.current?.file === selectedFile ? uploadedCacheRef.current.url : '';
+      if (!photoUrl) {
+        const uploadRes = await uploadTripPostPhoto(selectedFile);
+        if (!uploadRes.ok || !uploadRes.url) {
+          setSubmitError(uploadRes.error || 'Gagal mengunggah foto ke server.');
+          return;
+        }
+        photoUrl = uploadRes.url;
+        uploadedCacheRef.current = { file: selectedFile, url: photoUrl };
       }
 
       const saveRes = await addTripPost({
         authorName: authorName.trim(),
         locationName: locationName.trim(),
         caption: caption.trim(),
-        photoUrl: uploadRes.url,
+        photoUrl,
         lat: coords.lat,
         lng: coords.lng,
         accuracy: coords.accuracy,
@@ -388,6 +397,7 @@ export function PostTripMapScreen() {
       }
 
       if (previewUrl) URL.revokeObjectURL(previewUrl);
+      uploadedCacheRef.current = null;
       setSelectedFile(null);
       setPreviewUrl(null);
       setLocationName('');
@@ -697,11 +707,25 @@ export function PostTripMapScreen() {
                       aria-label={`Perbesar foto ${post.locationName} oleh ${post.authorName}`}
                       className="relative w-full h-48 overflow-hidden bg-light-surface-container-low text-left group cursor-zoom-in"
                     >
-                      <img
-                        src={post.photoUrl}
-                        alt={post.locationName}
-                        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                      />
+                      {brokenImageUrls[post.photoUrl] ? (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-light-on-surface-variant">
+                          <span className="material-symbols-outlined text-[30px]" aria-hidden="true">
+                            image_not_supported
+                          </span>
+                          <span className="font-body text-[11px]">Foto tidak tersedia</span>
+                        </div>
+                      ) : (
+                        <img
+                          src={post.photoUrl}
+                          alt={post.locationName}
+                          onError={() =>
+                            setBrokenImageUrls((prev) =>
+                              prev[post.photoUrl] ? prev : { ...prev, [post.photoUrl]: true }
+                            )
+                          }
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                        />
+                      )}
                       <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-light-surface/92 text-light-primary font-body text-[11px] font-semibold shadow-sm">
                         {post.coordSource === 'gps' ? 'GPS Perangkat' : 'Pin Peta'}
                       </span>

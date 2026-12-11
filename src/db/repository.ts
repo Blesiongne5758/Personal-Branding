@@ -256,3 +256,14 @@ export async function upsertStoreSnapshot(scope: string, payload: Record<string,
     throw new Error('Gagal menyimpan pengaturan dan katalog ke database.', { cause: error });
   }
 }
+
+export async function deleteStoreSnapshot(scope: string): Promise<boolean> {
+  try {
+    await db.delete(storeSnapshots).where(eq(storeSnapshots.scope, scope));
+    return true;
+  } catch (error) {
+    console.error(`Database query failed (deleteStoreSnapshot:${scope}):`, error);
+    return false;
+  }
+}
+

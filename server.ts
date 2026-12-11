@@ -16,6 +16,7 @@ import {
   appendAiChatMessages,
   clearUserAiChatMessages,
   deleteCommentByKey,
+  deleteStoreSnapshot,
   getOrCreateUser,
   getStoreSnapshot,
   getUserBootstrapData,
@@ -929,24 +930,33 @@ function resolveUploadedImageExt(contentTypeHeader: string | undefined, fileName
   return null;
 }
 
-function hasValidImageMagicBytes(buf: Buffer): boolean {
-  if (buf.length < 12) return false;
+function detectImageMimeFromMagicBytes(buf: Buffer): string | null {
+  if (buf.length < 12) return null;
   // JPEG
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return true;
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
   // PNG
-  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
   // GIF
-  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return true;
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) return 'image/gif';
   // WebP
-  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return true;
-  return false;
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return 'image/webp';
+  }
+  return null;
 }
+
+function hasValidImageMagicBytes(buf: Buffer): boolean {
+  return detectImageMimeFromMagicBytes(buf) !== null;
+}
+
+const TRIP_PHOTO_DB_SCOPE_PREFIX = 'trip_photo:';
 
 async function startServer() {
   fs.mkdirSync(DIARY_AUDIO_UPLOAD_DIR, { recursive: true });
   fs.mkdirSync(TRIP_PHOTO_UPLOAD_DIR, { recursive: true });
   fs.mkdirSync(APK_DIST_DIR, { recursive: true });
   const app = express();
+  app.set('trust proxy', 1);
   app.use(
     compression({
       threshold: 1024,
@@ -1032,20 +1042,49 @@ async function startServer() {
     res.sendFile(resolved);
   });
 
-  app.get('/uploads/trip-photos/:filename', (req: Request, res: Response) => {
+  app.get('/uploads/trip-photos/:filename', async (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '').trim();
     if (!SAFE_TRIP_PHOTO_FILENAME_RE.test(rawName)) {
       res.status(404).json({ error: 'Foto trip tidak ditemukan.' });
       return;
     }
     const resolved = path.resolve(TRIP_PHOTO_UPLOAD_DIR, rawName);
-    if (!resolved.startsWith(TRIP_PHOTO_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+    if (!resolved.startsWith(TRIP_PHOTO_UPLOAD_DIR + path.sep)) {
       res.status(404).json({ error: 'Foto trip tidak ditemukan.' });
       return;
     }
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=604800');
-    res.sendFile(resolved);
+    if (fs.existsSync(resolved)) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.sendFile(resolved);
+      return;
+    }
+
+    try {
+      const dbPhoto = await getStoreSnapshot(`${TRIP_PHOTO_DB_SCOPE_PREFIX}${rawName}`);
+      const dataBase64 = typeof dbPhoto?.dataBase64 === 'string' ? dbPhoto.dataBase64 : '';
+      if (!dataBase64) {
+        res.status(404).json({ error: 'Foto trip tidak ditemukan.' });
+        return;
+      }
+      const buf = Buffer.from(dataBase64, 'base64');
+      const detectedMime = detectImageMimeFromMagicBytes(buf);
+      if (!detectedMime) {
+        res.status(404).json({ error: 'Foto trip tidak ditemukan.' });
+        return;
+      }
+      void fs.promises
+        .mkdir(TRIP_PHOTO_UPLOAD_DIR, { recursive: true })
+        .then(() => fs.promises.writeFile(resolved, buf))
+        .catch(() => {});
+
+      res.setHeader('Content-Type', detectedMime);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      res.send(buf);
+    } catch {
+      res.status(404).json({ error: 'Foto trip tidak ditemukan.' });
+    }
   });
 
   app.post(
@@ -1065,11 +1104,19 @@ async function startServer() {
         res.status(413).json({ error: 'Ukuran file foto trip maksimal 10 MB.' });
         return;
       }
-      const ext = resolveUploadedImageExt(
+      const detectedMime = detectImageMimeFromMagicBytes(req.body);
+      const extFromHeaders = resolveUploadedImageExt(
         req.headers['content-type'],
         typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : undefined
       );
-      if (!ext || !hasValidImageMagicBytes(req.body)) {
+      const mimeToExt: Record<string, string> = {
+        'image/jpeg': '.jpg',
+        'image/png': '.png',
+        'image/webp': '.webp',
+        'image/gif': '.gif',
+      };
+      const ext = detectedMime ? mimeToExt[detectedMime] : extFromHeaders;
+      if (!detectedMime || !ext) {
         res.status(400).json({
           error: 'Format gambar tidak valid. Gunakan file JPG, PNG, WebP, atau GIF.',
         });
@@ -1082,16 +1129,40 @@ async function startServer() {
         res.status(400).json({ error: 'Lokasi penyimpanan foto tidak valid.' });
         return;
       }
+
+      let savedToDisk = false;
+      let savedToDb = false;
       try {
+        await fs.promises.mkdir(TRIP_PHOTO_UPLOAD_DIR, { recursive: true });
         await fs.promises.writeFile(targetPath, req.body);
-        res.status(201).json({
-          ok: true,
-          url: `/uploads/trip-photos/${fileName}`,
-          size: req.body.length,
-        });
-      } catch {
-        res.status(500).json({ error: 'Gagal menyimpan foto trip di server.' });
+        savedToDisk = true;
+      } catch (diskErr) {
+        console.warn('[TripPhoto] Disk cache write warning:', diskErr);
       }
+
+      try {
+        await upsertStoreSnapshot(`${TRIP_PHOTO_DB_SCOPE_PREFIX}${fileName}`, {
+          mimeType: detectedMime,
+          size: req.body.length,
+          dataBase64: req.body.toString('base64'),
+          createdAt: new Date().toISOString(),
+        });
+        savedToDb = true;
+      } catch (dbErr) {
+        console.error('[TripPhoto] DB persist error:', dbErr);
+      }
+
+      if (!savedToDb && !savedToDisk) {
+        res.status(500).json({ error: 'Gagal menyimpan foto trip di server.' });
+        return;
+      }
+
+      res.status(201).json({
+        ok: true,
+        url: `/uploads/trip-photos/${fileName}`,
+        size: req.body.length,
+        persistedInDb: savedToDb,
+      });
     }
   );
 
@@ -2022,6 +2093,23 @@ async function startServer() {
       res.status(400).json({ error: 'Foto trip tidak valid atau belum diunggah.' });
       return;
     }
+    if (safePhotoUrl.startsWith('/uploads/trip-photos/')) {
+      const fname = safePhotoUrl.replace('/uploads/trip-photos/', '');
+      if (!SAFE_TRIP_PHOTO_FILENAME_RE.test(fname)) {
+        res.status(400).json({ error: 'Nama file foto trip tidak valid.' });
+        return;
+      }
+      const resolved = path.resolve(TRIP_PHOTO_UPLOAD_DIR, fname);
+      const existsOnDisk =
+        resolved.startsWith(TRIP_PHOTO_UPLOAD_DIR + path.sep) && fs.existsSync(resolved);
+      if (!existsOnDisk) {
+        const dbPhoto = await getStoreSnapshot(`${TRIP_PHOTO_DB_SCOPE_PREFIX}${fname}`);
+        if (!dbPhoto || typeof dbPhoto.dataBase64 !== 'string' || !dbPhoto.dataBase64) {
+          res.status(400).json({ error: 'File foto yang diunggah belum tersimpan. Silakan unggah ulang foto.' });
+          return;
+        }
+      }
+    }
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
       res.status(400).json({ error: 'Koordinat lokasi (lat/lng) tidak valid.' });
       return;
@@ -2153,6 +2241,7 @@ async function startServer() {
           if (filePath.startsWith(TRIP_PHOTO_UPLOAD_DIR + path.sep) && fs.existsSync(filePath)) {
             await fs.promises.unlink(filePath).catch(() => {});
           }
+          await deleteStoreSnapshot(`${TRIP_PHOTO_DB_SCOPE_PREFIX}${fname}`).catch(() => {});
         }
       }
 

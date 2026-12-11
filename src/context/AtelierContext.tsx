@@ -2766,14 +2766,61 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const compressTripImageBlob = async (file: File): Promise<Blob> => {
-    const isGif = file.type === 'image/gif' || /\.gif$/i.test(file.name);
-    if (isGif || file.size <= 900 * 1024 || typeof document === 'undefined') {
-      return file;
+  const compressTripImageBlob = async (
+    file: File
+  ): Promise<{ ok: boolean; blob?: Blob; error?: string }> => {
+    const mime = (file.type || '').split(';')[0].trim().toLowerCase();
+    const isGif = mime === 'image/gif' || /\.gif$/i.test(file.name);
+    const isServerSafeMime =
+      mime === 'image/jpeg' ||
+      mime === 'image/jpg' ||
+      mime === 'image/png' ||
+      mime === 'image/webp' ||
+      mime === 'image/gif';
+    const isServerSafeExt = /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name);
+    const isAlreadyServerSafe = isServerSafeMime || (!mime && isServerSafeExt);
+
+    if (isGif) {
+      if (file.size <= 10 * 1024 * 1024) {
+        return { ok: true, blob: file };
+      }
+      return { ok: false, error: 'Ukuran file GIF maksimal 10 MB.' };
     }
+
+    if (isAlreadyServerSafe && file.size <= 900 * 1024) {
+      return { ok: true, blob: file };
+    }
+
+    if (typeof document === 'undefined') {
+      return isAlreadyServerSafe
+        ? { ok: true, blob: file }
+        : { ok: false, error: 'Format foto tidak didukung di lingkungan ini.' };
+    }
+
     return new Promise((resolve) => {
       const objectUrl = URL.createObjectURL(file);
       const img = new Image();
+      let settled = false;
+
+      const finish = (result: { ok: boolean; blob?: Blob; error?: string }) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        URL.revokeObjectURL(objectUrl);
+        resolve(result);
+      };
+
+      const timeoutId = window.setTimeout(() => {
+        if (isAlreadyServerSafe && file.size <= 10 * 1024 * 1024) {
+          finish({ ok: true, blob: file });
+        } else {
+          finish({
+            ok: false,
+            error: 'Waktu memproses foto habis. Gunakan foto JPG, PNG, atau WebP.',
+          });
+        }
+      }, 12000);
+
       img.onload = () => {
         try {
           const maxDim = 1600;
@@ -2789,27 +2836,54 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           canvas.height = targetH;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
-            URL.revokeObjectURL(objectUrl);
-            resolve(file);
+            if (isAlreadyServerSafe) {
+              finish({ ok: true, blob: file });
+            } else {
+              finish({
+                ok: false,
+                error: 'Browser gagal memproses kanvas foto. Gunakan foto JPG, PNG, atau WebP.',
+              });
+            }
             return;
           }
           ctx.drawImage(img, 0, 0, targetW, targetH);
           canvas.toBlob(
             (blob) => {
-              URL.revokeObjectURL(objectUrl);
-              resolve(blob && blob.size > 0 && blob.size < file.size ? blob : file);
+              if (blob && blob.size > 0 && (!isAlreadyServerSafe || blob.size < file.size)) {
+                finish({ ok: true, blob });
+              } else if (isAlreadyServerSafe) {
+                finish({ ok: true, blob: file });
+              } else {
+                finish({
+                  ok: false,
+                  error: 'Gagal mengonversi format foto. Gunakan format JPG, PNG, atau WebP.',
+                });
+              }
             },
             'image/jpeg',
-            0.84
+            0.85
           );
         } catch {
-          URL.revokeObjectURL(objectUrl);
-          resolve(file);
+          if (isAlreadyServerSafe) {
+            finish({ ok: true, blob: file });
+          } else {
+            finish({
+              ok: false,
+              error: 'Gagal memproses format foto ini. Gunakan foto JPG, PNG, atau WebP.',
+            });
+          }
         }
       };
       img.onerror = () => {
-        URL.revokeObjectURL(objectUrl);
-        resolve(file);
+        if (isAlreadyServerSafe) {
+          finish({ ok: true, blob: file });
+        } else {
+          finish({
+            ok: false,
+            error:
+              'Format foto ini (seperti HEIC/HEIF) belum didukung browser. Ubah format ke JPG, PNG, atau WebP.',
+          });
+        }
       };
       img.src = objectUrl;
     });
@@ -2822,12 +2896,16 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     if (file.size > maxRawBytes) {
       return { ok: false, error: 'Ukuran file foto terlalu besar (maksimal 15 MB sebelum kompresi).' };
     }
-    const hasImageExt = /\.(jpg|jpeg|png|webp|gif|heic|heif)$/i.test(file.name);
+    const hasImageExt = /\.(jpg|jpeg|png|webp|gif|heic|heif|avif|bmp)$/i.test(file.name);
     if (!file.type.startsWith('image/') && !hasImageExt) {
       return { ok: false, error: 'Pilih file foto dengan format JPG, PNG, WebP, atau GIF.' };
     }
 
-    const preparedBlob = await compressTripImageBlob(file);
+    const prepared = await compressTripImageBlob(file);
+    if (!prepared.ok || !prepared.blob) {
+      return { ok: false, error: prepared.error || 'Format foto tidak didukung.' };
+    }
+    const preparedBlob = prepared.blob;
     if (preparedBlob.size > 10 * 1024 * 1024) {
       return { ok: false, error: 'Ukuran foto setelah kompresi masih melebihi 10 MB.' };
     }
@@ -2926,6 +3004,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: msg };
       }
 
+      lastPublicCatalogRawRef.current = '';
       setState((prev) => ({
         ...prev,
         tripPosts: [data.post!, ...prev.tripPosts.filter((p) => p.id !== data.post!.id)].slice(0, 200),
@@ -2956,6 +3035,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         showToast(err.error || 'Gagal menghapus postingan trip');
         return false;
       }
+      lastPublicCatalogRawRef.current = '';
       setState((prev) => ({
         ...prev,
         tripPosts: prev.tripPosts.filter((p) => p.id !== postId),
