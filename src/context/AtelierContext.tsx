@@ -13,6 +13,7 @@ import {
   INITIAL_COMMENTS,
   INITIAL_DIARY_POSTS,
   INITIAL_DIARY_SETTINGS,
+  INITIAL_HOLIDAY_ANIMATION_SETTINGS,
   INITIAL_HOT_CATEGORIES,
   INITIAL_MAP_SETTINGS,
   INITIAL_MOVIE_API_SETTINGS,
@@ -30,6 +31,11 @@ import {
   isSafeHttpUrl,
   WEBAPP_THEMES,
 } from '../data/initialData';
+import {
+  ActiveHolidayCelebration,
+  normalizeHolidayAnimationSettings,
+  resolveActiveHolidayCelebration,
+} from '../data/holidayThemes';
 import {
   ActiveAdminSession,
   ActivityLogCategory,
@@ -57,6 +63,7 @@ import {
   DiaryPhotoScaleMode,
   DiaryPost,
   DiarySettings,
+  HolidayAnimationSettings,
   HotCategoryConfig,
   JastipTrip,
   MapApiSettings,
@@ -174,6 +181,7 @@ interface PersistedState {
   promoCode: string;
   demoDataEnabled: boolean;
   themeId: WebappThemeId;
+  holidayAnimationSettings: HolidayAnimationSettings;
 }
 
 const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
@@ -539,6 +547,7 @@ function loadInitialState(): PersistedState {
         promoCode: parsed.promoCode || '',
         demoDataEnabled: typeof parsed.demoDataEnabled === 'boolean' ? parsed.demoDataEnabled : true,
         themeId: normalizeThemeId(parsed.themeId),
+        holidayAnimationSettings: normalizeHolidayAnimationSettings(parsed.holidayAnimationSettings),
       };
     }
   } catch {
@@ -581,6 +590,7 @@ function loadInitialState(): PersistedState {
     promoCode: '',
     demoDataEnabled: true,
     themeId: INITIAL_THEME_ID,
+    holidayAnimationSettings: INITIAL_HOLIDAY_ANIMATION_SETTINGS,
   };
 }
 
@@ -641,6 +651,9 @@ interface AtelierContextValue {
   themeId: WebappThemeId;
   activeTheme: WebappThemePreset;
   updateThemeId: (id: WebappThemeId) => void;
+  holidayAnimationSettings: HolidayAnimationSettings;
+  activeHolidayCelebration: ActiveHolidayCelebration | null;
+  updateHolidayAnimationSettings: (next: HolidayAnimationSettings) => void;
   adminNotifications: AdminNotificationItem[];
   unreadAdminNotifCount: number;
   refreshAdminNotifications: () => Promise<void>;
@@ -991,6 +1004,7 @@ function buildSyncPayloads(next: PersistedState) {
     publicNotifications: next.publicNotifications,
     demoDataEnabled: next.demoDataEnabled,
     themeId: next.themeId,
+    holidayAnimationSettings: next.holidayAnimationSettings,
     publicOrders: next.orders.slice(0, 150).map((o) => ({
       id: o.id,
       status: o.status,
@@ -1128,11 +1142,41 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const activeHolidayCelebration = useMemo(
+    () =>
+      resolveActiveHolidayCelebration({
+        settings: state.holidayAnimationSettings,
+        calendarEvents: state.calendarEvents,
+      }),
+    [state.holidayAnimationSettings, state.calendarEvents]
+  );
+
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-atelier-theme', state.themeId);
     }
   }, [state.themeId]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (activeHolidayCelebration && state.holidayAnimationSettings.syncBackground) {
+      document.documentElement.setAttribute('data-holiday-bg', activeHolidayCelebration.themeId);
+    } else {
+      document.documentElement.removeAttribute('data-holiday-bg');
+    }
+  }, [activeHolidayCelebration, state.holidayAnimationSettings.syncBackground]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (activeHolidayCelebration && state.holidayAnimationSettings.syncWebappTheme) {
+      document.documentElement.setAttribute(
+        'data-holiday-webapp-theme',
+        activeHolidayCelebration.themeId
+      );
+    } else {
+      document.documentElement.removeAttribute('data-holiday-webapp-theme');
+    }
+  }, [activeHolidayCelebration, state.holidayAnimationSettings.syncWebappTheme]);
 
   const executeSingleSync = async (next: PersistedState, includeAdminMeta: boolean): Promise<boolean> => {
     const token = adminTokenRef.current;
@@ -1312,6 +1356,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
       if (typeof catalog.themeId === 'string' && catalog.themeId in WEBAPP_THEMES) {
         next.themeId = catalog.themeId as WebappThemeId;
+      }
+      if (catalog.holidayAnimationSettings && typeof catalog.holidayAnimationSettings === 'object') {
+        next.holidayAnimationSettings = normalizeHolidayAnimationSettings(
+          catalog.holidayAnimationSettings as Partial<HolidayAnimationSettings>
+        );
       }
       if (Array.isArray(catalog.publicNotifications)) {
         next.publicNotifications = (
@@ -4100,6 +4149,20 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast(`Tema webapp diubah ke "${WEBAPP_THEMES[resolved].name}"`);
   };
 
+  const updateHolidayAnimationSettings = (nextSettings: HolidayAnimationSettings) => {
+    const normalized = normalizeHolidayAnimationSettings(nextSettings);
+    commitAdminState((prev) => ({
+      ...prev,
+      holidayAnimationSettings: normalized,
+    }));
+    recordAdminActivity(
+      'admin',
+      'Pengaturan Animasi Hari Libur',
+      `Mode ${normalized.mode} · ${normalized.enabled ? 'Aktif' : 'Nonaktif'} (${normalized.intensity})`
+    );
+    showToast('Pengaturan animasi hari libur nasional tersimpan');
+  };
+
   return (
     <AtelierContext.Provider
       value={{
@@ -4154,6 +4217,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         themeId: state.themeId,
         activeTheme: WEBAPP_THEMES[state.themeId] || WEBAPP_THEMES[INITIAL_THEME_ID],
         updateThemeId,
+        holidayAnimationSettings: state.holidayAnimationSettings,
+        activeHolidayCelebration,
+        updateHolidayAnimationSettings,
         adminNotifications,
         unreadAdminNotifCount,
         refreshAdminNotifications,

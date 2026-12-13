@@ -352,8 +352,9 @@ export function Atelier3DScreen() {
             decoding="async"
             fetchPriority="high"
             referrerPolicy="no-referrer"
+            draggable={false}
             onError={() => setBgLoaded(false)}
-            className="w-full h-full object-cover scale-[1.06] transition-transform duration-300 ease-out"
+            className="w-full h-full object-cover scale-[1.06] transition-transform duration-300 ease-out pointer-events-none select-none"
             style={{
               transform: `scale(1.06) translate3d(${Math.sin((rotationDeg * Math.PI) / 180) * -14}px, 0, 0)`,
             }}
@@ -598,7 +599,7 @@ export function Atelier3DScreen() {
                     decoding="async"
                     referrerPolicy="no-referrer"
                     draggable={false}
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover pointer-events-none select-none"
                   />
                   {/* Subtle editorial gradient scrim at bottom of card */}
                   <div
@@ -732,7 +733,8 @@ export function Atelier3DScreen() {
                 src={inspectLook.img}
                 alt={inspectLook.title}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover"
+                draggable={false}
+                className="w-full h-full object-cover pointer-events-none select-none"
               />
             </div>
 

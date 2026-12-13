@@ -297,7 +297,8 @@ export function GoogleMapsView({
                     <img
                       src={post.photoUrl}
                       alt={post.locationName}
-                      className="w-full h-full object-cover"
+                      draggable={false}
+                      className="w-full h-full object-cover pointer-events-none select-none"
                     />
                   </div>
                   <span
@@ -354,7 +355,8 @@ export function GoogleMapsView({
                 <img
                   src={selectedPost.photoUrl}
                   alt={selectedPost.locationName}
-                  className="w-full h-24 object-cover rounded mb-1.5"
+                  draggable={false}
+                  className="w-full h-24 object-cover rounded mb-1.5 pointer-events-none select-none"
                 />
                 <p className="font-headline text-xs font-semibold text-light-primary">
                   {selectedPost.locationName}

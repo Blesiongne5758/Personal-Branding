@@ -389,11 +389,12 @@ export function MyDiaryScreen() {
                                   alt={post.title}
                                   loading="lazy"
                                   referrerPolicy="no-referrer"
+                                  draggable={false}
                                   onError={() =>
                                     setBrokenPostIds((prev) => ({ ...prev, [post.id]: true }))
                                   }
                                   style={mediaStyle}
-                                  className={`${postScaleClass} ${rotClass} transition-all duration-300`}
+                                  className={`${postScaleClass} ${rotClass} transition-all duration-300 pointer-events-none select-none`}
                                 />
                               </div>
                             </button>
@@ -430,10 +431,13 @@ export function MyDiaryScreen() {
                         <video
                           src={post.mediaUrl}
                           controls
+                          controlsList="nodownload noplaybackrate"
+                          disablePictureInPicture
                           playsInline
                           preload="metadata"
+                          onContextMenu={(e) => e.preventDefault()}
                           style={{ filter: getDiaryCssFilter(post.filterId) }}
-                          className="w-full h-full object-contain rounded-lg"
+                          className="w-full h-full object-contain rounded-lg select-none"
                         />
                       </div>
                       {filterMeta && filterMeta.id !== 'none' && (
@@ -524,8 +528,9 @@ export function MyDiaryScreen() {
                 src={lightboxPost.mediaUrl}
                 alt={lightboxPost.title}
                 referrerPolicy="no-referrer"
+                draggable={false}
                 style={{ filter: getDiaryCssFilter(lightboxPost.filterId) }}
-                className={`w-full h-full object-contain rounded-lg ${getRotationTailwindClass(
+                className={`w-full h-full object-contain rounded-lg pointer-events-none select-none ${getRotationTailwindClass(
                   lightboxPost.rotation
                 )}`}
               />

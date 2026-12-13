@@ -12,6 +12,7 @@ import {
   DiaryMusicTrackId,
   DiaryPost,
   DiarySettings,
+  HolidayAnimationSettings,
   HotCategoryConfig,
   JastipTrip,
   MapApiSettings,
@@ -42,6 +43,19 @@ export const IMAGES = {
   heroHijabOfficeDesktop: '/src/assets/images/hijab_office_desktop_1796580634464.jpg',
   heroNonHijabOfficeMobile: '/src/assets/images/nonhijab_office_mobile_1796600382758.jpg',
   heroNonHijabOfficeDesktop: '/src/assets/images/nonhijab_office_desktop_1796600382179.jpg',
+  heroParisCoutureMobile: '/src/assets/images/fashion_couture_mobile_1797183222554.jpg',
+  heroParisCoutureDesktop: '/src/assets/images/fashion_couture_desktop_1797183221007.jpg',
+  heroSeoulChicMobile: '/src/assets/images/fashion_seoul_mobile_1797183223956.jpg',
+  heroSeoulChicDesktop: '/src/assets/images/fashion_seoul_desktop_1797183224426.jpg',
+  heroResortGoldMobile: '/src/assets/images/fashion_resort_mobile_1797183223833.jpg',
+  heroResortGoldDesktop: '/src/assets/images/fashion_resort_desktop_1797183225501.jpg',
+  heroHolidayNatal: '/src/assets/images/holiday_natal_woman_1797184494548.jpg',
+  heroHolidayLebaran: '/src/assets/images/holiday_lebaran_woman_1797184494144.jpg',
+  heroHolidayImlek: '/src/assets/images/holiday_imlek_woman_1797184495006.jpg',
+  heroHolidayNyepi: '/src/assets/images/holiday_nyepi_woman_1797184497088.jpg',
+  heroHolidayWaisak: '/src/assets/images/holiday_waisak_woman_1797184496795.jpg',
+  heroHolidayKemerdekaan: '/src/assets/images/holiday_kemerdekaan_woman_1797184497049.jpg',
+  heroHolidayVelvetKebaya: '/src/assets/images/branded_velvet_kebaya_couture_1796902603465.jpg',
   avatar: '/src/assets/images/atelier_pony_avatar_1796284633129.jpg',
   sunhat: '/src/assets/images/atelier_bags_hats_1796284631267.jpg',
   beauty: '/src/assets/images/atelier_cake_beauty_1796284631775.jpg',
@@ -1622,6 +1636,45 @@ export const WEBAPP_THEMES: Record<WebappThemeId, WebappThemePreset> = {
     heroDesktopObjClass: 'w-full h-full object-cover object-[66%_15%] lg:object-center',
     swatches: ['#FAF8F6', '#4A342E', '#211B1D', '#F3DFC6'],
   },
+  'paris-haute-couture': {
+    id: 'paris-haute-couture',
+    name: 'Parisian Haute Couture · Ivory Noir',
+    subtitle: 'Fashion & Style · Luxury Maison Editorial',
+    description:
+      'Gaya haute couture ala rumah mode Paris dengan gaun blazer tweed gading, aksesori mutiara klasik, dan nuansa salon marmer travertine hangat.',
+    badge: 'Fashion & Style',
+    heroMobile: IMAGES.heroParisCoutureMobile,
+    heroDesktop: IMAGES.heroParisCoutureDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_20%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[72%_20%] lg:object-center',
+    swatches: ['#FAF8F4', '#2C2428', '#1C1719', '#EAD3A8'],
+  },
+  'korean-street-chic': {
+    id: 'korean-street-chic',
+    name: 'Seoul Street Chic · Lavender Minimalist',
+    subtitle: 'Fashion & Style · K-Fashion Urban Look',
+    description:
+      'Gaya street fashion modern Seoul dengan trench coat lavender-taupe, rok plisket sutra, dan konsep butik kaca minimalis berpalet slate pastel.',
+    badge: 'Fashion & Style',
+    heroMobile: IMAGES.heroSeoulChicMobile,
+    heroDesktop: IMAGES.heroSeoulChicDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_20%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[70%_18%] lg:object-center',
+    swatches: ['#F8F7FC', '#54437A', '#2B2240', '#E5D8FA'],
+  },
+  'resort-old-money': {
+    id: 'resort-old-money',
+    name: 'Riviera Resortwear · Old Money Olive',
+    subtitle: 'Fashion & Style · Sunlit Coastal Linen',
+    description:
+      'Estetika quiet-luxury resortwear dengan gaun maxi sutra gading, topi anyaman, dan palet hijau zaitun Mediterania berpadu krem pasir.',
+    badge: 'Fashion & Style',
+    heroMobile: IMAGES.heroResortGoldMobile,
+    heroDesktop: IMAGES.heroResortGoldDesktop,
+    heroMobileObjClass: 'w-full h-full object-cover object-[50%_18%]',
+    heroDesktopObjClass: 'w-full h-full object-cover object-[68%_18%] lg:object-center',
+    swatches: ['#FBF9F4', '#2F5241', '#1D3329', '#F0DCB8'],
+  },
 };
 
 export const INITIAL_CALENDAR_SETTINGS: CalendarSettings = {
@@ -1630,6 +1683,17 @@ export const INITIAL_CALENDAR_SETTINGS: CalendarSettings = {
     'Catat tanggal Open Pre-Order, promo eksklusif, acara private fitting, serta hari libur dan peringatan nasional Indonesia agar momen cantik Anda selalu terjadwal.',
   showNationalHolidays: true,
   showObservances: true,
+};
+
+export const INITIAL_HOLIDAY_ANIMATION_SETTINGS: HolidayAnimationSettings = {
+  enabled: true,
+  mode: 'auto',
+  manualThemeId: 'natal',
+  includeObservances: true,
+  showGreetingBanner: true,
+  syncBackground: true,
+  syncWebappTheme: true,
+  intensity: 'halus',
 };
 
 export const INITIAL_CALENDAR_EVENTS: CalendarEventItem[] = [

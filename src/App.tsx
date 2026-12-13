@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { DesktopTopNav } from './components/DesktopTopNav';
+import { HolidayAnimationOverlay } from './components/HolidayAnimationOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SilhouetteLoader } from './components/SilhouetteLoader';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
@@ -101,6 +102,81 @@ function AtelierStage() {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
     window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
     return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
+  useEffect(() => {
+    const isMobileViewport = () =>
+      window.matchMedia('(max-width: 1023px), (pointer: coarse)').matches;
+
+    const handleGesture = (e: Event) => {
+      if (isMobileViewport()) {
+        e.preventDefault();
+      }
+    };
+
+    const handleMultiTouch = (e: TouchEvent) => {
+      if (!isMobileViewport() || e.touches.length <= 1) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.leaflet-container')) return;
+      e.preventDefault();
+    };
+
+    const handleCtrlWheel = (e: WheelEvent) => {
+      if (!isMobileViewport() || !e.ctrlKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('.leaflet-container')) return;
+      e.preventDefault();
+    };
+
+    document.addEventListener('gesturestart', handleGesture, { passive: false });
+    document.addEventListener('gesturechange', handleGesture, { passive: false });
+    document.addEventListener('gestureend', handleGesture, { passive: false });
+    document.addEventListener('touchstart', handleMultiTouch, { passive: false });
+    document.addEventListener('touchmove', handleMultiTouch, { passive: false });
+    window.addEventListener('wheel', handleCtrlWheel, { passive: false });
+
+    return () => {
+      document.removeEventListener('gesturestart', handleGesture);
+      document.removeEventListener('gesturechange', handleGesture);
+      document.removeEventListener('gestureend', handleGesture);
+      document.removeEventListener('touchstart', handleMultiTouch);
+      document.removeEventListener('touchmove', handleMultiTouch);
+      window.removeEventListener('wheel', handleCtrlWheel);
+    };
+  }, []);
+
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el || typeof el.closest !== 'function') return false;
+      return Boolean(el.closest('input, textarea, select, [contenteditable="true"]'));
+    };
+
+    const handleContextMenu = (e: MouseEvent) => {
+      if (isEditableTarget(e.target)) return;
+      e.preventDefault();
+    };
+
+    const handleDragStart = (e: DragEvent) => {
+      if (isEditableTarget(e.target)) return;
+      e.preventDefault();
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+      }
+    };
+
+    document.addEventListener('contextmenu', handleContextMenu);
+    document.addEventListener('dragstart', handleDragStart);
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.removeEventListener('contextmenu', handleContextMenu);
+      document.removeEventListener('dragstart', handleDragStart);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   useEffect(() => {
@@ -213,6 +289,7 @@ function AtelierStage() {
             <StylistStandbyController />
           </Suspense>
         )}
+        <HolidayAnimationOverlay />
         <OfflineIndicator />
         {showTermsModal && (
           <Suspense fallback={null}>

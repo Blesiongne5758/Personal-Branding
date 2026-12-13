@@ -563,7 +563,8 @@ export function PostTripMapScreen() {
                 <img
                   src={selectedPost.photoUrl}
                   alt={selectedPost.locationName}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  draggable={false}
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 pointer-events-none select-none"
                 />
                 <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/65 text-white font-body text-[10px] font-semibold backdrop-blur-sm">
                   <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
@@ -718,12 +719,13 @@ export function PostTripMapScreen() {
                         <img
                           src={post.photoUrl}
                           alt={post.locationName}
+                          draggable={false}
                           onError={() =>
                             setBrokenImageUrls((prev) =>
                               prev[post.photoUrl] ? prev : { ...prev, [post.photoUrl]: true }
                             )
                           }
-                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                          className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300 pointer-events-none select-none"
                         />
                       )}
                       <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-light-surface/92 text-light-primary font-body text-[11px] font-semibold shadow-sm">
@@ -948,12 +950,19 @@ export function PostTripMapScreen() {
 
                 {previewUrl ? (
                   <div className="relative rounded-lg overflow-hidden border border-light-outline-variant bg-black/5">
-                    <img
-                      src={previewUrl}
-                      alt="Pratinjau foto trip"
+                    <button
+                      type="button"
                       onClick={openDraftPhotoPreview}
-                      className="w-full h-44 object-cover cursor-zoom-in"
-                    />
+                      aria-label="Perbesar pratinjau foto trip"
+                      className="block w-full h-44 cursor-zoom-in"
+                    >
+                      <img
+                        src={previewUrl}
+                        alt="Pratinjau foto trip"
+                        draggable={false}
+                        className="w-full h-full object-cover pointer-events-none select-none"
+                      />
+                    </button>
                     <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
                       <button
                         type="button"
@@ -1172,16 +1181,25 @@ export function PostTripMapScreen() {
               </button>
             )}
 
-            <img
-              src={photoPreview.photoUrl}
-              alt={photoPreview.title}
+            <button
+              type="button"
               onClick={() => setIsPhotoZoomed((prev) => !prev)}
-              className={`m-auto rounded-xl shadow-2xl transition-all duration-300 select-none ${
+              aria-label={isPhotoZoomed ? 'Perkecil foto' : 'Perbesar foto'}
+              className={`m-auto flex items-center justify-center rounded-xl transition-all duration-300 select-none ${
                 isPhotoZoomed
-                  ? 'w-[145vw] sm:w-auto sm:min-w-[85vw] max-w-none max-h-none cursor-zoom-out object-contain'
-                  : 'max-h-[72vh] max-w-full w-auto cursor-zoom-in object-contain'
+                  ? 'w-[145vw] sm:w-auto sm:min-w-[85vw] max-w-none max-h-none cursor-zoom-out'
+                  : 'max-h-[72vh] max-w-full cursor-zoom-in'
               }`}
-            />
+            >
+              <img
+                src={photoPreview.photoUrl}
+                alt={photoPreview.title}
+                draggable={false}
+                className={`rounded-xl shadow-2xl pointer-events-none select-none object-contain ${
+                  isPhotoZoomed ? 'w-full h-auto' : 'max-h-[72vh] max-w-full w-auto'
+                }`}
+              />
+            </button>
 
             {photoPreview.mode === 'post' && visiblePosts.length > 1 && (
               <button

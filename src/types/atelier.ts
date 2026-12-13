@@ -513,7 +513,10 @@ export type WebappThemeId =
   | 'kebaya-joglo-champagne'
   | 'hijab-modern-luxury'
   | 'hijab-karir-office'
-  | 'non-hijab-karir-office';
+  | 'non-hijab-karir-office'
+  | 'paris-haute-couture'
+  | 'korean-street-chic'
+  | 'resort-old-money';
 
 export interface WebappThemePreset {
   id: WebappThemeId;
@@ -661,3 +664,32 @@ export interface IndonesianHolidayEntry {
   kind: IndonesianHolidayKind;
   description?: string;
 }
+
+export type HolidayAnimationThemeId =
+  | 'new-year'
+  | 'imlek'
+  | 'islamic-lantern'
+  | 'nyepi'
+  | 'idul-fitri'
+  | 'paskah'
+  | 'waisak'
+  | 'kemerdekaan'
+  | 'natal'
+  | 'kasih-sayang'
+  | 'wanita-kartini-ibu'
+  | 'batik-bumi';
+
+export type HolidayAnimationMode = 'auto' | 'manual' | 'off';
+export type HolidayAnimationIntensity = 'halus' | 'meriah';
+
+export interface HolidayAnimationSettings {
+  enabled: boolean;
+  mode: HolidayAnimationMode;
+  manualThemeId: HolidayAnimationThemeId;
+  includeObservances: boolean;
+  showGreetingBanner: boolean;
+  syncBackground: boolean;
+  syncWebappTheme: boolean;
+  intensity: HolidayAnimationIntensity;
+}
+

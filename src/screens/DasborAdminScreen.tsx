@@ -1,8 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { HolidayAnimationOverlay } from '../components/HolidayAnimationOverlay';
+import { HolidayBackdropLayer } from '../components/HolidayBackdropLayer';
 import { KasirQrPosModule } from '../components/KasirQrPosModule';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
+import {
+  findNextIndonesianHoliday,
+  HOLIDAY_ANIMATION_THEME_IDS,
+  HOLIDAY_ANIMATION_THEMES,
+  resolveActiveHolidayCelebration,
+} from '../data/holidayThemes';
+import { formatIndonesianDateLabel, formatShortIndonesianDate, getWibTodayKey } from '../data/indonesianHolidays';
 import {
   ADMIN_JOB_DESK_PRESETS,
   ADMIN_PERMISSION_MODULES,
@@ -43,6 +52,9 @@ import {
   DiaryPhotoRotation,
   DiaryPhotoScaleMode,
   DiaryPost,
+  HolidayAnimationIntensity,
+  HolidayAnimationMode,
+  HolidayAnimationThemeId,
   MapProviderPreset,
   MovieApiSettings,
   MovieItem,
@@ -242,6 +254,9 @@ export function DasborAdminScreen() {
     themeId,
     activeTheme,
     updateThemeId,
+    holidayAnimationSettings,
+    activeHolidayCelebration,
+    updateHolidayAnimationSettings,
   } = useAtelier();
 
   const isOwnerSession = activeAdminSession?.accountType !== 'staff';
@@ -395,6 +410,31 @@ export function DasborAdminScreen() {
   const [diaryPhotoBroken, setDiaryPhotoBroken] = useState(false);
   const [themePreviewId, setThemePreviewId] = useState<WebappThemeId>(themeId);
   const [themePreviewViewport, setThemePreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [holEnabled, setHolEnabled] = useState(holidayAnimationSettings.enabled);
+  const [holMode, setHolMode] = useState<HolidayAnimationMode>(holidayAnimationSettings.mode);
+  const [holManualThemeId, setHolManualThemeId] = useState<HolidayAnimationThemeId>(
+    holidayAnimationSettings.manualThemeId
+  );
+  const [holPreviewThemeId, setHolPreviewThemeId] = useState<HolidayAnimationThemeId>(
+    holidayAnimationSettings.manualThemeId
+  );
+  const [holIncludeObservances, setHolIncludeObservances] = useState(
+    holidayAnimationSettings.includeObservances
+  );
+  const [holShowGreeting, setHolShowGreeting] = useState(
+    holidayAnimationSettings.showGreetingBanner
+  );
+  const [holSyncBackground, setHolSyncBackground] = useState(
+    holidayAnimationSettings.syncBackground
+  );
+  const [holSyncWebappTheme, setHolSyncWebappTheme] = useState(
+    holidayAnimationSettings.syncWebappTheme
+  );
+  const [holSimDateKey, setHolSimDateKey] = useState(() => getWibTodayKey());
+  const [holIntensity, setHolIntensity] = useState<HolidayAnimationIntensity>(
+    holidayAnimationSettings.intensity
+  );
+  const [holSaved, setHolSaved] = useState(false);
 
   // Open-source Map API form state
   const [mapProvider, setMapProvider] = useState<MapProviderPreset>(mapSettings.provider);
@@ -631,6 +671,18 @@ export function DasborAdminScreen() {
   useEffect(() => {
     setThemePreviewId(themeId);
   }, [themeId]);
+
+  useEffect(() => {
+    setHolEnabled(holidayAnimationSettings.enabled);
+    setHolMode(holidayAnimationSettings.mode);
+    setHolManualThemeId(holidayAnimationSettings.manualThemeId);
+    setHolPreviewThemeId(holidayAnimationSettings.manualThemeId);
+    setHolIncludeObservances(holidayAnimationSettings.includeObservances);
+    setHolShowGreeting(holidayAnimationSettings.showGreetingBanner);
+    setHolSyncBackground(holidayAnimationSettings.syncBackground);
+    setHolSyncWebappTheme(holidayAnimationSettings.syncWebappTheme);
+    setHolIntensity(holidayAnimationSettings.intensity);
+  }, [holidayAnimationSettings]);
 
   useEffect(() => {
     setMapProvider(mapSettings.provider);
@@ -8633,16 +8685,30 @@ export function DasborAdminScreen() {
                   </label>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-1.5"
-                  >
-                    <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                      save
-                    </span>
-                    <span>Simpan Pengaturan Kalender</span>
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-1.5"
+                    >
+                      <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                        save
+                      </span>
+                      <span>Simpan Pengaturan Kalender</span>
+                    </button>
+                    {canAccessTab('theme') && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('theme')}
+                        className="px-3.5 py-2 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                      >
+                        <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                          celebration
+                        </span>
+                        <span>Atur Tema &amp; Animasi Libur</span>
+                      </button>
+                    )}
+                  </div>
                   {calSettingsSaved && (
                     <span className="font-body text-label-sm text-emerald-700">
                       Pengaturan tersimpan!
@@ -9167,7 +9233,14 @@ export function DasborAdminScreen() {
         {activeTab === 'theme' && (() => {
           const previewPreset = WEBAPP_THEMES[themePreviewId] || activeTheme;
           const isPreviewActive = previewPreset.id === themeId;
-          const [bgHex, primaryHex, glassHex, accentHex] = previewPreset.swatches;
+          const previewHolidaySpec =
+            holEnabled && holMode !== 'off'
+              ? HOLIDAY_ANIMATION_THEMES[holPreviewThemeId] || null
+              : null;
+          const isHolidayThemeInPreview = Boolean(previewHolidaySpec && holSyncWebappTheme);
+          const [bgHex, primaryHex, glassHex, accentHex] = isHolidayThemeInPreview && previewHolidaySpec
+            ? previewHolidaySpec.webappSwatches
+            : previewPreset.swatches;
 
           return (
           <section className="flex flex-col gap-5">
@@ -9182,10 +9255,16 @@ export function DasborAdminScreen() {
                   </h2>
                 </div>
                 <p className="font-body text-label-sm text-light-on-surface-variant">
-                  Tema aktif publik saat ini:{' '}
+                  Tema dasar Fashion &amp; Style:{' '}
                   <strong className="text-light-primary">{activeTheme.name}</strong> ·{' '}
                   {activeTheme.subtitle}
                 </p>
+                {activeHolidayCelebration && holidayAnimationSettings.syncWebappTheme && (
+                  <p className="font-body text-xs text-light-primary font-semibold">
+                    Tema Hari Libur Aktif: {activeHolidayCelebration.theme.label} ·{' '}
+                    {activeHolidayCelebration.theme.fashionStyleName} ({activeHolidayCelebration.kindLabel})
+                  </p>
+                )}
               </div>
               <button
                 type="button"
@@ -9302,9 +9381,21 @@ export function DasborAdminScreen() {
 
                     <div className="relative aspect-[16/9] w-full overflow-hidden">
                       <AtelierImage
-                        src={previewPreset.heroDesktop}
-                        alt={`Pratinjau Desktop ${previewPreset.name}`}
-                        className={previewPreset.heroDesktopObjClass}
+                        src={
+                          isHolidayThemeInPreview && previewHolidaySpec
+                            ? previewHolidaySpec.heroDesktop
+                            : previewPreset.heroDesktop
+                        }
+                        alt={`Pratinjau Desktop ${
+                          isHolidayThemeInPreview && previewHolidaySpec
+                            ? previewHolidaySpec.label
+                            : previewPreset.name
+                        }`}
+                        className={
+                          isHolidayThemeInPreview && previewHolidaySpec
+                            ? previewHolidaySpec.heroDesktopObjClass
+                            : previewPreset.heroDesktopObjClass
+                        }
                       />
                       <div
                         className="absolute inset-0 pointer-events-none"
@@ -9312,17 +9403,33 @@ export function DasborAdminScreen() {
                           background: `linear-gradient(90deg, ${glassHex}CC 0%, ${glassHex}44 45%, transparent 100%)`,
                         }}
                       />
-                      <div className="absolute left-4 sm:left-6 top-1/2 -translate-y-1/2 max-w-[260px] rounded-xl p-3.5 backdrop-blur-sm border border-white/25 text-white shadow-xl"
+                      {holEnabled && holMode !== 'off' && (
+                        <>
+                          {holSyncBackground && (
+                            <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
+                          )}
+                          <HolidayAnimationOverlay
+                            previewThemeId={holPreviewThemeId}
+                            previewIntensity={holIntensity}
+                            contained
+                          />
+                        </>
+                      )}
+                      <div className="absolute left-4 sm:left-6 top-1/2 -translate-y-1/2 max-w-[275px] rounded-xl p-3.5 backdrop-blur-sm border border-white/25 text-white shadow-xl"
                         style={{ backgroundColor: `${glassHex}85` }}
                       >
                         <p className="text-[9px] tracking-wide" style={{ color: accentHex }}>
-                          Koleksi Kurasi · Jastip Resmi
+                          {isHolidayThemeInPreview && previewHolidaySpec
+                            ? `${previewHolidaySpec.label} · ${previewHolidaySpec.fashionStyleName}`
+                            : 'Koleksi Kurasi · Jastip Resmi'}
                         </p>
                         <p className="font-display italic text-lg leading-tight mt-0.5" style={{ color: accentHex }}>
                           Unleash Your Imagination
                         </p>
                         <p className="text-[10px] text-white/85 mt-1">
-                          {previewPreset.subtitle}
+                          {isHolidayThemeInPreview && previewHolidaySpec
+                            ? previewHolidaySpec.defaultGreeting
+                            : previewPreset.subtitle}
                         </p>
                         <div className="mt-2.5 flex items-center gap-1.5">
                           <span
@@ -9350,9 +9457,21 @@ export function DasborAdminScreen() {
                       style={{ backgroundColor: glassHex }}
                     >
                       <AtelierImage
-                        src={previewPreset.heroMobile}
-                        alt={`Pratinjau Mobile ${previewPreset.name}`}
-                        className={`absolute inset-0 ${previewPreset.heroMobileObjClass}`}
+                        src={
+                          isHolidayThemeInPreview && previewHolidaySpec
+                            ? previewHolidaySpec.heroMobile
+                            : previewPreset.heroMobile
+                        }
+                        alt={`Pratinjau Mobile ${
+                          isHolidayThemeInPreview && previewHolidaySpec
+                            ? previewHolidaySpec.label
+                            : previewPreset.name
+                        }`}
+                        className={`absolute inset-0 ${
+                          isHolidayThemeInPreview && previewHolidaySpec
+                            ? previewHolidaySpec.heroMobileObjClass
+                            : previewPreset.heroMobileObjClass
+                        }`}
                       />
                       <div
                         className="absolute inset-0 pointer-events-none"
@@ -9360,6 +9479,18 @@ export function DasborAdminScreen() {
                           background: `linear-gradient(180deg, ${glassHex}55 0%, transparent 45%, ${glassHex}CC 100%)`,
                         }}
                       />
+                      {holEnabled && holMode !== 'off' && (
+                        <>
+                          {holSyncBackground && (
+                            <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
+                          )}
+                          <HolidayAnimationOverlay
+                            previewThemeId={holPreviewThemeId}
+                            previewIntensity={holIntensity}
+                            contained
+                          />
+                        </>
+                      )}
                       <div
                         className="relative z-10 m-2.5 px-2.5 py-1.5 rounded-full border border-white/30 flex items-center justify-between text-white text-[10px]"
                         style={{ backgroundColor: `${glassHex}CC` }}
@@ -9373,7 +9504,7 @@ export function DasborAdminScreen() {
                         </span>
                       </div>
 
-                      <div className="relative z-10 mx-2.5 p-2 rounded-lg border border-white/25 max-w-[138px]"
+                      <div className="relative z-10 mx-2.5 p-2 rounded-lg border border-white/25 max-w-[144px]"
                         style={{ backgroundColor: `${glassHex}85` }}
                       >
                         <p className="font-display italic text-xs leading-tight" style={{ color: accentHex }}>
@@ -9411,8 +9542,8 @@ export function DasborAdminScreen() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex items-center gap-2">
-                  <div className="flex items-center gap-1" title="Palet warna tema pratinjau">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1 shrink-0" title="Palet warna tema pratinjau">
                     {[bgHex, primaryHex, glassHex, accentHex].map((hex) => (
                       <span
                         key={hex}
@@ -9421,8 +9552,14 @@ export function DasborAdminScreen() {
                       />
                     ))}
                   </div>
-                  <p className="font-body text-label-sm text-light-on-surface">
+                  <p className="font-body text-label-sm text-light-on-surface truncate">
                     <strong>{previewPreset.name}</strong>
+                    {isHolidayThemeInPreview && previewHolidaySpec ? (
+                      <span className="text-light-primary font-medium">
+                        {' '}
+                        + Tema Libur: {previewHolidaySpec.webappThemeName}
+                      </span>
+                    ) : null}
                   </p>
                 </div>
 
@@ -9431,7 +9568,7 @@ export function DasborAdminScreen() {
                     type="button"
                     onClick={() => updateThemeId(previewPreset.id)}
                     disabled={isPreviewActive}
-                    className={`px-4 py-1.5 rounded-full font-body text-label-sm transition-colors inline-flex items-center gap-1.5 ${
+                    className={`px-4 py-1.5 rounded-full font-body text-label-sm transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
                       isPreviewActive
                         ? 'bg-champagne-cream text-on-champagne-cream cursor-default'
                         : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
@@ -9540,6 +9677,517 @@ export function DasborAdminScreen() {
                 );
               })}
             </div>
+
+            {/* Pengaturan Tema Webapp, Background & Animasi Hari Libur Nasional Indonesia */}
+            {(() => {
+              const todayKey = getWibTodayKey();
+              const autoToday = resolveActiveHolidayCelebration({
+                settings: {
+                  enabled: true,
+                  mode: 'auto',
+                  manualThemeId: holManualThemeId,
+                  includeObservances: holIncludeObservances,
+                  showGreetingBanner: holShowGreeting,
+                  syncBackground: holSyncBackground,
+                  syncWebappTheme: holSyncWebappTheme,
+                  intensity: holIntensity,
+                },
+                calendarEvents,
+                dateKey: todayKey,
+              });
+              const simDateMatch = resolveActiveHolidayCelebration({
+                settings: {
+                  enabled: true,
+                  mode: 'auto',
+                  manualThemeId: holManualThemeId,
+                  includeObservances: holIncludeObservances,
+                  showGreetingBanner: holShowGreeting,
+                  syncBackground: holSyncBackground,
+                  syncWebappTheme: holSyncWebappTheme,
+                  intensity: holIntensity,
+                },
+                calendarEvents,
+                dateKey: holSimDateKey,
+              });
+              const nextHolidayMatch = findNextIndonesianHoliday(todayKey, holIncludeObservances);
+              const selectedPreviewSpec =
+                HOLIDAY_ANIMATION_THEMES[holPreviewThemeId] || HOLIDAY_ANIMATION_THEMES.natal;
+
+              const handleSaveHolidayAnim = (e: React.FormEvent) => {
+                e.preventDefault();
+                updateHolidayAnimationSettings({
+                  enabled: holEnabled,
+                  mode: holMode,
+                  manualThemeId: holManualThemeId,
+                  includeObservances: holIncludeObservances,
+                  showGreetingBanner: holShowGreeting,
+                  syncBackground: holSyncBackground,
+                  syncWebappTheme: holSyncWebappTheme,
+                  intensity: holIntensity,
+                });
+                setHolSaved(true);
+                window.setTimeout(() => setHolSaved(false), 2600);
+              };
+
+              const handleApplySelectedHolidayNow = () => {
+                setHolEnabled(true);
+                setHolMode('manual');
+                setHolManualThemeId(holPreviewThemeId);
+                setHolSyncWebappTheme(true);
+                setHolSyncBackground(true);
+                updateHolidayAnimationSettings({
+                  enabled: true,
+                  mode: 'manual',
+                  manualThemeId: holPreviewThemeId,
+                  includeObservances: holIncludeObservances,
+                  showGreetingBanner: holShowGreeting,
+                  syncBackground: true,
+                  syncWebappTheme: true,
+                  intensity: holIntensity,
+                });
+                setHolSaved(true);
+                window.setTimeout(() => setHolSaved(false), 2600);
+              };
+
+              const handleSwitchToAutoCalendar = () => {
+                setHolEnabled(true);
+                setHolMode('auto');
+                setHolSyncWebappTheme(true);
+                setHolSyncBackground(true);
+                updateHolidayAnimationSettings({
+                  enabled: true,
+                  mode: 'auto',
+                  manualThemeId: holManualThemeId,
+                  includeObservances: holIncludeObservances,
+                  showGreetingBanner: holShowGreeting,
+                  syncBackground: true,
+                  syncWebappTheme: true,
+                  intensity: holIntensity,
+                });
+                setHolSaved(true);
+                window.setTimeout(() => setHolSaved(false), 2600);
+              };
+
+              const simHolidayChips = [
+                { label: 'Natal', dateKey: '2026-12-25' },
+                { label: 'Lebaran', dateKey: '2026-03-21' },
+                { label: 'Nyepi', dateKey: '2026-03-19' },
+                { label: 'Waisak', dateKey: '2026-05-31' },
+                { label: 'Tahun Baru Cina', dateKey: '2026-02-17' },
+                { label: 'Kemerdekaan RI', dateKey: '2026-08-17' },
+              ];
+
+              return (
+                <form
+                  onSubmit={handleSaveHolidayAnim}
+                  className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/80 p-4 md:p-5 flex flex-col gap-4 shadow-sm"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex flex-col gap-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className="material-symbols-outlined text-[20px] text-light-primary shrink-0"
+                          aria-hidden="true"
+                        >
+                          celebration
+                        </span>
+                        <h2 className="font-body text-title-md text-light-on-surface">
+                          Tema Webapp, Background &amp; Animasi Hari Libur Nasional Indonesia
+                        </h2>
+                      </div>
+                      <p className="font-body text-label-sm text-light-on-surface-variant">
+                        Mengubah seluruh palet tema webapp, background atmosfer, dan animasi perayaan secara otomatis mengikuti tanggal kalender Indonesia (Natal, Lebaran, Nyepi, Waisak, Tahun Baru Cina, Kemerdekaan RI, dll.) atau dipilih langsung oleh admin.
+                      </p>
+                      <p className="font-body text-xs text-light-on-surface-variant pt-0.5 tabular-nums">
+                        <span className="font-semibold text-light-on-surface">
+                          Kalender Hari Ini ({formatIndonesianDateLabel(todayKey)}):
+                        </span>{' '}
+                        {autoToday ? (
+                          <span className="text-light-primary font-semibold">
+                            {autoToday.holidayName} · Tema {autoToday.theme.webappThemeName}
+                          </span>
+                        ) : nextHolidayMatch ? (
+                          <span>
+                            Bukan tanggal merah · Berikutnya:{' '}
+                            <strong className="text-light-on-surface">
+                              {nextHolidayMatch.holiday.name}
+                            </strong>{' '}
+                            ({formatShortIndonesianDate(nextHolidayMatch.holiday.date)})
+                          </span>
+                        ) : (
+                          <span>Mengikuti kalender hari libur nasional Indonesia</span>
+                        )}
+                      </p>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 cursor-pointer shrink-0 min-h-[42px]">
+                      <input
+                        type="checkbox"
+                        checked={holEnabled}
+                        onChange={(e) => setHolEnabled(e.target.checked)}
+                        className="w-4 h-4 accent-light-primary rounded"
+                      />
+                      <span className="font-body text-label-sm font-semibold text-light-on-surface whitespace-nowrap">
+                        {holEnabled ? 'Tema Libur Aktif' : 'Tema Libur Nonaktif'}
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Mode & Intensitas */}
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2 border-t border-light-outline-variant/40">
+                    <div className="flex flex-col gap-1.5">
+                      <span className="font-body text-label-sm font-semibold text-light-on-surface-variant">
+                        Mode Aktivasi Tema Hari Libur
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-light-surface-container-high border border-light-outline-variant/60">
+                        {[
+                          { id: 'auto' as const, label: 'Otomatis Kalender RI' },
+                          { id: 'manual' as const, label: 'Dipilih Admin' },
+                          { id: 'off' as const, label: 'Nonaktif' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setHolMode(opt.id)}
+                            className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg font-body text-xs sm:text-label-sm font-semibold whitespace-nowrap transition-colors ${
+                              holMode === opt.id
+                                ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                : 'text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <span className="font-body text-label-sm font-semibold text-light-on-surface-variant">
+                        Intensitas Gerakan &amp; Partikel
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-light-surface-container-high border border-light-outline-variant/60">
+                        {[
+                          { id: 'halus' as const, label: 'Halus & Elegan' },
+                          { id: 'meriah' as const, label: 'Meriah Perayaan' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setHolIntensity(opt.id)}
+                            className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg font-body text-xs sm:text-label-sm font-semibold whitespace-nowrap transition-colors ${
+                              holIntensity === opt.id
+                                ? 'bg-light-primary text-light-on-primary shadow-sm'
+                                : 'text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Simulasi Tanggal Kalender Hari Libur Indonesia */}
+                  <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                          calendar_month
+                        </span>
+                        <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                          Uji Tanggal Kalender Indonesia (Otomatis Berubah Sesuai Tanggal)
+                        </span>
+                      </div>
+                      <input
+                        type="date"
+                        value={holSimDateKey}
+                        onChange={(e) => {
+                          const nextDate = e.target.value;
+                          if (!nextDate) return;
+                          setHolSimDateKey(nextDate);
+                          const match = resolveActiveHolidayCelebration({
+                            settings: {
+                              enabled: true,
+                              mode: 'auto',
+                              manualThemeId: holManualThemeId,
+                              includeObservances: holIncludeObservances,
+                              showGreetingBanner: holShowGreeting,
+                              syncBackground: holSyncBackground,
+                              syncWebappTheme: holSyncWebappTheme,
+                              intensity: holIntensity,
+                            },
+                            calendarEvents,
+                            dateKey: nextDate,
+                          });
+                          if (match) {
+                            setHolPreviewThemeId(match.themeId);
+                          }
+                        }}
+                        aria-label="Simulasi tanggal kalender hari libur Indonesia"
+                        className="px-3 py-1.5 rounded-lg bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-mono text-xs self-start sm:self-auto"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {simHolidayChips.map((chip) => {
+                        const isSelectedChip = holSimDateKey === chip.dateKey;
+                        return (
+                          <button
+                            key={chip.dateKey}
+                            type="button"
+                            onClick={() => {
+                              setHolSimDateKey(chip.dateKey);
+                              const match = resolveActiveHolidayCelebration({
+                                settings: {
+                                  enabled: true,
+                                  mode: 'auto',
+                                  manualThemeId: holManualThemeId,
+                                  includeObservances: holIncludeObservances,
+                                  showGreetingBanner: holShowGreeting,
+                                  syncBackground: holSyncBackground,
+                                  syncWebappTheme: holSyncWebappTheme,
+                                  intensity: holIntensity,
+                                },
+                                calendarEvents,
+                                dateKey: chip.dateKey,
+                              });
+                              if (match) {
+                                setHolPreviewThemeId(match.themeId);
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-full font-body text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                              isSelectedChip
+                                ? 'bg-light-primary text-light-on-primary border-light-primary'
+                                : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant/70 hover:border-light-primary'
+                            }`}
+                          >
+                            {chip.label} ({formatShortIndonesianDate(chip.dateKey)})
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="font-body text-xs text-light-on-surface-variant">
+                      Hasil kalender pada <strong className="text-light-on-surface">{formatIndonesianDateLabel(holSimDateKey)}</strong>:{' '}
+                      {simDateMatch ? (
+                        <span className="text-light-primary font-semibold">
+                          {simDateMatch.holidayName} ({simDateMatch.kindLabel}) → Palet Webapp {simDateMatch.theme.webappThemeName}
+                        </span>
+                      ) : (
+                        <span>Hari biasa · Webapp menggunakan tema Fashion &amp; Style ({activeTheme.name})</span>
+                      )}
+                    </p>
+                  </div>
+
+                  {/* Pilihan Tema & Live Preview Stage */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                    <div className="lg:col-span-7 flex flex-col gap-2">
+                      <span className="font-body text-label-sm font-semibold text-light-on-surface-variant">
+                        Pilih Tema Libur Nasional Indonesia untuk Pratinjau atau Dipilih Admin (12 Tema)
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {HOLIDAY_ANIMATION_THEME_IDS.map((id) => {
+                          const spec = HOLIDAY_ANIMATION_THEMES[id];
+                          const isPreviewing = holPreviewThemeId === id;
+                          const isManualTarget = holManualThemeId === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              onClick={() => {
+                                setHolPreviewThemeId(id);
+                                setHolManualThemeId(id);
+                              }}
+                              className={`text-left rounded-xl p-2.5 border transition-colors flex items-center gap-2.5 min-h-[68px] ${
+                                isPreviewing || (holMode === 'manual' && isManualTarget)
+                                  ? 'bg-light-surface-container-lowest border-light-primary shadow-sm'
+                                  : 'bg-light-surface-container-lowest/70 border-light-outline-variant/70 hover:border-light-primary/60'
+                              }`}
+                            >
+                              <div className="w-12 h-12 rounded-lg overflow-hidden shrink-0 border border-light-outline-variant/60 bg-glass-surface">
+                                <AtelierImage
+                                  src={spec.heroMobile}
+                                  alt={`Lookbook ${spec.label}`}
+                                  className={spec.heroMobileObjClass}
+                                />
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <p className="font-body text-label-sm font-semibold text-light-on-surface truncate">
+                                  {spec.label}
+                                </p>
+                                <p className="font-body text-[11px] text-light-on-surface-variant truncate">
+                                  {spec.fashionStyleName}
+                                </p>
+                                <div className="flex items-center justify-between gap-2 mt-1">
+                                  <span className="font-body text-[10px] text-light-on-surface-variant/80 truncate">
+                                    {spec.webappThemeName}
+                                  </span>
+                                  <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
+                                    {spec.webappSwatches.map((hex) => (
+                                      <span
+                                        key={hex}
+                                        style={{ backgroundColor: hex }}
+                                        className="w-3 h-3 rounded-full border border-light-outline-variant"
+                                      />
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Live Contained Preview Box */}
+                    <div className="lg:col-span-5 flex flex-col gap-2">
+                      <span className="font-body text-label-sm font-semibold text-light-on-surface-variant">
+                        Pratinjau Visual Wanita, Fashion Style, Background &amp; Animasi
+                      </span>
+                      <div
+                        className="relative flex-1 min-h-[310px] rounded-xl overflow-hidden border border-light-outline-variant/80 shadow-inner flex flex-col justify-end p-4"
+                        style={{
+                          background: `linear-gradient(155deg, ${selectedPreviewSpec.webappSwatches[2]} 0%, #24181C 62%, ${selectedPreviewSpec.webappSwatches[1]}66 100%)`,
+                        }}
+                      >
+                        <AtelierImage
+                          src={selectedPreviewSpec.heroDesktop}
+                          alt={`Visual Fashion ${selectedPreviewSpec.label}`}
+                          className={`absolute inset-0 ${selectedPreviewSpec.heroDesktopObjClass}`}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/35 to-black/15 pointer-events-none" />
+                        {holSyncBackground && (
+                          <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
+                        )}
+                        <HolidayAnimationOverlay
+                          previewThemeId={holPreviewThemeId}
+                          previewIntensity={holIntensity}
+                          contained
+                        />
+                        <div className="relative z-10 rounded-xl bg-black/55 backdrop-blur-sm border border-white/15 p-3 text-white flex flex-col gap-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-[11px] text-white/90 min-w-0">
+                              <span className="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">
+                                {selectedPreviewSpec.bannerIcon}
+                              </span>
+                              <span className="font-semibold truncate">{selectedPreviewSpec.fashionStyleName}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {selectedPreviewSpec.webappSwatches.map((hex) => (
+                                <span
+                                  key={hex}
+                                  style={{ backgroundColor: hex }}
+                                  className="w-3.5 h-3.5 rounded-full border border-white/70"
+                                />
+                              ))}
+                            </div>
+                          </div>
+                          <div>
+                            <p className="font-headline text-title-md text-white leading-snug">
+                              {selectedPreviewSpec.defaultGreeting}
+                            </p>
+                            <p className="font-body text-[11px] text-white/85 mt-0.5 leading-snug">
+                              {selectedPreviewSpec.fashionStyleSummary}
+                            </p>
+                            <p className="font-body text-[10px] text-white/70 mt-1">
+                              {selectedPreviewSpec.motifLabel} · {selectedPreviewSpec.exampleHolidays}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={handleApplySelectedHolidayNow}
+                              className="px-3 py-1.5 rounded-full font-body text-[11px] font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1"
+                              style={{
+                                backgroundColor: selectedPreviewSpec.webappSwatches[3],
+                                color: '#1F1416',
+                              }}
+                            >
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                palette
+                              </span>
+                              <span>Terapkan Tema Libur Ini</span>
+                            </button>
+                            {holMode === 'manual' && (
+                              <button
+                                type="button"
+                                onClick={handleSwitchToAutoCalendar}
+                                className="px-2.5 py-1.5 rounded-full font-body text-[11px] font-medium border border-white/35 text-white hover:bg-white/15 transition-colors whitespace-nowrap"
+                              >
+                                Kembali ke Otomatis Kalender RI
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Opsi Tambahan & Tombol Simpan */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-2 border-t border-light-outline-variant/40">
+                    <label className="flex items-center gap-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2.5 cursor-pointer min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        checked={holSyncWebappTheme}
+                        onChange={(e) => setHolSyncWebappTheme(e.target.checked)}
+                        className="w-4 h-4 accent-light-primary rounded shrink-0"
+                      />
+                      <span className="font-body text-label-sm text-light-on-surface">
+                        Ubah Visual Wanita, Fashion &amp; Style serta Palet Webapp Mengikuti Hari Libur Nasional Indonesia
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2.5 cursor-pointer min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        checked={holSyncBackground}
+                        onChange={(e) => setHolSyncBackground(e.target.checked)}
+                        className="w-4 h-4 accent-light-primary rounded shrink-0"
+                      />
+                      <span className="font-body text-label-sm text-light-on-surface">
+                        Sesuaikan Background &amp; Atmosfer Webapp dengan Hari Libur Nasional
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2.5 cursor-pointer min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        checked={holIncludeObservances}
+                        onChange={(e) => setHolIncludeObservances(e.target.checked)}
+                        className="w-4 h-4 accent-light-primary rounded shrink-0"
+                      />
+                      <span className="font-body text-label-sm text-light-on-surface">
+                        Sertakan Hari Peringatan Nasional (Kartini, Batik, Hari Ibu, dll.) &amp; Hari Besar Lainnya
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 px-3 py-2.5 cursor-pointer min-h-[44px]">
+                      <input
+                        type="checkbox"
+                        checked={holShowGreeting}
+                        onChange={(e) => setHolShowGreeting(e.target.checked)}
+                        className="w-4 h-4 accent-light-primary rounded shrink-0"
+                      />
+                      <span className="font-body text-label-sm text-light-on-surface">
+                        Tampilkan Kartu Ucapan Perayaan Elegan di Halaman Publik
+                      </span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                    <button
+                      type="submit"
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                    >
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                        save
+                      </span>
+                      <span>Simpan Pengaturan Tema Hari Libur</span>
+                    </button>
+                    {holSaved && (
+                      <span className="font-body text-label-sm font-semibold text-emerald-700">
+                        Pengaturan tema webapp hari libur tersimpan!
+                      </span>
+                    )}
+                  </div>
+                </form>
+              );
+            })()}
           </section>
           );
         })()}

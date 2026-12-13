@@ -428,7 +428,8 @@ export function DownloadApkScreen() {
               <img
                 src="/pwa-192x192.png"
                 alt="Ikon Aplikasi Bunawan Atelier"
-                className="w-14 h-14 rounded-2xl border border-champagne-cream/70 shadow-md shrink-0"
+                draggable={false}
+                className="w-14 h-14 rounded-2xl border border-champagne-cream/70 shadow-md shrink-0 pointer-events-none select-none"
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">

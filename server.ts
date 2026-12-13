@@ -3474,9 +3474,60 @@ async function startServer() {
             'hijab-modern-luxury',
             'hijab-karir-office',
             'non-hijab-karir-office',
+            'paris-haute-couture',
+            'korean-street-chic',
+            'resort-old-money',
           ].includes(incoming.themeId)
         ) {
           nextPublic.themeId = incoming.themeId;
+        }
+        if (
+          (canTab('theme') || canTab('calendar')) &&
+          incoming.holidayAnimationSettings &&
+          typeof incoming.holidayAnimationSettings === 'object'
+        ) {
+          const rawHol = incoming.holidayAnimationSettings as Record<string, unknown>;
+          const allowedHolidayThemeIds = new Set([
+            'new-year',
+            'imlek',
+            'islamic-lantern',
+            'nyepi',
+            'idul-fitri',
+            'paskah',
+            'waisak',
+            'kemerdekaan',
+            'natal',
+            'kasih-sayang',
+            'wanita-kartini-ibu',
+            'batik-bumi',
+          ]);
+          const mode =
+            rawHol.mode === 'auto' || rawHol.mode === 'manual' || rawHol.mode === 'off'
+              ? rawHol.mode
+              : 'auto';
+          const manualThemeId =
+            typeof rawHol.manualThemeId === 'string' &&
+            allowedHolidayThemeIds.has(rawHol.manualThemeId)
+              ? rawHol.manualThemeId
+              : 'natal';
+          const intensity =
+            rawHol.intensity === 'halus' || rawHol.intensity === 'meriah'
+              ? rawHol.intensity
+              : 'halus';
+          nextPublic.holidayAnimationSettings = {
+            enabled: typeof rawHol.enabled === 'boolean' ? rawHol.enabled : true,
+            mode,
+            manualThemeId,
+            includeObservances:
+              typeof rawHol.includeObservances === 'boolean' ? rawHol.includeObservances : true,
+            showGreetingBanner:
+              typeof rawHol.showGreetingBanner === 'boolean' ? rawHol.showGreetingBanner : true,
+            syncBackground:
+              typeof rawHol.syncBackground === 'boolean' ? rawHol.syncBackground : true,
+            syncWebappTheme:
+              typeof rawHol.syncWebappTheme === 'boolean' ? rawHol.syncWebappTheme : true,
+            intensity,
+          };
         }
         if ((isOwner || canTab('products') || canTab('jastip')) && 'publicNotifications' in incoming) {
           nextPublic.publicNotifications = incoming.publicNotifications;
@@ -3537,6 +3588,9 @@ async function startServer() {
       const syncedParts: string[] = [];
       if (body.publicCatalog) {
         if ('themeId' in body.publicCatalog) syncedParts.push(`Tema (${String(body.publicCatalog.themeId)})`);
+        if ('holidayAnimationSettings' in body.publicCatalog) {
+          syncedParts.push('Animasi Hari Libur');
+        }
         if ('demoDataEnabled' in body.publicCatalog) {
           syncedParts.push(`Data Demo (${body.publicCatalog.demoDataEnabled ? 'Aktif' : 'Nonaktif'})`);
         }

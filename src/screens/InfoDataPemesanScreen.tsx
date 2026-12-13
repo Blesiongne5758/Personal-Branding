@@ -705,7 +705,8 @@ export function InfoDataPemesanScreen() {
                     <img
                       src={resolvedQrisSrc}
                       alt={`QRIS ${paymentSettings.rekHolder}`}
-                      className="w-full h-full object-contain p-0.5"
+                      draggable={false}
+                      className="w-full h-full object-contain p-0.5 pointer-events-none select-none"
                     />
                   ) : (
                     <span className="material-symbols-outlined text-[40px] text-light-primary" aria-hidden="true">
@@ -854,7 +855,8 @@ export function InfoDataPemesanScreen() {
                   <img
                     src={resolvedQrisSrc}
                     alt={`QRIS ${paymentSettings.rekHolder}`}
-                    className={`object-contain transition-all duration-200 ${
+                    draggable={false}
+                    className={`object-contain transition-all duration-200 pointer-events-none select-none ${
                       qrisZoomScale > 1 ? 'w-[340px] sm:w-[400px] max-w-none' : 'max-h-[52vh] w-auto max-w-full'
                     }`}
                   />

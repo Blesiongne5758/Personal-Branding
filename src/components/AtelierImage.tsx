@@ -47,8 +47,11 @@ export function AtelierImage({
       decoding={decoding}
       fetchPriority={fetchPriority}
       referrerPolicy="no-referrer"
+      draggable={false}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
       onError={() => setFailed(true)}
-      className={className}
+      className={`pointer-events-none select-none ${className}`}
     />
   );
 }

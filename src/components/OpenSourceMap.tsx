@@ -259,7 +259,7 @@ export function OpenSourceMap({
         : '0 3px 8px rgba(0,0,0,0.28)';
 
       const imgHtml = safePhoto
-        ? `<img src="${escapeHtml(safePhoto)}" alt="${safeLoc}" style="width:100%;height:100%;object-fit:cover;display:block" />`
+        ? `<img src="${escapeHtml(safePhoto)}" alt="${safeLoc}" draggable="false" style="width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none" />`
         : `<span style="font-size:14px;font-weight:700;color:#981652">📷</span>`;
 
       const postIcon = L.divIcon({

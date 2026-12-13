@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { HolidayBackdropLayer } from '../components/HolidayBackdropLayer';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
 import { useLongPressStandby } from '../hooks/useLongPressStandby';
@@ -124,6 +125,8 @@ export function HomeShowcaseScreen() {
     aiStandbyActive,
     toggleAiStandby,
     activeTheme,
+    activeHolidayCelebration,
+    holidayAnimationSettings,
   } = useAtelier();
   const myAiHold = useLongPressStandby({
     durationMs: 3000,
@@ -220,30 +223,52 @@ export function HomeShowcaseScreen() {
     navigate('etalase', { cat: 'all', query: searchQuery.trim() });
   };
 
+  const holidayVisualTheme =
+    activeHolidayCelebration && holidayAnimationSettings.syncWebappTheme
+      ? activeHolidayCelebration.theme
+      : null;
+  const heroMobileSrc = holidayVisualTheme ? holidayVisualTheme.heroMobile : activeTheme.heroMobile;
+  const heroDesktopSrc = holidayVisualTheme
+    ? holidayVisualTheme.heroDesktop
+    : activeTheme.heroDesktop;
+  const heroMobileObjClass = holidayVisualTheme
+    ? holidayVisualTheme.heroMobileObjClass
+    : activeTheme.heroMobileObjClass;
+  const heroDesktopObjClass = holidayVisualTheme
+    ? holidayVisualTheme.heroDesktopObjClass
+    : activeTheme.heroDesktopObjClass;
+  const heroAltText =
+    holidayVisualTheme && activeHolidayCelebration
+      ? `Bunawan Atelier · ${activeHolidayCelebration.holidayName} · ${holidayVisualTheme.fashionStyleName}`
+      : `Bunawan Atelier · ${activeTheme.name}`;
+
   return (
     <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100vh-56px)] lg:min-h-[calc(100vh-64px)] overflow-x-clip bg-glass-surface text-on-glass-surface flex flex-col justify-between">
       {/* Full-bleed Fantasy Scene (Portrait on Mobile, Landscape on Desktop) */}
       <div className="absolute inset-0 w-full h-full">
         <div className="md:hidden relative w-full h-full overflow-hidden">
           <AtelierImage
-            src={activeTheme.heroMobile}
-            alt={`Bunawan Atelier · ${activeTheme.name}`}
+            src={heroMobileSrc}
+            alt={heroAltText}
             loading="eager"
             fetchPriority="high"
-            className={activeTheme.heroMobileObjClass}
+            className={heroMobileObjClass}
           />
           <div className="absolute inset-0 bg-gradient-to-b from-glass-surface/25 via-transparent to-glass-surface/65 pointer-events-none" />
         </div>
         <div className="hidden md:block relative w-full h-full overflow-hidden">
           <AtelierImage
-            src={activeTheme.heroDesktop}
-            alt={`Bunawan Atelier · ${activeTheme.name}`}
+            src={heroDesktopSrc}
+            alt={heroAltText}
             loading="eager"
             fetchPriority="high"
-            className={activeTheme.heroDesktopObjClass}
+            className={heroDesktopObjClass}
           />
           <div className="absolute inset-0 bg-gradient-to-r from-glass-surface/55 via-glass-surface/15 to-transparent pointer-events-none" />
         </div>
+        {activeHolidayCelebration && holidayAnimationSettings.syncBackground && (
+          <HolidayBackdropLayer themeId={activeHolidayCelebration.themeId} />
+        )}
       </div>
 
       {/* Mobile Floating Top App Bar */}
@@ -638,8 +663,10 @@ export function HomeShowcaseScreen() {
           <h1 className="font-display text-[19px] leading-[23px] sm:text-[21px] sm:leading-[25px] font-bold italic text-champagne-cream drop-shadow-[0_2px_6px_rgba(36,16,24,0.85)] text-balance">
             Unleash Your Imagination
           </h1>
-          <p className="font-body text-[11px] leading-tight font-medium text-on-glass-surface/95 mt-1 drop-shadow-sm">
-            Shop · Explore · Enjoy
+          <p className="font-body text-[11px] leading-tight font-medium text-on-glass-surface/95 mt-1 drop-shadow-sm truncate">
+            {holidayVisualTheme
+              ? holidayVisualTheme.fashionStyleName.split('·')[0].trim()
+              : 'Shop · Explore · Enjoy'}
           </p>
           <button
             type="button"
@@ -946,7 +973,9 @@ export function HomeShowcaseScreen() {
           className="col-span-5 xl:col-span-4 p-4 lg:p-7 rounded-xl bg-glass-surface/45 backdrop-blur-sm border border-on-glass-surface/25 shadow-2xl flex flex-col gap-3 lg:gap-4"
         >
           <p className="font-body text-label-sm text-champagne-cream tracking-wide drop-shadow-sm">
-            Koleksi Kurasi · Jastip Resmi · Atelier Boutique
+            {holidayVisualTheme && activeHolidayCelebration
+              ? `${activeHolidayCelebration.holidayName} · ${holidayVisualTheme.fashionStyleName}`
+              : 'Koleksi Kurasi · Jastip Resmi · Atelier Boutique'}
           </p>
 
           <h1 className="font-display text-[24px] leading-[30px] lg:text-display-lg italic text-champagne-cream drop-shadow-[0_2px_8px_rgba(36,16,24,0.8)] text-balance">
