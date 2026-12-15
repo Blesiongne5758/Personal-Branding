@@ -1797,19 +1797,50 @@ async function startServer() {
       text?: string;
       voiceName?: string;
       style?: string;
+      singing?: boolean;
     };
 
     const rawClean = typeof body?.text === 'string' ? body.text.trim() : '';
+    const isSinging =
+      Boolean(body?.singing) ||
+      /[🎵🎶♪]|\[(?:reff|chorus|verse|nyanyi(?:\s+balqis)?|lirik)\]/i.test(rawClean) ||
+      /\b(?:la\s+la\s+la|na\s+na\s+na)\b/i.test(rawClean);
+
     const cleanText = rawClean
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
       .replace(/[*_`#>]/g, ' ')
+      .replace(/•/g, ', ')
+      .replace(/\s*—\s*/g, ', ')
+      .replace(/~+/g, isSinging ? ', ' : '... ')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
+      .replace(/\n+/g, isSinging ? ', ' : '. ')
       .replace(/\s+/g, ' ')
+      .replace(/\.\s*\./g, '.')
+      .replace(/,\s*,/g, ',')
       .trim()
-      .slice(0, 1200);
+      .slice(0, 1400);
     if (!cleanText) {
       res.status(400).json({ error: 'Teks untuk dibacakan tidak boleh kosong.' });
       return;
     }
+
+    let laughCount = 0;
+    let breathCount = 0;
+    const maxBreaths = isSinging ? 4 : 2;
+    const expressiveText = cleanText
+      .replace(/\b(?:ha(?:ha)+|he(?:he)+|hi(?:hi)+|wk(?:wk)+)\b/gi, (match) => {
+        if (laughCount >= 1) return match;
+        laughCount += 1;
+        return '<laugh>';
+      })
+      .replace(/([.!?,])\s+(?=[A-Za-zÀ-ÿ])/g, (full, punct) => {
+        if (punct === ',' && !isSinging) return full;
+        if ((isSinging || cleanText.length > 95) && breathCount < maxBreaths) {
+          breathCount += 1;
+          return `${punct} <breath> `;
+        }
+        return full;
+      });
 
     const voiceName =
       typeof body?.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
@@ -1818,10 +1849,13 @@ async function startServer() {
 
     const style =
       typeof body?.style === 'string' && body.style.trim()
-        ? body.style.trim().slice(0, 260)
-        : 'Playful, sweet, slightly coquettish and affectionate (manja), cheerful, relaxed, witty Indonesian Gen-Z/young-adult female bestie speaking with bubbly lilting intonation, cute expressive pauses, gentle giggles, and humorous Jakarta youth slang';
+        ? body.style.trim().slice(0, 520)
+        : isSinging
+          ? 'Melodically singing in a sweet, silky-smooth, joyful, slightly coquettish (manja) Indonesian young-female pop acoustic vocalist voice—sing the lyrics musically with clear pitch melody, warm light vibrato, lilting humming runs, gentle breaths between lyric bars, and playful charm rather than speaking flatly'
+          : 'Silky-smooth, warm, relaxed, slightly coquettish and affectionate (manja) Indonesian Gen-Z/young-adult female bestie speaking like a natural real conversation with organic dynamic tempo modulation (softly unhurried on warm greetings and teasing punchlines, gently lively on exciting tips), smooth pitch glides, subtle expressive breaths, soft giggles, and natural Jakarta youth slang';
 
     const synthesizeWithModel = async (ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
+      const targetText = ttsModel === 'gemini-3.8-flash-tts' ? expressiveText : cleanText;
       return withGeminiRetry(() =>
         ai.models.generateContent({
           model: ttsModel,
@@ -1830,7 +1864,7 @@ async function startServer() {
               role: 'user',
               parts: [
                 {
-                  text: cleanText,
+                  text: targetText,
                   speechMetadata: {
                     style,
                   },
@@ -4794,7 +4828,7 @@ async function startServer() {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier. Gunakan gaya suara dan bicara yang MANJA GEMESIN, SANTAI, HUMORIS, bersahabat, serta pakai bahasa gaul anak muda yang sopan & menghibur (aku-kamu/bestie/say, intonasi manja ceria dengan jeda manis dan candaan ringan bikin ngakak). Awali dengan salam hangat manja, bebas ngobrol santai apa saja di luar Bunawan Atelier (gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, serta film-film baru yang sedang tayang di layar lebar Indonesia), sekaligus tetap siap memandu seluruh halaman & fitur (Map & Navigasi, Tema Hari Libur, Cake & Little Pony, pilih produk, pesan, promo BUNAWAN10, hingga bayar Transfer/QRIS).',
+            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier. Gunakan gaya suara dan alunan bicara yang HALUS, LEMBUT, MANJA GEMESIN, SANTAI, HUMORIS, serta memakai bahasa gaul anak muda yang sopan & menghibur (aku-kamu/bestie/say). Atur alunan tempo suara secara DINAMIS & NATURAL—mengalir santai tanpa terburu-buru dengan jeda napas halus saat menyapa manis atau melepas punchline bercanda, lalu sedikit lebih ceria bersemangat saat merekomendasikan produk atau bahas kabar seru. Bila diminta BERNYANYI (nyanyi, nyanyiin lagu, senandung, karaoke), langsung nyanyikan lagu dengan melodi suara merdu, cengkok manis/manja, nada naik-turun musikal, dan senandung La la la yang ceria! Awali dengan salam hangat manja, bebas ngobrol santai apa saja di luar Bunawan Atelier (gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, serta film-film baru yang sedang tayang di layar lebar Indonesia), sekaligus siap memandu seluruh halaman & fitur (Map & Navigasi, Tema Hari Libur, Cake & Little Pony, pilih produk, pesan, promo BUNAWAN10, hingga bayar Transfer/QRIS).',
         }
       );
 

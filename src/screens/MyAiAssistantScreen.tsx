@@ -25,9 +25,13 @@ import {
   cleanSpeechText,
   DEFAULT_CASUAL_TTS_STYLE,
   getSpeechRecognitionCtor,
+  isSingingReply,
+  isSingingRequest,
+  SINGING_TTS_STYLE,
   SpeakBrowserHandle,
   speakWithBrowserSpeech,
   speakWithGeminiOrBrowser,
+  unlockBrowserSpeech,
 } from '../utils/stylistSpeech';
 import {
   FeatureNavigationSuggestion,
@@ -541,6 +545,11 @@ export function MyAiAssistantScreen() {
     const clean = (textOverride ?? input).trim();
     if (!clean || loading || !aiSettings.enabled) return;
 
+    const wantsToSing = isSingingRequest(clean);
+    if (wantsToSing || options?.fromVoice || autoSpeakVoice) {
+      unlockBrowserSpeech();
+    }
+
     const userMsg: AiChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -734,8 +743,9 @@ export function MyAiAssistantScreen() {
         }));
       }
 
-      if (options?.fromVoice || autoSpeakVoice) {
-        void handlePlayTts(aiMsg.id, cleanSpeechText(replyText));
+      const shouldSing = wantsToSing || isSingingReply(replyText);
+      if (options?.fromVoice || autoSpeakVoice || shouldSing) {
+        void handlePlayTts(aiMsg.id, replyText, { singing: shouldSing });
       }
     } catch (err: unknown) {
       const errText =
@@ -970,16 +980,22 @@ export function MyAiAssistantScreen() {
     }
   };
 
-  const speakWithBrowserFallback = (msgId: string, text: string): boolean => {
+  const speakWithBrowserFallback = (
+    msgId: string,
+    text: string,
+    opts?: { singing?: boolean }
+  ): boolean => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
     const clean = cleanSpeechText(text);
     if (!clean) return false;
 
+    const shouldSing = Boolean(opts?.singing || isSingingReply(text));
     browserSpeechHandleRef.current?.cancel();
     setTtsPlayingId(msgId);
     const handle = speakWithBrowserSpeech({
       text: clean,
-      rate: 1.02,
+      rate: 0.98,
+      singing: shouldSing,
       onEnd: () => {
         browserSpeechHandleRef.current = null;
         setTtsPlayingId((curr) => (curr === msgId ? null : curr));
@@ -993,13 +1009,17 @@ export function MyAiAssistantScreen() {
     return true;
   };
 
-  const handlePlayTts = async (msgId: string, text: string) => {
+  const handlePlayTts = async (msgId: string, text: string, opts?: { singing?: boolean }) => {
     if (ttsPlayingId === msgId) {
       stopActiveTtsPlayback();
       return;
     }
 
     stopActiveTtsPlayback();
+
+    const shouldSing = Boolean(opts?.singing || isSingingReply(text));
+    const clean = cleanSpeechText(text);
+    if (!clean) return;
 
     const cached = ttsCacheRef.current[msgId];
     if (cached) {
@@ -1012,7 +1032,7 @@ export function MyAiAssistantScreen() {
     }
 
     if (aiStatus.checked && !aiStatus.ttsAvailable) {
-      if (!speakWithBrowserFallback(msgId, text)) {
+      if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
         showToast('Fitur suara perangkat tidak tersedia di browser ini');
       }
       return;
@@ -1026,9 +1046,10 @@ export function MyAiAssistantScreen() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          text,
+          text: clean,
           voiceName: voiceName || 'Zephyr',
-          style: DEFAULT_CASUAL_TTS_STYLE,
+          singing: shouldSing,
+          style: shouldSing ? SINGING_TTS_STYLE : DEFAULT_CASUAL_TTS_STYLE,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -1039,13 +1060,13 @@ export function MyAiAssistantScreen() {
       };
       if (res.status === 503 || data.code === 'AI_SERVER_UNCONFIGURED') {
         setAiStatus((prev) => ({ ...prev, ttsAvailable: false }));
-        if (!speakWithBrowserFallback(msgId, text)) {
+        if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
           showToast('Fitur suara perangkat tidak tersedia di browser ini');
         }
         return;
       }
       if (!res.ok || !data.audioBase64) {
-        if (!speakWithBrowserFallback(msgId, text)) {
+        if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
           showToast(data.error || 'Audio suara belum tersedia');
         }
         return;
@@ -1058,7 +1079,7 @@ export function MyAiAssistantScreen() {
       audio.onended = () => setTtsPlayingId(null);
       await audio.play();
     } catch {
-      if (!speakWithBrowserFallback(msgId, text)) {
+      if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
         showToast('Gagal memutar suara asisten');
       }
     } finally {
@@ -1132,7 +1153,8 @@ export function MyAiAssistantScreen() {
     const handle = speakWithGeminiOrBrowser({
       text: rawText,
       voiceName: voiceName || 'Zephyr',
-      rate: 1.04,
+      rate: 0.98,
+      singing: isSingingReply(rawText),
       onEnd: () => {
         liveSpeechHandleRef.current = null;
         liveSpeakingRef.current = false;
@@ -2570,10 +2592,20 @@ export function MyAiAssistantScreen() {
                               className="inline-flex items-center gap-0.5 font-body text-[10px] text-light-primary hover:underline disabled:opacity-50"
                             >
                               <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                                {isSpeaking ? 'stop_circle' : 'volume_up'}
+                                {isSpeaking
+                                  ? 'stop_circle'
+                                  : isSingingReply(msg.text)
+                                    ? 'music_note'
+                                    : 'volume_up'}
                               </span>
                               <span>
-                                {isSynthLoading ? 'Memuat...' : isSpeaking ? 'Berhenti' : 'Dengarkan'}
+                                {isSynthLoading
+                                  ? 'Memuat...'
+                                  : isSpeaking
+                                    ? 'Berhenti'
+                                    : isSingingReply(msg.text)
+                                      ? 'Nyanyikan'
+                                      : 'Dengarkan'}
                               </span>
                             </button>
                             <button

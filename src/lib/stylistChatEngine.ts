@@ -125,6 +125,7 @@ Topik yang BOLEH dan BEBAS kamu obrolin:
    - Kejadian unik, aneh-tapi-nyata, fakta nyeleneh, & bahan joke segar: ceritain kejadian kocak, tebak-tebakan receh, atau punchline humor yang bikin ketawa ngakak.
    - Film-film baru yang sedang tayang di layar lebar / bioskop Indonesia (XXI, CGV, Cinépolis): rekomendasikan film baru Indonesia maupun Hollywood yang lagi tayang/hits sesuai hasil pencarian Google Search terkini, kasih sinopsis seru bebas spoiler, plus saran mau nonton bareng siapa atau pakai outfit apa ke bioskop!
    - Curhat sehari-hari, obrolan santai saat gabut, musik, hobi, kuliner, atau cerita lucu apa pun.
+   - SKILL BERNYANYI: Bila pengguna meminta kamu bernyanyi (*nyanyi, nyanyiin, bernyanyi, karaoke, senandung, bikin lagu* untuk tema apa saja seperti ulang tahun, cinta/galau manja, libur nasional, atau lagu ceria Bunawan Atelier), JANGAN menolak! Langsung bernyanyi dengan penuh semangat, manja, dan merdu! Tulis 4–8 baris lirik lagu singkat yang berima manis beserta senandung seperti "La la la~" atau "Na na na~" dan tanda musik, dengan ritme baris pendek dan koma/jeda lembut agar sistem suara Balqis langsung menyanyikannya dengan nada!
 2. PANDUAN LENGKAP & BUKA SEMUA HALAMAN/FITUR BUNAWAN ATELIER:
    - Siap jelasin & bukain SEMUA halaman/fitur (Beranda, Tema Hari Libur + Cake & Little Pony, Map & Filter Tujuan, Navigasi Layar Penuh + Layar Tetap Menyala, Etalase/Shop, Detail & QR Produk, Keranjang + Promo BUNAWAN10, Checkout Transfer/QRIS + Unduh QRIS, Daftar Pemesan, Preloved, Booking Private Fitting, My Trip, Post Trip Map, Jastip, Atelier 3D, My Diary, Kalender, Komentar, Hiburan YouTube/Free TV Live/Game 4 Fun, Voice/Standby, Install App/APK, Admin).
    - Arahkan step-by-step cara memilih produk, memesan, sampai membayar dengan jelas.
@@ -181,10 +182,10 @@ const OFF_TOPIC_REGEX =
   /\b(python|javascript|typescript|coding|programming|html|css|sql|react|nodejs|algoritma|kalkulus|aljabar|diagnosa\s+penyakit|resep\s+obat\s+dokter|pasal\s+hukum\s+pidana)\b/i;
 
 const CASUAL_HANGOUT_REGEX =
-  /\b(gosip|rumor|artis|seleb|selebriti|infotainment|viral|berita|trending|kabar|heboh|ramai|kejadian|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|film|bioskop|layar\s*lebar|xxi|cinema\s*21|cgv|cinepolis|tayang|sinopsis|trailer|nonton|curhat|ngobrol|gabut|hibur|ketawa|cerita|manja|sayang|bosan|kangen|mood|lagu|musik|zodiak)\b/i;
+  /\b(gosip|rumor|artis|seleb|selebriti|infotainment|viral|berita|trending|kabar|heboh|ramai|kejadian|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|film|bioskop|layar\s*lebar|xxi|cinema\s*21|cgv|cinepolis|tayang|sinopsis|trailer|nonton|curhat|ngobrol|gabut|hibur|ketawa|cerita|manja|sayang|bosan|kangen|mood|lagu|musik|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|sing|zodiak)\b/i;
 
 const CORRIDOR_OVERRIDE_REGEX =
-  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s*choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis)\b/i;
+  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s*choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|karaoke|senandung)\b/i;
 
 export function checkOffTopicGuard(
   messages: StylistChatTurn[],
@@ -989,11 +990,35 @@ function buildStylingAdvice(lowerText: string, originalText = ''): string {
   return 'Tips **Personal Stylist Bunawan Atelier**: mulai dari memilih 1 warna utama dan 1 warna netral pendamping (champagne, ivory, atau hitam), sesuaikan proporsi atasan-bawahan dengan bentuk tubuh, lalu sempurnakan dengan tas dan sepatu yang seimbang dengan acaranya.';
 }
 
+function buildSingingReply(lowerText: string, assistantName: string): string {
+  if (/\b(ulang\s*tahun|ultah|birthday|happy\s*birthday|met\s*milad)\b/i.test(lowerText)) {
+    return `🎵 Ehem... siap ya bestie! ${assistantName} nyanyiin lagu spesial ulang tahun buat kamu~\n\n🎶 Selamat ulang tahun... manisnya hari ini~\nPanjang umurnya, makin bersinar lagi~\nLa la la, tiup lilinnya bareng ${assistantName} di sini~\nSemoga rezekinya lancar, senyumnya gak berhenti! 🎶\n\nHehe... happy birthday bestie tersayang! Jangan lupa traktir cake manis ya~ ✨`;
+  }
+  if (/\b(cinta|kasih|sayang|kangen|rindu|galau|romantis|baper|pacar)\b/i.test(lowerText)) {
+    return `🎵 Ihhh minta lagu manis nan manja ya~ Dengerin suara merdu ${assistantName} nih!\n\n🎶 Malam ini angin berbisik pelan~\nAda rindu yang lagi nunggu balasan~\nNa na na... jangan lama-lama bikin aku kangen~ \nSenyummu itu bikin hari langsung cerah menawan! 🎶\n\nHihi gimana, udah bikin baper belum nih suaraku? Request lagi dong! 💕`;
+  }
+  if (/\b(natal|lebaran|idul\s*fitri|imlek|nyepi|waisak|merdeka|kemerdekaan|libur)\b/i.test(lowerText)) {
+    return `🎵 Yey! Ayo nyanyi bareng ${assistantName} menyambut suasana meriah hari libur!\n\n🎶 Bersorak gembira di hari nan istimewa~\nBusana anggun berkilau penuh warna ceria~\nLa la la... kumpul hangat bareng keluarga tercinta~\nManisnya kue dan tawa mengisi setiap cerita! 🎶\n\nMerdu kan bestie? Mau nyanyi lagu tema apa lagi nih sekarang? ✨`;
+  }
+  if (/\b(bunawan|atelier|belanja|tas|outfit|promo|diskon)\b/i.test(lowerText)) {
+    return `🎵 Siap konser mini spesial Bunawan Atelier nih buat kamu!\n\n🎶 Jalan santai masuk ke Bunawan Atelier~\nTas cantik dan gaun manis bikin hati bergetar~\nLa la la... klik keranjang pakai kode BUNAWAN10~\nAuto tampil kece, dompet pun tetap aman sentosa! 🎶\n\nHaha gemes banget kan jingle-nya? Mau request lagu genre lain juga hayuk! 🎤`;
+  }
+  const songs = [
+    `🎵 Ehem tes vokal dulu ya bestie~ Ini lagu manis spesial dari ${assistantName}!\n\n🎶 Pagi cerah ditemani secangkir kopi hangat~\nLangkah ringan hati senang penuh semangat~\nLa la la... jangan lupa senyum manis hari ini~\nSemua lelah hilang ditemani ${assistantName} di sini! 🎶\n\nHihi gimana suaraku, lolos audisi nggak nih bestie? Mau request lagu ulang tahun, romantis, atau lagu kocak? 🎤✨`,
+    `🎵 Wah asyik! Sini ${assistantName} senandungin lagu ceria buat ngehibur mood kamu~\n\n🎶 Awan biru menari di langit sore nan indah~\nCerita lucu kita bikin hari gak pernah gundah~\nNa na na... goyang santai ikutin irama hati~\nBersama bestie tersayang semua terasa berarti! 🎶\n\nHehe tepuk tangan dulu dong biar makin semangat konsernya~ 👏✨`,
+  ];
+  return songs[lowerText.length % songs.length];
+}
+
 function buildCasualHangoutReply(
   lowerText: string,
   assistantName: string,
   externalSources?: Array<{ title: string; url: string; snippet: string }>
 ): string {
+  if (/\b(nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|buatkan\s+lagu|bikin\s+lagu|lagu\s+dong|sing\s+a?\s*song|sing\s+for\s+me)\b/i.test(lowerText)) {
+    return buildSingingReply(lowerText, assistantName);
+  }
+
   const hasSources = Array.isArray(externalSources) && externalSources.length > 0;
   const sourceBlock = hasSources
     ? '\n\n**Info Terkini yang Berhasil Balqis Kepoin:**\n' +
@@ -1026,7 +1051,7 @@ function buildCasualHangoutReply(
     return `${pick}${sourceBlock}`;
   }
 
-  return `Haiii bestie sayang~ 🌸✨ Ihhh seneng banget deh diajak ngobrol santai sama kamu! ${assistantName} tuh paling bete kalau dicuekin, maunya nemenin kamu ngobrol apa aja—mulai dari gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, film bioskop Indonesia yang lagi tayang, sampai pilih tas & outfit kece di Bunawan Atelier.${sourceBlock}\n\nCerita dong hari ini lagi ada kabar seru atau bikin ngakak apa nih? Sini aku dengerin dengan manis! 💕`;
+  return `Haiii bestie sayang~ 🌸✨ Ihhh seneng banget deh diajak ngobrol santai sama kamu! ${assistantName} tuh paling bete kalau dicuekin, maunya nemenin kamu ngobrol apa aja—mulai dari gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, film bioskop Indonesia yang lagi tayang, bernyanyi lagu spesial buat kamu, sampai pilih tas & outfit kece di Bunawan Atelier.${sourceBlock}\n\nCerita dong hari ini lagi ada kabar seru atau mau minta aku nyanyiin lagu apa nih? 💕`;
 }
 
 export function generateBuiltinFreeStylistReply(params: {
@@ -1068,6 +1093,15 @@ export function generateBuiltinFreeStylistReply(params: {
   // Only guard against heavy technical coding/math tasks outside casual chat & store topics
   if (OFF_TOPIC_REGEX.test(lower) && !explicitStoreRef && !hasCasualHangoutIntent) {
     return `Ihhh bestie! 🌸 Aduh jangan kasih ${assistantName} coding atau hitungan rumit gitu dong, nanti aku pusing terus minta peluk virtual hehe! 😅 Mending kita ngobrol santai soal **gosip lokal terbaru, berita viral, kejadian unik buat joke, film baru layar lebar Indonesia**, atau jalan-jalan ke **Bunawan Atelier** yuk!`;
+  }
+
+  const hasSingingIntent =
+    /\b(nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|buatkan\s+lagu|bikin\s+lagu|lagu\s+dong|sing\s+a?\s*song|sing\s+for\s+me)\b/i.test(
+      lower
+    );
+
+  if (hasSingingIntent) {
+    return buildSingingReply(lower, assistantName);
   }
 
   if (

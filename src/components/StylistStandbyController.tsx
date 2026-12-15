@@ -10,6 +10,8 @@ import {
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
   getSpeechRecognitionCtor,
+  isSingingReply,
+  isSingingRequest,
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
 } from '../utils/stylistSpeech';
@@ -184,7 +186,7 @@ export function StylistStandbyController() {
   const startRecognitionRef = useRef<() => void>(() => {});
 
   const speakStandbyReply = useCallback(
-    (rawText: string, onDone?: () => void) => {
+    (rawText: string, onDone?: () => void, opts?: { singing?: boolean }) => {
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
       isSpeakingRef.current = true;
@@ -195,7 +197,8 @@ export function StylistStandbyController() {
       const handle = speakWithGeminiOrBrowser({
         text: rawText,
         voiceName: 'Zephyr',
-        rate: 1.04,
+        rate: 0.98,
+        singing: opts?.singing,
         onStart: () => {
           if (activeRef.current) {
             setAiStandbySpeaking(true);
@@ -366,7 +369,9 @@ export function StylistStandbyController() {
           { role: 'assistant', text: replyText },
         ];
         setLastReplyText(replyText);
-        speakStandbyReply(replyText);
+        speakStandbyReply(replyText, undefined, {
+          singing: isSingingRequest(clean) || isSingingReply(replyText),
+        });
       } catch {
         const fallback = 'Koneksi sedang sibuk. Silakan ucapkan pertanyaan Anda kembali.';
         setLastReplyText(fallback);
