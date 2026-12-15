@@ -21,12 +21,13 @@ import {
 import { AtelierImage } from './AtelierImage';
 
 const STOP_STANDBY_PATTERN =
-  /\b(matikan|nonaktifkan|hentikan|berhenti|tutup|stop)\s+(mode\s+)?standby\b|\bstandby\s+(off|mati)\b/i;
+  /^(?:off|selesai|sudah\s+selesai|matikan|nonaktifkan|tutup|stop|berhenti|cukup(?:\s+dulu)?)(?:\s+(?:balqis|my\s*ai|ai|standby|suara|asisten))?$|(?:\b(?:matikan|nonaktifkan|hentikan|berhenti|tutup|stop|akhiri|selesai)\s+(?:mode\s+)?(?:standby|balqis|my\s*ai|asisten)\b|\b(?:standby|balqis|my\s*ai)\s+(?:off|mati|selesai)\b|\bsudah\s+selesai\b)/i;
 
 export function StylistStandbyController() {
   const {
     aiStandbyActive,
     setAiStandbyActive,
+    setAiStandbySpeaking,
     aiSettings,
     products,
     preloved,
@@ -188,14 +189,21 @@ export function StylistStandbyController() {
       speechHandleRef.current = null;
       isSpeakingRef.current = true;
       setStandbyPhase('speaking');
+      setAiStandbySpeaking(true);
       stopRecognitionOnly();
 
       const handle = speakWithBrowserSpeech({
         text: rawText,
         rate: 1.02,
+        onStart: () => {
+          if (activeRef.current) {
+            setAiStandbySpeaking(true);
+          }
+        },
         onEnd: () => {
           speechHandleRef.current = null;
           isSpeakingRef.current = false;
+          setAiStandbySpeaking(false);
           onDone?.();
           if (activeRef.current && !fatalErrorRef.current) {
             setStandbyPhase('listening');
@@ -206,19 +214,20 @@ export function StylistStandbyController() {
         },
       });
       if (!handle.supported) {
-        isSpeakingRef.current = false;
-        onDone?.();
-        if (activeRef.current && !fatalErrorRef.current) {
-          setStandbyPhase('listening');
-          restartTimerRef.current = window.setTimeout(() => {
+        restartTimerRef.current = window.setTimeout(() => {
+          isSpeakingRef.current = false;
+          setAiStandbySpeaking(false);
+          onDone?.();
+          if (activeRef.current && !fatalErrorRef.current) {
+            setStandbyPhase('listening');
             startRecognitionRef.current();
-          }, 300);
-        }
+          }
+        }, 1800);
         return;
       }
       speechHandleRef.current = handle;
     },
-    [stopRecognitionOnly]
+    [setAiStandbySpeaking, stopRecognitionOnly]
   );
 
   const interruptSpeechAndListen = useCallback(() => {
@@ -226,6 +235,7 @@ export function StylistStandbyController() {
     speechHandleRef.current = null;
     cancelAllBrowserSpeech();
     isSpeakingRef.current = false;
+    setAiStandbySpeaking(false);
     fatalErrorRef.current = false;
     consecutiveNetErrorsRef.current = 0;
     setErrorDetail(null);
@@ -235,7 +245,7 @@ export function StylistStandbyController() {
         startRecognitionRef.current();
       }, 150);
     }
-  }, []);
+  }, [setAiStandbySpeaking]);
 
   const handleSpokenUtterance = useCallback(
     async (utterance: string) => {
@@ -249,9 +259,14 @@ export function StylistStandbyController() {
 
       try {
         if (STOP_STANDBY_PATTERN.test(clean)) {
-          setLastReplyText('Mode Standby Balqis dimatikan.');
+          const farewell =
+            'Baik, terima kasih ya sudah mengobrol bersama Balqis! Mode Standby dimatikan, sampai jumpa lagi!';
+          setLastReplyText(farewell);
           setSuggestedAction(null);
-          setAiStandbyActive(false);
+          speakStandbyReply(farewell, () => {
+            setAiStandbySpeaking(false);
+            setAiStandbyActive(false);
+          });
           return;
         }
 
@@ -443,7 +458,7 @@ export function StylistStandbyController() {
         }
         if (evt.error === 'network') {
           consecutiveNetErrorsRef.current += 1;
-          if (consecutiveNetErrorsRef.current >= 3) {
+          if (consecutiveNetErrorsRef.current >= 8) {
             fatalErrorRef.current = true;
             setStandbyPhase('error');
             setErrorDetail(info.userMessage);
@@ -488,6 +503,7 @@ export function StylistStandbyController() {
       consecutiveNetErrorsRef.current = 0;
       isSpeakingRef.current = false;
       isProcessingRef.current = false;
+      setAiStandbySpeaking(false);
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
       stopRecognitionOnly();
@@ -502,22 +518,22 @@ export function StylistStandbyController() {
     setMinimized(false);
     setErrorDetail(null);
     setSuggestedAction(null);
-    setStandbyPhase('listening');
-    setLastReplyText(
-      'Salam hangat dari Balqis! Mode Standby sudah aktif nih—silakan bicara untuk buka halaman apa saja, cek cara pilih produk & bayar QRIS, atau buka peta navigasi!'
-    );
-    startRecognitionRef.current();
+    const greetingText = `Salam hangat! Hai sahabat Bunawan Atelier, saya ${aiSettings.assistantName}. Senang sekali menyapa Anda! Silakan sebutkan halaman apa saja untuk dibuka, cara memilih produk dan bayar QRIS, atau tanya gaya hari ini. Balqis tetap aktif menemani sampai Anda bilang off atau selesai!`;
+    setLastReplyText(greetingText);
+    speakStandbyReply(greetingText);
 
     return () => {
+      setAiStandbySpeaking(false);
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
       stopRecognitionOnly();
       cancelAllBrowserSpeech();
     };
-  }, [aiSettings.enabled, aiStandbyActive, stopRecognitionOnly]);
+  }, [aiSettings.assistantName, aiSettings.enabled, aiStandbyActive, setAiStandbySpeaking, speakStandbyReply, stopRecognitionOnly]);
 
   if (!aiStandbyActive || !aiSettings.enabled) return null;
 
+  const isBalqisSpeaking = standbyPhase === 'speaking';
   const statusLabel =
     standbyPhase === 'denied'
       ? 'Izin mikrofon diperlukan'
@@ -527,38 +543,65 @@ export function StylistStandbyController() {
           ? 'Suara browser belum didukung'
           : standbyPhase === 'thinking'
             ? 'Memproses perintah & jawaban...'
-            : standbyPhase === 'speaking'
-              ? 'Balqis sedang menjawab...'
-              : 'Standby · Mendengarkan Anda...';
+            : isBalqisSpeaking
+              ? 'Balqis sedang berbicara · Neon Aktif'
+              : 'Standby Aktif · Ucapkan perintah / "off" / "selesai"';
 
   return (
     <aside
       aria-label="Status Mode Standby AI Stylist"
-      className="fixed bottom-[98px] md:bottom-5 right-3 left-3 md:left-auto md:w-[360px] z-[60] pointer-events-auto"
+      className="fixed bottom-[102px] md:bottom-5 right-3 left-3 md:left-auto md:w-[360px] z-[60] pointer-events-auto"
     >
-      <div className="rounded-2xl bg-glass-surface/95 text-on-glass-surface border border-champagne-cream/60 backdrop-blur-lg shadow-2xl overflow-hidden">
-        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-light-primary-container/35 border-b border-champagne-cream/25">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="relative flex h-3 w-3 shrink-0">
-              {standbyPhase === 'listening' && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+      <div
+        className={`rounded-2xl bg-glass-surface/95 text-on-glass-surface border backdrop-blur-lg shadow-2xl overflow-hidden transition-all duration-300 ${
+          isBalqisSpeaking
+            ? 'border-pink-400 atelier-pink-neon-speaking'
+            : 'border-pink-400/55 atelier-pink-neon-standby'
+        }`}
+      >
+        <div
+          className={`px-3.5 py-2.5 flex items-center justify-between gap-2 border-b transition-colors ${
+            isBalqisSpeaking
+              ? 'bg-pink-600/35 border-pink-300/45'
+              : 'bg-light-primary-container/35 border-champagne-cream/25'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+              {(standbyPhase === 'listening' || isBalqisSpeaking) && (
+                <span
+                  className={`absolute inline-flex h-full w-full rounded-full opacity-80 ${
+                    isBalqisSpeaking
+                      ? 'bg-pink-400 atelier-pink-neon-ring'
+                      : 'bg-pink-400 animate-ping'
+                  }`}
+                />
               )}
               <span
                 className={`relative inline-flex rounded-full h-3 w-3 ${
                   standbyPhase === 'denied' || standbyPhase === 'unsupported'
                     ? 'bg-rose-400'
-                    : standbyPhase === 'speaking'
-                      ? 'bg-champagne-cream'
+                    : isBalqisSpeaking
+                      ? 'bg-pink-300 shadow-[0_0_10px_#ff4fa6]'
                       : standbyPhase === 'thinking'
                         ? 'bg-amber-300'
-                        : 'bg-emerald-400'
+                        : 'bg-pink-400'
                 }`}
               />
             </span>
             <div className="min-w-0">
-              <p className="font-body text-label-sm font-semibold text-champagne-cream truncate">
-                {aiSettings.assistantName} Standby
-              </p>
+              <div className="flex items-center gap-1.5">
+                <p className="font-body text-label-sm font-semibold text-pink-200 truncate">
+                  {aiSettings.assistantName} Standby
+                </p>
+                {isBalqisSpeaking && (
+                  <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                    <span className="w-[2.5px] h-full rounded-full bg-pink-300 atelier-pink-voice-bar" />
+                    <span className="w-[2.5px] h-full rounded-full bg-pink-200 atelier-pink-voice-bar [animation-delay:0.18s]" />
+                    <span className="w-[2.5px] h-full rounded-full bg-pink-300 atelier-pink-voice-bar [animation-delay:0.32s]" />
+                  </span>
+                )}
+              </div>
               <p className="font-body text-[11px] text-on-glass-surface/85 truncate">{statusLabel}</p>
             </div>
           </div>
@@ -580,7 +623,7 @@ export function StylistStandbyController() {
               aria-label="Matikan Mode Standby AI Stylist"
               className="px-2.5 py-1 rounded-full bg-rose-500/85 hover:bg-rose-500 text-white font-body text-[11px] font-medium transition-colors"
             >
-              Matikan
+              Selesai / Off
             </button>
           </div>
         </div>

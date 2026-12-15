@@ -154,6 +154,21 @@ export function cancelAllBrowserSpeech(): void {
   }
 }
 
+export function unlockBrowserSpeech(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+    }
+    const utter = new SpeechSynthesisUtterance('');
+    utter.volume = 0;
+    utter.rate = 1;
+    window.speechSynthesis.speak(utter);
+  } catch {
+    // ignore mobile speech unlock errors
+  }
+}
+
 export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrowserHandle {
   const clean = cleanSpeechText(options.text);
   if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {

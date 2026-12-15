@@ -750,6 +750,8 @@ interface AtelierContextValue {
   aiStandbyActive: boolean;
   setAiStandbyActive: (active: boolean) => void;
   toggleAiStandby: () => void;
+  aiStandbySpeaking: boolean;
+  setAiStandbySpeaking: (speaking: boolean) => void;
 
   addToCart: (item: Omit<CartItem, 'id'>) => void;
   updateCartQty: (id: string, delta: number) => void;
@@ -1105,6 +1107,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [aiStandbyActive, setAiStandbyActiveState] = useState(false);
+  const [aiStandbySpeaking, setAiStandbySpeaking] = useState(false);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('disconnected');
   const [wsLastEvent, setWsLastEvent] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -1965,6 +1968,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setAiStandbyActiveState(active);
+    if (!active) {
+      setAiStandbySpeaking(false);
+    }
     setToastMessage(
       active
         ? `${stateRef.current.aiSettings.assistantName || 'Balqis'} Standby Aktif — silakan berbicara`
@@ -1978,6 +1984,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (next && !stateRef.current.aiSettings.enabled) {
         setToastMessage('My AI Assistant sedang dinonaktifkan admin');
         return false;
+      }
+      if (!next) {
+        setAiStandbySpeaking(false);
       }
       setToastMessage(
         next
@@ -4264,6 +4273,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         aiStandbyActive,
         setAiStandbyActive,
         toggleAiStandby,
+        aiStandbySpeaking,
+        setAiStandbySpeaking,
         addToCart,
         updateCartQty,
         removeFromCart,

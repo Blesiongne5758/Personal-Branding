@@ -133,6 +133,7 @@ export function MyAiAssistantScreen() {
     showToast,
     trackVisitorEvent,
     aiStandbyActive,
+    aiStandbySpeaking,
     setAiStandbyActive,
     toggleAiStandby,
   } = useAtelier();
@@ -248,6 +249,8 @@ export function MyAiAssistantScreen() {
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
   liveMutedRef.current = liveMuted;
   liveTranscriptsRef.current = liveTranscripts;
+  const isBalqisSpeaking =
+    aiStandbySpeaking || ttsPlayingId !== null || livePhase === 'speaking';
 
   useEffect(() => {
     if (params.aiMode === 'live' || params.aiMode === 'text') {
@@ -1611,17 +1614,53 @@ export function MyAiAssistantScreen() {
             {aiSettings.enabled && (
               <button
                 type="button"
-                onClick={toggleAiStandby}
-                className={`inline-flex items-center gap-1 px-3 py-1 rounded-full font-body text-label-sm border transition-colors ${
-                  aiStandbyActive
-                    ? 'bg-emerald-600 text-white border-emerald-400 shadow-sm'
-                    : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant hover:border-light-primary'
+                {...standbyHold.bind}
+                onClick={standbyHold.wrapClick(toggleAiStandby)}
+                title="Ketuk atau tahan 3 detik: Standby Suara Balqis (ucapkan off/selesai untuk berhenti)"
+                className={`relative overflow-visible select-none touch-none inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-body text-label-sm border transition-all ${
+                  standbyHold.isHolding
+                    ? 'bg-pink-600/90 text-white border-pink-300 atelier-pink-neon-hold'
+                    : aiStandbyActive && isBalqisSpeaking
+                      ? 'bg-pink-600/95 text-white border-pink-200 atelier-pink-neon-speaking'
+                      : aiStandbyActive
+                        ? 'bg-glass-surface text-pink-200 border-pink-400/80 atelier-pink-neon-standby'
+                        : isBalqisSpeaking
+                          ? 'bg-pink-600/90 text-white border-pink-300 atelier-pink-neon-speaking'
+                          : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant hover:border-pink-400'
                 }`}
               >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  {aiStandbyActive ? 'graphic_eq' : 'mic'}
+                {(standbyHold.isHolding || isBalqisSpeaking) && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pink-400/80 atelier-pink-neon-ring"
+                  />
+                )}
+                {isBalqisSpeaking ? (
+                  <span className="inline-flex items-end gap-0.5 h-3.5" aria-hidden="true">
+                    <span className="w-0.5 h-2 rounded-full bg-white atelier-pink-voice-bar" />
+                    <span
+                      className="w-0.5 h-3.5 rounded-full bg-pink-100 atelier-pink-voice-bar"
+                      style={{ animationDelay: '0.16s' }}
+                    />
+                    <span
+                      className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar"
+                      style={{ animationDelay: '0.32s' }}
+                    />
+                  </span>
+                ) : (
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {standbyHold.isHolding || aiStandbyActive ? 'graphic_eq' : 'mic'}
+                  </span>
+                )}
+                <span>
+                  {standbyHold.isHolding
+                    ? `Tahan ${Math.max(1, Math.ceil((3000 * (100 - standbyHold.holdProgress)) / 100000))}d`
+                    : isBalqisSpeaking
+                      ? 'Balqis Bicara'
+                      : aiStandbyActive
+                        ? 'Standby · Off/Selesai'
+                        : 'Mode Standby'}
                 </span>
-                <span>{aiStandbyActive ? 'Standby Aktif' : 'Mode Standby'}</span>
               </button>
             )}
             <button
@@ -2639,34 +2678,58 @@ export function MyAiAssistantScreen() {
                   disabled={loading || isTranscribing}
                   aria-label={
                     aiStandbyActive
-                      ? 'Mode Standby aktif — ketuk untuk matikan'
+                      ? 'Mode Standby aktif — ucapkan off/selesai atau ketuk untuk berbicara'
                       : isRecording
                         ? 'Hentikan rekaman perintah suara'
                         : 'Ucapkan perintah suara atau tahan 3 detik untuk Standby'
                   }
-                  title="Ketuk: Dikte Suara · Tahan 3 detik: Standby Terus-Menerus"
-                  className={`relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-colors select-none ${
-                    aiStandbyActive
-                      ? 'bg-emerald-600 text-white animate-pulse'
-                      : isRecording
-                        ? 'bg-light-error text-light-on-error animate-pulse'
-                        : standbyHold.isHolding
-                          ? 'bg-champagne-cream text-on-champagne-cream ring-2 ring-light-primary'
-                          : 'bg-light-surface-container-high text-light-primary hover:bg-light-primary-container hover:text-light-on-primary-container'
+                  title="Ketuk: Dikte Suara · Tahan 3 detik: Standby Terus-Menerus Balqis"
+                  className={`relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all select-none touch-none border ${
+                    standbyHold.isHolding
+                      ? 'bg-pink-600/95 text-white border-pink-300 scale-105 atelier-pink-neon-hold'
+                      : isBalqisSpeaking
+                        ? 'bg-pink-600/95 text-white border-pink-200 atelier-pink-neon-speaking'
+                        : aiStandbyActive
+                          ? 'bg-glass-surface text-pink-200 border-pink-400/80 atelier-pink-neon-standby'
+                          : isRecording
+                            ? 'bg-light-error text-light-on-error border-red-300 animate-pulse'
+                            : 'bg-light-surface-container-high text-light-primary border-transparent hover:bg-light-primary-container hover:text-light-on-primary-container'
                   } disabled:opacity-50`}
                 >
-                  <span
-                    className={`material-symbols-outlined text-[19px] ${isTranscribing ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  >
-                    {isTranscribing
-                      ? 'progress_activity'
-                      : aiStandbyActive
-                        ? 'graphic_eq'
-                        : isRecording
-                          ? 'stop'
-                          : 'mic'}
-                  </span>
+                  {(standbyHold.isHolding || isBalqisSpeaking) && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pink-400/80 atelier-pink-neon-ring"
+                    />
+                  )}
+                  {isBalqisSpeaking && !isTranscribing ? (
+                    <span className="relative z-10 inline-flex items-end gap-0.5 h-4" aria-hidden="true">
+                      <span className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar" />
+                      <span
+                        className="w-0.5 h-4 rounded-full bg-pink-100 atelier-pink-voice-bar"
+                        style={{ animationDelay: '0.16s' }}
+                      />
+                      <span
+                        className="w-0.5 h-3 rounded-full bg-white atelier-pink-voice-bar"
+                        style={{ animationDelay: '0.32s' }}
+                      />
+                    </span>
+                  ) : (
+                    <span
+                      className={`relative z-10 material-symbols-outlined text-[19px] ${isTranscribing ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    >
+                      {isTranscribing
+                        ? 'progress_activity'
+                        : standbyHold.isHolding
+                          ? 'mic'
+                          : aiStandbyActive
+                            ? 'graphic_eq'
+                            : isRecording
+                              ? 'stop'
+                              : 'mic'}
+                    </span>
+                  )}
                 </button>
 
                 <input

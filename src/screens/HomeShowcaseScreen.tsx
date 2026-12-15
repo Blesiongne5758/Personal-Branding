@@ -123,6 +123,7 @@ export function HomeShowcaseScreen() {
     adminProfile,
     aiSettings,
     aiStandbyActive,
+    aiStandbySpeaking,
     toggleAiStandby,
     activeTheme,
     activeHolidayCelebration,
@@ -656,19 +657,39 @@ export function HomeShowcaseScreen() {
                 setQuickMenuOpen(false);
                 navigate('ai-assistant');
               })}
-              title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara"
-              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-champagne-cream hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left select-none"
+              title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara (ucapkan off/selesai untuk berhenti)"
+              className={`relative overflow-hidden flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg font-body text-label-lg transition-all duration-state-change text-left select-none touch-none border ${
+                myAiHold.isHolding
+                  ? 'bg-pink-600/85 border-pink-300 text-white atelier-pink-neon-hold'
+                  : aiStandbyActive && aiStandbySpeaking
+                    ? 'bg-pink-600/90 border-pink-200 text-white atelier-pink-neon-speaking'
+                    : aiStandbyActive
+                      ? 'bg-pink-950/60 border-pink-400/75 text-pink-200 atelier-pink-neon-standby'
+                      : 'border-transparent text-champagne-cream hover:bg-light-primary-container/70'
+              }`}
             >
               <span className="inline-flex items-center gap-2">
-                <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
-                  {aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
                 </span>
                 <span>{aiSettings.assistantName}</span>
               </span>
-              {aiStandbyActive && (
-                <span className="px-1.5 py-0.5 rounded-full bg-emerald-500/90 text-white text-[10px]">
-                  Standby
+              {myAiHold.isHolding ? (
+                <span className="px-1.5 py-0.5 rounded-full bg-white/25 text-white text-[10px]">
+                  {Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d
                 </span>
+              ) : (
+                aiStandbyActive && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] ${
+                      aiStandbySpeaking
+                        ? 'bg-pink-300 text-pink-950 font-semibold'
+                        : 'bg-pink-500/80 text-white'
+                    }`}
+                  >
+                    {aiStandbySpeaking ? 'Bicara' : 'Standby'}
+                  </span>
+                )
               )}
             </button>
           )}
@@ -749,36 +770,71 @@ export function HomeShowcaseScreen() {
             {...myAiHold.bind}
             onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
             aria-label={`Buka ${aiSettings.assistantName} atau tahan 3 detik untuk mode Standby Suara`}
-            title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara"
-            className={`absolute right-2.5 top-[53%] z-30 w-12 py-1.5 rounded-lg backdrop-blur-md border flex flex-col items-center gap-0.5 shadow-lg transition-colors duration-state-change overflow-hidden select-none ${
-              aiStandbyActive
-                ? 'bg-emerald-700/90 border-emerald-300 text-white'
-                : 'bg-glass-surface/80 border-champagne-cream/60 text-champagne-cream hover:bg-light-primary-container/85'
+            title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara Balqis"
+            className={`absolute right-2.5 top-[53%] z-30 w-12 py-1.5 rounded-xl backdrop-blur-md border flex flex-col items-center gap-0.5 shadow-lg transition-all duration-state-change overflow-visible select-none touch-none ${
+              myAiHold.isHolding
+                ? 'bg-pink-600/90 border-pink-300 text-white scale-105 atelier-pink-neon-hold'
+                : aiStandbyActive && aiStandbySpeaking
+                  ? 'bg-pink-600/95 border-pink-200 text-white atelier-pink-neon-speaking'
+                  : aiStandbyActive
+                    ? 'bg-glass-surface/90 border-pink-400/80 text-pink-200 atelier-pink-neon-standby'
+                    : 'bg-glass-surface/80 border-champagne-cream/60 text-champagne-cream hover:bg-light-primary-container/85'
             }`}
           >
-            {myAiHold.isHolding && (
+            {(myAiHold.isHolding || (aiStandbyActive && aiStandbySpeaking)) && (
               <span
                 aria-hidden="true"
-                className={`absolute bottom-0 left-0 h-1 bg-champagne-cream transition-all duration-75 ${myAiHoldWidthClass}`}
+                className="pointer-events-none absolute -inset-1.5 rounded-2xl border-2 border-pink-400/80 atelier-pink-neon-ring"
               />
             )}
-            <div className="relative flex items-center justify-center">
-              {aiStandbyActive && (
-                <span className="absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full bg-emerald-300 animate-ping" aria-hidden="true" />
-              )}
-              <span
-                className="material-symbols-outlined material-symbols-filled text-[18px]"
-                aria-hidden="true"
-              >
-                {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
+            {myAiHold.isHolding && (
+              <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-1 overflow-hidden rounded-b-xl">
+                <span
+                  aria-hidden="true"
+                  className={`block h-full bg-gradient-to-r from-pink-400 via-fuchsia-300 to-white transition-all duration-75 ${myAiHoldWidthClass}`}
+                />
               </span>
+            )}
+            <div className="relative z-10 flex items-center justify-center">
+              {aiStandbyActive && (
+                <span
+                  className={`absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full ${
+                    aiStandbySpeaking
+                      ? 'bg-pink-200 animate-ping'
+                      : 'bg-pink-400 animate-pulse'
+                  }`}
+                  aria-hidden="true"
+                />
+              )}
+              {aiStandbyActive && aiStandbySpeaking ? (
+                <span className="inline-flex items-end gap-0.5 h-[18px] px-0.5" aria-hidden="true">
+                  <span className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar" />
+                  <span
+                    className="w-0.5 h-4 rounded-full bg-pink-100 atelier-pink-voice-bar"
+                    style={{ animationDelay: '0.16s' }}
+                  />
+                  <span
+                    className="w-0.5 h-3 rounded-full bg-white atelier-pink-voice-bar"
+                    style={{ animationDelay: '0.32s' }}
+                  />
+                </span>
+              ) : (
+                <span
+                  className="material-symbols-outlined material-symbols-filled text-[18px]"
+                  aria-hidden="true"
+                >
+                  {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
+                </span>
+              )}
             </div>
-            <span className="font-body text-[10px] leading-tight">
+            <span className="relative z-10 font-body text-[10px] leading-tight font-medium">
               {myAiHold.isHolding
                 ? `${Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d`
-                : aiStandbyActive
-                  ? 'Standby'
-                  : 'My AI'}
+                : aiStandbyActive && aiStandbySpeaking
+                  ? 'Bicara'
+                  : aiStandbyActive
+                    ? 'Standby'
+                    : 'My AI'}
             </span>
           </button>
         )}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { unlockBrowserSpeech } from '../utils/stylistSpeech';
 
 interface UseLongPressStandbyOptions {
   durationMs?: number;
@@ -56,10 +57,11 @@ export function useLongPressStandby({
       clearTimers();
       suppressNextClickRef.current = false;
       startTimeRef.current = Date.now();
+      unlockBrowserSpeech();
 
       revealTimerRef.current = window.setTimeout(() => {
         setIsHolding(true);
-      }, 180);
+      }, 100);
 
       intervalRef.current = window.setInterval(() => {
         const elapsed = Date.now() - startTimeRef.current;

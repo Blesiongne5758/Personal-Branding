@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { useAtelier } from '../context/AtelierContext';
+import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { ScreenId } from '../types/atelier';
 
 interface NavItem {
@@ -20,8 +21,31 @@ export function SharedBottomNav({
   variant = 'store',
   className = '',
 }: SharedBottomNavProps) {
-  const { navigate, isBottomNavOpen, setIsBottomNavOpen } = useAtelier();
+  const {
+    navigate,
+    isBottomNavOpen,
+    setIsBottomNavOpen,
+    aiSettings,
+    aiStandbyActive,
+    aiStandbySpeaking,
+    toggleAiStandby,
+  } = useAtelier();
   const touchStartYRef = useRef<number | null>(null);
+  const myAiHold = useLongPressStandby({
+    durationMs: 3000,
+    disabled: !aiSettings.enabled,
+    onLongPress: toggleAiStandby,
+  });
+  const myAiHoldWidthClass =
+    myAiHold.holdProgress >= 85
+      ? 'w-full'
+      : myAiHold.holdProgress >= 60
+        ? 'w-3/4'
+        : myAiHold.holdProgress >= 35
+          ? 'w-1/2'
+          : myAiHold.holdProgress > 0
+            ? 'w-1/4'
+            : 'w-0';
 
   const items: NavItem[] =
     variant === 'home'
@@ -71,25 +95,91 @@ export function SharedBottomNav({
       onTouchEnd={handleTouchEnd}
       className={`flex flex-col items-center ${className}`}
     >
-      <button
-        type="button"
-        onClick={() => setIsBottomNavOpen((v) => !v)}
-        aria-expanded={isBottomNavOpen}
-        aria-label={isBottomNavOpen ? 'Tutup bilah navigasi' : 'Buka bilah navigasi'}
-        className={`pointer-events-auto inline-flex items-center gap-1 rounded-full border backdrop-blur-lg transition-all duration-300 ease-out active:scale-95 ${
-          isBottomNavOpen
-            ? 'mb-1 px-3 py-0.5 bg-glass-surface/85 border-champagne-cream/40 text-champagne-cream/90 shadow-md hover:text-champagne-cream'
-            : 'px-4 py-1.5 bg-glass-surface/92 border-champagne-cream/55 text-champagne-cream shadow-2xl hover:bg-light-primary-container'
-        }`}
-      >
-        <span className="w-6 h-1 rounded-full bg-champagne-cream/70" aria-hidden="true" />
-        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-          {isBottomNavOpen ? 'keyboard_arrow_down' : 'keyboard_arrow_up'}
-        </span>
-        {!isBottomNavOpen && (
-          <span className="font-body text-label-sm font-medium pr-0.5">Menu</span>
+      <div className="pointer-events-auto flex items-center justify-center gap-2">
+        <button
+          type="button"
+          onClick={() => setIsBottomNavOpen((v) => !v)}
+          aria-expanded={isBottomNavOpen}
+          aria-label={isBottomNavOpen ? 'Tutup bilah navigasi' : 'Buka bilah navigasi'}
+          className={`inline-flex items-center gap-1 rounded-full border backdrop-blur-lg transition-all duration-300 ease-out active:scale-95 ${
+            isBottomNavOpen
+              ? 'mb-1 px-3 py-0.5 bg-glass-surface/85 border-champagne-cream/40 text-champagne-cream/90 shadow-md hover:text-champagne-cream'
+              : 'px-4 py-1.5 bg-glass-surface/92 border-champagne-cream/55 text-champagne-cream shadow-2xl hover:bg-light-primary-container'
+          }`}
+        >
+          <span className="w-6 h-1 rounded-full bg-champagne-cream/70" aria-hidden="true" />
+          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+            {isBottomNavOpen ? 'keyboard_arrow_down' : 'keyboard_arrow_up'}
+          </span>
+          {!isBottomNavOpen && (
+            <span className="font-body text-label-sm font-medium pr-0.5">Menu</span>
+          )}
+        </button>
+
+        {activeScreen !== 'home' && aiSettings.enabled && (
+          <button
+            type="button"
+            {...myAiHold.bind}
+            onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
+            aria-label={`Buka ${aiSettings.assistantName} atau tahan 3 detik untuk mode Standby Suara`}
+            title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara Balqis"
+            className={`md:hidden relative overflow-visible select-none touch-none inline-flex items-center gap-1.5 rounded-full border backdrop-blur-lg transition-all duration-300 active:scale-95 ${
+              isBottomNavOpen ? 'mb-1 px-2.5 py-0.5' : 'px-3 py-1.5'
+            } ${
+              myAiHold.isHolding
+                ? 'bg-pink-600/90 border-pink-300 text-white atelier-pink-neon-hold'
+                : aiStandbyActive && aiStandbySpeaking
+                  ? 'bg-pink-600/95 border-pink-200 text-white atelier-pink-neon-speaking'
+                  : aiStandbyActive
+                    ? 'bg-glass-surface/92 border-pink-400/80 text-pink-200 atelier-pink-neon-standby'
+                    : 'bg-glass-surface/92 border-champagne-cream/55 text-champagne-cream shadow-2xl hover:bg-light-primary-container'
+            }`}
+          >
+            {(myAiHold.isHolding || (aiStandbyActive && aiStandbySpeaking)) && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pink-400/80 atelier-pink-neon-ring"
+              />
+            )}
+            {myAiHold.isHolding && (
+              <span className="pointer-events-none absolute bottom-0 left-1 right-1 h-0.5 overflow-hidden rounded-full">
+                <span
+                  aria-hidden="true"
+                  className={`block h-full bg-gradient-to-r from-pink-400 via-fuchsia-300 to-white transition-all duration-75 ${myAiHoldWidthClass}`}
+                />
+              </span>
+            )}
+            <span className="relative z-10 inline-flex items-center gap-1">
+              {aiStandbyActive && aiStandbySpeaking ? (
+                <span className="inline-flex items-end gap-0.5 h-3.5" aria-hidden="true">
+                  <span className="w-0.5 h-2 rounded-full bg-white atelier-pink-voice-bar" />
+                  <span
+                    className="w-0.5 h-3.5 rounded-full bg-pink-100 atelier-pink-voice-bar"
+                    style={{ animationDelay: '0.16s' }}
+                  />
+                  <span
+                    className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar"
+                    style={{ animationDelay: '0.32s' }}
+                  />
+                </span>
+              ) : (
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
+                </span>
+              )}
+              <span className="font-body text-label-sm font-medium whitespace-nowrap">
+                {myAiHold.isHolding
+                  ? `${Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d`
+                  : aiStandbyActive && aiStandbySpeaking
+                    ? 'Bicara'
+                    : aiStandbyActive
+                      ? 'Standby'
+                      : 'My AI'}
+              </span>
+            </span>
+          </button>
         )}
-      </button>
+      </div>
 
       <div
         className={`w-full overflow-hidden transition-all duration-300 ease-out ${
