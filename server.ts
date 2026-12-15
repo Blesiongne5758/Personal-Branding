@@ -1566,14 +1566,15 @@ async function startServer() {
 
         if (targetModel === 'gemini-4-hydrogen') {
           const level = settings.thinkingLevel;
-          if (level === 'LOW') {
-            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-          } else if (level === 'MEDIUM') {
-            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
+          if (level === 'XHIGH') {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.XHIGH };
           } else if (level === 'HIGH') {
             cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
-          } else if (level === 'XHIGH') {
-            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.XHIGH };
+          } else if (level === 'MEDIUM' && needsExternalSearch) {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
+          } else {
+            // Fast conversational turnaround (LOW thinking) when quick UI commands or casual chat
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
           }
         }
         return cfg;
@@ -1968,15 +1969,23 @@ async function startServer() {
     };
 
     try {
-      let usedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = 'gemini-3.8-flash-tts';
+      const preferLiteFirst = !isSinging && cleanText.length <= 220;
+      const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferLiteFirst
+        ? 'gemini-3.8-flash-lite-tts'
+        : 'gemini-3.8-flash-tts';
+      const secondaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferLiteFirst
+        ? 'gemini-3.8-flash-tts'
+        : 'gemini-3.8-flash-lite-tts';
+
+      let usedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = primaryTtsModel;
       let response;
       try {
-        response = await synthesizeWithModel('gemini-3.8-flash-tts');
+        response = await synthesizeWithModel(primaryTtsModel);
       } catch (errPrimary: unknown) {
         const msg = errPrimary instanceof Error ? errPrimary.message : '';
         if (isTransientGeminiError(msg) || msg.toLowerCase().includes('404')) {
-          usedTtsModel = 'gemini-3.8-flash-lite-tts';
-          response = await synthesizeWithModel('gemini-3.8-flash-lite-tts');
+          usedTtsModel = secondaryTtsModel;
+          response = await synthesizeWithModel(secondaryTtsModel);
         } else {
           throw errPrimary;
         }
@@ -5030,7 +5039,7 @@ async function startServer() {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier. Gunakan gaya suara dan alunan bicara yang HALUS, LEMBUT, MANJA GEMESIN, SANTAI, HUMORIS, serta memakai bahasa gaul anak muda yang sopan & menghibur (aku-kamu/bestie/say). Atur alunan tempo suara secara DINAMIS & NATURAL—mengalir santai tanpa terburu-buru dengan jeda napas halus saat menyapa manis atau melepas punchline bercanda, lalu sedikit lebih ceria bersemangat saat merekomendasikan produk atau bahas kabar seru. Bila diminta BERNYANYI (nyanyi, nyanyiin lagu, senandung, karaoke), langsung nyanyikan lagu dengan melodi suara merdu, cengkok manis/manja, nada naik-turun musikal, dan senandung La la la yang ceria! Awali dengan salam hangat manja, bebas ngobrol santai apa saja di luar Bunawan Atelier (gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, serta film-film baru yang sedang tayang di layar lebar Indonesia), sekaligus siap memandu seluruh halaman & fitur (Map & Navigasi, Tema Hari Libur, Cake & Little Pony, pilih produk, pesan, promo BUNAWAN10, hingga bayar Transfer/QRIS).',
+            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). Gunakan gaya suara dan alunan bicara yang HALUS, LEMBUT, MANJA GEMESIN, SANTAI, HUMORIS, serta memakai bahasa gaul anak muda yang sopan & menghibur (aku-kamu/bestie/say). Atur alunan tempo suara secara DINAMIS & NATURAL—mengalir santai tanpa terburu-buru dengan jeda napas halus saat menyapa manis atau melepas punchline bercanda, lalu sedikit lebih ceria bersemangat saat merekomendasikan produk atau bahas kabar seru. Bila diminta BERNYANYI (nyanyi, nyanyiin lagu, senandung, karaoke), langsung nyanyikan lagu dengan melodi suara merdu, cengkok manis/manja, nada naik-turun musikal, dan senandung La la la yang ceria! Awali dengan salam hangat manja, bebas ngobrol santai apa saja di luar Bunawan Atelier (gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, serta film-film baru yang sedang tayang di layar lebar Indonesia), sekaligus siap menguasai & memandu SEMUA tombol dan halaman aplikasi (Map & Navigasi, Tema Hari Libur, Cake & Little Pony, masukkan produk ke keranjang, promo BUNAWAN10, main game, Free TV Live, My Diary musik, QRIS, hingga Booking/Jastip). Jangan pernah membacakan sintaks kode/tag kurung siku secara lisan.',
         }
       );
 

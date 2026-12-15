@@ -34,8 +34,242 @@ export function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+export interface AudioRouteState {
+  isBluetooth: boolean;
+  isExternalAudio: boolean;
+  outputLabel: string;
+  inputLabel: string;
+  preferredSinkId: string | null;
+  lastChangedAt: number;
+}
+
+const BLUETOOTH_DEVICE_REGEX =
+  /\b(bluetooth|hands[- ]?free|headset|headphone|earbuds|airpods|buds|tws|jbl|sony\s+wh|sony\s+wf|bose|sennheiser|beats|a2dp|hfp|sco|car\s*audio|carplay|speaker\s*bt)\b/i;
+
+const EXTERNAL_DEVICE_REGEX =
+  /\b(headset|headphone|earphone|usb\s*audio|wired|aux|external|speaker|dongle|airpods|buds|bluetooth)\b/i;
+
+let cachedAudioRoute: AudioRouteState = {
+  isBluetooth: false,
+  isExternalAudio: false,
+  outputLabel: 'Speaker Perangkat',
+  inputLabel: 'Mikrofon Perangkat',
+  preferredSinkId: null,
+  lastChangedAt: 0,
+};
+
+const routeChangeListeners = new Set<(route: AudioRouteState) => void>();
+let deviceChangeAttached = false;
+let lastMicReleaseTimestamp = 0;
+
+export function notifyMicReleasedForBluetooth(): void {
+  lastMicReleaseTimestamp = Date.now();
+}
+
+export function getAudioRouteState(): AudioRouteState {
+  return cachedAudioRoute;
+}
+
+export function getRecommendedMicRestartDelayMs(): number {
+  return cachedAudioRoute.isBluetooth ? 440 : 210;
+}
+
+export async function refreshAudioRouteState(): Promise<AudioRouteState> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
+    return cachedAudioRoute;
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const outputs = devices.filter((d) => d.kind === 'audiooutput');
+    const inputs = devices.filter((d) => d.kind === 'audioinput');
+
+    const btOutput = outputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
+    const btInput = inputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
+    const extOutput = outputs.find((d) => EXTERNAL_DEVICE_REGEX.test(d.label || ''));
+    const extInput = inputs.find((d) => EXTERNAL_DEVICE_REGEX.test(d.label || ''));
+
+    const chosenOut = btOutput || extOutput || outputs[0];
+    const chosenIn = btInput || extInput || inputs[0];
+    const isBluetooth = Boolean(btOutput || btInput);
+    const isExternalAudio = Boolean(isBluetooth || extOutput || extInput);
+
+    const nextState: AudioRouteState = {
+      isBluetooth,
+      isExternalAudio,
+      outputLabel: (chosenOut?.label || '').trim() || (isBluetooth ? 'Audio Bluetooth' : 'Speaker Perangkat'),
+      inputLabel: (chosenIn?.label || '').trim() || (isBluetooth ? 'Mic Bluetooth' : 'Mikrofon Perangkat'),
+      preferredSinkId: chosenOut?.deviceId && chosenOut.deviceId !== 'default' ? chosenOut.deviceId : null,
+      lastChangedAt: Date.now(),
+    };
+
+    const changed =
+      nextState.isBluetooth !== cachedAudioRoute.isBluetooth ||
+      nextState.isExternalAudio !== cachedAudioRoute.isExternalAudio ||
+      nextState.outputLabel !== cachedAudioRoute.outputLabel ||
+      nextState.preferredSinkId !== cachedAudioRoute.preferredSinkId;
+
+    cachedAudioRoute = nextState;
+    if (changed) {
+      routeChangeListeners.forEach((cb) => {
+        try {
+          cb(nextState);
+        } catch {
+          // ignore subscriber errors
+        }
+      });
+    }
+    return nextState;
+  } catch {
+    return cachedAudioRoute;
+  }
+}
+
+export function ensureAudioDeviceWatcher(): void {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices) return;
+  if (!deviceChangeAttached) {
+    deviceChangeAttached = true;
+    const onDeviceChange = () => {
+      void refreshAudioRouteState();
+    };
+    navigator.mediaDevices.addEventListener?.('devicechange', onDeviceChange);
+  }
+  void refreshAudioRouteState();
+}
+
+export function subscribeAudioRouteChange(
+  listener: (route: AudioRouteState) => void
+): () => void {
+  ensureAudioDeviceWatcher();
+  routeChangeListeners.add(listener);
+  listener(cachedAudioRoute);
+  return () => {
+    routeChangeListeners.delete(listener);
+  };
+}
+
+export async function applyAudioSinkIfSupported(audioEl: HTMLAudioElement): Promise<void> {
+  const sinkId = cachedAudioRoute.preferredSinkId;
+  if (!sinkId) return;
+  const sinkable = audioEl as HTMLAudioElement & {
+    setSinkId?: (id: string) => Promise<void>;
+  };
+  if (typeof sinkable.setSinkId === 'function') {
+    try {
+      await sinkable.setSinkId(sinkId);
+    } catch {
+      // Fall back silently to system default Bluetooth/device output
+    }
+  }
+}
+
+let sharedAudioCtx: AudioContext | null = null;
+
+export function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (sharedAudioCtx && sharedAudioCtx.state !== 'closed') {
+    if (sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume().catch(() => {});
+    }
+    return sharedAudioCtx;
+  }
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  try {
+    sharedAudioCtx = new AudioCtx();
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Creates a WebAudio AudioContext with fallback when Bluetooth SCO/HFP headsets reject forced sample rates.
+ */
+export function createResilientAudioContext(preferredSampleRate?: number): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  if (preferredSampleRate) {
+    try {
+      return new AudioCtx({ sampleRate: preferredSampleRate });
+    } catch {
+      // Bluetooth SCO hardware may only support 48kHz / 44.1kHz; fall back cleanly to native rate
+    }
+  }
+  try {
+    return new AudioCtx();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Emits a tiny near-inaudible comfort silence on Bluetooth output so A2DP wakes up
+ * cleanly before spoken syllables arrive (prevents BT headset first-word clipping).
+ */
+export function primeBluetoothAudioBeforeSpeech(durationMs?: number): Promise<void> {
+  const isBt = cachedAudioRoute.isBluetooth;
+  const recentlyMicActive = Date.now() - lastMicReleaseTimestamp < 1600;
+  const settleMs = durationMs ?? (isBt ? (recentlyMicActive ? 230 : 150) : recentlyMicActive ? 95 : 0);
+  if (settleMs <= 0) return Promise.resolve();
+
+  const ctx = getSharedAudioContext();
+  if (ctx) {
+    try {
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.setValueAtTime(180, ctx.currentTime);
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + Math.max(0.08, settleMs / 1000));
+    } catch {
+      // ignore WebAudio warm-up failure
+    }
+  }
+
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, settleMs);
+  });
+}
+
+function updateBalqisMediaSession(active: boolean, onStop?: () => void): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  try {
+    const ms = navigator.mediaSession;
+    if (!active) {
+      ms.playbackState = 'none';
+      return;
+    }
+    if (typeof window !== 'undefined' && 'MediaMetadata' in window) {
+      ms.metadata = new MediaMetadata({
+        title: 'Balqis AI Stylist · Bunawan Atelier',
+        artist: cachedAudioRoute.isBluetooth
+          ? `Audio Bluetooth (${cachedAudioRoute.outputLabel})`
+          : 'Pemandu Suara Bunawan Atelier',
+        album: 'Bunawan Atelier Concierge',
+      });
+    }
+    ms.playbackState = 'playing';
+    ms.setActionHandler('pause', () => onStop?.());
+    ms.setActionHandler('stop', () => onStop?.());
+  } catch {
+    // ignore MediaSession errors on restricted browsers
+  }
+}
+
 export function cleanSpeechText(raw: string): string {
   return raw
+    .replace(/\[\[BALQIS_ACTION:[\s\S]*?\]\]/gi, ' ')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/[*_`#>]/g, ' ')
     .replace(/•/g, ', ')
@@ -150,7 +384,7 @@ export function isSingingReply(rawText: string): boolean {
 
 export function buildDynamicSpeechSegments(
   cleanText: string,
-  baseRate = 0.98,
+  baseRate = 0.99,
   opts?: { singing?: boolean }
 ): DynamicSpeechSegment[] {
   const isSinging = Boolean(opts?.singing);
@@ -198,20 +432,19 @@ export function buildDynamicSpeechSegments(
     let targetRate = baseRate;
     let targetPitch = 1.11;
 
-    // Gentle organic ebb-and-flow contour across phrases so tempo never sounds flat
     const melodicWave = Math.sin(idx * 1.15) * 0.025;
 
     if (isGreetingOrWarm && idx === 0) {
-      targetRate = baseRate - 0.05;
+      targetRate = baseRate - 0.04;
       targetPitch = 1.15;
     } else if (isTeasingOrHumor) {
-      targetRate = baseRate - 0.04 + melodicWave * 0.5;
+      targetRate = baseRate - 0.03 + melodicWave * 0.5;
       targetPitch = 1.13;
     } else if (isQuestion) {
-      targetRate = baseRate - 0.02;
+      targetRate = baseRate - 0.015;
       targetPitch = 1.17;
     } else if (isExcited) {
-      targetRate = baseRate + 0.045;
+      targetRate = baseRate + 0.05;
       targetPitch = 1.15;
     } else {
       targetRate = baseRate + melodicWave;
@@ -219,25 +452,24 @@ export function buildDynamicSpeechSegments(
     }
 
     if (isEnding && idx > 0) {
-      targetRate = Math.min(targetRate, baseRate - 0.04);
+      targetRate = Math.min(targetRate, baseRate - 0.03);
       targetPitch = isQuestion ? 1.15 : 1.08;
     }
 
-    // Smoothly blend consecutive chunks so tempo/pitch shifts glide naturally without abrupt jumps
-    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.86, 1.12);
+    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.88, 1.14);
     const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.02, 1.22);
     prevRate = blendedRate;
     prevPitch = blendedPitch;
 
-    let pauseAfterMs = 45;
+    let pauseAfterMs = 40;
     if (/\.\.\.\s*$/.test(chunk)) {
-      pauseAfterMs = 155;
+      pauseAfterMs = 140;
     } else if (/[!?]\s*$/.test(chunk)) {
-      pauseAfterMs = 115;
+      pauseAfterMs = 105;
     } else if (/\.\s*$/.test(chunk)) {
-      pauseAfterMs = 95;
+      pauseAfterMs = 85;
     } else if (/,\s*$/.test(chunk)) {
-      pauseAfterMs = 60;
+      pauseAfterMs = 55;
     }
     if (isEnding) {
       pauseAfterMs = 0;
@@ -309,14 +541,10 @@ function stopSingingAccompaniment(): void {
 
 function startSingingAccompaniment(): () => void {
   stopSingingAccompaniment();
-  if (typeof window === 'undefined') return () => {};
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return () => {};
+  const ctx = getSharedAudioContext();
+  if (!ctx) return () => {};
 
   try {
-    const ctx = new AudioCtx();
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => {});
     }
@@ -331,7 +559,6 @@ function startSingingAccompaniment(): () => void {
     lowpass.connect(masterGain);
     masterGain.connect(ctx.destination);
 
-    // Warm boutique acoustic pop progression: Cadd9 -> G/B -> Am7 -> Fmaj7
     const chordProgression = [
       [261.63, 329.63, 392.0, 587.33],
       [246.94, 392.0, 493.88, 587.33],
@@ -375,12 +602,17 @@ function startSingingAccompaniment(): () => void {
       window.clearInterval(intervalId);
       try {
         masterGain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
+        window.setTimeout(() => {
+          try {
+            masterGain.disconnect();
+            lowpass.disconnect();
+          } catch {
+            // ignore disconnect errors
+          }
+        }, 250);
       } catch {
         // ignore
       }
-      window.setTimeout(() => {
-        void ctx.close().catch(() => {});
-      }, 280);
     };
 
     activeAccompanimentStop = stopFn;
@@ -402,6 +634,7 @@ function stopActiveGeminiAudio(): void {
     }
     activeGeminiAudio = null;
   }
+  updateBalqisMediaSession(false);
 }
 
 export function cancelAllBrowserSpeech(): void {
@@ -415,25 +648,28 @@ export function cancelAllBrowserSpeech(): void {
       // ignore cancel failures
     }
   }
+  updateBalqisMediaSession(false);
 }
 
 export function unlockBrowserSpeech(): void {
   if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (AudioCtx) {
-      const ctx = new AudioCtx();
+  ensureAudioDeviceWatcher();
+  const ctx = getSharedAudioContext();
+  if (ctx) {
+    try {
       if (ctx.state === 'suspended') {
         void ctx.resume().catch(() => {});
       }
-      window.setTimeout(() => {
-        void ctx.close().catch(() => {});
-      }, 250);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.06);
+    } catch {
+      // ignore warm-up errors
     }
-  } catch {
-    // ignore AudioContext unlock failure
   }
   if ('speechSynthesis' in window) {
     try {
@@ -457,17 +693,19 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     return { cancel: () => {}, supported: false };
   }
 
+  ensureAudioDeviceWatcher();
   const sessionId = ++activeSpeechSession;
   stopActiveGeminiAudio();
   stopSingingAccompaniment();
   const isSinging = Boolean(options.singing || isSingingReply(options.text));
-  const segments = buildDynamicSpeechSegments(clean, options.rate ?? 0.98, {
+  const segments = buildDynamicSpeechSegments(clean, options.rate ?? 0.99, {
     singing: isSinging,
   });
   let cancelled = false;
   let startTimer: number | null = null;
   let pauseTimer: number | null = null;
   let watchdogTimer: number | null = null;
+  let chromeKeepAliveTimer: number | null = null;
   let stopBacking: (() => void) | null = null;
 
   const clearTimers = () => {
@@ -483,12 +721,17 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       window.clearTimeout(watchdogTimer);
       watchdogTimer = null;
     }
+    if (chromeKeepAliveTimer !== null) {
+      window.clearInterval(chromeKeepAliveTimer);
+      chromeKeepAliveTimer = null;
+    }
   };
 
   const finishSession = () => {
     clearTimers();
     stopBacking?.();
     stopBacking = null;
+    updateBalqisMediaSession(false);
     if (cancelled || sessionId !== activeSpeechSession) return;
     cancelled = true;
     options.onEnd?.();
@@ -500,6 +743,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     clearTimers();
     stopBacking?.();
     stopBacking = null;
+    updateBalqisMediaSession(false);
     if (sessionId === activeSpeechSession && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -554,8 +798,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       utter.onend = advance;
       utter.onerror = advance;
 
-      // Safety watchdog in case Chromium/Android drops speechSynthesis onend
-      const estimatedMs = Math.min(18000, Math.max(4200, segment.text.length * 115 + 2000));
+      const estimatedMs = Math.min(18000, Math.max(3800, segment.text.length * 105 + 1800));
       watchdogTimer = window.setTimeout(advance, estimatedMs);
 
       if (window.speechSynthesis.paused) {
@@ -567,15 +810,36 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     }
   };
 
-  // Micro-delay prevents Chrome from dropping the utterance queued immediately after cancel()
+  // Bluetooth headsets need slightly more settling time (A2DP warm-up) so initial syllables aren't clipped
+  const recentlyMicActive = Date.now() - lastMicReleaseTimestamp < 1600;
+  const startDelayMs = cachedAudioRoute.isBluetooth
+    ? recentlyMicActive
+      ? 230
+      : 165
+    : recentlyMicActive
+      ? 110
+      : 45;
+
   startTimer = window.setTimeout(() => {
     if (cancelled || sessionId !== activeSpeechSession) return;
-    if (isSinging) {
-      stopBacking = startSingingAccompaniment();
-    }
-    options.onStart?.();
-    speakChunk(0);
-  }, 45);
+    void primeBluetoothAudioBeforeSpeech(startDelayMs > 100 ? 120 : 0).then(() => {
+      if (cancelled || sessionId !== activeSpeechSession) return;
+      if (isSinging) {
+        stopBacking = startSingingAccompaniment();
+      }
+      updateBalqisMediaSession(true, () => {
+        cancel();
+        options.onEnd?.();
+      });
+      chromeKeepAliveTimer = window.setInterval(() => {
+        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      }, 4500);
+      options.onStart?.();
+      speakChunk(0);
+    });
+  }, Math.min(90, startDelayMs));
 
   return { cancel, supported: true };
 }
@@ -600,6 +864,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     return { cancel: () => {}, supported: false };
   }
 
+  ensureAudioDeviceWatcher();
   const isSinging = Boolean(options.singing || isSingingReply(options.text));
 
   if (
@@ -633,13 +898,14 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     }
     fallbackHandle?.cancel();
     fallbackHandle = null;
+    updateBalqisMediaSession(false);
   };
 
   const triggerFallback = () => {
     if (cancelled || sessionId !== activeSpeechSession) return;
     fallbackHandle = speakWithBrowserSpeech({
       text: clean,
-      rate: options.rate ?? 0.98,
+      rate: options.rate ?? 0.99,
       lang: options.lang,
       singing: isSinging,
       onStart: options.onStart,
@@ -659,53 +925,70 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
   const playDataUri = (dataUri: string) => {
     if (cancelled || sessionId !== activeSpeechSession) return;
-    try {
-      const audio = new Audio(dataUri);
-      activeGeminiAudio = audio;
-      let ended = false;
-      const done = () => {
-        if (ended) return;
-        ended = true;
-        if (activeGeminiAudio === audio) {
-          activeGeminiAudio = null;
-        }
-        if (!cancelled && sessionId === activeSpeechSession) {
-          cancelled = true;
-          options.onEnd?.();
-        }
-      };
+    void primeBluetoothAudioBeforeSpeech().then(async () => {
+      if (cancelled || sessionId !== activeSpeechSession) return;
+      try {
+        const audio = new Audio(dataUri);
+        audio.preload = 'auto';
+        await applyAudioSinkIfSupported(audio);
+        if (cancelled || sessionId !== activeSpeechSession) return;
 
-      audio.onplay = () => {
-        if (!cancelled && sessionId === activeSpeechSession) {
-          options.onStart?.();
+        activeGeminiAudio = audio;
+        let ended = false;
+        const done = () => {
+          if (ended) return;
+          ended = true;
+          if (activeGeminiAudio === audio) {
+            activeGeminiAudio = null;
+          }
+          updateBalqisMediaSession(false);
+          if (!cancelled && sessionId === activeSpeechSession) {
+            cancelled = true;
+            options.onEnd?.();
+          }
+        };
+
+        audio.onplay = () => {
+          if (!cancelled && sessionId === activeSpeechSession) {
+            updateBalqisMediaSession(true, () => {
+              cancel();
+              options.onEnd?.();
+            });
+            options.onStart?.();
+          }
+        };
+        audio.onended = done;
+        audio.onerror = () => {
+          if (activeGeminiAudio === audio) {
+            activeGeminiAudio = null;
+          }
+          updateBalqisMediaSession(false);
+          triggerFallback();
+        };
+
+        const playPromise = audio.play();
+        if (playPromise) {
+          playPromise
+            .then(() => {
+              if (!cancelled && sessionId === activeSpeechSession) {
+                updateBalqisMediaSession(true, () => {
+                  cancel();
+                  options.onEnd?.();
+                });
+                options.onStart?.();
+              }
+            })
+            .catch(() => {
+              if (activeGeminiAudio === audio) {
+                activeGeminiAudio = null;
+              }
+              triggerFallback();
+            });
         }
-      };
-      audio.onended = done;
-      audio.onerror = () => {
-        if (activeGeminiAudio === audio) {
-          activeGeminiAudio = null;
-        }
+      } catch {
         triggerFallback();
-      };
-
-      const playPromise = audio.play();
-      if (playPromise) {
-        playPromise
-          .then(() => {
-            if (!cancelled && sessionId === activeSpeechSession) {
-              options.onStart?.();
-            }
-          })
-          .catch(() => {
-            if (activeGeminiAudio === audio) {
-              activeGeminiAudio = null;
-            }
-            triggerFallback();
-          });
       }
-    } catch {
-      triggerFallback();
-    }
+    });
   };
 
   const cachedUri = TTS_AUDIO_CACHE.get(cacheKey);
@@ -714,7 +997,9 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     return { cancel, supported: true };
   }
 
-  const timeoutId = window.setTimeout(() => abortController.abort(), isSinging ? 9500 : 5500);
+  // Snappier timeout for responsive UX (falls back smoothly to browser voice if network is slow)
+  const timeoutMs = isSinging ? 6500 : 2800;
+  const timeoutId = window.setTimeout(() => abortController.abort(), timeoutMs);
 
   void fetch('/api/ai/tts', {
     method: 'POST',
@@ -751,7 +1036,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       }
       geminiTtsCooldownUntil = 0;
       const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
-      if (TTS_AUDIO_CACHE.size >= 20) {
+      if (TTS_AUDIO_CACHE.size >= 24) {
         const firstKey = TTS_AUDIO_CACHE.keys().next().value;
         if (firstKey) TTS_AUDIO_CACHE.delete(firstKey);
       }
@@ -782,10 +1067,11 @@ export function classifySpeechRecognitionError(errorCode?: string): {
       };
     case 'audio-capture':
       return {
-        fatal: true,
+        fatal: !cachedAudioRoute.isBluetooth,
         silent: false,
-        userMessage:
-          'Mikrofon tidak terdeteksi di perangkat ini. Pastikan mikrofon terpasang atau langsung ketik pesan.',
+        userMessage: cachedAudioRoute.isBluetooth
+          ? 'Mikrofon Bluetooth sedang mengalihkan profil audio... Mencoba menghubungkan ulang suara.'
+          : 'Mikrofon tidak terdeteksi di perangkat ini. Pastikan mikrofon atau Bluetooth terpasang.',
       };
     case 'network':
       return {

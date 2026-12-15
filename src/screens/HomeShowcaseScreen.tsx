@@ -7,6 +7,7 @@ import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { formatRp, IMAGES } from '../data/initialData';
 import { CategoryId, Product } from '../types/atelier';
 import { getFrameScaleClass } from '../utils/imageTransform';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
 type PartKey = 'topi' | 'kecantikan' | 'pakaian' | 'tas' | 'sepatu' | 'cake' | 'pony';
@@ -155,6 +156,19 @@ export function HomeShowcaseScreen() {
   const [hotCatsPaused, setHotCatsPaused] = useState(false);
   const [hotCatsActivityTick, setHotCatsActivityTick] = useState(0);
   const hotCatTouchStartXRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'home-control') return;
+      if (evt.objectKey) {
+        setActiveObject(evt.objectKey);
+        setActiveRadial(null);
+      }
+      if (typeof evt.labelsVisible === 'boolean') {
+        setLabelsVisible(evt.labelsVisible);
+      }
+    });
+  }, []);
 
   const newestProductsByCat = useMemo(() => {
     const map: Record<CategoryId, Product[]> = {

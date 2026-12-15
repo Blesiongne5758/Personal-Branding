@@ -1,15 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp, IMAGES } from '../data/initialData';
 import { getFrameScaleClass } from '../utils/imageTransform';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 const CATS = ['Semua', 'Tas', 'Pakaian', 'Sepatu', 'Aksesoris'] as const;
 
 export function PrelovedScreen() {
   const { navigate, preloved, cartCount, addToCart } = useAtelier();
   const [activeCat, setActiveCat] = useState<string>('Semua');
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'preloved-control') return;
+      if (evt.category) setActiveCat(evt.category);
+    });
+  }, []);
 
   const filtered = useMemo(
     () =>

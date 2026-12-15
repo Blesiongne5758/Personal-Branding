@@ -7,6 +7,7 @@ import {
   MAP_PROVIDER_PRESETS,
 } from '../data/initialData';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 type DestinationCategoryFilter = 'all' | 'butik' | 'domestik' | 'mancanegara' | 'spot';
 type DistanceFilterMode = 'all' | '25km' | '100km';
@@ -1017,6 +1018,33 @@ export function MapNavScreen() {
       window.speechSynthesis.cancel();
     }
   };
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'map-control') return;
+      if (evt.travelMode) setTravelMode(evt.travelMode);
+      if (evt.category) setCategoryFilter(evt.category);
+      if (evt.action === 'start-nav') {
+        handleStartFullScreenNav();
+      } else if (evt.action === 'stop-nav') {
+        handleExitFullScreenNav();
+      } else if (evt.action === 'center-gps') {
+        setFollowUser(true);
+        requestSingleGps(false);
+      } else if (evt.action === 'mute-voice') {
+        setVoiceEnabled(false);
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+        showToast('Suara pemandu navigasi dibisukan');
+      } else if (evt.action === 'unmute-voice') {
+        setVoiceEnabled(true);
+        showToast('Suara pemandu navigasi diaktifkan');
+      } else if (evt.action === 'toggle-voice') {
+        setVoiceEnabled((prev) => !prev);
+      }
+    });
+  });
 
   const toggleBrowserFullscreen = async () => {
     try {

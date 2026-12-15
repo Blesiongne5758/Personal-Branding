@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 import {
   buildCalendarGridDays,
   buildGoogleCalendarUrl,
@@ -190,6 +191,18 @@ export function KalenderScreen() {
     setViewMonth((m || 12) - 1);
     setSelectedDate(todayKey);
   };
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'kalender-control') return;
+      if (evt.action === 'today') handleJumpToday();
+      else if (evt.action === 'next-month') handleNextMonth();
+      else if (evt.action === 'prev-month') handlePrevMonth();
+      else if (evt.action === 'set-filter' && evt.filter) {
+        setActiveFilter(evt.filter as CalendarFilterId);
+      }
+    });
+  });
 
   const handleSelectDate = (dateKey: string, inCurrentMonth: boolean) => {
     setSelectedDate(dateKey);

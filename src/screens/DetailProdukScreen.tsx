@@ -4,6 +4,7 @@ import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 import { getFrameScaleClass } from '../utils/imageTransform';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 export function DetailProdukScreen() {
   const {
@@ -33,6 +34,31 @@ export function DetailProdukScreen() {
     setSelectedVariant(product.variants[0] || 'Signature');
     setQty(1);
   }, [product?.id]);
+
+  useEffect(() => {
+    if (!product) return;
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'detail-control') return;
+      if (evt.toggleFavorite) {
+        toggleFavorite(`prod-${product.id}`);
+      }
+      if (evt.addToCart) {
+        if (product.availability === 'ready' && product.stock <= 0) {
+          showToast('Stok produk sedang habis');
+          return;
+        }
+        const addQty = Math.max(1, Math.min(20, evt.qty || qty || 1));
+        addToCart({
+          productId: product.id,
+          name: product.name,
+          variant: selectedVariant,
+          price: product.price,
+          qty: addQty,
+          img: product.img,
+        });
+      }
+    });
+  });
 
   if (!product) {
     return (

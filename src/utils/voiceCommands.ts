@@ -1,5 +1,6 @@
-import { formatRp } from '../data/initialData';
+import { formatRp, WEBAPP_THEMES } from '../data/initialData';
 import {
+  AdminTab,
   CategoryId,
   JastipTrip,
   MovieItem,
@@ -7,7 +8,10 @@ import {
   Product,
   ScreenId,
   ScreenParams,
+  TvChannelItem,
+  WebappThemeId,
 } from '../types/atelier';
+import { BalqisUniversalAction, HiburanGameId } from './balqisActions';
 
 export type StylistVoiceCommand =
   | {
@@ -43,6 +47,16 @@ export type StylistVoiceCommand =
       commentText: string;
       replyText: string;
       actionLabel: string;
+    }
+  | {
+      kind: 'app-action';
+      screen: ScreenId;
+      params?: ScreenParams;
+      appAction: BalqisUniversalAction;
+      replyText: string;
+      actionLabel: string;
+      matchedProductIds?: number[];
+      stayOnCurrentScreen?: boolean;
     };
 
 export interface FeatureNavigationSuggestion {
@@ -54,6 +68,7 @@ export interface FeatureNavigationSuggestion {
 interface ParseVoiceCommandContext {
   products: Product[];
   movies: MovieItem[];
+  tvChannels?: TvChannelItem[];
   preloved: PrelovedItem[];
   trips: JastipTrip[];
   isAdminAuthed?: boolean;
@@ -108,11 +123,10 @@ function detectCategoryHint(text: string): { catId: CategoryId; label: string } 
 
 function stripLeadingPolitePrefix(text: string): string {
   let result = text.trim();
-  // Remove conversational greetings / assistant name at the start so "Balqis, buka My Diary" works
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     const next = result
       .replace(
-        /^(?:hai|halo|hi|permisi|tolong|coba|mohon|bisa|boleh|bantu|silakan|silahkan|balqis|stylist|asisten|saya\s+(?:mau|ingin)|aku\s+(?:mau|ingin)|mau|ingin|antar\s+saya)\b[\s,.:!?-]*/i,
+        /^(?:hai+|halo+|hi+|permisi|tolong|coba|mohon|bisa|boleh|bantu(?:in)?|yuk|ayo|gas(?:keun|pol)?|silakan|silahkan|balqis|stylist|asisten|saya\s+(?:mau|ingin|minta)|aku\s+(?:mau|ingin|minta)|mau|ingin|antar\s+saya|plis|please)\b[\s,.:!?-]*/i,
         ''
       )
       .trim();
@@ -182,6 +196,102 @@ function matchNavigationDestination(
   return null;
 }
 
+const GAME_MATCHERS: Array<{ id: HiburanGameId; label: string; pattern: RegExp }> = [
+  { id: 'onet', label: 'Onet', pattern: /\b(onet|connect)\b/i },
+  { id: 'tetris', label: 'Tetris', pattern: /\b(tetris|balok)\b/i },
+  { id: 'mario', label: 'Mario Bros', pattern: /\b(mario|super\s*mario|mario\s*bros)\b/i },
+  { id: 'pow', label: 'Pow Pet', pattern: /\b(pow\s*pet|powpet|peliharaan|pet)\b/i },
+  { id: 'mahjong', label: 'Mahjong', pattern: /\b(mahjong)\b/i },
+  { id: 'othello', label: 'Othello', pattern: /\b(othello|reversi)\b/i },
+];
+
+function detectGameId(lowerText: string): { id: HiburanGameId; label: string } | null {
+  for (const g of GAME_MATCHERS) {
+    if (g.pattern.test(lowerText)) return { id: g.id, label: g.label };
+  }
+  return null;
+}
+
+const THEME_MATCHERS: Array<{ id: WebappThemeId; pattern: RegExp }> = [
+  { id: 'royal-atelier', pattern: /\b(royal\s*atelier|royal|tema\s*default|tema\s*awal)\b/i },
+  { id: 'kebaya-joglo-pink', pattern: /\b(kebaya\s*joglo\s*pink|joglo\s*pink)\b/i },
+  { id: 'sakura-blush-pink', pattern: /\b(sakura|sakura\s*blush|tema\s*pink)\b/i },
+  { id: 'kebaya-joglo-champagne', pattern: /\b(kebaya\s*joglo\s*champagne|champagne|joglo\s*krem)\b/i },
+  { id: 'hijab-modern-luxury', pattern: /\b(hijab\s*modern|modern\s*luxury)\b/i },
+  { id: 'hijab-karir-office', pattern: /\b(hijab\s*karir|hijab\s*office|hijab\s*kantor)\b/i },
+  { id: 'non-hijab-karir-office', pattern: /\b(non[\s-]*hijab\s*karir|karir\s*office)\b/i },
+  { id: 'paris-haute-couture', pattern: /\b(paris\s*haute|haute\s*couture|tema\s*paris)\b/i },
+  { id: 'korean-street-chic', pattern: /\b(korean|korea|street\s*chic|tema\s*korea)\b/i },
+  { id: 'resort-old-money', pattern: /\b(resort|old\s*money)\b/i },
+];
+
+function detectThemeTarget(lowerText: string): { id: WebappThemeId; name: string } | null {
+  for (const t of THEME_MATCHERS) {
+    if (t.pattern.test(lowerText)) {
+      return { id: t.id, name: WEBAPP_THEMES[t.id]?.name || t.id };
+    }
+  }
+  return null;
+}
+
+const ADMIN_TAB_MATCHERS: Array<{ tab: AdminTab; label: string; pattern: RegExp }> = [
+  { tab: 'notifications', label: 'Notifikasi Admin', pattern: /\b(notifikasi\s*admin|notif\s*admin|inbox\s*admin)\b/i },
+  { tab: 'analytics', label: 'Analitik Pengunjung', pattern: /\b(analitik|statistik|pengunjung|traffic)\b/i },
+  { tab: 'orders', label: 'Pesanan Masuk', pattern: /\b(pesanan\s*admin|order\s*admin|daftar\s*order)\b/i },
+  { tab: 'products', label: 'Kelola Produk', pattern: /\b(produk\s*admin|kelola\s*produk|tambah\s*produk)\b/i },
+  { tab: 'kasir-qr', label: 'Kasir QR POS', pattern: /\b(kasir|pos|kasir\s*qr)\b/i },
+  { tab: 'preloved', label: 'Kelola Preloved', pattern: /\b(preloved\s*admin|kelola\s*preloved)\b/i },
+  { tab: 'jastip', label: 'Kelola Trip & Jastip', pattern: /\b(jastip\s*admin|trip\s*admin)\b/i },
+  { tab: 'movies', label: 'Kelola Hiburan & TV', pattern: /\b(tv\s*admin|film\s*admin|hiburan\s*admin)\b/i },
+  { tab: 'diary', label: 'Kelola My Diary', pattern: /\b(diary\s*admin|kelola\s*diary)\b/i },
+  { tab: 'calendar', label: 'Kelola Kalender', pattern: /\b(kalender\s*admin|kelola\s*kalender)\b/i },
+  { tab: 'payment', label: 'Pembayaran & QRIS', pattern: /\b(rekening\s*admin|setting\s*qris|pembayaran\s*admin)\b/i },
+  { tab: 'integrations', label: 'Integrasi Peta & WS', pattern: /\b(integrasi|setting\s*peta|websocket)\b/i },
+  { tab: 'apk-apps', label: 'APK & Branding Apps', pattern: /\b(apk\s*admin|upload\s*apk)\b/i },
+  { tab: 'ai', label: 'Pengaturan Balqis AI', pattern: /\b(setting\s*ai|pengaturan\s*balqis|setting\s*balqis)\b/i },
+  { tab: 'theme', label: 'Tema & Libur Nasional', pattern: /\b(tema\s*admin|tema\s*libur|animasi\s*libur)\b/i },
+  { tab: 'team', label: 'Tim & Akses Staf', pattern: /\b(tim\s*admin|staf|karyawan|akun\s*tim)\b/i },
+  { tab: 'profile', label: 'Profil & Sandi Admin', pattern: /\b(profil\s*admin|ganti\s*sandi)\b/i },
+];
+
+function findMatchingProductOrPreloved(
+  rawQuery: string,
+  products: Product[],
+  preloved: PrelovedItem[]
+): { product?: Product; preloved?: PrelovedItem } {
+  const qLower = rawQuery.trim().toLowerCase();
+  if (!qLower) return {};
+  const tokens = qLower.split(/\s+/).filter((t) => t.length >= 2);
+  const activeProducts = products.filter((p) => p.active);
+
+  const exactProd = activeProducts.find((p) => p.name.toLowerCase().includes(qLower) || p.sku.toLowerCase() === qLower);
+  if (exactProd) return { product: exactProd };
+
+  if (tokens.length > 0) {
+    const scored = activeProducts
+      .map((p) => {
+        const hay = `${p.name} ${p.catLabel} ${p.sub} ${p.desc} ${p.variants.join(' ')}`.toLowerCase();
+        const score = tokens.reduce((acc, tk) => (hay.includes(tk) ? acc + 1 : acc), 0);
+        return { p, score };
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score);
+    if (scored[0]) return { product: scored[0].p };
+  }
+
+  const preHit = preloved.find(
+    (p) => !p.sold && (p.name.toLowerCase().includes(qLower) || tokens.some((tk) => tk.length >= 3 && p.name.toLowerCase().includes(tk)))
+  );
+  if (preHit) return { preloved: preHit };
+
+  const catHint = detectCategoryHint(qLower);
+  if (catHint) {
+    const catProd = activeProducts.find((p) => p.catId === catHint.catId);
+    if (catProd) return { product: catProd };
+  }
+  return {};
+}
+
 function resolveScreenTarget(
   lowerText: string,
   ctx: Pick<ParseVoiceCommandContext, 'trips' | 'isAdminAuthed'>
@@ -189,15 +299,16 @@ function resolveScreenTarget(
   if (/\b(free\s*tv|tv\s*live|siaran\s*tv|nonton\s*tv|live\s*tv|tv\s*gratis|televisi)\b/i.test(lowerText)) {
     return {
       screen: 'hiburan',
-      params: { hiburanMode: 'tv' },
+      params: { hiburanMode: 'tv', autoPlay: true },
       label: 'Buka Free TV Live',
     };
   }
-  if (/\b(game|game\s*4\s*fun|permainan|onet|tetris|mario|pow\s*pet|mahjong|othello)\b/i.test(lowerText)) {
+  const gameHit = detectGameId(lowerText);
+  if (gameHit || /\b(game|game\s*4\s*fun|permainan|arcade)\b/i.test(lowerText)) {
     return {
       screen: 'hiburan',
-      params: { hiburanMode: 'games' },
-      label: 'Buka Game 4 Fun',
+      params: { hiburanMode: 'games', gameId: gameHit?.id },
+      label: gameHit ? `Main Game ${gameHit.label}` : 'Buka Game 4 Fun',
     };
   }
   if (/\b(hiburan|streaming|my\s*channel|youtube)\b/i.test(lowerText)) {
@@ -213,7 +324,7 @@ function resolveScreenTarget(
       label: 'Buka High Value & Branded 3D',
     };
   }
-  if (/\b(live\s*voice|panggilan\s*suara|voice\s*call|telepon\s*balqis|bicara\s*langsung)\b/i.test(lowerText)) {
+  if (/\b(live\s*voice|panggilan\s*suara|voice\s*call|telepon\s*balqis|bicara\s*langsung|telpon\s*balqis)\b/i.test(lowerText)) {
     return {
       screen: 'ai-assistant',
       params: { aiMode: 'live' },
@@ -228,9 +339,18 @@ function resolveScreenTarget(
     };
   }
   if (/\b(login\s*admin|dasbor\s*admin|dashboard\s*admin|portal\s*admin|panel\s*admin|halaman\s*admin|menu\s*admin|\badmin\b)\b/i.test(lowerText)) {
+    const adminTabHit = ADMIN_TAB_MATCHERS.find((m) => m.pattern.test(lowerText));
     return ctx.isAdminAuthed
-      ? { screen: 'admin', label: 'Buka Dasbor Admin' }
-      : { screen: 'login-admin', label: 'Buka Login Admin' };
+      ? {
+          screen: 'admin',
+          params: adminTabHit ? { adminTab: adminTabHit.tab } : undefined,
+          label: adminTabHit ? `Buka Admin · ${adminTabHit.label}` : 'Buka Dasbor Admin',
+        }
+      : {
+          screen: 'login-admin',
+          params: adminTabHit ? { adminTab: adminTabHit.tab } : undefined,
+          label: 'Buka Login Admin',
+        };
   }
   if (/\b(keranjang|cart|tas\s*belanja|promo\s*bunawan10|kode\s*promo)\b/i.test(lowerText)) {
     return {
@@ -397,13 +517,483 @@ export function parseStylistVoiceCommand(
   const normalizedLead = stripLeadingPolitePrefix(clean);
   const normalizedLower = normalizedLead.toLowerCase();
 
-  // If the user is clearly asking "how to use / explain / what is", DO NOT hijack navigation away from the Q&A guide
-  const isExplicitOpenCommand =
-    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|mainkan|nyalakan)\b/i.test(
+  // If the user is clearly asking "how to use / explain / what is", DO NOT hijack unless they gave an explicit action command
+  const isExplicitActionOrOpen =
+    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|main(?:kan)?|nyalakan|tambahkan|masukkan|masukkin|cemplungkan|pakai|gunakan|klaim|unduh|download|simpan|ganti|ubah|set|kembali|balik|berhenti|stop|matikan|bisukan|izinkan|tes|cek\s+izin|salin|copy)\b/i.test(
       normalizedLower
     );
-  if (HOW_TO_QUESTION_PATTERN.test(lower) && !isExplicitOpenCommand) {
+  if (HOW_TO_QUESTION_PATTERN.test(lower) && !isExplicitActionOrOpen) {
     return null;
+  }
+
+  // A. Navigasi & Tombol Sistem Global ("kembali", "tutup/buka menu bawah")
+  if (/^(?:kembali(?:\s+ke\s+halaman\s+sebelumnya)?|balik(?:\s+dulu)?|back|mundur)$/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'home',
+      appAction: { type: 'go-back' },
+      stayOnCurrentScreen: true,
+      actionLabel: 'Kembali ke Halaman Sebelumnya',
+      replyText: 'Siap bestie! Balik ke halaman sebelumnya ya sat-set!',
+    };
+  }
+
+  if (/\b(tutup|sembunyikan|lipat)\s+(?:menu\s*bawah|navigasi\s*bawah|dock)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'home',
+      appAction: { type: 'toggle-bottom-nav', open: false },
+      stayOnCurrentScreen: true,
+      actionLabel: 'Tutup Menu Bawah',
+      replyText: 'Oke bestie, menu navigasi bawah udah Balqis lipat biar layarnya makin lega!',
+    };
+  }
+  if (/\b(buka|tampilkan|munculkan)\s+(?:menu\s*bawah|navigasi\s*bawah|dock)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'home',
+      appAction: { type: 'toggle-bottom-nav', open: true },
+      stayOnCurrentScreen: true,
+      actionLabel: 'Buka Menu Bawah',
+      replyText: 'Sudah Balqis munculin lagi nih menu navigasi bawahnya!',
+    };
+  }
+
+  // B. Tambah ke Keranjang ("masukkan <produk> ke keranjang", "tambah ke tas")
+  const addToCartMatch = normalizedLead.match(
+    /^(?:tambahkan|tambah|masukkan|masukin|masukkin|cemplungkan|cemplungin|masukan|beli(?:\s+langsung)?)\s+(\d+\s+)?(.+?)(?:\s+(?:ke|dalam|ke\s+dalam)\s+(?:keranjang|tas(?:\s+belanja)?|cart))?$/i
+  );
+  const mentionsCartTarget =
+    /\b(?:ke|dalam)\s+(?:keranjang|tas(?:\s+belanja)?|cart)\b/i.test(normalizedLower) ||
+    /^(?:tambahkan|masukkan|masukin|masukkin|cemplungkan|cemplungin)\b/i.test(normalizedLower);
+
+  if (
+    addToCartMatch &&
+    mentionsCartTarget &&
+    !/\b(?:komentar|ulasan|review)\b/i.test(normalizedLower) &&
+    !/\b(?:promo|diskon|bunawan10)\b/i.test(normalizedLower)
+  ) {
+    const qtyNum = addToCartMatch[1] ? Math.max(1, Math.min(20, parseInt(addToCartMatch[1], 10) || 1)) : 1;
+    const rawItemQuery = (addToCartMatch[2] || '')
+      .replace(/\b(?:produk|barang|item|koleksi|yang\s+ini|ini|sekarang|dong|ya)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!rawItemQuery || /^(?:produk\s+ini|barang\s+ini|ini)$/i.test(rawItemQuery)) {
+      return {
+        kind: 'app-action',
+        screen: 'detail',
+        stayOnCurrentScreen: true,
+        appAction: { type: 'ui-event', event: { type: 'detail-control', addToCart: true, qty: qtyNum } },
+        actionLabel: 'Tambahkan Produk ke Keranjang',
+        replyText: `Siap bestie! Langsung Balqis masukin ke keranjang (${qtyNum} pcs) nih!`,
+      };
+    }
+
+    const hit = findMatchingProductOrPreloved(rawItemQuery, ctx.products, ctx.preloved);
+    if (hit.product) {
+      return {
+        kind: 'app-action',
+        screen: 'cart',
+        matchedProductIds: [hit.product.id],
+        stayOnCurrentScreen: true,
+        appAction: {
+          type: 'add-to-cart',
+          productId: hit.product.id,
+          qty: qtyNum,
+          openCart: /\b(?:buka|lihat)\s+keranjang\b/i.test(lower),
+        },
+        actionLabel: `Masuk Keranjang · ${hit.product.name}`,
+        replyText: `Cakep parah pilihannya! **${hit.product.name}** (${qtyNum}x · ${formatRp(hit.product.price)}) udah langsung Balqis masukin ke **Keranjang Belanja** ya bestie!`,
+      };
+    }
+    if (hit.preloved) {
+      return {
+        kind: 'app-action',
+        screen: 'cart',
+        stayOnCurrentScreen: true,
+        appAction: {
+          type: 'add-to-cart',
+          prelovedId: hit.preloved.id,
+          qty: 1,
+        },
+        actionLabel: `Masuk Keranjang · ${hit.preloved.name}`,
+        replyText: `Gerak cepat sebelum kehabisan! Preloved **${hit.preloved.name}** (${formatRp(hit.preloved.price)}) langsung masuk ke **Keranjang Belanja** kamu!`,
+      };
+    }
+  }
+
+  // C. Hapus / Kosongkan Keranjang / Update Qty
+  if (/\b(?:kosongkan|bersihkan|hapus\s+semua)\s+(?:keranjang|cart|tas\s*belanja)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'cart',
+      stayOnCurrentScreen: true,
+      appAction: { type: 'remove-cart-item', clearAll: true },
+      actionLabel: 'Kosongkan Keranjang',
+      replyText: 'Oke bestie, semua isi keranjang udah Balqis bersihkan nih biar bisa mulai pilih ulang!',
+    };
+  }
+
+  // D. Pakai Kode Promo (BUNAWAN10)
+  if (
+    /\b(?:pakai|gunakan|pasang|klaim|masukkan|aktif(?:kan)?)\s+(?:kode\s+)?(?:promo|diskon|kupon|voucher|bunawan\s*10)\b/i.test(
+      normalizedLower
+    ) ||
+    /\bbunawan\s*10\b/i.test(normalizedLower)
+  ) {
+    const codeMatch = clean.match(/\b([A-Za-z]{4,14}\d{1,4})\b/);
+    const code = /bunawan\s*10/i.test(clean) ? 'BUNAWAN10' : codeMatch?.[1]?.toUpperCase() || 'BUNAWAN10';
+    return {
+      kind: 'app-action',
+      screen: 'cart',
+      stayOnCurrentScreen: false,
+      appAction: { type: 'apply-promo', code, openCart: true },
+      actionLabel: `Terapkan Promo ${code}`,
+      replyText: `Asik dapet diskon manja! Kode promo **${code}** udah langsung Balqis aktifin di **Keranjang Belanja** buat kamu bestie!`,
+    };
+  }
+
+  // E. Wishlist / Favorit
+  if (/\b(?:tambahkan|simpan|masukkan|klik|love|like)\s+(?:.*?\s+)?(?:ke\s+)?(?:favorit|wishlist)\b/i.test(normalizedLower)) {
+    const q = normalizedLower
+      .replace(/\b(?:tambahkan|simpan|masukkan|klik|love|like|ke|di|favorit|wishlist|produk|ini)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const hit = q ? findMatchingProductOrPreloved(q, ctx.products, ctx.preloved) : {};
+    return {
+      kind: 'app-action',
+      screen: 'detail',
+      stayOnCurrentScreen: true,
+      appAction: hit.product
+        ? { type: 'toggle-favorite', productId: hit.product.id }
+        : { type: 'ui-event', event: { type: 'detail-control', toggleFavorite: true } },
+      actionLabel: 'Simpan ke Wishlist',
+      replyText: hit.product
+        ? `Wishlist aman! **${hit.product.name}** udah Balqis tandai di daftar favorit kamu ya!`
+        : 'Sip bestie, status favorit produk udah diperbarui!',
+    };
+  }
+
+  // F. Unduh QRIS / Pilih Pembayaran QRIS atau Transfer / Salin Rekening
+  if (/\b(unduh|download|simpan|save)\s+(?:kode\s+)?qris\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'checkout',
+      params: { autoAction: 'download-qris' },
+      appAction: {
+        type: 'ui-event',
+        screen: 'checkout',
+        params: { autoAction: 'download-qris' },
+        event: { type: 'checkout-control', payMode: 'qris', downloadQris: true },
+      },
+      actionLabel: 'Unduh QRIS Pembayaran',
+      replyText: 'Sat-set anti ribet! Langsung Balqis bukain pembayaran **QRIS** dan proses **Unduh QRIS** ke perangkat kamu ya bestie!',
+    };
+  }
+
+  if (/\b(bayar|pembayaran|pilih\s+metode|ganti\s+pembayaran)\s+(?:pakai|via|dengan|ke)?\s*(qris|transfer\s*bank|rekening|bank)\b/i.test(normalizedLower)) {
+    const isQris = /\bqris\b/i.test(normalizedLower);
+    return {
+      kind: 'app-action',
+      screen: 'checkout',
+      params: { autoAction: isQris ? 'select-qris' : 'select-bank' },
+      appAction: {
+        type: 'ui-event',
+        screen: 'checkout',
+        params: { autoAction: isQris ? 'select-qris' : 'select-bank' },
+        event: { type: 'checkout-control', payMode: isQris ? 'qris' : 'bank' },
+      },
+      actionLabel: isQris ? 'Pilih Pembayaran QRIS' : 'Pilih Transfer Bank',
+      replyText: isQris
+        ? 'Oke say! Metode pembayaran langsung Balqis alihkan ke **QRIS Instan** di halaman Checkout!'
+        : 'Sip bestie! Langsung Balqis siapin metode **Transfer Bank** di halaman Checkout ya!',
+    };
+  }
+
+  if (/\b(salin|copy)\s+(?:nomor\s+)?rekening\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'checkout',
+      params: { autoAction: 'copy-rek' },
+      appAction: {
+        type: 'ui-event',
+        screen: 'checkout',
+        params: { autoAction: 'copy-rek' },
+        event: { type: 'checkout-control', payMode: 'bank', copyRek: true },
+      },
+      actionLabel: 'Salin Nomor Rekening',
+      replyText: 'Nomor rekening butik udah Balqis salin ke clipboard kamu nih—tinggal tempel pas transfer!',
+    };
+  }
+
+  // G. Ganti Tema Webapp & Hari Libur
+  if (/\b(?:ganti|ubah|pakai|pasang|aktifkan|pilih)\s+(?:tema|theme|vibe|tampilan)\b/i.test(normalizedLower)) {
+    const themeTarget = detectThemeTarget(normalizedLower);
+    if (themeTarget) {
+      return {
+        kind: 'app-action',
+        screen: 'home',
+        stayOnCurrentScreen: true,
+        appAction: { type: 'set-theme', themeId: themeTarget.id },
+        actionLabel: `Aktifkan Tema ${themeTarget.name}`,
+        replyText: `Cakep banget seleranya! Tema webapp langsung Balqis ganti ke **${themeTarget.name}** nih, auto fresh parah!`,
+      };
+    }
+  }
+
+  // H. Kontrol Hiburan: Specific Mini-Games, Free TV Live Channels & YouTube Controls
+  const gameDirect = detectGameId(normalizedLower);
+  if (
+    gameDirect &&
+    (/\b(main|mainkan|buka|play|jalankan|coba|game)\b/i.test(normalizedLower) ||
+      normalizedLower === gameDirect.label.toLowerCase() ||
+      normalizedLower === gameDirect.id)
+  ) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'games', gameId: gameDirect.id },
+      appAction: {
+        type: 'ui-event',
+        screen: 'hiburan',
+        params: { hiburanMode: 'games', gameId: gameDirect.id },
+        event: { type: 'hiburan-control', mode: 'games', gameId: gameDirect.id },
+      },
+      actionLabel: `Main Game ${gameDirect.label}`,
+      replyText: `Gasss mabar bestie! Langsung Balqis bukain game **${gameDirect.label}** di **Game 4 Fun**—awas lupa waktu ya hehe!`,
+    };
+  }
+
+  if (/\b(?:video\s+berikutnya|next\s+video|lanjut\s+video|next\s+youtube|ganti\s+video)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'movies', autoPlay: true },
+      appAction: {
+        type: 'ui-event',
+        screen: 'hiburan',
+        params: { hiburanMode: 'movies', autoPlay: true },
+        event: { type: 'hiburan-control', mode: 'movies', movieAction: 'next' },
+      },
+      actionLabel: 'Putar Video Berikutnya',
+      replyText: 'Siap bestie! Langsung geser putar video YouTube berikutnya di **My Channel**!',
+    };
+  }
+
+  if (/\b(?:video\s+sebelumnya|previous\s+video|balik\s+video)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'movies', autoPlay: true },
+      appAction: {
+        type: 'ui-event',
+        screen: 'hiburan',
+        params: { hiburanMode: 'movies', autoPlay: true },
+        event: { type: 'hiburan-control', mode: 'movies', movieAction: 'prev' },
+      },
+      actionLabel: 'Putar Video Sebelumnya',
+      replyText: 'Oke, muter balik video sebelumnya di **My Channel** ya!',
+    };
+  }
+
+  if (
+    /\b(putar|tonton|buka|nyalakan|play|pilih)\b.*\b(free\s*tv|tv\s*live|siaran\s*tv|channel\s*tv|televisi|kompas\s*tv|cnn|cnbc|tvri|metro\s*tv|trans\s*tv|net\s*tv|rtv)\b/i.test(
+      normalizedLower
+    )
+  ) {
+    const channelMatch = ctx.tvChannels?.find(
+      (ch) =>
+        ch.published &&
+        normalizedLower.includes(ch.name.toLowerCase())
+    );
+    const catMatch = /\bindonesia\b/i.test(normalizedLower)
+      ? 'Indonesia'
+      : /\bberita|news\b/i.test(normalizedLower)
+        ? 'Berita'
+        : /\bmusik|music\b/i.test(normalizedLower)
+          ? 'Musik'
+          : /\banimasi|kartun\b/i.test(normalizedLower)
+            ? 'Animasi'
+            : /\blifestyle\b/i.test(normalizedLower)
+              ? 'Lifestyle'
+              : undefined;
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: {
+        hiburanMode: 'tv',
+        tvChannelId: channelMatch?.id,
+        tvCategory: catMatch,
+        autoPlay: true,
+      },
+      appAction: {
+        type: 'ui-event',
+        screen: 'hiburan',
+        params: {
+          hiburanMode: 'tv',
+          tvChannelId: channelMatch?.id,
+          tvCategory: catMatch,
+          autoPlay: true,
+        },
+        event: {
+          type: 'hiburan-control',
+          mode: 'tv',
+          tvChannelId: channelMatch?.id,
+          tvCategory: catMatch,
+        },
+      },
+      actionLabel: channelMatch ? `Putar ${channelMatch.name}` : 'Buka Free TV Live',
+      replyText: channelMatch
+        ? `Meluncur! Langsung Balqis puterin saluran **${channelMatch.name}** di **Free TV Live** buat kamu!`
+        : `Siap bestie! Membuka **Free TV Live**${catMatch ? ` kategori **${catMatch}**` : ''} buat nemenin santai!`,
+    };
+  }
+
+  // I. Kontrol Map & Navigasi Langsung (Stop, Mute/Unmute, Center GPS)
+  if (/\b(?:berhenti|stop|hentikan|matikan|akhiri|selesai)\s+(?:navigasi|rute|arahan)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'map-nav',
+      stayOnCurrentScreen: true,
+      appAction: {
+        type: 'ui-event',
+        event: { type: 'map-control', action: 'stop-nav' },
+      },
+      actionLabel: 'Hentikan Navigasi',
+      replyText: 'Oke bestie, mode **Navigasi Layar Penuh** udah Balqis hentikan dengan aman!',
+    };
+  }
+  if (/\b(?:bisukan|mute|matikan)\s+suara\s+(?:navigasi|peta|rute)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'map-nav',
+      stayOnCurrentScreen: true,
+      appAction: {
+        type: 'ui-event',
+        event: { type: 'map-control', action: 'mute-voice' },
+      },
+      actionLabel: 'Bisukan Suara Navigasi',
+      replyText: 'Suara panduan belok navigasi udah Balqis bisukan ya!',
+    };
+  }
+  if (/\b(?:nyalakan|aktifkan|hidupkan)\s+suara\s+(?:navigasi|peta|rute)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'map-nav',
+      stayOnCurrentScreen: true,
+      appAction: {
+        type: 'ui-event',
+        event: { type: 'map-control', action: 'unmute-voice' },
+      },
+      actionLabel: 'Aktifkan Suara Navigasi',
+      replyText: 'Suara pemandu belok navigasi udah nyala lagi nih bestie!',
+    };
+  }
+  if (/\b(?:fokus|pusatkan|cari|update)\s+(?:gps|posisi\s+saya|lokasi\s+saya)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'map-nav',
+      appAction: {
+        type: 'ui-event',
+        screen: 'map-nav',
+        event: { type: 'map-control', action: 'center-gps' },
+      },
+      actionLabel: 'Pusatkan GPS Peta',
+      replyText: 'Siap! Peta langsung Balqis pusatkan ke titik koordinat GPS kamu sekarang!',
+    };
+  }
+
+  // J. Kontrol Atelier 3D Showroom
+  if (/\b(?:hentikan|stop|jeda|pause)\s+(?:putar(?:an)?|rotasi|spin)\s*(?:3d|showroom)?\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: '3d-showroom',
+      appAction: {
+        type: 'ui-event',
+        screen: '3d-showroom',
+        event: { type: '3d-control', autoSpin: false },
+      },
+      actionLabel: 'Jeda Putaran 3D',
+      replyText: 'Putaran galeri **Atelier 3D Showroom** udah Balqis jeda biar kamu puas mandangin detailnya!',
+    };
+  }
+  if (/\b(?:putar(?:kan)?|lanjut(?:kan)?|aktifkan)\s+(?:3d|circle\s*spin|showroom)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: '3d-showroom',
+      appAction: {
+        type: 'ui-event',
+        screen: '3d-showroom',
+        event: { type: '3d-control', autoSpin: true },
+      },
+      actionLabel: 'Putar Showroom 3D',
+      replyText: 'Meluncur ke **Atelier 3D Showroom** sambil muterin koleksi mewah 360° nih!',
+    };
+  }
+
+  // K. Kontrol My Diary Musik
+  if (/\b(?:putar|play|nyalakan|mainkan|dengar(?:kan)?)\s+(?:musik|lagu|backsound)\s*(?:my\s*diary|diary)?\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'my-diary',
+      params: { autoAction: 'play-music' },
+      appAction: {
+        type: 'ui-event',
+        screen: 'my-diary',
+        params: { autoAction: 'play-music' },
+        event: { type: 'diary-control', action: 'play-music' },
+      },
+      actionLabel: 'Putar Musik My Diary',
+      replyText: 'Mood banget! Langsung Balqis bukain **My Diary** sekaligus puterin backsound musik santainya buat kamu!',
+    };
+  }
+  if (/\b(?:matikan|stop|hentikan)\s+(?:musik|lagu|backsound)\s*(?:my\s*diary|diary)?\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'my-diary',
+      stayOnCurrentScreen: true,
+      appAction: {
+        type: 'ui-event',
+        event: { type: 'diary-control', action: 'stop-music' },
+      },
+      actionLabel: 'Hentikan Musik Diary',
+      replyText: 'Musik backsound **My Diary** udah Balqis matikan ya!',
+    };
+  }
+
+  // L. Post Trip Map: langsung buka form upload spot
+  if (/\b(?:upload|posting|unggah|bagikan|post)\s+(?:foto\s+|spot\s+)?(?:trip|perjalanan)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'post-trip',
+      params: { autoAction: 'open-upload' },
+      appAction: {
+        type: 'ui-event',
+        screen: 'post-trip',
+        params: { autoAction: 'open-upload' },
+        event: { type: 'post-trip-control', action: 'open-upload' },
+      },
+      actionLabel: 'Posting Foto Post Trip',
+      replyText: 'Gass pamerin momen cakepmu! Langsung Balqis bukain **Post Trip Map** plus form upload foto & GPS-nya!',
+    };
+  }
+
+  // M. Download APK & Uji Izin Perangkat
+  if (/\b(?:izinkan|cek\s+izin|tes\s+izin|aktifkan\s+izin)\s+(?:semua\s+)?(?:perangkat|kamera|mikrofon|gps|notifikasi|hardware)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'download-apk',
+      params: { autoAction: 'request-all-permissions' },
+      appAction: {
+        type: 'ui-event',
+        screen: 'download-apk',
+        params: { autoAction: 'request-all-permissions' },
+        event: { type: 'download-apk-control', action: 'request-all-permissions' },
+      },
+      actionLabel: 'Cek & Aktifkan Izin Perangkat',
+      replyText: 'Siap kapten! Aku bukain halaman **Install App & Akses Perangkat** buat mengaktifkan izin Kamera, Mikrofon, GPS, dan Notifikasi!',
+    };
   }
 
   // 1. Memutar Playlist YouTube pada Halaman Hiburan
@@ -626,14 +1216,13 @@ export function parseStylistVoiceCommand(
     }
   }
 
-  // 4. Membuka Fitur & Halaman Webapp via Voice (mendukung awalan sopan / nama Balqis / bahasa Inggris)
+  // 4. Membuka Fitur & Halaman Webapp via Voice
   const openPageIntent =
-    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|tampilkan|lihat(?:kan)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|navigasi(?:\s+ke)?|mulai\s+navigasi|akses|nyalakan|main(?:kan)?|open|go\s+to|show(?:\s+me)?|launch)\b/i.test(
+    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|tampilkan|lihat(?:kan)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|navigasi(?:\s+ke)?|mulai\s+navigasi|akses|nyalakan|main(?:kan)?|open|go\s+to|show(?:\s+me)?|launch|antar(?:\s+ke)?)\b/i.test(
       normalizedLower
     );
 
   if (openPageIntent) {
-    // Check if user specifically wants to open a product detail ("buka detail <nama produk>")
     if (/\bdetail(?:\s+produk)?\b/i.test(normalizedLower)) {
       const cleanedProdQuery = normalizedLower
         .replace(/^(?:buka(?:kan)?|lihat(?:kan)?|tampilkan|masuk\s+ke)\s+(?:halaman\s+)?detail(?:\s+produk)?\s*/i, '')
@@ -661,6 +1250,7 @@ export function parseStylistVoiceCommand(
         return {
           kind: 'navigate',
           screen: 'login-admin',
+          params: screenTarget.params,
           actionLabel: screenTarget.label,
           replyText:
             'Siap bestie! Aku anter ke halaman **Login Admin** ya. Masuk dulu pakai akun Owner atau Staf buat buka Dasbor Admin.',
@@ -670,8 +1260,9 @@ export function parseStylistVoiceCommand(
         return {
           kind: 'navigate',
           screen: 'admin',
+          params: screenTarget.params,
           actionLabel: screenTarget.label,
-          replyText: 'Siap kapten kece! Membuka **Dasbor Admin Bunawan Atelier** sekarang!',
+          replyText: `Siap kapten kece! Membuka **${screenTarget.label.replace(/^Buka\s+/i, '')}** sekarang!`,
         };
       }
       if (screenTarget.screen === 'map-nav') {

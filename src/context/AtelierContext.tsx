@@ -88,6 +88,7 @@ import {
   WebSocketSettings,
 } from '../types/atelier';
 import { CommentModerationResult, moderateCommentByBalqis } from '../utils/commentModeration';
+import { BalqisUniversalAction, dispatchBalqisUiAction } from '../utils/balqisActions';
 
 const STORAGE_KEY = 'bunawan_atelier_state_v1';
 const PUBLIC_CLEAN_V1_KEY = 'bunawan_public_clean_v1';
@@ -779,6 +780,7 @@ interface AtelierContextValue {
   toggleAiStandby: () => void;
   aiStandbySpeaking: boolean;
   setAiStandbySpeaking: (speaking: boolean) => void;
+  executeBalqisAction: (action: BalqisUniversalAction) => { handled: boolean; feedback?: string };
 
   addToCart: (item: Omit<CartItem, 'id'>) => void;
   updateCartQty: (id: string, delta: number) => void;
@@ -1148,6 +1150,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const lastPublicFetchAtRef = useRef<number>(0);
   const lastAdminPollAtRef = useRef<number>(0);
   const storagePersistTimerRef = useRef<number | null>(null);
+
+  const historyRef = useRef(history);
+
+  useEffect(() => {
+    historyRef.current = history;
+  }, [history]);
 
   useEffect(() => {
     activeSessionRef.current = activeAdminSession;
@@ -4301,6 +4309,264 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast('Pengaturan animasi hari libur nasional tersimpan');
   };
 
+  const executeBalqisAction = (
+    action: BalqisUniversalAction
+  ): { handled: boolean; feedback?: string } => {
+    const activeEntry = historyRef.current[historyRef.current.length - 1] || {
+      screen: 'home' as ScreenId,
+      params: {} as ScreenParams,
+    };
+    const snapshot = stateRef.current;
+
+    switch (action.type) {
+      case 'navigate': {
+        if (action.screen === 'admin' && !isAdminAuthed) {
+          navigate('login-admin', {
+            adminTab: action.params?.adminTab,
+          });
+          return { handled: true, feedback: 'Membuka Portal Login Admin.' };
+        }
+        navigate(action.screen, action.params || {});
+        return {
+          handled: true,
+          feedback: action.label ? `Membuka ${action.label}.` : undefined,
+        };
+      }
+
+      case 'go-back': {
+        goBack(action.fallback || 'home');
+        return { handled: true, feedback: 'Kembali ke halaman sebelumnya.' };
+      }
+
+      case 'toggle-bottom-nav': {
+        setIsBottomNavOpen((prev) =>
+          action.open === 'toggle' || typeof action.open !== 'boolean' ? !prev : action.open
+        );
+        return { handled: true };
+      }
+
+      case 'toggle-standby': {
+        if (action.active === 'toggle' || typeof action.active !== 'boolean') {
+          toggleAiStandby();
+        } else {
+          setAiStandbyActive(action.active);
+        }
+        return { handled: true };
+      }
+
+      case 'set-theme': {
+        const resolved = normalizeThemeId(action.themeId);
+        if (typeof document !== 'undefined') {
+          document.documentElement.setAttribute('data-atelier-theme', resolved);
+        }
+        if (isAdminAuthed) {
+          commitAdminState((prev) => ({ ...prev, themeId: resolved }));
+        } else {
+          setState((prev) => ({ ...prev, themeId: resolved }));
+        }
+        showToast(`Tema diubah ke "${WEBAPP_THEMES[resolved].name}"`);
+        return {
+          handled: true,
+          feedback: `Tema aplikasi diganti ke ${WEBAPP_THEMES[resolved].name}.`,
+        };
+      }
+
+      case 'add-to-cart': {
+        const qty = Math.max(1, Math.min(20, action.qty || 1));
+        const q = (action.query || '').trim().toLowerCase();
+
+        let targetPreloved =
+          typeof action.prelovedId === 'number'
+            ? snapshot.preloved.find((p) => p.id === action.prelovedId)
+            : undefined;
+        let targetProduct =
+          typeof action.productId === 'number'
+            ? snapshot.products.find((p) => p.id === action.productId)
+            : undefined;
+
+        if (!targetProduct && !targetPreloved && q) {
+          targetProduct =
+            snapshot.products.find((p) => p.active && p.name.toLowerCase().includes(q)) ||
+            snapshot.products.find(
+              (p) =>
+                p.active &&
+                `${p.catLabel} ${p.sub} ${p.desc}`.toLowerCase().includes(q)
+            );
+          if (!targetProduct) {
+            targetPreloved = snapshot.preloved.find(
+              (p) =>
+                p.published &&
+                !p.soldOut &&
+                (p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q))
+            );
+          }
+        }
+
+        if (
+          !targetProduct &&
+          !targetPreloved &&
+          activeEntry.screen === 'detail' &&
+          typeof activeEntry.params?.productId === 'number'
+        ) {
+          targetProduct = snapshot.products.find((p) => p.id === activeEntry.params.productId);
+        }
+
+        if (targetProduct) {
+          addToCart({
+            name: targetProduct.name,
+            variant: targetProduct.variants[0] || 'Signature',
+            price: targetProduct.price,
+            qty,
+            img: targetProduct.img,
+            catLabel: targetProduct.catLabel,
+          });
+          if (action.openCart) navigate('cart');
+          return {
+            handled: true,
+            feedback: `${targetProduct.name} masuk ke keranjang.`,
+          };
+        }
+
+        if (targetPreloved) {
+          addToCart({
+            name: `${targetPreloved.name} (Preloved)`,
+            variant: targetPreloved.condition,
+            price: targetPreloved.price,
+            qty: 1,
+            img: targetPreloved.img,
+            catLabel: `Preloved · ${targetPreloved.brand}`,
+          });
+          if (action.openCart) navigate('cart');
+          return {
+            handled: true,
+            feedback: `${targetPreloved.name} masuk ke keranjang.`,
+          };
+        }
+
+        if (activeEntry.screen === 'detail') {
+          dispatchBalqisUiAction({ type: 'detail-control', addToCart: true, qty });
+          return { handled: true };
+        }
+
+        showToast('Produk belum ditemukan, membuka Etalase...');
+        navigate('etalase', q ? { query: action.query } : {});
+        return { handled: true, feedback: 'Produk belum ketemu, aku bukain Etalase dulu ya.' };
+      }
+
+      case 'update-cart-qty': {
+        const q = (action.query || '').trim().toLowerCase();
+        const item =
+          (q
+            ? snapshot.cart.find((c) => c.name.toLowerCase().includes(q))
+            : undefined) || snapshot.cart[0];
+        if (!item) {
+          showToast('Keranjang masih kosong.');
+          return { handled: false, feedback: 'Keranjang kamu masih kosong bestie.' };
+        }
+        updateCartQty(item.id, action.delta);
+        showToast(`Jumlah ${item.name} diperbarui`);
+        return { handled: true, feedback: `Jumlah ${item.name} sudah diperbarui.` };
+      }
+
+      case 'remove-cart-item': {
+        if (action.clearAll) {
+          setState((prev) => ({ ...prev, cart: [], promoCode: '' }));
+          showToast('Keranjang dikosongkan');
+          return { handled: true, feedback: 'Semua isi keranjang sudah dikosongkan.' };
+        }
+        const q = (action.query || '').trim().toLowerCase();
+        const item =
+          (q
+            ? snapshot.cart.find((c) => c.name.toLowerCase().includes(q))
+            : undefined) || snapshot.cart[snapshot.cart.length - 1];
+        if (!item) {
+          showToast('Keranjang sudah kosong');
+          return { handled: false, feedback: 'Keranjang memang sudah kosong.' };
+        }
+        removeFromCart(item.id);
+        showToast(`${item.name} dihapus dari keranjang`);
+        return { handled: true, feedback: `${item.name} sudah dihapus dari keranjang.` };
+      }
+
+      case 'apply-promo': {
+        const ok = applyPromoCode(action.code || 'BUNAWAN10');
+        if (action.openCart) {
+          navigate('cart');
+          window.setTimeout(() => {
+            dispatchBalqisUiAction({ type: 'cart-control', applyPromo: action.code || 'BUNAWAN10' });
+          }, 120);
+        } else {
+          dispatchBalqisUiAction({ type: 'cart-control', applyPromo: action.code || 'BUNAWAN10' });
+        }
+        return {
+          handled: ok,
+          feedback: ok ? `Promo ${action.code} diterapkan.` : 'Kode promo belum cocok.',
+        };
+      }
+
+      case 'toggle-favorite': {
+        const q = (action.query || '').trim().toLowerCase();
+        let targetProduct =
+          typeof action.productId === 'number'
+            ? snapshot.products.find((p) => p.id === action.productId)
+            : undefined;
+        if (!targetProduct && q) {
+          targetProduct = snapshot.products.find((p) => p.name.toLowerCase().includes(q));
+        }
+        if (
+          !targetProduct &&
+          activeEntry.screen === 'detail' &&
+          typeof activeEntry.params?.productId === 'number'
+        ) {
+          targetProduct = snapshot.products.find((p) => p.id === activeEntry.params.productId);
+        }
+        if (targetProduct) {
+          const favKey = `prod-${targetProduct.id}`;
+          const wasFav = snapshot.favorites.includes(favKey);
+          toggleFavorite(favKey);
+          showToast(
+            wasFav
+              ? `${targetProduct.name} dihapus dari wishlist`
+              : `${targetProduct.name} disimpan ke wishlist`
+          );
+          return {
+            handled: true,
+            feedback: wasFav
+              ? `${targetProduct.name} dilepas dari favorit.`
+              : `${targetProduct.name} ditandai favorit.`,
+          };
+        }
+        if (activeEntry.screen === 'detail') {
+          dispatchBalqisUiAction({ type: 'detail-control', toggleFavorite: true });
+          return { handled: true };
+        }
+        return { handled: false };
+      }
+
+      case 'ui-event': {
+        if (action.event.type === 'admin-control' && !isAdminAuthed) {
+          navigate('login-admin', { adminTab: action.event.tab });
+          showToast('Silakan login admin dulu untuk membuka tab ini');
+          return { handled: true, feedback: 'Silakan login admin dulu ya.' };
+        }
+
+        const targetScreen = action.screen;
+        if (targetScreen && activeEntry.screen !== targetScreen) {
+          navigate(targetScreen, action.params || {});
+          window.setTimeout(() => {
+            dispatchBalqisUiAction(action.event);
+          }, 160);
+        } else {
+          dispatchBalqisUiAction(action.event);
+        }
+        return { handled: true };
+      }
+
+      default:
+        return { handled: false };
+    }
+  };
+
   return (
     <AtelierContext.Provider
       value={{
@@ -4387,6 +4653,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         toggleAiStandby,
         aiStandbySpeaking,
         setAiStandbySpeaking,
+        executeBalqisAction,
         addToCart,
         updateCartQty,
         removeFromCart,

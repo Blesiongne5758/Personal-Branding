@@ -4,11 +4,13 @@ import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 import { downloadQrisImage, generateFallbackQrisDataUrl } from '../utils/qrisExport';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 export function InfoDataPemesanScreen() {
   const {
     goBack,
     navigate,
+    params,
     cartTotal,
     checkoutContext,
     paymentSettings,
@@ -261,6 +263,37 @@ export function InfoDataPemesanScreen() {
     );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  useEffect(() => {
+    if (params.autoAction === 'download-qris') {
+      setPayMode('qris');
+      void handleSaveQris();
+    } else if (params.autoAction === 'select-qris') {
+      setPayMode('qris');
+    } else if (params.autoAction === 'select-bank') {
+      setPayMode('bank');
+    } else if (params.autoAction === 'copy-rek') {
+      setPayMode('bank');
+      void handleCopyRek();
+    }
+  }, [params.autoAction]);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'checkout-control') return;
+      if (evt.payMode) setPayMode(evt.payMode);
+      if (evt.downloadQris) {
+        setPayMode('qris');
+        void handleSaveQris();
+      }
+      if (evt.copyRek) {
+        setPayMode('bank');
+        void handleCopyRek();
+      }
+      if (evt.captureGps) handleCaptureGps();
+      if (evt.submitOrder) handleSubmit();
+    });
+  });
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">

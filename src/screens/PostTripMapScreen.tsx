@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GoogleMapsView } from '../components/GoogleMapsView';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 type GpsPermissionState = 'prompt' | 'granted' | 'denied' | 'unsupported' | 'insecure';
 
@@ -82,7 +83,22 @@ export function PostTripMapScreen() {
     if (params.postId) {
       setSelectedPostId(params.postId);
     }
-  }, [params.postId]);
+    if (params.autoAction === 'open-upload') {
+      setShowShareModal(true);
+    }
+  }, [params.postId, params.autoAction]);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'post-trip-control') return;
+      if (evt.action === 'open-upload') {
+        setShowShareModal(true);
+      } else if (evt.action === 'capture-gps') {
+        setShowShareModal(true);
+        handleCaptureGps();
+      }
+    });
+  });
 
   useEffect(() => {
     return () => {

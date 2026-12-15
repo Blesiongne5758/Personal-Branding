@@ -78,6 +78,7 @@ import {
 } from '../utils/imageTransform';
 import { generateFallbackQrisDataUrl } from '../utils/qrisExport';
 import { extractYouTubeVideoId, toYouTubeThumbnailUrl } from '../utils/youtube';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
 type NotifFilter = 'all' | AdminNotificationType;
@@ -148,6 +149,7 @@ function readAvatarFile(file: File, onDone: (dataUrl: string, name: string) => v
 export function DasborAdminScreen() {
   const {
     navigate,
+    params,
     orders,
     products,
     preloved,
@@ -266,8 +268,21 @@ export function DasborAdminScreen() {
   const sessionRoleLabel = activeAdminSession?.role || adminProfile.role;
   const sessionEmailLabel = activeAdminSession?.email || adminProfile.email;
 
-  const [activeTab, setActiveTab] = useState<AdminTab>('orders');
+  const [activeTab, setActiveTab] = useState<AdminTab>(params.adminTab || 'orders');
   const mobileTabButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+
+  useEffect(() => {
+    if (params.adminTab) {
+      setActiveTab(params.adminTab);
+    }
+  }, [params.adminTab]);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'admin-control') return;
+      setActiveTab(evt.tab);
+    });
+  }, []);
   const [qrPreselectProdId, setQrPreselectProdId] = useState<number | null>(null);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
   const [expandedOrderMapId, setExpandedOrderMapId] = useState<string | null>(null);

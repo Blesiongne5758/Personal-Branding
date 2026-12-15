@@ -30,6 +30,9 @@ export interface ScreenParams {
   query?: string;
   hiburanMode?: 'movies' | 'tv' | 'games';
   movieId?: number;
+  gameId?: 'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello';
+  tvChannelId?: number;
+  tvCategory?: string;
   autoPlay?: boolean;
   showcaseKey?: string;
   aiMode?: 'text' | 'live';
@@ -37,6 +40,8 @@ export interface ScreenParams {
   destLat?: number;
   destLng?: number;
   destName?: string;
+  adminTab?: AdminTab;
+  autoAction?: string;
 }
 
 export type CategoryId =

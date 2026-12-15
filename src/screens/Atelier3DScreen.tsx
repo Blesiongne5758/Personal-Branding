@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 import { CategoryId } from '../types/atelier';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 type LookCategory = 'all' | 'evening' | 'tailored' | 'modest';
 
@@ -298,6 +299,15 @@ export function Atelier3DScreen() {
     targetAngleRef.current = currentSnap + k * 360 + desiredStep;
     void nextIdx;
   };
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== '3d-control') return;
+      if (typeof evt.autoSpin === 'boolean') setAutoSpin(evt.autoSpin);
+      if (evt.category) setCategoryFilter(evt.category);
+      if (evt.step) stepCircle(evt.step);
+    });
+  });
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;

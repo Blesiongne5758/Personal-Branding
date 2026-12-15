@@ -1,0 +1,347 @@
+import type {
+  AdminTab,
+  CategoryId,
+  DiaryMediaType,
+  MovieItem,
+  PrelovedItem,
+  Product,
+  ScreenId,
+  ScreenParams,
+  TvChannelItem,
+  WebappThemeId,
+} from '../types/atelier';
+
+export type HiburanGameId = 'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello';
+
+export type BalqisUiEventType =
+  | { type: 'hiburan-control'; mode?: 'movies' | 'tv' | 'games'; gameId?: HiburanGameId; tvCategory?: string; tvChannelId?: number; movieAction?: 'play' | 'pause' | 'next' | 'prev' }
+  | { type: 'checkout-control'; payMode?: 'bank' | 'qris'; downloadQris?: boolean; copyRek?: boolean; captureGps?: boolean; submitOrder?: boolean }
+  | { type: 'cart-control'; applyPromo?: string; openCheckout?: boolean }
+  | { type: 'detail-control'; addToCart?: boolean; qty?: number; toggleFavorite?: boolean }
+  | { type: 'preloved-control'; category?: string }
+  | { type: 'map-control'; action: 'start-nav' | 'stop-nav' | 'center-gps' | 'mute-voice' | 'unmute-voice' | 'toggle-voice'; travelMode?: 'driving' | 'motorcycle' | 'walking'; category?: 'all' | 'butik' | 'domestik' | 'mancanegara' | 'spot' }
+  | { type: '3d-control'; autoSpin?: boolean; step?: 1 | -1; category?: 'all' | 'evening' | 'tailored' | 'modest' }
+  | { type: 'diary-control'; action: 'toggle-music' | 'play-music' | 'stop-music' | 'set-filter'; mediaFilter?: 'all' | DiaryMediaType }
+  | { type: 'kalender-control'; action: 'today' | 'set-filter' | 'next-month' | 'prev-month'; filter?: string }
+  | { type: 'post-trip-control'; action: 'open-upload' | 'capture-gps' }
+  | { type: 'download-apk-control'; action: 'request-all-permissions' | 'copy-apk-link' | 'copy-ios-link' }
+  | { type: 'home-control'; objectKey?: 'wanita' | 'cake' | 'pony'; labelsVisible?: boolean }
+  | { type: 'admin-control'; tab: AdminTab };
+
+export type BalqisUniversalAction =
+  | {
+      type: 'navigate';
+      screen: ScreenId;
+      params?: ScreenParams;
+      label?: string;
+    }
+  | {
+      type: 'go-back';
+      fallback?: ScreenId;
+    }
+  | {
+      type: 'toggle-bottom-nav';
+      open?: boolean | 'toggle';
+    }
+  | {
+      type: 'add-to-cart';
+      productId?: number;
+      prelovedId?: number;
+      query?: string;
+      qty?: number;
+      openCart?: boolean;
+    }
+  | {
+      type: 'update-cart-qty';
+      query?: string;
+      delta: number;
+    }
+  | {
+      type: 'remove-cart-item';
+      query?: string;
+      clearAll?: boolean;
+    }
+  | {
+      type: 'apply-promo';
+      code: string;
+      openCart?: boolean;
+    }
+  | {
+      type: 'toggle-favorite';
+      productId?: number;
+      query?: string;
+    }
+  | {
+      type: 'set-theme';
+      themeId: WebappThemeId;
+    }
+  | {
+      type: 'toggle-standby';
+      active?: boolean | 'toggle';
+    }
+  | {
+      type: 'ui-event';
+      screen?: ScreenId;
+      params?: ScreenParams;
+      event: BalqisUiEventType;
+    };
+
+const BALQIS_UI_EVENT_NAME = 'balqis-ui-action';
+
+export function dispatchBalqisUiAction(event: BalqisUiEventType): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent<BalqisUiEventType>(BALQIS_UI_EVENT_NAME, { detail: event }));
+}
+
+export function subscribeBalqisUiAction(
+  handler: (event: BalqisUiEventType) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = (evt: Event) => {
+    const custom = evt as CustomEvent<BalqisUiEventType>;
+    if (custom?.detail) {
+      handler(custom.detail);
+    }
+  };
+  window.addEventListener(BALQIS_UI_EVENT_NAME, listener as EventListener);
+  return () => {
+    window.removeEventListener(BALQIS_UI_EVENT_NAME, listener as EventListener);
+  };
+}
+
+const VALID_SCREENS = new Set<ScreenId>([
+  'home',
+  'etalase',
+  'detail',
+  'preloved',
+  'cart',
+  'checkout',
+  'pemesan',
+  'booking',
+  'jastip',
+  'mytrip',
+  'komentar',
+  'hiburan',
+  '3d-showroom',
+  'ai-assistant',
+  'download-apk',
+  'my-diary',
+  'kalender',
+  'post-trip',
+  'map-nav',
+  'login-admin',
+  'admin',
+]);
+
+const VALID_THEMES = new Set<WebappThemeId>([
+  'royal-atelier',
+  'kebaya-joglo-pink',
+  'sakura-blush-pink',
+  'kebaya-joglo-champagne',
+  'hijab-modern-luxury',
+  'hijab-karir-office',
+  'non-hijab-karir-office',
+  'paris-haute-couture',
+  'korean-street-chic',
+  'resort-old-money',
+]);
+
+const VALID_GAMES = new Set<HiburanGameId>([
+  'onet',
+  'tetris',
+  'mario',
+  'pow',
+  'mahjong',
+  'othello',
+]);
+
+/**
+ * Parses optional [[BALQIS_ACTION:{...}]] directives emitted by AI responses
+ * and strips the hidden control markers cleanly before UI rendering & TTS.
+ */
+export function extractBalqisActionsFromReply(
+  rawReply: string,
+  catalog?: {
+    products?: Product[];
+    preloved?: PrelovedItem[];
+    movies?: MovieItem[];
+    tvChannels?: TvChannelItem[];
+  }
+): { cleanText: string; actions: BalqisUniversalAction[] } {
+  if (!rawReply) return { cleanText: '', actions: [] };
+
+  const actions: BalqisUniversalAction[] = [];
+  const tagRegex = /\[\[BALQIS_ACTION:([\s\S]*?)\]\]/gi;
+
+  const cleanText = rawReply
+    .replace(tagRegex, (_full, jsonPart: string) => {
+      try {
+        const parsed = JSON.parse(jsonPart.trim()) as Record<string, unknown>;
+        const act = convertJsonToBalqisAction(parsed, catalog);
+        if (act) actions.push(act);
+      } catch {
+        // Ignore malformed directive tags gracefully
+      }
+      return '';
+    })
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return { cleanText, actions };
+}
+
+function convertJsonToBalqisAction(
+  obj: Record<string, unknown>,
+  catalog?: {
+    products?: Product[];
+    preloved?: PrelovedItem[];
+    movies?: MovieItem[];
+    tvChannels?: TvChannelItem[];
+  }
+): BalqisUniversalAction | null {
+  const kind = String(obj.type || obj.action || '').trim().toLowerCase();
+  if (!kind) return null;
+
+  if (kind === 'navigate' || kind === 'open_screen') {
+    const rawScreen = String(obj.screen || '').trim() as ScreenId;
+    if (!VALID_SCREENS.has(rawScreen)) return null;
+    const params: ScreenParams = {};
+    if (typeof obj.cat === 'string') params.cat = obj.cat as CategoryId;
+    if (typeof obj.sub === 'string') params.sub = obj.sub;
+    if (typeof obj.query === 'string') params.query = obj.query;
+    if (typeof obj.productId === 'number') params.productId = obj.productId;
+    if (typeof obj.tripKey === 'string') params.tripKey = obj.tripKey;
+    if (typeof obj.hiburanMode === 'string') {
+      if (obj.hiburanMode === 'movies' || obj.hiburanMode === 'tv' || obj.hiburanMode === 'games') {
+        params.hiburanMode = obj.hiburanMode;
+      }
+    }
+    if (typeof obj.gameId === 'string' && VALID_GAMES.has(obj.gameId as HiburanGameId)) {
+      params.gameId = obj.gameId as HiburanGameId;
+    }
+    if (typeof obj.tvCategory === 'string') params.tvCategory = obj.tvCategory;
+    if (typeof obj.adminTab === 'string') params.adminTab = obj.adminTab as AdminTab;
+    if (typeof obj.aiMode === 'string' && (obj.aiMode === 'text' || obj.aiMode === 'live')) {
+      params.aiMode = obj.aiMode;
+    }
+    if (obj.navAutoStart === true) params.navAutoStart = true;
+    if (typeof obj.destLat === 'number') params.destLat = obj.destLat;
+    if (typeof obj.destLng === 'number') params.destLng = obj.destLng;
+    if (typeof obj.destName === 'string') params.destName = obj.destName;
+    if (obj.autoPlay === true) params.autoPlay = true;
+
+    return {
+      type: 'navigate',
+      screen: rawScreen,
+      params,
+      label: typeof obj.label === 'string' ? obj.label : undefined,
+    };
+  }
+
+  if (kind === 'go_back' || kind === 'back') {
+    return { type: 'go-back' };
+  }
+
+  if (kind === 'add_to_cart') {
+    return {
+      type: 'add-to-cart',
+      productId: typeof obj.productId === 'number' ? obj.productId : undefined,
+      prelovedId: typeof obj.prelovedId === 'number' ? obj.prelovedId : undefined,
+      query: typeof obj.query === 'string' ? obj.query : typeof obj.name === 'string' ? obj.name : undefined,
+      qty: typeof obj.qty === 'number' ? Math.max(1, Math.min(20, obj.qty)) : 1,
+      openCart: Boolean(obj.openCart),
+    };
+  }
+
+  if (kind === 'apply_promo') {
+    const code = typeof obj.code === 'string' && obj.code.trim() ? obj.code.trim().toUpperCase() : 'BUNAWAN10';
+    return { type: 'apply-promo', code, openCart: obj.openCart !== false };
+  }
+
+  if (kind === 'set_theme') {
+    const rawTheme = String(obj.themeId || '').trim() as WebappThemeId;
+    if (!VALID_THEMES.has(rawTheme)) return null;
+    return { type: 'set-theme', themeId: rawTheme };
+  }
+
+  if (kind === 'toggle_favorite' || kind === 'favorite') {
+    return {
+      type: 'toggle-favorite',
+      productId: typeof obj.productId === 'number' ? obj.productId : undefined,
+      query: typeof obj.query === 'string' ? obj.query : undefined,
+    };
+  }
+
+  if (kind === 'download_qris') {
+    return {
+      type: 'ui-event',
+      screen: 'checkout',
+      params: { autoAction: 'download-qris' },
+      event: { type: 'checkout-control', payMode: 'qris', downloadQris: true },
+    };
+  }
+
+  if (kind === 'play_game') {
+    const g = String(obj.gameId || 'onet').toLowerCase() as HiburanGameId;
+    const gameId = VALID_GAMES.has(g) ? g : 'onet';
+    return {
+      type: 'ui-event',
+      screen: 'hiburan',
+      params: { hiburanMode: 'games', gameId },
+      event: { type: 'hiburan-control', mode: 'games', gameId },
+    };
+  }
+
+  if (kind === 'play_tv') {
+    const query = typeof obj.query === 'string' ? obj.query.toLowerCase() : '';
+    const tvMatch = query
+      ? catalog?.tvChannels?.find(
+          (c) => c.published && (c.name.toLowerCase().includes(query) || c.category.toLowerCase().includes(query))
+        )
+      : undefined;
+    return {
+      type: 'ui-event',
+      screen: 'hiburan',
+      params: {
+        hiburanMode: 'tv',
+        tvChannelId: tvMatch?.id,
+        tvCategory: typeof obj.tvCategory === 'string' ? obj.tvCategory : undefined,
+        autoPlay: true,
+      },
+      event: {
+        type: 'hiburan-control',
+        mode: 'tv',
+        tvChannelId: tvMatch?.id,
+        tvCategory: typeof obj.tvCategory === 'string' ? obj.tvCategory : undefined,
+      },
+    };
+  }
+
+  if (kind === 'play_music_diary') {
+    return {
+      type: 'ui-event',
+      screen: 'my-diary',
+      params: { autoAction: 'play-music' },
+      event: { type: 'diary-control', action: 'play-music' },
+    };
+  }
+
+  if (kind === 'start_navigation') {
+    return {
+      type: 'ui-event',
+      screen: 'map-nav',
+      params: { navAutoStart: true },
+      event: { type: 'map-control', action: 'start-nav' },
+    };
+  }
+
+  if (kind === 'stop_navigation') {
+    return {
+      type: 'ui-event',
+      screen: 'map-nav',
+      event: { type: 'map-control', action: 'stop-nav' },
+    };
+  }
+
+  return null;
+}

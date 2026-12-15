@@ -14,9 +14,10 @@ import {
   clampPhotoZoom,
   getRotationTailwindClass,
 } from '../utils/imageTransform';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 export function MyDiaryScreen() {
-  const { goBack, navigate, diaryPosts, diarySettings, adminProfile } = useAtelier();
+  const { goBack, navigate, params, diaryPosts, diarySettings, adminProfile } = useAtelier();
   const [mediaFilter, setMediaFilter] = useState<'all' | DiaryMediaType>('all');
   const [brokenPostIds, setBrokenPostIds] = useState<Record<string, boolean>>({});
   const [lightboxPost, setLightboxPost] = useState<DiaryPost | null>(null);
@@ -88,6 +89,42 @@ export function MyDiaryScreen() {
       diarySettings.defaultCustomMusicUrl
     );
   };
+
+  useEffect(() => {
+    if (params.autoAction === 'play-music') {
+      const track =
+        diarySettings.defaultMusicTrackId !== 'none'
+          ? diarySettings.defaultMusicTrackId
+          : publishedPosts.find((p) => p.musicTrackId !== 'none')?.musicTrackId;
+      if (track && track !== 'none') {
+        setActivePostAudioId('__default__');
+        void diaryAudioEngine.play(track, diarySettings.defaultCustomMusicUrl);
+      }
+    }
+  }, [params.autoAction]);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'diary-control') return;
+      if (evt.action === 'set-filter' && evt.mediaFilter) {
+        setMediaFilter(evt.mediaFilter);
+      } else if (evt.action === 'stop-music') {
+        diaryAudioEngine.stop();
+        setActivePostAudioId(null);
+      } else if (evt.action === 'toggle-music') {
+        void handleToggleDefaultBacksound();
+      } else if (evt.action === 'play-music') {
+        const track =
+          diarySettings.defaultMusicTrackId !== 'none'
+            ? diarySettings.defaultMusicTrackId
+            : publishedPosts.find((p) => p.musicTrackId !== 'none')?.musicTrackId;
+        if (track && track !== 'none') {
+          setActivePostAudioId('__default__');
+          void diaryAudioEngine.play(track, diarySettings.defaultCustomMusicUrl);
+        }
+      }
+    });
+  });
 
   // Scale mode controlled from Admin per viewport: Mobile (<768px), Tablet (md), Desktop (lg+)
   const resolveViewportScales = (postOverride?: DiaryPost['photoScaleMode']) => ({

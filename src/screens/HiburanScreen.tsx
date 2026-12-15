@@ -12,6 +12,7 @@ import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock
 import { YouTubeChannelPlayer } from '../components/YouTubeChannelPlayer';
 import { useAtelier } from '../context/AtelierContext';
 import { extractYouTubeVideoId, isYouTubeUrl, toYouTubeThumbnailUrl } from '../utils/youtube';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 const TV_CATEGORIES = ['Semua', 'Indonesia', 'Hiburan', 'Berita', 'Sains & Edukasi', 'Musik', 'Animasi', 'Lifestyle'] as const;
 const FREE_TV_VPN_NOTICE_KEY = 'bunawan_free_tv_vpn_notice_seen_v1';
@@ -54,7 +55,9 @@ export function HiburanScreen() {
               : 'games';
 
   const [mode, setMode] = useState<'movies' | 'tv' | 'games'>(initialMode);
-  const [activeGame, setActiveGame] = useState<'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello'>('onet');
+  const [activeGame, setActiveGame] = useState<'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello'>(
+    params.gameId || 'onet'
+  );
 
   const [hasSeenVpnNotice, setHasSeenVpnNotice] = useState<boolean>(readFreeTvVpnNoticeSeen);
   const [showVpnNotice, setShowVpnNotice] = useState<boolean>(false);
@@ -63,7 +66,8 @@ export function HiburanScreen() {
     if (params.hiburanMode === 'movies' && canMovies) setMode('movies');
     else if (params.hiburanMode === 'tv' && canTv) setMode('tv');
     else if (params.hiburanMode === 'games') setMode('games');
-  }, [params.hiburanMode, canMovies, canTv]);
+    if (params.gameId) setActiveGame(params.gameId);
+  }, [params.hiburanMode, params.gameId, canMovies, canTv]);
 
   useEffect(() => {
     if (mode === 'movies' && !canMovies) setMode(canTv ? 'tv' : 'games');
@@ -106,9 +110,11 @@ export function HiburanScreen() {
   const [activeMovieId, setActiveMovieId] = useState<number>(
     params.movieId || initialFeatured?.id || 1
   );
-  const [activeChannelId, setActiveChannelId] = useState<number>(publishedChannels[0]?.id || 201);
+  const [activeChannelId, setActiveChannelId] = useState<number>(
+    params.tvChannelId || publishedChannels[0]?.id || 201
+  );
   const [activeGenre, setActiveGenre] = useState<string>('Semua');
-  const [activeTvCat, setActiveTvCat] = useState<string>('Semua');
+  const [activeTvCat, setActiveTvCat] = useState<string>(params.tvCategory || 'Semua');
   const [fullscreen, setFullscreen] = useState<boolean>(false);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [userStartedPlayback, setUserStartedPlayback] = useState<boolean>(
@@ -119,10 +125,35 @@ export function HiburanScreen() {
     if (typeof params.movieId === 'number' && params.movieId > 0) {
       setActiveMovieId(params.movieId);
     }
+    if (typeof params.tvChannelId === 'number' && params.tvChannelId > 0) {
+      setActiveChannelId(params.tvChannelId);
+    }
+    if (params.tvCategory) {
+      setActiveTvCat(params.tvCategory);
+    }
     if (params.autoPlay) {
       setUserStartedPlayback(true);
     }
-  }, [params.movieId, params.autoPlay]);
+  }, [params.movieId, params.tvChannelId, params.tvCategory, params.autoPlay]);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'hiburan-control') return;
+      if (evt.mode === 'movies' && canMovies) setMode('movies');
+      else if (evt.mode === 'tv' && canTv) setMode('tv');
+      else if (evt.mode === 'games') setMode('games');
+      if (evt.gameId) setActiveGame(evt.gameId);
+      if (evt.tvCategory) setActiveTvCat(evt.tvCategory);
+      if (typeof evt.tvChannelId === 'number' && evt.tvChannelId > 0) {
+        setActiveChannelId(evt.tvChannelId);
+        setUserStartedPlayback(true);
+      }
+      if (evt.movieAction === 'play') setUserStartedPlayback(true);
+      else if (evt.movieAction === 'pause') setUserStartedPlayback(false);
+      else if (evt.movieAction === 'next') handleAdvanceMovie(1);
+      else if (evt.movieAction === 'prev') handleAdvanceMovie(-1);
+    });
+  });
   const [autoPlayNext, setAutoPlayNext] = useState<boolean>(true);
   const [videoNeedsUnmute, setVideoNeedsUnmute] = useState<boolean>(false);
 

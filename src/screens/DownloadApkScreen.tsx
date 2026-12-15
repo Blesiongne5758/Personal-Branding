@@ -16,6 +16,7 @@ import {
   requestDeviceFeaturePermission,
   saveDeviceAccessPrefs,
 } from '../utils/devicePermissions';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 function AndroidLogoMark({ className = 'w-6 h-6' }: { className?: string }) {
   return (
@@ -161,7 +162,7 @@ function getStatusBadge(status: DevicePermissionStatus): { label: string; cls: s
 }
 
 export function DownloadApkScreen() {
-  const { goBack, apkSettings, submitAppPurchaseRequest, showToast } = useAtelier();
+  const { goBack, params: screenParams, apkSettings, submitAppPurchaseRequest, showToast } = useAtelier();
   const { isInstallable, install } = usePWAInstall();
 
   const [showClientForm, setShowClientForm] = useState(false);
@@ -216,6 +217,25 @@ export function DownloadApkScreen() {
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (screenParams.autoAction === 'request-all-permissions') {
+      void handleRequestAllPermissions();
+    }
+  }, [screenParams.autoAction]);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'download-apk-control') return;
+      if (evt.action === 'request-all-permissions') {
+        void handleRequestAllPermissions();
+      } else if (evt.action === 'copy-apk-link') {
+        void handleCopyDownloadLink('android');
+      } else if (evt.action === 'copy-ios-link') {
+        void handleCopyDownloadLink('ios');
+      }
+    });
+  });
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

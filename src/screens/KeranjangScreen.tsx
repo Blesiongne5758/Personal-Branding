@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
+import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 export function KeranjangScreen() {
   const {
@@ -28,6 +29,19 @@ export function KeranjangScreen() {
     setCheckoutContext(null);
     navigate('checkout');
   };
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type !== 'cart-control') return;
+      if (evt.applyPromo) {
+        setPromoInput(evt.applyPromo);
+        applyPromoCode(evt.applyPromo);
+      }
+      if (evt.openCheckout) {
+        handleCheckout();
+      }
+    });
+  });
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
