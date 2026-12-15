@@ -337,6 +337,15 @@ export function PostTripMapScreen() {
     mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const handleNavigateToPost = (lat: number, lng: number, locationName: string) => {
+    navigate('map-nav', {
+      destLat: lat,
+      destLng: lng,
+      destName: locationName,
+      navAutoStart: true,
+    });
+  };
+
   const handlePickFromMapInModal = () => {
     setShowShareModal(false);
     mapSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -609,6 +618,22 @@ export function PostTripMapScreen() {
                   </span>
                   <button
                     type="button"
+                    onClick={() =>
+                      handleNavigateToPost(
+                        selectedPost.lat,
+                        selectedPost.lng,
+                        selectedPost.locationName
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-[11px] font-semibold hover:bg-light-primary-container transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                      navigation
+                    </span>
+                    <span>Navigasi</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openPostPhotoPreview(selectedPost)}
                     className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-[11px] font-semibold hover:border-light-primary transition-colors"
                   >
@@ -762,11 +787,25 @@ export function PostTripMapScreen() {
                           {post.lat.toFixed(5)}, {post.lng.toFixed(5)}
                         </span>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleNavigateToPost(post.lat, post.lng, post.locationName)
+                            }
+                            aria-label={`Navigasi ke ${post.locationName}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-[11px] font-semibold hover:bg-light-primary-container transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              navigation
+                            </span>
+                            <span>Navigasi</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => handleSelectPostOnMap(post.id)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-[11px] font-semibold hover:bg-light-primary-container transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-[11px] font-semibold hover:border-light-primary transition-colors"
                           >
                             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                               location_on
@@ -1243,6 +1282,23 @@ export function PostTripMapScreen() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {typeof photoPreview.lat === 'number' && typeof photoPreview.lng === 'number' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const { lat, lng, title } = photoPreview;
+                    setPhotoPreview(null);
+                    setIsPhotoZoomed(false);
+                    handleNavigateToPost(lat!, lng!, title);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    navigation
+                  </span>
+                  <span>Navigasi</span>
+                </button>
+              )}
               {photoPreview.mode === 'post' && photoPreview.postId && (
                 <button
                   type="button"
@@ -1252,7 +1308,7 @@ export function PostTripMapScreen() {
                     setIsPhotoZoomed(false);
                     handleSelectPostOnMap(id);
                   }}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white font-body text-label-sm font-semibold transition-colors"
                 >
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     location_on

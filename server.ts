@@ -1131,7 +1131,7 @@ async function startServer() {
     compression({
       threshold: 1024,
       filter: (req, res) => {
-        if (req.path.startsWith('/api/tv/proxy')) return false;
+        if (req.path.startsWith('/api/tv/proxy') || req.path.startsWith('/apk/')) return false;
         return compression.filter(req, res);
       },
     })
@@ -1149,39 +1149,77 @@ async function startServer() {
       res.status(404).json({ error: 'File installer belum tersedia di folder apk/.' });
       return;
     }
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(resolved);
+    } catch {
+      res.status(404).json({ error: 'File installer belum tersedia di folder apk/.' });
+      return;
+    }
+    if (!stat.isFile() || stat.size <= 0) {
+      res.status(404).json({ error: 'File installer belum lengkap atau kosong.' });
+      return;
+    }
     const isIpa = rawName.toLowerCase().endsWith('.ipa');
     res.setHeader(
       'Content-Type',
       isIpa ? 'application/octet-stream' : 'application/vnd.android.package-archive'
     );
     res.setHeader('Content-Disposition', `attachment; filename="${rawName}"`);
+    res.setHeader('Content-Length', String(stat.size));
+    res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.sendFile(resolved);
   });
 
   app.get('/api/apk/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
       const files = fs.existsSync(APK_DIST_DIR) ? fs.readdirSync(APK_DIST_DIR) : [];
-      const apkFiles = files.filter((name) => SAFE_APK_FILENAME_RE.test(name));
-      const iosFiles = files.filter((name) => SAFE_IOS_FILENAME_RE.test(name));
-      const primaryApk =
-        apkFiles.find((name) => name === 'bunawan-atelier.apk') || apkFiles[0] || null;
-      const primaryIos =
-        iosFiles.find((name) => name === 'bunawan-atelier.ipa') || iosFiles[0] || null;
+      const inspectPackage = (name: string) => {
+        try {
+          const full = path.resolve(APK_DIST_DIR, name);
+          if (!full.startsWith(APK_DIST_DIR + path.sep)) return null;
+          const st = fs.statSync(full);
+          if (!st.isFile() || st.size <= 0) return null;
+          return {
+            fileName: name,
+            url: `/apk/${name}`,
+            sizeBytes: st.size,
+            updatedAt: st.mtime.toISOString(),
+          };
+        } catch {
+          return null;
+        }
+      };
 
-      const apkStat = primaryApk ? fs.statSync(path.resolve(APK_DIST_DIR, primaryApk)) : null;
-      const iosStat = primaryIos ? fs.statSync(path.resolve(APK_DIST_DIR, primaryIos)) : null;
+      const availableApkFiles = files
+        .filter((name) => SAFE_APK_FILENAME_RE.test(name))
+        .map(inspectPackage)
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .sort((a, b) => (a.fileName === 'bunawan-atelier.apk' ? -1 : b.fileName === 'bunawan-atelier.apk' ? 1 : a.fileName.localeCompare(b.fileName)));
+
+      const availableIosFiles = files
+        .filter((name) => SAFE_IOS_FILENAME_RE.test(name))
+        .map(inspectPackage)
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+        .sort((a, b) => (a.fileName === 'bunawan-atelier.ipa' ? -1 : b.fileName === 'bunawan-atelier.ipa' ? 1 : a.fileName.localeCompare(b.fileName)));
+
+      const primaryApk = availableApkFiles[0] || null;
+      const primaryIos = availableIosFiles[0] || null;
 
       res.json({
-        hasRepoApk: Boolean(apkStat && apkStat.size > 0),
-        fileName: primaryApk,
-        apkUrl: primaryApk ? `/apk/${primaryApk}` : null,
-        sizeBytes: apkStat ? apkStat.size : 0,
-        updatedAt: apkStat ? apkStat.mtime.toISOString() : undefined,
-        hasRepoIos: Boolean(iosStat && iosStat.size > 0),
-        iosFileName: primaryIos,
-        iosUrl: primaryIos ? `/apk/${primaryIos}` : null,
-        iosSizeBytes: iosStat ? iosStat.size : 0,
+        hasRepoApk: Boolean(primaryApk),
+        fileName: primaryApk ? primaryApk.fileName : null,
+        apkUrl: primaryApk ? primaryApk.url : null,
+        sizeBytes: primaryApk ? primaryApk.sizeBytes : 0,
+        updatedAt: primaryApk ? primaryApk.updatedAt : undefined,
+        hasRepoIos: Boolean(primaryIos),
+        iosFileName: primaryIos ? primaryIos.fileName : null,
+        iosUrl: primaryIos ? primaryIos.url : null,
+        iosSizeBytes: primaryIos ? primaryIos.sizeBytes : 0,
+        availableApkFiles,
+        availableIosFiles,
       });
     } catch {
       res.json({
@@ -1193,6 +1231,8 @@ async function startServer() {
         iosFileName: null,
         iosUrl: null,
         iosSizeBytes: 0,
+        availableApkFiles: [],
+        availableIosFiles: [],
       });
     }
   });
@@ -3502,6 +3542,125 @@ async function startServer() {
       res.json({ appRequests: updated });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal memperbarui status request.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  app.post(
+    '/api/admin/apk/upload',
+    express.raw({
+      type: [
+        'application/vnd.android.package-archive',
+        'application/octet-stream',
+        'application/zip',
+        'application/x-zip-compressed',
+        'application/x-ios-app',
+      ],
+      limit: '150mb',
+    }),
+    async (req: Request, res: Response) => {
+      const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+      if (!adminSession) {
+        res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+        return;
+      }
+      if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('apk-apps')) {
+        res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke modul APK & Klien.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length < 4) {
+        res.status(400).json({ error: 'File installer kosong atau format tidak didukung.' });
+        return;
+      }
+      // Verify standard ZIP magic header (PK\x03\x04) used by valid .apk and .ipa packages
+      const isZipArchive =
+        req.body[0] === 0x50 &&
+        req.body[1] === 0x4b &&
+        (req.body[2] === 0x03 || req.body[2] === 0x05) &&
+        (req.body[3] === 0x04 || req.body[3] === 0x06);
+      if (!isZipArchive) {
+        res.status(400).json({
+          error: 'File tidak dikenali sebagai paket .apk atau .ipa yang valid.',
+        });
+        return;
+      }
+
+      const rawHeaderName =
+        typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : '';
+      let decodedHeader = rawHeaderName;
+      try {
+        decodedHeader = decodeURIComponent(rawHeaderName);
+      } catch {
+        // ignore malformed URI component
+      }
+      const ext = path.extname(decodedHeader).toLowerCase();
+      if (ext !== '.apk' && ext !== '.ipa') {
+        res.status(400).json({ error: 'Ekstensi file wajib .apk (Android) atau .ipa (iOS).' });
+        return;
+      }
+
+      const baseRaw = path
+        .basename(decodedHeader, ext)
+        .toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64);
+      const safeFileName = `${baseRaw || 'bunawan-atelier'}${ext}`;
+      if (!SAFE_MOBILE_PKG_FILENAME_RE.test(safeFileName)) {
+        res.status(400).json({ error: 'Nama file installer tidak valid.' });
+        return;
+      }
+
+      const targetPath = path.resolve(APK_DIST_DIR, safeFileName);
+      if (!targetPath.startsWith(APK_DIST_DIR + path.sep)) {
+        res.status(400).json({ error: 'Lokasi penyimpanan file tidak valid.' });
+        return;
+      }
+
+      try {
+        await fs.promises.mkdir(APK_DIST_DIR, { recursive: true });
+        await fs.promises.writeFile(targetPath, req.body);
+        const stat = await fs.promises.stat(targetPath);
+        res.json({
+          ok: true,
+          fileName: safeFileName,
+          url: `/apk/${safeFileName}`,
+          sizeBytes: stat.size,
+          kind: ext === '.ipa' ? 'ios' : 'android',
+          updatedAt: stat.mtime.toISOString(),
+        });
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Gagal menyimpan file installer.';
+        res.status(500).json({ error: msg });
+      }
+    }
+  );
+
+  app.delete('/api/admin/apk/:filename', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('apk-apps')) {
+      res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke modul APK & Klien.' });
+      return;
+    }
+    const rawName = String(req.params.filename || '').trim();
+    if (!SAFE_MOBILE_PKG_FILENAME_RE.test(rawName)) {
+      res.status(400).json({ error: 'Nama file tidak valid.' });
+      return;
+    }
+    const resolved = path.resolve(APK_DIST_DIR, rawName);
+    if (!resolved.startsWith(APK_DIST_DIR + path.sep) || !fs.existsSync(resolved)) {
+      res.status(404).json({ error: 'File tidak ditemukan di server.' });
+      return;
+    }
+    try {
+      await fs.promises.unlink(resolved);
+      res.json({ ok: true, deleted: rawName });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal menghapus file installer.';
       res.status(500).json({ error: msg });
     }
   });

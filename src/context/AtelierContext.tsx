@@ -724,6 +724,15 @@ interface AtelierContextValue {
     notes: string;
   }) => Promise<{ ok: boolean; request?: AppPurchaseRequest; error?: string }>;
   updateApkSettings: (settings: ApkSettings) => void;
+  uploadMobileInstaller: (file: File) => Promise<{
+    ok: boolean;
+    fileName?: string;
+    url?: string;
+    sizeBytes?: number;
+    kind?: 'android' | 'ios';
+    error?: string;
+  }>;
+  deleteMobileInstaller: (fileName: string) => Promise<{ ok: boolean; error?: string }>;
   refreshAppRequests: () => Promise<void>;
   updateAppRequestStatus: (id: string, status: AppRequestStatus) => Promise<void>;
   deleteAppRequest: (id: string) => Promise<void>;
@@ -1071,12 +1080,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       const qs = new URLSearchParams(window.location.search);
       const pid = qs.get('pid') || qs.get('productId') || qs.get('id');
       const sku = qs.get('sku');
-      const screen = qs.get('screen');
-      if (!pid && !sku && screen !== 'download-apk') return null;
+      const rawScreen = (qs.get('screen') || '').trim().toLowerCase();
+      if (!pid && !sku && rawScreen !== 'download-apk') return null;
       return {
         pid: pid ? pid.trim() : null,
         sku: sku ? sku.trim().toLowerCase() : null,
-        screen: screen === 'download-apk' ? 'download-apk' : null,
+        screen: rawScreen === 'download-apk' ? 'download-apk' : null,
       };
     } catch {
       return null;
@@ -3425,7 +3434,92 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const updateApkSettings = (settings: ApkSettings) => {
     commitAdminState((prev) => ({ ...prev, apkSettings: settings }));
-    showToast('Pengaturan & link file APK berhasil disimpan ke Cloud SQL');
+    showToast('Pengaturan & link file APK berhasil disimpan');
+  };
+
+  const uploadMobileInstaller = async (
+    file: File
+  ): Promise<{
+    ok: boolean;
+    fileName?: string;
+    url?: string;
+    sizeBytes?: number;
+    kind?: 'android' | 'ios';
+    error?: string;
+  }> => {
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith('.apk') && !lowerName.endsWith('.ipa')) {
+      return { ok: false, error: 'File wajib berformat .apk (Android) atau .ipa (iOS).' };
+    }
+    const maxBytes = 150 * 1024 * 1024;
+    if (file.size <= 0) {
+      return { ok: false, error: 'File installer kosong dan tidak valid.' };
+    }
+    if (file.size > maxBytes) {
+      return { ok: false, error: 'Ukuran file installer maksimal 150 MB.' };
+    }
+    const token = adminTokenRef.current;
+    if (!token) {
+      return { ok: false, error: 'Sesi admin belum terhubung ke server. Silakan login ulang.' };
+    }
+    try {
+      const res = await fetch('/api/admin/apk/upload', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/octet-stream',
+          'X-File-Name': encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        fileName?: string;
+        url?: string;
+        sizeBytes?: number;
+        kind?: 'android' | 'ios';
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.url) {
+        return {
+          ok: false,
+          error: data.error || 'Gagal mengunggah file installer ke server.',
+        };
+      }
+      showToast(`File ${data.fileName || file.name} berhasil diunggah ke server`);
+      return {
+        ok: true,
+        fileName: data.fileName,
+        url: data.url,
+        sizeBytes: data.sizeBytes,
+        kind: data.kind,
+      };
+    } catch {
+      return { ok: false, error: 'Koneksi gagal saat mengunggah file installer ke server.' };
+    }
+  };
+
+  const deleteMobileInstaller = async (
+    fileName: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const token = adminTokenRef.current;
+    if (!token) {
+      return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
+    }
+    try {
+      const res = await fetch(`/api/admin/apk/${encodeURIComponent(fileName)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'Gagal menghapus file installer.' };
+      }
+      showToast(`File ${fileName} dihapus dari server`);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: 'Tidak dapat menghubungi server.' };
+    }
   };
 
   const updateMyTripSettings = (settings: MyTripCountrySettings) => {
@@ -4349,6 +4443,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         toggleDiaryPostPublished,
         updateDiarySettings,
         uploadDiaryAudio,
+        uploadMobileInstaller,
+        deleteMobileInstaller,
         addCalendarEvent,
         updateCalendarEvent,
         deleteCalendarEvent,

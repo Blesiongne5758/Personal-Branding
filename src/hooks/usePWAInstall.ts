@@ -5,17 +5,59 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+let capturedPrompt: BeforeInstallPromptEvent | null = null;
+let capturedInstalled =
+  typeof window !== 'undefined' &&
+  (window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+
+const promptListeners = new Set<() => void>();
+
+function notifyListeners() {
+  promptListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore subscriber error
+    }
+  });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (e: Event) => {
+    e.preventDefault();
+    capturedPrompt = e as BeforeInstallPromptEvent;
+    notifyListeners();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    capturedInstalled = true;
+    capturedPrompt = null;
+    notifyListeners();
+  });
+}
+
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState(false);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
+    () => capturedPrompt
+  );
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => capturedInstalled);
   const [isIOS, setIsIOS] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
 
   useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
+    const syncState = () => {
+      const standalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      if (standalone) {
+        capturedInstalled = true;
+      }
+      setIsInstalled(capturedInstalled || standalone);
+      setDeferredPrompt(capturedPrompt);
+    };
+
+    syncState();
 
     const userAgent = window.navigator.userAgent.toLowerCase();
     const isIOSDevice =
@@ -26,35 +68,36 @@ export function usePWAInstall() {
     setIsIOS(isIOSDevice);
     setIsAndroid(/android/.test(userAgent));
 
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-    };
+    promptListeners.add(syncState);
 
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    window.addEventListener('appinstalled', handleAppInstalled);
+    const media = window.matchMedia('(display-mode: standalone)');
+    const handleDisplayChange = () => syncState();
+    media.addEventListener?.('change', handleDisplayChange);
 
     return () => {
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-      window.removeEventListener('appinstalled', handleAppInstalled);
+      promptListeners.delete(syncState);
+      media.removeEventListener?.('change', handleDisplayChange);
     };
   }, []);
 
   const install = async () => {
-    if (!deferredPrompt) return false;
-    await deferredPrompt.prompt();
-    const { outcome } = await deferredPrompt.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-      return true;
+    const targetPrompt = deferredPrompt || capturedPrompt;
+    if (!targetPrompt) return false;
+    try {
+      await targetPrompt.prompt();
+      const { outcome } = await targetPrompt.userChoice;
+      if (outcome === 'accepted') {
+        capturedInstalled = true;
+        capturedPrompt = null;
+        setIsInstalled(true);
+        setDeferredPrompt(null);
+        notifyListeners();
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
     }
-    return false;
   };
 
   return {

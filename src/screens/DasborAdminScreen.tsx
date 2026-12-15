@@ -217,6 +217,8 @@ export function DasborAdminScreen() {
     disconnectWebSocket,
     updateMovieApiSettings,
     updateApkSettings,
+    uploadMobileInstaller,
+    deleteMobileInstaller,
     refreshAppRequests,
     updateAppRequestStatus,
     deleteAppRequest,
@@ -522,6 +524,14 @@ export function DasborAdminScreen() {
   const [apkUrlError, setApkUrlError] = useState<string | null>(null);
   const [iosUrlError, setIosUrlError] = useState<string | null>(null);
   const [apkSaved, setApkSaved] = useState(false);
+  const [apkUploading, setApkUploading] = useState(false);
+  const [apkUploadError, setApkUploadError] = useState<string | null>(null);
+  const [serverApkFiles, setServerApkFiles] = useState<
+    Array<{ fileName: string; url: string; sizeBytes: number; updatedAt?: string }>
+  >([]);
+  const [serverIosFiles, setServerIosFiles] = useState<
+    Array<{ fileName: string; url: string; sizeBytes: number; updatedAt?: string }>
+  >([]);
   const [appReqFilter, setAppReqFilter] = useState<'Semua' | AppRequestStatus>('Semua');
 
   // My Diary form & settings state
@@ -735,6 +745,21 @@ export function DasborAdminScreen() {
     setAiQuickPromptsText(aiSettings.quickPrompts.join('\n'));
   }, [aiSettings]);
 
+  const refreshServerPackages = async () => {
+    try {
+      const res = await fetch('/api/apk/status');
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        availableApkFiles?: Array<{ fileName: string; url: string; sizeBytes: number; updatedAt?: string }>;
+        availableIosFiles?: Array<{ fileName: string; url: string; sizeBytes: number; updatedAt?: string }>;
+      };
+      setServerApkFiles(Array.isArray(data.availableApkFiles) ? data.availableApkFiles : []);
+      setServerIosFiles(Array.isArray(data.availableIosFiles) ? data.availableIosFiles : []);
+    } catch {
+      // ignore fetch error
+    }
+  };
+
   useEffect(() => {
     setApkAppName(apkSettings.appName);
     setApkVersion(apkSettings.version);
@@ -744,6 +769,12 @@ export function DasborAdminScreen() {
     setApkReleaseNotes(apkSettings.releaseNotes);
     setApkBrandPriceLabel(apkSettings.brandPriceLabel);
   }, [apkSettings]);
+
+  useEffect(() => {
+    if (activeTab === 'apk-apps') {
+      void refreshServerPackages();
+    }
+  }, [activeTab]);
 
   const bookingCount = orders.filter((o) => o.status === 'Booking').length;
   const lunasCount = orders.filter((o) => o.status === 'Lunas').length;
@@ -1378,6 +1409,71 @@ export function DasborAdminScreen() {
     } finally {
       setAiTesting(false);
     }
+  };
+
+  const formatPackageBytes = (bytes: number) => {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const handleUploadMobilePackage = async (file: File) => {
+    setApkUploadError(null);
+    setApkUploading(true);
+    try {
+      const res = await uploadMobileInstaller(file);
+      if (!res.ok || !res.url) {
+        setApkUploadError(res.error || 'Gagal mengunggah file installer ke server.');
+        return;
+      }
+      const nextSize = res.sizeBytes ? formatPackageBytes(res.sizeBytes) : apkFileSize;
+      if (res.kind === 'ios') {
+        setApkIosUrl(res.url);
+        setIosUrlError(null);
+        updateApkSettings({
+          appName: apkAppName.trim() || 'Bunawan Atelier Mobile',
+          version: apkVersion.trim() || 'v2.4.0',
+          fileSize: apkFileSize.trim() || '24 MB',
+          apkUrl: apkUrl.trim(),
+          iosUrl: res.url,
+          releaseNotes: apkReleaseNotes.trim(),
+          brandPriceLabel: apkBrandPriceLabel.trim() || 'Mulai Rp 3.500.000',
+        });
+      } else {
+        setApkUrl(res.url);
+        setApkFileSize(nextSize);
+        setApkUrlError(null);
+        updateApkSettings({
+          appName: apkAppName.trim() || 'Bunawan Atelier Mobile',
+          version: apkVersion.trim() || 'v2.4.0',
+          fileSize: nextSize,
+          apkUrl: res.url,
+          iosUrl: apkIosUrl.trim(),
+          releaseNotes: apkReleaseNotes.trim(),
+          brandPriceLabel: apkBrandPriceLabel.trim() || 'Mulai Rp 3.500.000',
+        });
+      }
+      await refreshServerPackages();
+    } finally {
+      setApkUploading(false);
+    }
+  };
+
+  const handleDeleteMobilePackage = async (fileName: string) => {
+    setApkUploadError(null);
+    const res = await deleteMobileInstaller(fileName);
+    if (!res.ok) {
+      setApkUploadError(res.error || 'Gagal menghapus file installer.');
+      return;
+    }
+    const localUrl = `/apk/${fileName}`;
+    if (apkUrl.trim() === localUrl) {
+      setApkUrl('');
+    }
+    if (apkIosUrl.trim() === localUrl) {
+      setApkIosUrl('');
+    }
+    await refreshServerPackages();
   };
 
   const handleSaveApkSettings = (e: React.FormEvent) => {
@@ -6826,8 +6922,108 @@ export function DasborAdminScreen() {
               </div>
 
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                Isi tautan installer Android (<span className="font-mono">.apk</span>) dan iOS (App Store / TestFlight / <span className="font-mono">.ipa</span>). Tautan ini otomatis tampil pada tombol download versi Android &amp; iOS.
+                Unggah file installer (<span className="font-mono">.apk</span> / <span className="font-mono">.ipa</span>) langsung ke server atau isi tautan eksternal. Pengguna Android akan otomatis diingatkan untuk mengizinkan <em>Instal aplikasi tidak dikenal</em> dari Pengaturan perangkat.
               </p>
+
+              {/* Upload Langsung & Status File Server apk/ */}
+              <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                    File Installer di Server (<span className="font-mono">apk/</span>)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 transition-colors">
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        {apkUploading ? 'progress_activity' : 'upload_file'}
+                      </span>
+                      <span>{apkUploading ? 'Mengunggah...' : 'Unggah .APK / .IPA'}</span>
+                      <input
+                        type="file"
+                        accept=".apk,.ipa,application/vnd.android.package-archive"
+                        disabled={apkUploading}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (file) void handleUploadMobilePackage(file);
+                        }}
+                        className="hidden"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => void refreshServerPackages()}
+                      aria-label="Muat ulang status file APK server"
+                      className="w-7 h-7 rounded-full bg-light-surface-container-high border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant hover:text-light-primary"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                        refresh
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {apkUploadError && (
+                  <p className="font-body text-label-sm text-light-error">{apkUploadError}</p>
+                )}
+
+                {serverApkFiles.length === 0 && serverIosFiles.length === 0 ? (
+                  <p className="font-body text-[11px] text-light-on-surface-variant">
+                    Belum ada file biner <span className="font-mono">.apk</span> / <span className="font-mono">.ipa</span> di folder <span className="font-mono">apk/</span>. Anda dapat mengunggah file di atas atau mengisi tautan HTTPS eksternal di bawah.
+                  </p>
+                ) : (
+                  <div className="flex flex-col gap-1.5">
+                    {[...serverApkFiles, ...serverIosFiles].map((pkg) => {
+                      const isIos = pkg.fileName.toLowerCase().endsWith('.ipa');
+                      const isActive = isIos ? apkIosUrl.trim() === pkg.url : apkUrl.trim() === pkg.url;
+                      return (
+                        <div
+                          key={pkg.fileName}
+                          className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-low px-2.5 py-1.5 border border-light-outline-variant/50"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-mono text-[11px] font-semibold text-light-on-surface truncate">
+                              {pkg.fileName}
+                            </p>
+                            <p className="font-body text-[10px] text-light-on-surface-variant">
+                              {formatPackageBytes(pkg.sizeBytes)} · {pkg.url}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isIos) {
+                                  setApkIosUrl(pkg.url);
+                                } else {
+                                  setApkUrl(pkg.url);
+                                  setApkFileSize(formatPackageBytes(pkg.sizeBytes));
+                                }
+                              }}
+                              className={`px-2 py-0.5 rounded-full font-body text-[10px] font-semibold ${
+                                isActive
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-light-primary/15 text-light-primary hover:bg-light-primary/25'
+                              }`}
+                            >
+                              {isActive ? 'Dipakai' : 'Pakai'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteMobilePackage(pkg.fileName)}
+                              aria-label={`Hapus ${pkg.fileName}`}
+                              className="w-6 h-6 rounded-full bg-red-500/10 text-red-700 hover:bg-red-500/20 flex items-center justify-center"
+                            >
+                              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                delete
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               <div className="flex flex-col gap-1">
                 <label htmlFor="apk-url" className="font-body text-label-sm text-light-on-surface-variant">

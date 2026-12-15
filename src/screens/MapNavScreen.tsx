@@ -271,7 +271,14 @@ export function MapNavScreen() {
   const [remoteResults, setRemoteResults] = useState<NavDestination[]>([]);
   const [customDestination, setCustomDestination] = useState<NavDestination | null>(null);
 
-  const [selectedDestId, setSelectedDestId] = useState<string>(BOUTIQUE_DESTINATIONS[0].id);
+  const [selectedDestId, setSelectedDestId] = useState<string>(() =>
+    typeof params.destLat === 'number' &&
+    typeof params.destLng === 'number' &&
+    Number.isFinite(params.destLat) &&
+    Number.isFinite(params.destLng)
+      ? 'param-dest'
+      : BOUTIQUE_DESTINATIONS[0].id
+  );
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(DEFAULT_USER_ORIGIN);
   const [hasRealGps, setHasRealGps] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -612,7 +619,19 @@ export function MapNavScreen() {
     void fetchRouteToDestination(userCoords, selectedDestination, travelMode);
   }, [selectedDestination?.id, selectedDestination?.lat, selectedDestination?.lng, travelMode]);
 
-  // Auto-launch full-screen navigation when opened via dropdown "Navigasi" button
+  // Sync destination when explicit coordinates are passed in navigation params
+  useEffect(() => {
+    if (
+      typeof params.destLat === 'number' &&
+      typeof params.destLng === 'number' &&
+      Number.isFinite(params.destLat) &&
+      Number.isFinite(params.destLng)
+    ) {
+      setSelectedDestId('param-dest');
+    }
+  }, [params.destLat, params.destLng]);
+
+  // Auto-launch full-screen navigation when opened via dropdown "Navigasi" button or Post Trip post
   useEffect(() => {
     if (params.navAutoStart && !autoStartedRef.current && selectedDestination) {
       autoStartedRef.current = true;

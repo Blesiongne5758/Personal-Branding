@@ -43,15 +43,33 @@ function AppleLogoMark({ className = 'w-6 h-6' }: { className?: string }) {
   );
 }
 
+interface ServerPackageFile {
+  fileName: string;
+  url: string;
+  sizeBytes: number;
+  updatedAt?: string;
+}
+
 interface RepoApkStatus {
   hasRepoApk: boolean;
   fileName: string | null;
   apkUrl: string | null;
   sizeBytes: number;
+  updatedAt?: string;
   hasRepoIos?: boolean;
   iosFileName?: string | null;
   iosUrl?: string | null;
   iosSizeBytes?: number;
+  availableApkFiles?: ServerPackageFile[];
+  availableIosFiles?: ServerPackageFile[];
+}
+
+function formatPackageSizeLabel(sizeBytes: number, fallback: string): string {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return fallback;
+  if (sizeBytes < 1024 * 1024) {
+    return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
+  }
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const PERMISSION_ITEMS: Array<{
@@ -208,26 +226,62 @@ export function DownloadApkScreen() {
     }
   }, []);
 
+  const availableApkFiles = Array.isArray(repoApk.availableApkFiles)
+    ? repoApk.availableApkFiles
+    : repoApk.hasRepoApk && repoApk.fileName && repoApk.apkUrl
+      ? [{ fileName: repoApk.fileName, url: repoApk.apkUrl, sizeBytes: repoApk.sizeBytes }]
+      : [];
+  const availableIosFiles = Array.isArray(repoApk.availableIosFiles)
+    ? repoApk.availableIosFiles
+    : repoApk.hasRepoIos && repoApk.iosFileName && repoApk.iosUrl
+      ? [{ fileName: repoApk.iosFileName, url: repoApk.iosUrl, sizeBytes: repoApk.iosSizeBytes || 0 }]
+      : [];
+
   const configuredApkUrl = apkSettings.apkUrl.trim();
-  const hasConfiguredApk =
-    isSafeHttpUrl(configuredApkUrl) ||
-    (configuredApkUrl.startsWith('/apk/') && configuredApkUrl.endsWith('.apk'));
-  const effectiveApkUrl = hasConfiguredApk
+  const isLocalConfiguredApk = configuredApkUrl.startsWith('/apk/') && configuredApkUrl.endsWith('.apk');
+  const matchedLocalApk = isLocalConfiguredApk
+    ? availableApkFiles.find((item) => item.url === configuredApkUrl)
+    : undefined;
+  const hasConfiguredExternalApk = isSafeHttpUrl(configuredApkUrl);
+  const hasConfiguredLocalApk = Boolean(matchedLocalApk);
+  const effectiveApkUrl = hasConfiguredExternalApk
     ? configuredApkUrl
-    : repoApk.hasRepoApk && repoApk.apkUrl
-      ? repoApk.apkUrl
-      : '';
+    : matchedLocalApk
+      ? matchedLocalApk.url
+      : repoApk.hasRepoApk && repoApk.apkUrl
+        ? repoApk.apkUrl
+        : '';
+  const effectiveApkFileName = matchedLocalApk
+    ? matchedLocalApk.fileName
+    : effectiveApkUrl.startsWith('/apk/')
+      ? effectiveApkUrl.slice(5)
+      : repoApk.fileName || 'bunawan-atelier.apk';
+  const effectiveApkSizeLabel = matchedLocalApk
+    ? formatPackageSizeLabel(matchedLocalApk.sizeBytes, apkSettings.fileSize)
+    : !hasConfiguredExternalApk && repoApk.hasRepoApk
+      ? formatPackageSizeLabel(repoApk.sizeBytes, apkSettings.fileSize)
+      : apkSettings.fileSize;
   const hasDownloadableApk = Boolean(effectiveApkUrl);
+  const waitingForLocalApkFile = isLocalConfiguredApk && !hasConfiguredLocalApk && !repoApk.hasRepoApk;
 
   const configuredIosUrl = (apkSettings.iosUrl || '').trim();
-  const hasConfiguredIos =
-    isSafeHttpUrl(configuredIosUrl) ||
-    (configuredIosUrl.startsWith('/apk/') && configuredIosUrl.endsWith('.ipa'));
-  const effectiveIosUrl = hasConfiguredIos
+  const isLocalConfiguredIos = configuredIosUrl.startsWith('/apk/') && configuredIosUrl.endsWith('.ipa');
+  const matchedLocalIos = isLocalConfiguredIos
+    ? availableIosFiles.find((item) => item.url === configuredIosUrl)
+    : undefined;
+  const hasConfiguredExternalIos = isSafeHttpUrl(configuredIosUrl);
+  const effectiveIosUrl = hasConfiguredExternalIos
     ? configuredIosUrl
-    : repoApk.hasRepoIos && repoApk.iosUrl
-      ? repoApk.iosUrl
-      : '';
+    : matchedLocalIos
+      ? matchedLocalIos.url
+      : repoApk.hasRepoIos && repoApk.iosUrl
+        ? repoApk.iosUrl
+        : '';
+  const effectiveIosFileName = matchedLocalIos
+    ? matchedLocalIos.fileName
+    : effectiveIosUrl.startsWith('/apk/')
+      ? effectiveIosUrl.slice(5)
+      : repoApk.iosFileName || 'bunawan-atelier.ipa';
   const hasDownloadableIos = Boolean(effectiveIosUrl);
 
   const androidShareUrl =
@@ -315,30 +369,63 @@ export function DownloadApkScreen() {
   const handleCopyDownloadLink = async (target: 'android' | 'ios') => {
     const urlToCopy = target === 'android' ? androidShareUrl : iosShareUrl;
     if (!urlToCopy) return;
+    let copied = false;
     try {
-      await navigator.clipboard.writeText(urlToCopy);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(urlToCopy);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = urlToCopy;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
       showToast(
         target === 'android'
           ? 'Link download versi Android berhasil disalin'
           : 'Link download versi iOS berhasil disalin'
       );
-    } catch {
+    } else {
       showToast('Gunakan tombol download langsung untuk memasang aplikasi.');
     }
   };
 
   const handleTriggerAndroidDirectInstall = async (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (hasDownloadableApk) return;
+    if (hasDownloadableApk) {
+      showToast(
+        'Mengunduh APK — pastikan "Instal aplikasi tidak dikenal" di Pengaturan perangkat sudah diizinkan.'
+      );
+      return;
+    }
     e.preventDefault();
     if (isInstallable) {
-      await install();
-      return;
+      const ok = await install();
+      if (ok) return;
     }
     setGuideModal('android');
   };
 
   const handleTriggerIosDirectInstall = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (hasDownloadableIos) return;
+    if (hasDownloadableIos) {
+      showToast(
+        'Membuka installer iOS — izinkan pemasangan profil / pengembang dari Pengaturan jika diminta.'
+      );
+      return;
+    }
     e.preventDefault();
     setGuideModal('ios');
   };
@@ -468,8 +555,10 @@ export function DownloadApkScreen() {
                     </h3>
                     <p className="font-body text-label-sm text-light-on-surface-variant">
                       {hasDownloadableApk
-                        ? `Installer .apk siap diunduh (${repoApk.hasRepoApk && !hasConfiguredApk ? `${(repoApk.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : apkSettings.fileSize})`
-                        : 'Pasang langsung via Chrome / Edge Android atau build .apk GitHub CI'}
+                        ? `Installer .apk siap diunduh (${effectiveApkSizeLabel})`
+                        : waitingForLocalApkFile
+                          ? 'File .apk lokal belum diunggah ke server — gunakan Install Layar Utama Chrome/Edge'
+                          : 'Pasang langsung via Chrome / Edge Android atau setelah file .apk tersedia'}
                     </p>
                   </div>
                 </div>
@@ -487,7 +576,7 @@ export function DownloadApkScreen() {
                   href={hasDownloadableApk ? effectiveApkUrl : '#install-android'}
                   target={hasDownloadableApk && !effectiveApkUrl.startsWith('/') ? '_blank' : undefined}
                   rel="noopener noreferrer"
-                  download={hasDownloadableApk ? repoApk.fileName || 'bunawan-atelier.apk' : undefined}
+                  download={hasDownloadableApk && effectiveApkUrl.startsWith('/') ? effectiveApkFileName : undefined}
                   onClick={handleTriggerAndroidDirectInstall}
                   className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-emerald-700 text-white font-body text-label-lg font-semibold shadow hover:bg-emerald-800 transition-colors"
                 >
@@ -503,6 +592,16 @@ export function DownloadApkScreen() {
                     content_copy
                   </span>
                   <span>Salin Link Android</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGuideModal('android')}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-900 font-body text-label-sm font-medium hover:bg-amber-500/25 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    help_outline
+                  </span>
+                  <span>Panduan Pasang</span>
                 </button>
               </div>
             </div>
@@ -543,8 +642,8 @@ export function DownloadApkScreen() {
                   target={hasDownloadableIos && !effectiveIosUrl.startsWith('/') ? '_blank' : undefined}
                   rel="noopener noreferrer"
                   download={
-                    hasDownloadableIos && effectiveIosUrl.endsWith('.ipa')
-                      ? repoApk.iosFileName || 'bunawan-atelier.ipa'
+                    hasDownloadableIos && effectiveIosUrl.startsWith('/') && effectiveIosUrl.endsWith('.ipa')
+                      ? effectiveIosFileName
                       : undefined
                   }
                   onClick={handleTriggerIosDirectInstall}
@@ -563,7 +662,42 @@ export function DownloadApkScreen() {
                   </span>
                   <span>Salin Link iOS</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setGuideModal('ios')}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-light-primary/10 border border-light-primary/30 text-light-primary font-body text-label-sm font-medium hover:bg-light-primary/20 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    help_outline
+                  </span>
+                  <span>Panduan iOS</span>
+                </button>
               </div>
+            </div>
+          </div>
+
+          {/* Pemberitahuan Penting: Izinkan Pemasangan Aplikasi dari Pengaturan Perangkat */}
+          <div
+            role="note"
+            aria-label="Informasi Izin Pemasangan Aplikasi dari Pengaturan Perangkat"
+            className="rounded-xl bg-amber-500/12 border border-amber-500/45 p-4 flex flex-col sm:flex-row sm:items-start gap-3"
+          >
+            <span
+              className="w-9 h-9 rounded-full bg-amber-500/20 text-amber-800 flex items-center justify-center shrink-0"
+              aria-hidden="true"
+            >
+              <span className="material-symbols-outlined text-[20px]">security</span>
+            </span>
+            <div className="min-w-0 flex-1 flex flex-col gap-1">
+              <p className="font-body text-title-sm font-semibold text-amber-950">
+                Wajib: Izinkan Pemasangan Aplikasi dari Pengaturan Perangkat
+              </p>
+              <p className="font-body text-label-sm text-light-on-surface/90 leading-relaxed">
+                Untuk memasang file installer Android (<span className="font-mono font-semibold">.apk</span>) di luar Play Store, buka{' '}
+                <strong>Pengaturan / Setelan &rarr; Aplikasi (atau Keamanan &amp; Privasi) &rarr; Akses Aplikasi Khusus &rarr; Instal aplikasi yang tidak dikenal</strong>, lalu aktifkan{' '}
+                <strong>&ldquo;Izinkan dari sumber ini&rdquo;</strong> untuk Chrome/Browser atau pengelola file (<em>Files</em>) sebelum mengetuk <strong>Instal</strong>. Pada iOS untuk pemasangan enterprise/<span className="font-mono">.ipa</span>, buka{' '}
+                <strong>Pengaturan &rarr; Umum &rarr; VPN &amp; Manajemen Perangkat &rarr; Percayai Pengembang</strong>.
+              </p>
             </div>
           </div>
 
@@ -750,10 +884,7 @@ export function DownloadApkScreen() {
                     Android &amp; iOS Ready
                   </span>
                   <span className="px-2.5 py-0.5 rounded-full bg-on-glass-surface/10 text-champagne-cream font-mono text-[11px]">
-                    {apkSettings.version} ·{' '}
-                    {repoApk.hasRepoApk
-                      ? `${(repoApk.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
-                      : apkSettings.fileSize}
+                    {apkSettings.version} · {effectiveApkSizeLabel}
                   </span>
                 </div>
                 <h2 className="font-display text-2xl md:text-3xl italic text-champagne-cream mt-1.5">
@@ -773,7 +904,7 @@ export function DownloadApkScreen() {
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-on-glass-surface/15">
                       <div className="min-w-0">
                         <p className="font-body text-label-sm text-champagne-cream">
-                          Installer Android (.apk)
+                          Installer Android (.apk) — Izinkan sumber tak dikenal di Pengaturan
                         </p>
                         <p className="font-mono text-[11px] text-on-glass-surface/75 truncate">
                           {effectiveApkUrl}
@@ -783,7 +914,8 @@ export function DownloadApkScreen() {
                         href={effectiveApkUrl}
                         target={effectiveApkUrl.startsWith('/') ? undefined : '_blank'}
                         rel="noopener noreferrer"
-                        download={repoApk.fileName || 'bunawan-atelier.apk'}
+                        download={effectiveApkUrl.startsWith('/') ? effectiveApkFileName : undefined}
+                        onClick={handleTriggerAndroidDirectInstall}
                         className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold shadow hover:opacity-95 shrink-0"
                       >
                         <AndroidLogoMark className="w-4 h-4 text-emerald-700" />
@@ -806,10 +938,11 @@ export function DownloadApkScreen() {
                         target={effectiveIosUrl.startsWith('/') ? undefined : '_blank'}
                         rel="noopener noreferrer"
                         download={
-                          effectiveIosUrl.endsWith('.ipa')
-                            ? repoApk.iosFileName || 'bunawan-atelier.ipa'
+                          effectiveIosUrl.startsWith('/') && effectiveIosUrl.endsWith('.ipa')
+                            ? effectiveIosFileName
                             : undefined
                         }
+                        onClick={handleTriggerIosDirectInstall}
                         className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-on-glass-surface text-glass-surface font-body text-label-sm font-semibold shadow hover:opacity-95 shrink-0"
                       >
                         <AppleLogoMark className="w-4 h-4" />
