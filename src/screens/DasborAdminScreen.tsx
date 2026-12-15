@@ -9241,6 +9241,22 @@ export function DasborAdminScreen() {
           const [bgHex, primaryHex, glassHex, accentHex] = isHolidayThemeInPreview && previewHolidaySpec
             ? previewHolidaySpec.webappSwatches
             : previewPreset.swatches;
+          const previewCakeTitle =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.cakeTitle
+              : previewPreset.cakeTitle;
+          const previewCakeImg =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.cakeImg
+              : previewPreset.cakeImg;
+          const previewPonyTitle =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.ponyTitle
+              : previewPreset.ponyTitle;
+          const previewPonyImg =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.ponyImg
+              : previewPreset.ponyImg;
 
           return (
           <section className="flex flex-col gap-5">
@@ -9446,6 +9462,47 @@ export function DasborAdminScreen() {
                           </span>
                         </div>
                       </div>
+
+                      {/* Desktop Live Preview Companion Cards: Cake & Little Pony */}
+                      <div className="absolute right-3 bottom-3 sm:right-4 sm:bottom-4 z-10 flex items-center gap-2">
+                        <div
+                          className="rounded-lg p-1.5 pr-2.5 backdrop-blur-md border text-white flex items-center gap-2 shadow-lg max-w-[168px]"
+                          style={{ backgroundColor: `${glassHex}CC`, borderColor: accentHex }}
+                        >
+                          <AtelierImage
+                            src={previewCakeImg}
+                            alt={previewCakeTitle}
+                            className="w-9 h-9 rounded-md object-cover border border-white/50 shrink-0"
+                          />
+                          <div className="min-w-0 leading-tight">
+                            <span className="text-[8px] uppercase tracking-wider block" style={{ color: accentHex }}>
+                              Cake
+                            </span>
+                            <span className="text-[10px] font-semibold truncate block">
+                              {previewCakeTitle}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div
+                          className="rounded-lg p-1.5 pr-2.5 backdrop-blur-md border text-white flex items-center gap-2 shadow-lg max-w-[168px]"
+                          style={{ backgroundColor: `${glassHex}CC`, borderColor: accentHex }}
+                        >
+                          <AtelierImage
+                            src={previewPonyImg}
+                            alt={previewPonyTitle}
+                            className="w-9 h-9 rounded-md object-cover border border-white/50 shrink-0"
+                          />
+                          <div className="min-w-0 leading-tight">
+                            <span className="text-[8px] uppercase tracking-wider block" style={{ color: accentHex }}>
+                              Little Pony
+                            </span>
+                            <span className="text-[10px] font-semibold truncate block">
+                              {previewPonyTitle}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 ) : (
@@ -9519,6 +9576,36 @@ export function DasborAdminScreen() {
                       </div>
 
                       <div className="relative z-10 m-2.5 flex flex-col gap-1.5">
+                        {/* Mobile Live Preview Cake & Little Pony */}
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <div
+                            className="rounded-lg p-1 border text-white flex items-center gap-1.5 backdrop-blur-sm"
+                            style={{ backgroundColor: `${glassHex}C8`, borderColor: accentHex }}
+                          >
+                            <AtelierImage
+                              src={previewCakeImg}
+                              alt={previewCakeTitle}
+                              className="w-6 h-6 rounded-sm object-cover shrink-0"
+                            />
+                            <span className="text-[8px] font-medium truncate">
+                              {previewCakeTitle}
+                            </span>
+                          </div>
+                          <div
+                            className="rounded-lg p-1 border text-white flex items-center gap-1.5 backdrop-blur-sm"
+                            style={{ backgroundColor: `${glassHex}C8`, borderColor: accentHex }}
+                          >
+                            <AtelierImage
+                              src={previewPonyImg}
+                              alt={previewPonyTitle}
+                              className="w-6 h-6 rounded-sm object-cover shrink-0"
+                            />
+                            <span className="text-[8px] font-medium truncate">
+                              {previewPonyTitle}
+                            </span>
+                          </div>
+                        </div>
+
                         <div
                           className="rounded-lg px-2 py-1.5 border border-white/25 text-white text-[10px] flex items-center justify-between"
                           style={{ backgroundColor: `${glassHex}D0` }}
@@ -9644,6 +9731,40 @@ export function DasborAdminScreen() {
                                 className="w-5 h-5 rounded-full border border-light-outline-variant shadow-xs"
                               />
                             ))}
+                          </div>
+                        </div>
+
+                        {/* Matched Cake & Little Pony */}
+                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-light-outline-variant/40">
+                          <div className="flex items-center gap-2 p-1.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant/50 min-w-0">
+                            <AtelierImage
+                              src={preset.cakeImg}
+                              alt={preset.cakeTitle}
+                              className="w-9 h-9 rounded-md object-cover shrink-0 border border-light-outline-variant/70"
+                            />
+                            <div className="min-w-0">
+                              <span className="font-body text-[10px] text-light-primary font-semibold block">
+                                Cake
+                              </span>
+                              <span className="font-body text-[11px] text-light-on-surface truncate block">
+                                {preset.cakeTitle}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 p-1.5 rounded-lg bg-light-surface-container-low border border-light-outline-variant/50 min-w-0">
+                            <AtelierImage
+                              src={preset.ponyImg}
+                              alt={preset.ponyTitle}
+                              className="w-9 h-9 rounded-md object-cover shrink-0 border border-light-outline-variant/70"
+                            />
+                            <div className="min-w-0">
+                              <span className="font-body text-[10px] text-light-primary font-semibold block">
+                                Little Pony
+                              </span>
+                              <span className="font-body text-[11px] text-light-on-surface truncate block">
+                                {preset.ponyTitle}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -10017,9 +10138,23 @@ export function DasborAdminScreen() {
                                   {spec.fashionStyleName}
                                 </p>
                                 <div className="flex items-center justify-between gap-2 mt-1">
-                                  <span className="font-body text-[10px] text-light-on-surface-variant/80 truncate">
-                                    {spec.webappThemeName}
-                                  </span>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <div className="flex items-center -space-x-1 shrink-0">
+                                      <AtelierImage
+                                        src={spec.cakeImg}
+                                        alt={spec.cakeTitle}
+                                        className="w-5 h-5 rounded-full object-cover border border-white shadow-xs"
+                                      />
+                                      <AtelierImage
+                                        src={spec.ponyImg}
+                                        alt={spec.ponyTitle}
+                                        className="w-5 h-5 rounded-full object-cover border border-white shadow-xs"
+                                      />
+                                    </div>
+                                    <span className="font-body text-[10px] text-light-on-surface-variant/80 truncate">
+                                      {spec.webappThemeName}
+                                    </span>
+                                  </div>
                                   <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
                                     {spec.webappSwatches.map((hex) => (
                                       <span
@@ -10090,6 +10225,38 @@ export function DasborAdminScreen() {
                             <p className="font-body text-[10px] text-white/70 mt-1">
                               {selectedPreviewSpec.motifLabel} · {selectedPreviewSpec.exampleHolidays}
                             </p>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 border-t border-white/15">
+                            <div className="flex items-center gap-2 p-1.5 rounded-lg bg-white/10 border border-white/15 min-w-0">
+                              <AtelierImage
+                                src={selectedPreviewSpec.cakeImg}
+                                alt={selectedPreviewSpec.cakeTitle}
+                                className="w-9 h-9 rounded-md object-cover shrink-0 border border-white/40"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-body text-[9px] uppercase tracking-wider text-white/75">
+                                  Cake Tema
+                                </p>
+                                <p className="font-body text-[11px] font-semibold text-white truncate">
+                                  {selectedPreviewSpec.cakeTitle}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-2 p-1.5 rounded-lg bg-white/10 border border-white/15 min-w-0">
+                              <AtelierImage
+                                src={selectedPreviewSpec.ponyImg}
+                                alt={selectedPreviewSpec.ponyTitle}
+                                className="w-9 h-9 rounded-md object-cover shrink-0 border border-white/40"
+                              />
+                              <div className="min-w-0">
+                                <p className="font-body text-[9px] uppercase tracking-wider text-white/75">
+                                  Little Pony
+                                </p>
+                                <p className="font-body text-[11px] font-semibold text-white truncate">
+                                  {selectedPreviewSpec.ponyTitle}
+                                </p>
+                              </div>
+                            </div>
                           </div>
                           <div className="flex flex-wrap items-center gap-1.5 pt-1">
                             <button

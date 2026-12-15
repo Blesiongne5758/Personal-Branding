@@ -1594,7 +1594,7 @@ async function startServer() {
     const style =
       typeof body?.style === 'string' && body.style.trim()
         ? body.style.trim().slice(0, 120)
-        : 'Warm, articulate, refined boutique stylist speaking Indonesian';
+        : 'Gentle, polite, friendly, cheerful and playfully entertaining Indonesian boutique concierge stylist';
 
     try {
       const response = await ai.models.generateContent({
@@ -4537,7 +4537,7 @@ async function startServer() {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah percakapan suara real-time dengan pelanggan butik Bunawan Atelier. Berikan jawaban lisan yang natural, singkat, jelas, dan hangat dalam bahasa Indonesia.',
+            'Ini adalah percakapan suara real-time dengan pelanggan publik Bunawan Atelier. Awali dengan salam yang hangat, berbicara dengan nada lembut, sopan, bersahabat, riang gembira serta candaan ringan yang menghibur. Bantu jelaskan & arahkan semua halaman/fitur (termasuk Map & Navigasi, Tema Hari Libur, Cake & Little Pony, cara pilih produk, pesan, dan bayar via Transfer/QRIS).',
         }
       );
 

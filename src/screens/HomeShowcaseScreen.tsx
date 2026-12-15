@@ -242,6 +242,23 @@ export function HomeShowcaseScreen() {
       ? `Bunawan Atelier · ${activeHolidayCelebration.holidayName} · ${holidayVisualTheme.fashionStyleName}`
       : `Bunawan Atelier · ${activeTheme.name}`;
 
+  const activeCakeTitle = holidayVisualTheme ? holidayVisualTheme.cakeTitle : activeTheme.cakeTitle;
+  const activeCakeDesc = holidayVisualTheme
+    ? holidayVisualTheme.cakeStyleDesc
+    : activeTheme.cakeStyleDesc;
+  const activeCakeImg = holidayVisualTheme ? holidayVisualTheme.cakeImg : activeTheme.cakeImg;
+  const activePonyTitle = holidayVisualTheme ? holidayVisualTheme.ponyTitle : activeTheme.ponyTitle;
+  const activePonyDesc = holidayVisualTheme
+    ? holidayVisualTheme.ponyStyleDesc
+    : activeTheme.ponyStyleDesc;
+  const activePonyImg = holidayVisualTheme ? holidayVisualTheme.ponyImg : activeTheme.ponyImg;
+  const activeCompanionPrimaryHex = holidayVisualTheme
+    ? holidayVisualTheme.webappSwatches[1]
+    : activeTheme.swatches[1];
+  const activeCompanionAccentHex = holidayVisualTheme
+    ? holidayVisualTheme.webappSwatches[3]
+    : activeTheme.swatches[3];
+
   return (
     <div className="relative w-full min-h-[100dvh] md:min-h-[calc(100vh-56px)] lg:min-h-[calc(100vh-64px)] overflow-x-clip bg-glass-surface text-on-glass-surface flex flex-col justify-between">
       {/* Full-bleed Fantasy Scene (Portrait on Mobile, Landscape on Desktop) */}
@@ -370,8 +387,8 @@ export function HomeShowcaseScreen() {
 
       {/* Mobile Profile Popover */}
       {profileOpen && (
-        <div className="md:hidden fixed top-[66px] left-3 z-50 w-60 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-2">
-          <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-2">
+        <div className="md:hidden fixed top-[66px] left-3 z-50 w-64 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-1.5">
+          <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-2 mb-0.5">
             <div>
               <p className="font-headline text-title-md text-champagne-cream">Bunawan Atelier</p>
               <p className="font-body text-label-sm text-on-glass-surface/80">
@@ -391,11 +408,38 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => {
               setProfileOpen(false);
+              navigate('map-nav');
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              map
+            </span>
+            <span>Map &amp; Filter Tujuan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
+              navigate('map-nav', { navAutoStart: true });
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="material-symbols-outlined text-[17px] text-emerald-300" aria-hidden="true">
+              navigation
+            </span>
+            <span>Navigasi Layar Penuh</span>
+          </button>
+          <div className="my-0.5 border-t border-on-glass-surface/15" />
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
               navigate('booking');
             }}
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
           >
-            <span className="material-symbols-outlined text-[17px] text-champagne-cream">
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
               calendar_month
             </span>
             <span>Booking Private Fitting</span>
@@ -408,7 +452,7 @@ export function HomeShowcaseScreen() {
             }}
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
           >
-            <span className="material-symbols-outlined text-[17px] text-champagne-cream">
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
               admin_panel_settings
             </span>
             <span>Panel Admin</span>
@@ -840,36 +884,70 @@ export function HomeShowcaseScreen() {
             </span>
           </button>
 
-          {/* Non-overlapping Bottom Row for Food & Cake + Jastip Pony */}
-          <div className="absolute bottom-2.5 inset-x-3 flex items-center justify-between gap-2 pointer-events-none">
+          {/* Non-overlapping Bottom Row for Theme-Matched Cake + Little Pony */}
+          <div className="absolute bottom-2.5 inset-x-3 flex items-end justify-between gap-2 pointer-events-none">
             <button
               type="button"
               onClick={() => handleHotspot('cake', 'cake')}
-              className="pointer-events-auto -translate-y-11 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
+              aria-label={`Lihat ${activeCakeTitle}`}
+              style={{ borderColor: activeCompanionAccentHex }}
+              className="pointer-events-auto -translate-y-11 inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-xl hover:bg-light-primary-container/85 transition-colors duration-state-change max-w-[168px] text-left shrink-0"
             >
-              <AtelierImage
-                src={newestProductsByCat['food-cake'][0]?.img || IMAGES.cake}
-                alt="Cake"
-                className="w-5 h-5 rounded-full object-cover border border-champagne-cream shrink-0"
-              />
-              <span className="font-body text-[11px] leading-none">
-                Food &amp; Cake <span className="text-champagne-cream">›</span>
-              </span>
+              <div
+                className="relative w-9 h-9 rounded-lg overflow-hidden border shrink-0"
+                style={{ borderColor: activeCompanionAccentHex }}
+              >
+                <AtelierImage
+                  src={activeCakeImg}
+                  alt={activeCakeTitle}
+                  className="w-full h-full object-cover"
+                />
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: activeCompanionPrimaryHex }}
+                  className="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full border border-white/80"
+                />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <span className="font-body text-[9px] uppercase tracking-wider text-champagne-cream block">
+                  Food &amp; Cake ›
+                </span>
+                <span className="font-body text-[11px] font-semibold text-on-glass-surface truncate block">
+                  {activeCakeTitle}
+                </span>
+              </div>
             </button>
 
             <button
               type="button"
               onClick={() => handleHotspot('pony', 'pony')}
-              className="pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-champagne-cream/60 text-on-glass-surface shadow-lg hover:bg-light-primary-container/85 transition-colors duration-state-change whitespace-nowrap shrink-0"
+              aria-label={`Lihat ${activePonyTitle}`}
+              style={{ borderColor: activeCompanionAccentHex }}
+              className="pointer-events-auto inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-xl hover:bg-light-primary-container/85 transition-colors duration-state-change max-w-[168px] text-left shrink-0"
             >
-              <AtelierImage
-                src={newestProductsByCat['jastip-pony'][0]?.img || IMAGES.pony}
-                alt="Little Pony"
-                className="w-5 h-5 rounded-full object-cover border border-champagne-cream shrink-0"
-              />
-              <span className="font-body text-[11px] leading-none">
-                Jastip Pony <span className="text-champagne-cream">›</span>
-              </span>
+              <div
+                className="relative w-9 h-9 rounded-lg overflow-hidden border shrink-0"
+                style={{ borderColor: activeCompanionAccentHex }}
+              >
+                <AtelierImage
+                  src={activePonyImg}
+                  alt={activePonyTitle}
+                  className="w-full h-full object-cover"
+                />
+                <span
+                  aria-hidden="true"
+                  style={{ backgroundColor: activeCompanionPrimaryHex }}
+                  className="absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full border border-white/80"
+                />
+              </div>
+              <div className="min-w-0 leading-tight">
+                <span className="font-body text-[9px] uppercase tracking-wider text-champagne-cream block">
+                  Little Pony ›
+                </span>
+                <span className="font-body text-[11px] font-semibold text-on-glass-surface truncate block">
+                  {activePonyTitle}
+                </span>
+              </div>
             </button>
           </div>
         </div>
@@ -909,6 +987,23 @@ export function HomeShowcaseScreen() {
                 </span>
               </button>
             </div>
+            {(activeRadial === 'cake' || activeRadial === 'pony') && (
+              <div className="mb-2.5 p-2 rounded-xl bg-on-glass-surface/10 border border-champagne-cream/40 flex items-center gap-2.5 shrink-0">
+                <AtelierImage
+                  src={activeRadial === 'cake' ? activeCakeImg : activePonyImg}
+                  alt={activeRadial === 'cake' ? activeCakeTitle : activePonyTitle}
+                  className="w-11 h-11 rounded-lg object-cover border border-champagne-cream/70 shrink-0"
+                />
+                <div className="min-w-0">
+                  <p className="font-body text-[11px] font-semibold text-champagne-cream truncate">
+                    {activeRadial === 'cake' ? activeCakeTitle : activePonyTitle}
+                  </p>
+                  <p className="font-body text-[10px] text-on-glass-surface/85 line-clamp-2 leading-snug">
+                    {activeRadial === 'cake' ? activeCakeDesc : activePonyDesc}
+                  </p>
+                </div>
+              </div>
+            )}
             {radialProducts.length === 0 ? (
               <p className="font-body text-label-sm text-on-glass-surface/80 py-4 text-center">
                 Belum ada produk di kategori {radialMeta.title}.
@@ -1264,36 +1359,76 @@ export function HomeShowcaseScreen() {
               </span>
             </button>
 
-            {/* Non-overlapping Bottom Row for Food & Cake + Jastip Pony */}
-            <div className="absolute bottom-3 inset-x-4 flex items-center justify-between gap-3 pointer-events-none">
+            {/* Non-overlapping Bottom Row for Theme-Matched Cake + Little Pony */}
+            <div className="absolute bottom-3 inset-x-4 flex items-end justify-between gap-3 pointer-events-none">
               <button
                 type="button"
                 onClick={() => handleHotspot('cake', 'cake')}
-                className="pointer-events-auto -translate-y-12 md:-translate-y-16 lg:-translate-y-40 xl:-translate-y-48 -translate-x-1 lg:-translate-x-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+                aria-label={`Lihat ${activeCakeTitle}`}
+                style={{ borderColor: activeCompanionAccentHex }}
+                className="pointer-events-auto -translate-y-12 md:-translate-y-16 lg:-translate-y-36 xl:-translate-y-44 -translate-x-1 lg:-translate-x-2 inline-flex items-center gap-2.5 p-2 pr-3 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-2xl hover:bg-light-primary-container/90 transition-colors max-w-[230px] text-left shrink-0"
               >
-                <AtelierImage
-                  src={newestProductsByCat['food-cake'][0]?.img || IMAGES.cake}
-                  alt="Food & Cake"
-                  className="w-7 h-7 rounded-full object-cover border border-champagne-cream shrink-0"
-                />
-                <span className="font-body text-label-sm lg:text-label-lg">
-                  Food &amp; Cake <span className="text-champagne-cream">›</span>
-                </span>
+                <div
+                  className="relative w-11 h-11 lg:w-12 lg:h-12 rounded-lg overflow-hidden border shrink-0"
+                  style={{ borderColor: activeCompanionAccentHex }}
+                >
+                  <AtelierImage
+                    src={activeCakeImg}
+                    alt={activeCakeTitle}
+                    className="w-full h-full object-cover"
+                  />
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: activeCompanionPrimaryHex }}
+                    className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full border border-white/85"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="font-body text-[10px] uppercase tracking-wider text-champagne-cream block">
+                    Food &amp; Cake ›
+                  </span>
+                  <span className="font-body text-label-sm font-semibold text-on-glass-surface truncate block">
+                    {activeCakeTitle}
+                  </span>
+                  <span className="font-body text-[10px] text-on-glass-surface/80 line-clamp-1 block">
+                    {activeCakeDesc}
+                  </span>
+                </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => handleHotspot('pony', 'pony')}
-                className="pointer-events-auto -translate-x-2 md:-translate-x-6 lg:-translate-x-44 xl:-translate-x-72 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-glass-surface/85 border border-champagne-cream/70 text-on-glass-surface shadow-xl hover:bg-light-primary-container transition-colors whitespace-nowrap shrink-0"
+                aria-label={`Lihat ${activePonyTitle}`}
+                style={{ borderColor: activeCompanionAccentHex }}
+                className="pointer-events-auto -translate-x-2 md:-translate-x-4 lg:-translate-x-32 xl:-translate-x-52 inline-flex items-center gap-2.5 p-2 pr-3 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-2xl hover:bg-light-primary-container/90 transition-colors max-w-[230px] text-left shrink-0"
               >
-                <AtelierImage
-                  src={newestProductsByCat['jastip-pony'][0]?.img || IMAGES.pony}
-                  alt="Jastip Pony"
-                  className="w-7 h-7 rounded-full object-cover border border-champagne-cream shrink-0"
-                />
-                <span className="font-body text-label-sm lg:text-label-lg">
-                  Jastip Pony <span className="text-champagne-cream">›</span>
-                </span>
+                <div
+                  className="relative w-11 h-11 lg:w-12 lg:h-12 rounded-lg overflow-hidden border shrink-0"
+                  style={{ borderColor: activeCompanionAccentHex }}
+                >
+                  <AtelierImage
+                    src={activePonyImg}
+                    alt={activePonyTitle}
+                    className="w-full h-full object-cover"
+                  />
+                  <span
+                    aria-hidden="true"
+                    style={{ backgroundColor: activeCompanionPrimaryHex }}
+                    className="absolute bottom-0.5 right-0.5 w-2.5 h-2.5 rounded-full border border-white/85"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <span className="font-body text-[10px] uppercase tracking-wider text-champagne-cream block">
+                    Little Pony ›
+                  </span>
+                  <span className="font-body text-label-sm font-semibold text-on-glass-surface truncate block">
+                    {activePonyTitle}
+                  </span>
+                  <span className="font-body text-[10px] text-on-glass-surface/80 line-clamp-1 block">
+                    {activePonyDesc}
+                  </span>
+                </div>
               </button>
             </div>
           </div>
@@ -1321,6 +1456,23 @@ export function HomeShowcaseScreen() {
                   </span>
                 </button>
               </div>
+              {(activeRadial === 'cake' || activeRadial === 'pony') && (
+                <div className="mb-2.5 p-2 rounded-lg bg-on-glass-surface/10 border border-champagne-cream/40 flex items-center gap-2.5">
+                  <AtelierImage
+                    src={activeRadial === 'cake' ? activeCakeImg : activePonyImg}
+                    alt={activeRadial === 'cake' ? activeCakeTitle : activePonyTitle}
+                    className="w-11 h-11 rounded-md object-cover border border-champagne-cream/70 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-body text-[11px] font-semibold text-champagne-cream truncate">
+                      {activeRadial === 'cake' ? activeCakeTitle : activePonyTitle}
+                    </p>
+                    <p className="font-body text-[10px] text-on-glass-surface/85 line-clamp-2 leading-snug">
+                      {activeRadial === 'cake' ? activeCakeDesc : activePonyDesc}
+                    </p>
+                  </div>
+                </div>
+              )}
               {radialProducts.length === 0 ? (
                 <p className="font-body text-label-sm text-on-glass-surface/80 py-4 text-center">
                   Belum ada produk di kategori {radialMeta.title}.
@@ -1477,23 +1629,38 @@ export function HomeShowcaseScreen() {
                 onScroll={bumpHotCatsActivity}
                 className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar"
               >
-                {currentMenu.categories.map((cat) => (
-                  <button
-                    key={`${cat.id}-${cat.label}`}
-                    type="button"
-                    onClick={() => navigate('etalase', { cat: cat.id })}
-                    className="shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-glass-surface/75 border border-on-glass-surface/30 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
-                  >
-                    <AtelierImage
-                      src={newestProductsByCat[cat.id]?.[0]?.img || cat.img}
-                      alt={cat.label}
-                      className="w-7 h-7 rounded-sm object-cover shrink-0"
-                    />
-                    <span className="font-body text-label-sm lg:text-label-lg whitespace-nowrap">
-                      {cat.label}
-                    </span>
-                  </button>
-                ))}
+                {currentMenu.categories.map((cat) => {
+                  const themedCatImg =
+                    cat.id === 'food-cake'
+                      ? activeCakeImg
+                      : cat.id === 'jastip-pony'
+                        ? activePonyImg
+                        : newestProductsByCat[cat.id]?.[0]?.img || cat.img;
+                  const themedCatTitle =
+                    cat.id === 'food-cake'
+                      ? activeCakeTitle
+                      : cat.id === 'jastip-pony'
+                        ? activePonyTitle
+                        : cat.label;
+                  return (
+                    <button
+                      key={`${cat.id}-${cat.label}`}
+                      type="button"
+                      onClick={() => navigate('etalase', { cat: cat.id })}
+                      title={themedCatTitle}
+                      className="shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-glass-surface/75 border border-on-glass-surface/30 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+                    >
+                      <AtelierImage
+                        src={themedCatImg}
+                        alt={themedCatTitle}
+                        className="w-7 h-7 rounded-sm object-cover shrink-0"
+                      />
+                      <span className="font-body text-label-sm lg:text-label-lg whitespace-nowrap">
+                        {cat.label}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
               <div className="self-end lg:self-auto flex items-center gap-1.5 shrink-0">
@@ -1569,23 +1736,38 @@ export function HomeShowcaseScreen() {
                 onScroll={bumpHotCatsActivity}
                 className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5"
               >
-                {currentMenu.categories.map((cat) => (
-                  <button
-                    key={`${cat.id}-${cat.label}`}
-                    type="button"
-                    onClick={() => navigate('etalase', { cat: cat.id })}
-                    className="shrink-0 w-[72px] min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
-                  >
-                    <AtelierImage
-                      src={newestProductsByCat[cat.id]?.[0]?.img || cat.img}
-                      alt={cat.label}
-                      className="w-9 h-9 rounded-sm object-cover"
-                    />
-                    <span className="font-body text-[10px] text-center leading-tight truncate w-full">
-                      {cat.label}
-                    </span>
-                  </button>
-                ))}
+                {currentMenu.categories.map((cat) => {
+                  const themedCatImg =
+                    cat.id === 'food-cake'
+                      ? activeCakeImg
+                      : cat.id === 'jastip-pony'
+                        ? activePonyImg
+                        : newestProductsByCat[cat.id]?.[0]?.img || cat.img;
+                  const themedCatTitle =
+                    cat.id === 'food-cake'
+                      ? activeCakeTitle
+                      : cat.id === 'jastip-pony'
+                        ? activePonyTitle
+                        : cat.label;
+                  return (
+                    <button
+                      key={`${cat.id}-${cat.label}`}
+                      type="button"
+                      onClick={() => navigate('etalase', { cat: cat.id })}
+                      title={themedCatTitle}
+                      className="shrink-0 w-[72px] min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+                    >
+                      <AtelierImage
+                        src={themedCatImg}
+                        alt={themedCatTitle}
+                        className="w-9 h-9 rounded-sm object-cover"
+                      />
+                      <span className="font-body text-[10px] text-center leading-tight truncate w-full">
+                        {cat.label}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </section>
           </div>

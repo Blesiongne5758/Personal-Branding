@@ -1,0 +1,1649 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { NavigationLeafletMap, NavMapStyleMode } from '../components/NavigationLeafletMap';
+import { useAtelier } from '../context/AtelierContext';
+import {
+  extractTripCountry,
+  isDomesticIndonesianTrip,
+  MAP_PROVIDER_PRESETS,
+} from '../data/initialData';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
+
+type DestinationCategoryFilter = 'all' | 'butik' | 'domestik' | 'mancanegara' | 'spot';
+type DistanceFilterMode = 'all' | '25km' | '100km';
+type TravelMode = 'driving' | 'motorcycle' | 'walking';
+
+interface NavDestination {
+  id: string;
+  name: string;
+  subtitle: string;
+  category: Exclude<DestinationCategoryFilter, 'all'> | 'custom';
+  categoryLabel: string;
+  lat: number;
+  lng: number;
+  accentHex: string;
+}
+
+interface RouteStep {
+  instruction: string;
+  roadName: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  maneuverType: string;
+  maneuverModifier?: string;
+  location: [number, number]; // [lat, lng]
+}
+
+interface ComputedRoute {
+  source: 'osrm' | 'direct';
+  points: Array<[number, number]>;
+  distanceMeters: number;
+  durationSeconds: number;
+  steps: RouteStep[];
+}
+
+const DEFAULT_USER_ORIGIN = { lat: -6.2088, lng: 106.8456 };
+
+const BOUTIQUE_DESTINATIONS: NavDestination[] = [
+  {
+    id: 'butik-thamrin',
+    name: 'Bunawan Atelier Flagship Lounge',
+    subtitle: 'Jl. M.H. Thamrin No. 28–30, Jakarta Pusat · Lounge & Fitting VIP',
+    category: 'butik',
+    categoryLabel: 'Butik Atelier',
+    lat: -6.1931,
+    lng: 106.822,
+    accentHex: '#981652',
+  },
+  {
+    id: 'butik-pi',
+    name: 'Bunawan Private Corner · Plaza Indonesia',
+    subtitle: 'Level 2 Luxury Atrium, Menteng, Jakarta Pusat',
+    category: 'butik',
+    categoryLabel: 'Butik Atelier',
+    lat: -6.1938,
+    lng: 106.8214,
+    accentHex: '#981652',
+  },
+  {
+    id: 'butik-senayan',
+    name: 'Bunawan Couture Studio · Senayan City',
+    subtitle: 'Jl. Asia Afrika Lot 19, Tanah Abang, Jakarta Selatan',
+    category: 'butik',
+    categoryLabel: 'Butik Atelier',
+    lat: -6.2273,
+    lng: 106.7975,
+    accentHex: '#981652',
+  },
+  {
+    id: 'butik-kemang',
+    name: 'Bunawan Kemang Atelier & Pickup Hub',
+    subtitle: 'Jl. Kemang Raya No. 45, Mampang Prapatan, Jakarta Selatan',
+    category: 'butik',
+    categoryLabel: 'Butik Atelier',
+    lat: -6.2607,
+    lng: 106.8141,
+    accentHex: '#981652',
+  },
+];
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function computeBearingDeg(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function cardinalDirectionId(deg: number): string {
+  const dirs = ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut'];
+  return dirs[Math.round(deg / 45) % 8];
+}
+
+function formatDistanceId(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0) return '0 m';
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  if (meters < 10000) return `${(meters / 1000).toFixed(1)} km`;
+  return `${Math.round(meters / 1000)} km`;
+}
+
+function formatDurationId(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '1 mnt';
+  const totalMins = Math.max(1, Math.round(seconds / 60));
+  if (totalMins < 60) return `${totalMins} mnt`;
+  const hrs = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  return mins > 0 ? `${hrs} jam ${mins} mnt` : `${hrs} jam`;
+}
+
+function formatArrivalClock(seconds: number): string {
+  const arrival = new Date(Date.now() + Math.max(60, seconds) * 1000);
+  return arrival.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getManeuverIcon(type: string, modifier?: string): string {
+  if (type === 'arrive') return 'flag';
+  if (type === 'roundabout' || type === 'rotary') return 'roundabout_right';
+  if (type === 'fork') {
+    return modifier?.includes('left') ? 'fork_left' : 'fork_right';
+  }
+  if (modifier === 'uturn') return 'u_turn_left';
+  if (modifier === 'sharp left') return 'turn_sharp_left';
+  if (modifier === 'sharp right') return 'turn_sharp_right';
+  if (modifier === 'slight left') return 'turn_slight_left';
+  if (modifier === 'slight right') return 'turn_slight_right';
+  if (modifier === 'left') return 'turn_left';
+  if (modifier === 'right') return 'turn_right';
+  return 'straight';
+}
+
+function translateManeuverId(type: string, modifier: string | undefined, roadName: string, destName: string): string {
+  const street = roadName ? ` ke ${roadName}` : '';
+  if (type === 'arrive') return `Anda telah tiba di ${destName}`;
+  if (type === 'depart') return roadName ? `Mulai perjalanan menuju ${roadName}` : `Lurus mengikuti rute`;
+  if (type === 'roundabout' || type === 'rotary') return `Masuk bundaran lalu keluar${street}`;
+  if (type === 'merge') return `Gabung ke jalur${street}`;
+  if (type === 'fork') {
+    return modifier?.includes('left')
+      ? `Ambil percabangan kiri${street}`
+      : `Ambil percabangan kanan${street}`;
+  }
+  switch (modifier) {
+    case 'uturn':
+      return `Putar balik${street}`;
+    case 'sharp left':
+      return `Belok tajam ke kiri${street}`;
+    case 'sharp right':
+      return `Belok tajam ke kanan${street}`;
+    case 'slight left':
+      return `Serong ke kiri${street}`;
+    case 'slight right':
+      return `Serong ke kanan${street}`;
+    case 'left':
+      return `Belok kiri${street}`;
+    case 'right':
+      return `Belok kanan${street}`;
+    default:
+      return roadName ? `Lurus terus di ${roadName}` : 'Lurus terus mengikuti jalur';
+  }
+}
+
+export function MapNavScreen() {
+  const { goBack, params, trips, tripPosts, mapSettings, showToast } = useAtelier();
+
+  const [categoryFilter, setCategoryFilter] = useState<DestinationCategoryFilter>('all');
+  const [distanceFilter, setDistanceFilter] = useState<DistanceFilterMode>('all');
+  const [searchText, setSearchText] = useState('');
+  const [searchingRemote, setSearchingRemote] = useState(false);
+  const [remoteResults, setRemoteResults] = useState<NavDestination[]>([]);
+  const [customDestination, setCustomDestination] = useState<NavDestination | null>(null);
+
+  const [selectedDestId, setSelectedDestId] = useState<string>(BOUTIQUE_DESTINATIONS[0].id);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(DEFAULT_USER_ORIGIN);
+  const [hasRealGps, setHasRealGps] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [liveSpeedKmh, setLiveSpeedKmh] = useState<number>(0);
+  const [liveHeadingDeg, setLiveHeadingDeg] = useState<number>(0);
+
+  // Route & Navigation State
+  const [travelMode, setTravelMode] = useState<TravelMode>('driving');
+  const [computedRoute, setComputedRoute] = useState<ComputedRoute | null>(null);
+  const [loadingRoute, setLoadingRoute] = useState(false);
+
+  const [isNavigating, setIsNavigating] = useState(false);
+  const [followUser, setFollowUser] = useState(true);
+  const [navMapStyle, setNavMapStyle] = useState<NavMapStyleMode>('admin');
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
+  const [stepsDrawerOpen, setStepsDrawerOpen] = useState(false);
+  const [simulatingMove, setSimulatingMove] = useState(false);
+  const [simIndex, setSimIndex] = useState(0);
+  const [activeStepIdx, setActiveStepIdx] = useState(0);
+  const [zoomSignal, setZoomSignal] = useState(0);
+  const [zoomDelta, setZoomDelta] = useState(0);
+  const [fitSignal, setFitSignal] = useState(0);
+
+  const adminMapLabel = useMemo(() => {
+    const presetLabel = MAP_PROVIDER_PRESETS[mapSettings.provider]?.label;
+    if (presetLabel) return presetLabel.split('(')[0].trim();
+    return mapSettings.provider === 'custom' ? 'Peta Kustom Admin' : mapSettings.provider;
+  }, [mapSettings.provider]);
+
+  useEffect(() => {
+    setNavMapStyle('admin');
+  }, [mapSettings.provider, mapSettings.tileUrl]);
+
+  const lastSpokenStepRef = useRef<string>('');
+  const watchIdRef = useRef<number | null>(null);
+  const autoStartedRef = useRef(false);
+
+  // Keep device screen awake while full-screen navigation is active
+  const { wakeLockStatus, isScreenAwake } = useScreenWakeLock(isNavigating);
+
+  // Assemble destination catalog
+  const allDestinations = useMemo<NavDestination[]>(() => {
+    const list: NavDestination[] = [...BOUTIQUE_DESTINATIONS];
+
+    trips.forEach((t) => {
+      const isDom = isDomesticIndonesianTrip(t);
+      const country = extractTripCountry(t);
+      list.push({
+        id: `trip-${t.key}`,
+        name: `${t.city} · ${t.dest}`,
+        subtitle: `${t.spot} (${isDom ? 'Domestik RI' : country}) · ${t.dates}`,
+        category: isDom ? 'domestik' : 'mancanegara',
+        categoryLabel: isDom ? 'Domestik RI' : 'Mancanegara',
+        lat: t.lat,
+        lng: t.lng,
+        accentHex: isDom ? '#047857' : '#7C3AED',
+      });
+    });
+
+    tripPosts.forEach((p) => {
+      if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) return;
+      list.push({
+        id: `post-${p.id}`,
+        name: p.locationName,
+        subtitle: `Spot oleh @${p.authorName}${p.caption ? ` · ${p.caption}` : ''}`,
+        category: 'spot',
+        categoryLabel: 'Spot Pengunjung',
+        lat: p.lat,
+        lng: p.lng,
+        accentHex: '#B45309',
+      });
+    });
+
+    remoteResults.forEach((r) => {
+      if (!list.some((existing) => existing.id === r.id)) {
+        list.push(r);
+      }
+    });
+
+    if (customDestination) {
+      list.unshift(customDestination);
+    }
+
+    if (
+      typeof params.destLat === 'number' &&
+      typeof params.destLng === 'number' &&
+      Number.isFinite(params.destLat) &&
+      Number.isFinite(params.destLng)
+    ) {
+      list.unshift({
+        id: 'param-dest',
+        name: params.destName || 'Tujuan Terpilih',
+        subtitle: `Koordinat ${params.destLat.toFixed(4)}, ${params.destLng.toFixed(4)}`,
+        category: 'custom',
+        categoryLabel: 'Tujuan Pilihan',
+        lat: params.destLat,
+        lng: params.destLng,
+        accentHex: '#981652',
+      });
+    }
+
+    return list;
+  }, [trips, tripPosts, remoteResults, customDestination, params.destLat, params.destLng, params.destName]);
+
+  // Enrich with distance from userCoords
+  const destinationsWithDistance = useMemo(() => {
+    return allDestinations.map((dest) => ({
+      ...dest,
+      distanceMeters: haversineMeters(userCoords.lat, userCoords.lng, dest.lat, dest.lng),
+    }));
+  }, [allDestinations, userCoords.lat, userCoords.lng]);
+
+  // Filter destinations by category, distance, and search text
+  const filteredDestinations = useMemo(() => {
+    const q = searchText.trim().toLowerCase();
+    return destinationsWithDistance
+      .filter((d) => {
+        if (categoryFilter !== 'all' && d.category !== categoryFilter && d.category !== 'custom') {
+          return false;
+        }
+        if (distanceFilter === '25km' && d.distanceMeters > 25000 && d.category !== 'custom') {
+          return false;
+        }
+        if (distanceFilter === '100km' && d.distanceMeters > 100000 && d.category !== 'custom') {
+          return false;
+        }
+        if (q) {
+          const hay = `${d.name} ${d.subtitle} ${d.categoryLabel}`.toLowerCase();
+          return hay.includes(q);
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.id === selectedDestId) return -1;
+        if (b.id === selectedDestId) return 1;
+        return a.distanceMeters - b.distanceMeters;
+      });
+  }, [destinationsWithDistance, categoryFilter, distanceFilter, searchText, selectedDestId]);
+
+  const selectedDestination = useMemo(() => {
+    return (
+      destinationsWithDistance.find((d) => d.id === selectedDestId) ||
+      filteredDestinations[0] ||
+      destinationsWithDistance[0]
+    );
+  }, [destinationsWithDistance, filteredDestinations, selectedDestId]);
+
+  const requestSingleGps = useCallback((silent = false) => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      if (!silent) showToast('GPS tidak didukung di browser ini — menggunakan posisi default Jakarta.');
+      return;
+    }
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setUserCoords({
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+        });
+        if (typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)) {
+          setLiveHeadingDeg(pos.coords.heading);
+        }
+        if (typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)) {
+          setLiveSpeedKmh(Math.max(0, Math.round(pos.coords.speed * 3.6)));
+        }
+        setHasRealGps(true);
+        setGpsLoading(false);
+        if (!silent) showToast('Posisi GPS Anda diperbarui');
+      },
+      () => {
+        setGpsLoading(false);
+        if (!silent) {
+          showToast('Sinyal GPS belum aktif. Menampilkan posisi awal Jakarta.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+    );
+  }, [showToast]);
+
+  // Initial quiet GPS check
+  useEffect(() => {
+    requestSingleGps(true);
+  }, [requestSingleGps]);
+
+  // Compute route between userCoords and selectedDestination
+  const fetchRouteToDestination = useCallback(
+    async (origin: { lat: number; lng: number }, dest: NavDestination, mode: TravelMode) => {
+      setLoadingRoute(true);
+      const profile = mode === 'walking' ? 'foot' : 'driving';
+      const fallbackSpeedMps = mode === 'walking' ? 1.35 : mode === 'motorcycle' ? 11.5 : 10.0;
+
+      try {
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 7000);
+        const url = `https://router.project-osrm.org/route/v1/${profile}/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson&steps=true`;
+        const res = await fetch(url, { signal: controller.signal });
+        window.clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data = (await res.json()) as {
+            code?: string;
+            routes?: Array<{
+              distance: number;
+              duration: number;
+              geometry?: { coordinates?: Array<[number, number]> };
+              legs?: Array<{
+                steps?: Array<{
+                  distance: number;
+                  duration: number;
+                  name?: string;
+                  maneuver?: {
+                    type?: string;
+                    modifier?: string;
+                    location?: [number, number];
+                  };
+                }>;
+              }>;
+            }>;
+          };
+
+          const route = data.routes?.[0];
+          const coords = route?.geometry?.coordinates || [];
+          if (data.code === 'Ok' && route && coords.length >= 2) {
+            const points: Array<[number, number]> = coords.map(([lng, lat]) => [lat, lng]);
+            const rawSteps = route.legs?.[0]?.steps || [];
+            const steps: RouteStep[] = rawSteps.map((s) => {
+              const mType = s.maneuver?.type || 'continue';
+              const mMod = s.maneuver?.modifier;
+              const road = (s.name || '').trim();
+              const loc = s.maneuver?.location;
+              return {
+                instruction: translateManeuverId(mType, mMod, road, dest.name),
+                roadName: road || dest.name,
+                distanceMeters: s.distance || 0,
+                durationSeconds: s.duration || 0,
+                maneuverType: mType,
+                maneuverModifier: mMod,
+                location: loc ? [loc[1], loc[0]] : [dest.lat, dest.lng],
+              };
+            });
+
+            // Adjust motorcycle urban estimate slightly faster than car in Indonesian traffic
+            const adjustedDuration =
+              mode === 'motorcycle' ? Math.round(route.duration * 0.82) : Math.round(route.duration);
+
+            setComputedRoute({
+              source: 'osrm',
+              points,
+              distanceMeters: route.distance,
+              durationSeconds: adjustedDuration,
+              steps:
+                steps.length > 0
+                  ? steps
+                  : [
+                      {
+                        instruction: `Ikuti jalur menuju ${dest.name}`,
+                        roadName: dest.name,
+                        distanceMeters: route.distance,
+                        durationSeconds: adjustedDuration,
+                        maneuverType: 'depart',
+                        location: [origin.lat, origin.lng],
+                      },
+                      {
+                        instruction: `Anda tiba di ${dest.name}`,
+                        roadName: dest.name,
+                        distanceMeters: 0,
+                        durationSeconds: 0,
+                        maneuverType: 'arrive',
+                        location: [dest.lat, dest.lng],
+                      },
+                    ],
+            });
+            setActiveStepIdx(0);
+            setSimIndex(0);
+            setLoadingRoute(false);
+            return;
+          }
+        }
+      } catch {
+        // Fallback to direct geodesic leg cleanly
+      }
+
+      const directDist = haversineMeters(origin.lat, origin.lng, dest.lat, dest.lng);
+      const bearing = computeBearingDeg(origin.lat, origin.lng, dest.lat, dest.lng);
+      const estSeconds = Math.max(60, Math.round(directDist / fallbackSpeedMps));
+
+      // Create intermediate interpolated points so route simulation also works smoothly
+      const stepsCount = 12;
+      const points: Array<[number, number]> = [];
+      for (let i = 0; i <= stepsCount; i += 1) {
+        const t = i / stepsCount;
+        points.push([
+          origin.lat + (dest.lat - origin.lat) * t,
+          origin.lng + (dest.lng - origin.lng) * t,
+        ]);
+      }
+
+      setComputedRoute({
+        source: 'direct',
+        points,
+        distanceMeters: directDist,
+        durationSeconds: estSeconds,
+        steps: [
+          {
+            instruction: `Arahkan perjalanan ke ${cardinalDirectionId(bearing)} (${Math.round(bearing)}°) menuju ${dest.name}`,
+            roadName: `Arah ${cardinalDirectionId(bearing)}`,
+            distanceMeters: directDist,
+            durationSeconds: estSeconds,
+            maneuverType: 'depart',
+            location: [origin.lat, origin.lng],
+          },
+          {
+            instruction: `Anda telah tiba di ${dest.name}`,
+            roadName: dest.name,
+            distanceMeters: 0,
+            durationSeconds: 0,
+            maneuverType: 'arrive',
+            location: [dest.lat, dest.lng],
+          },
+        ],
+      });
+      setActiveStepIdx(0);
+      setSimIndex(0);
+      setLoadingRoute(false);
+    },
+    []
+  );
+
+  // Recompute route whenever destination or travel mode changes
+  useEffect(() => {
+    if (!selectedDestination) return;
+    void fetchRouteToDestination(userCoords, selectedDestination, travelMode);
+  }, [selectedDestination?.id, selectedDestination?.lat, selectedDestination?.lng, travelMode]);
+
+  // Auto-launch full-screen navigation when opened via dropdown "Navigasi" button
+  useEffect(() => {
+    if (params.navAutoStart && !autoStartedRef.current && selectedDestination) {
+      autoStartedRef.current = true;
+      if (params.destLat && params.destLng) {
+        setSelectedDestId('param-dest');
+      }
+      setIsNavigating(true);
+      setFollowUser(true);
+    }
+  }, [params.navAutoStart, params.destLat, params.destLng, selectedDestination]);
+
+  // Speak navigation guidance helper
+  const speakInstructionId = useCallback(
+    (text: string) => {
+      if (!voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      if (!text || lastSpokenStepRef.current === text) return;
+      lastSpokenStepRef.current = text;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'id-ID';
+        utter.rate = 1.02;
+        window.speechSynthesis.speak(utter);
+      } catch {
+        // Ignore TTS blocked errors
+      }
+    },
+    [voiceEnabled]
+  );
+
+  // Live GPS watchPosition while full-screen navigation is active
+  useEffect(() => {
+    if (!isNavigating) {
+      if (watchIdRef.current !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      setSimulatingMove(false);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+      return;
+    }
+
+    if (!simulatingMove && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+      watchIdRef.current = navigator.geolocation.watchPosition(
+        (pos) => {
+          const nextCoords = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+          };
+          setUserCoords(nextCoords);
+          setHasRealGps(true);
+          if (typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)) {
+            setLiveHeadingDeg(pos.coords.heading);
+          } else if (selectedDestination) {
+            setLiveHeadingDeg(
+              computeBearingDeg(
+                nextCoords.lat,
+                nextCoords.lng,
+                selectedDestination.lat,
+                selectedDestination.lng
+              )
+            );
+          }
+          if (typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)) {
+            setLiveSpeedKmh(Math.max(0, Math.round(pos.coords.speed * 3.6)));
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+      );
+    }
+
+    return () => {
+      if (watchIdRef.current !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
+  }, [isNavigating, simulatingMove, selectedDestination?.lat, selectedDestination?.lng]);
+
+  // Optional route simulation mode so users can test turn-by-turn steps indoors
+  useEffect(() => {
+    if (!isNavigating || !simulatingMove || !computedRoute || computedRoute.points.length < 2) {
+      return;
+    }
+
+    const pts = computedRoute.points;
+    const stepStride = Math.max(1, Math.floor(pts.length / 40));
+    const timer = window.setInterval(() => {
+      setSimIndex((prev) => {
+        const nextIdx = Math.min(pts.length - 1, prev + stepStride);
+        const curPt = pts[nextIdx];
+        const prevPt = pts[Math.max(0, nextIdx - stepStride)];
+        if (curPt) {
+          setUserCoords({ lat: curPt[0], lng: curPt[1] });
+          if (prevPt && (prevPt[0] !== curPt[0] || prevPt[1] !== curPt[1])) {
+            setLiveHeadingDeg(computeBearingDeg(prevPt[0], prevPt[1], curPt[0], curPt[1]));
+          }
+          setLiveSpeedKmh(travelMode === 'walking' ? 5 : travelMode === 'motorcycle' ? 42 : 48);
+        }
+        if (nextIdx >= pts.length - 1) {
+          setSimulatingMove(false);
+          setLiveSpeedKmh(0);
+          showToast(`Simulasi tiba di ${selectedDestination?.name || 'tujuan'}`);
+        }
+        return nextIdx;
+      });
+    }, 900);
+
+    return () => window.clearInterval(timer);
+  }, [isNavigating, simulatingMove, computedRoute, travelMode, selectedDestination?.name, showToast]);
+
+  // Update active turn step & speak instruction as position moves
+  useEffect(() => {
+    if (!isNavigating || !computedRoute || computedRoute.steps.length === 0) return;
+
+    const steps = computedRoute.steps;
+    let bestIdx = activeStepIdx;
+    for (let i = activeStepIdx; i < steps.length; i += 1) {
+      const d = haversineMeters(
+        userCoords.lat,
+        userCoords.lng,
+        steps[i].location[0],
+        steps[i].location[1]
+      );
+      if (d < 35 && i + 1 < steps.length) {
+        bestIdx = i + 1;
+      }
+    }
+    if (bestIdx !== activeStepIdx) {
+      setActiveStepIdx(bestIdx);
+    }
+
+    const step = steps[bestIdx];
+    if (step) {
+      speakInstructionId(step.instruction);
+    }
+  }, [isNavigating, userCoords.lat, userCoords.lng, computedRoute, activeStepIdx, speakInstructionId]);
+
+  const handleRemoteSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchText.trim();
+    if (q.length < 2) {
+      showToast('Masukkan minimal 2 huruf nama jalan, kota, atau tempat tujuan');
+      return;
+    }
+
+    setSearchingRemote(true);
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=id&q=${encodeURIComponent(q)}`
+      );
+      if (!res.ok) throw new Error('Search failed');
+      const items = (await res.json()) as Array<{
+        place_id: number;
+        display_name: string;
+        lat: string;
+        lon: string;
+      }>;
+      if (!items || items.length === 0) {
+        showToast('Lokasi tidak ditemukan. Coba kata kunci lebih umum atau ketuk peta langsung.');
+        return;
+      }
+
+      const mapped: NavDestination[] = items.map((item) => {
+        const parts = item.display_name.split(',');
+        const shortName = parts[0]?.trim() || item.display_name;
+        const subtitle = parts.slice(1, 4).join(',').trim() || item.display_name;
+        return {
+          id: `nom-${item.place_id}`,
+          name: shortName,
+          subtitle,
+          category: 'custom',
+          categoryLabel: 'Hasil Pencarian',
+          lat: Number(Number(item.lat).toFixed(6)),
+          lng: Number(Number(item.lon).toFixed(6)),
+          accentHex: '#981652',
+        };
+      });
+
+      setRemoteResults(mapped);
+      setSelectedDestId(mapped[0].id);
+      setFitSignal((s) => s + 1);
+      showToast(`Ditemukan ${mapped.length} lokasi untuk "${q}"`);
+    } catch {
+      showToast('Pencarian alamat online sedang sibuk. Anda dapat mengetuk peta untuk pin manual.');
+    } finally {
+      setSearchingRemote(false);
+    }
+  };
+
+  const handlePickMapPoint = (lat: number, lng: number) => {
+    const custom: NavDestination = {
+      id: 'picked-map-point',
+      name: `Pin Tujuan (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+      subtitle: 'Titik tujuan kustom yang dipilih langsung di peta',
+      category: 'custom',
+      categoryLabel: 'Pin Peta',
+      lat,
+      lng,
+      accentHex: '#981652',
+    };
+    setCustomDestination(custom);
+    setSelectedDestId(custom.id);
+    showToast('Titik tujuan dipilih! Ketuk "Mulai Navigasi" untuk layar penuh.');
+  };
+
+  const handleStartFullScreenNav = () => {
+    if (!selectedDestination) return;
+    lastSpokenStepRef.current = '';
+    setActiveStepIdx(0);
+    setSimIndex(0);
+    setFollowUser(true);
+    setIsNavigating(true);
+
+    const firstInstruction =
+      computedRoute?.steps[0]?.instruction || `Memulai navigasi menuju ${selectedDestination.name}`;
+    speakInstructionId(firstInstruction);
+  };
+
+  const handleExitFullScreenNav = () => {
+    setIsNavigating(false);
+    setSimulatingMove(false);
+    setStepsDrawerOpen(false);
+    if (document.fullscreenElement && document.exitFullscreen) {
+      void document.exitFullscreen().catch(() => {});
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+  };
+
+  const toggleBrowserFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      } else if (document.fullscreenElement && document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fullscreen restricted in embedded preview iframes — fixed 100dvh full-screen already covers viewport
+      showToast('Mode navigasi layar penuh tetap aktif');
+    }
+  };
+
+  const handleShareLiveLocation = async () => {
+    if (!selectedDestination) return;
+    const shareText = `Posisi saya (${userCoords.lat.toFixed(5)}, ${userCoords.lng.toFixed(
+      5
+    )}) menuju ${selectedDestination.name}: https://www.google.com/maps/dir/?api=1&origin=${userCoords.lat},${userCoords.lng}&destination=${selectedDestination.lat},${selectedDestination.lng}`;
+
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: `Navigasi Bunawan Atelier → ${selectedDestination.name}`,
+          text: shareText,
+        });
+        return;
+      }
+    } catch {
+      // user canceled share
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareText);
+      showToast('Koordinat & rute navigasi disalin ke papan klip');
+    } catch {
+      showToast(`Posisi: ${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)}`);
+    }
+  };
+
+  const remainingDistanceMeters = useMemo(() => {
+    if (!selectedDestination) return 0;
+    const directDist = haversineMeters(
+      userCoords.lat,
+      userCoords.lng,
+      selectedDestination.lat,
+      selectedDestination.lng
+    );
+    if (!computedRoute) return directDist;
+    if (simulatingMove && computedRoute.points.length > 1) {
+      const ratio = 1 - simIndex / (computedRoute.points.length - 1);
+      return Math.max(0, Math.round(computedRoute.distanceMeters * ratio));
+    }
+    return Math.max(directDist, computedRoute.distanceMeters);
+  }, [selectedDestination, userCoords.lat, userCoords.lng, computedRoute, simulatingMove, simIndex]);
+
+  const remainingSeconds = useMemo(() => {
+    if (!computedRoute) {
+      const speed = travelMode === 'walking' ? 1.35 : travelMode === 'motorcycle' ? 11.5 : 10;
+      return Math.round(remainingDistanceMeters / speed);
+    }
+    if (simulatingMove && computedRoute.points.length > 1) {
+      const ratio = 1 - simIndex / (computedRoute.points.length - 1);
+      return Math.max(0, Math.round(computedRoute.durationSeconds * ratio));
+    }
+    return computedRoute.durationSeconds;
+  }, [computedRoute, remainingDistanceMeters, travelMode, simulatingMove, simIndex]);
+
+  const currentStep = computedRoute?.steps[activeStepIdx] || computedRoute?.steps[0] || null;
+  const upcomingStep =
+    computedRoute?.steps[activeStepIdx + 1] ||
+    (computedRoute?.steps.length && activeStepIdx + 1 < computedRoute.steps.length
+      ? computedRoute.steps[activeStepIdx + 1]
+      : null);
+
+  return (
+    <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
+      {/* Header */}
+      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/92 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+        <div className="max-w-7xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => goBack('home')}
+              aria-label="Kembali ke Beranda"
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors shrink-0"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+            <div className="min-w-0">
+              <p className="font-body text-label-sm text-light-primary truncate">
+                Bunawan Atelier · {adminMapLabel}
+              </p>
+              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+                Map &amp; Navigasi Tujuan
+              </h1>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleStartFullScreenNav}
+            disabled={!selectedDestination}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold shadow-md hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+              navigation
+            </span>
+            <span>Navigasi Penuh</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3.5 md:px-6 pt-3 md:pt-5 pb-28 md:pb-12 flex flex-col gap-3.5">
+        {/* Search & Filter Tujuan Controls */}
+        <section
+          aria-label="Filter Tujuan Peta"
+          className="rounded-2xl bg-light-surface-container-low border border-light-outline-variant/70 p-3 md:p-4 flex flex-col gap-2.5 shadow-sm"
+        >
+          <form onSubmit={handleRemoteSearch} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="relative flex-1 min-w-0">
+              <span
+                className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2"
+                aria-hidden="true"
+              >
+                search
+              </span>
+              <input
+                type="search"
+                value={searchText}
+                onChange={(e) => setSearchText(e.target.value)}
+                placeholder="Cari tujuan, butik, jalan, kota, atau alamat..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-light-surface border border-light-outline-variant font-body text-label-lg text-light-on-surface focus:outline-none focus:border-light-primary"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="submit"
+                disabled={searchingRemote}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                <span
+                  className={`material-symbols-outlined text-[16px] ${searchingRemote ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                >
+                  {searchingRemote ? 'progress_activity' : 'travel_explore'}
+                </span>
+                <span>{searchingRemote ? 'Mencari...' : 'Cari Lokasi'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => requestSingleGps(false)}
+                disabled={gpsLoading}
+                aria-label="Ambil posisi GPS saya"
+                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-light-surface border border-light-outline-variant text-light-on-surface font-body text-label-sm font-semibold hover:border-light-primary transition-colors whitespace-nowrap"
+              >
+                <span
+                  className={`material-symbols-outlined text-[16px] text-emerald-700 ${
+                    gpsLoading ? 'animate-spin' : ''
+                  }`}
+                  aria-hidden="true"
+                >
+                  {gpsLoading ? 'progress_activity' : 'my_location'}
+                </span>
+                <span>{hasRealGps ? 'GPS Aktif' : 'GPS Saya'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Category Filter Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            {(
+              [
+                { id: 'all', label: 'Semua Tujuan', icon: 'apps' },
+                { id: 'butik', label: 'Butik Atelier', icon: 'storefront' },
+                { id: 'domestik', label: 'Domestik RI', icon: 'location_city' },
+                { id: 'mancanegara', label: 'Mancanegara', icon: 'flight_takeoff' },
+                { id: 'spot', label: 'Spot Pengunjung', icon: 'photo_camera' },
+              ] as Array<{ id: DestinationCategoryFilter; label: string; icon: string }>
+            ).map((tab) => {
+              const active = categoryFilter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setCategoryFilter(tab.id)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-body text-label-sm font-semibold border transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                      : 'bg-light-surface text-light-on-surface-variant border-light-outline-variant/70 hover:border-light-primary'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    {tab.icon}
+                  </span>
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Proximity Filter + Travel Mode Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/40">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-body text-[11px] font-semibold text-light-on-surface-variant">
+                Jarak:
+              </span>
+              {(
+                [
+                  { id: 'all', label: 'Semua' },
+                  { id: '25km', label: '≤ 25 km' },
+                  { id: '100km', label: '≤ 100 km' },
+                ] as Array<{ id: DistanceFilterMode; label: string }>
+              ).map((dist) => (
+                <button
+                  key={dist.id}
+                  type="button"
+                  onClick={() => setDistanceFilter(dist.id)}
+                  className={`px-2.5 py-1 rounded-full font-body text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    distanceFilter === dist.id
+                      ? 'bg-champagne-cream text-on-champagne-cream'
+                      : 'bg-light-surface border border-light-outline-variant/70 text-light-on-surface-variant'
+                  }`}
+                >
+                  {dist.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1 p-0.5 rounded-xl bg-light-surface border border-light-outline-variant/70">
+              {(
+                [
+                  { id: 'driving', label: 'Mobil', icon: 'directions_car' },
+                  { id: 'motorcycle', label: 'Motor', icon: 'two_wheeler' },
+                  { id: 'walking', label: 'Jalan', icon: 'directions_walk' },
+                ] as Array<{ id: TravelMode; label: string; icon: string }>
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setTravelMode(m.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-body text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    travelMode === m.id
+                      ? 'bg-light-primary text-light-on-primary shadow-xs'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    {m.icon}
+                  </span>
+                  <span>{m.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Interactive Map View */}
+        <section
+          aria-label="Peta Filter Tujuan Interaktif"
+          className="relative rounded-2xl overflow-hidden border border-light-outline-variant/80 shadow-md bg-light-surface-container-lowest h-[44dvh] min-h-[300px] md:h-[430px]"
+        >
+          <NavigationLeafletMap
+            destinations={filteredDestinations}
+            selectedDestinationId={selectedDestination?.id || null}
+            onSelectDestination={(id) => {
+              setSelectedDestId(id);
+              setFitSignal((s) => s + 1);
+            }}
+            userCoords={userCoords}
+            userHeadingDeg={liveHeadingDeg}
+            routePoints={computedRoute?.points || []}
+            customPinCoords={
+              customDestination && customDestination.id === selectedDestination?.id
+                ? { lat: customDestination.lat, lng: customDestination.lng }
+                : null
+            }
+            onPickMapPoint={handlePickMapPoint}
+            mapStyle={navMapStyle}
+            zoomControlSignal={zoomSignal}
+            zoomDelta={zoomDelta}
+            fitRouteSignal={fitSignal}
+          />
+
+          {/* Top Left Info Pill */}
+          <div className="absolute top-2.5 left-2.5 z-20 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 px-3 py-1 shadow-md flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[14px] text-light-primary" aria-hidden="true">
+              location_on
+            </span>
+            <span className="font-body text-[11px] font-semibold text-light-on-surface">
+              {filteredDestinations.length} Tujuan · Ketuk peta untuk pin manual
+            </span>
+          </div>
+
+          {/* Top Right Map Style Switcher (follows Admin allowLayerSwitch) */}
+          {mapSettings.allowLayerSwitch ? (
+            <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 p-0.5 shadow-md">
+              {(
+                [
+                  { id: 'admin', label: 'Peta Admin' },
+                  { id: 'voyager', label: 'Siang' },
+                  { id: 'night', label: 'Malam' },
+                  { id: 'satellite', label: 'Satelit' },
+                ] as Array<{ id: NavMapStyleMode; label: string }>
+              ).map((styleOpt) => (
+                <button
+                  key={styleOpt.id}
+                  type="button"
+                  onClick={() => setNavMapStyle(styleOpt.id)}
+                  className={`px-2.5 py-0.5 rounded-full font-body text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                    navMapStyle === styleOpt.id
+                      ? 'bg-light-primary text-light-on-primary'
+                      : 'text-light-on-surface-variant hover:text-light-primary'
+                  }`}
+                >
+                  {styleOpt.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="absolute top-2.5 right-2.5 z-20 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 px-2.5 py-0.5 shadow-md">
+              <span className="font-body text-[10px] font-semibold text-light-primary whitespace-nowrap">
+                {adminMapLabel}
+              </span>
+            </div>
+          )}
+
+          {/* Right Bottom Zoom + Fit Route */}
+          <div className="absolute right-2.5 bottom-3 z-20 flex flex-col gap-1.5">
+            {mapSettings.showZoomControl !== false && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoomDelta(1);
+                    setZoomSignal((s) => s + 1);
+                  }}
+                  aria-label="Perbesar peta"
+                  className="w-9 h-9 rounded-full bg-light-surface/95 border border-light-outline-variant text-light-on-surface shadow-md flex items-center justify-center hover:border-light-primary"
+                >
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    add
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setZoomDelta(-1);
+                    setZoomSignal((s) => s + 1);
+                  }}
+                  aria-label="Perkecil peta"
+                  className="w-9 h-9 rounded-full bg-light-surface/95 border border-light-outline-variant text-light-on-surface shadow-md flex items-center justify-center hover:border-light-primary"
+                >
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    remove
+                  </span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setFitSignal((s) => s + 1)}
+              aria-label="Sesuaikan tampilan rute"
+              className="w-9 h-9 rounded-full bg-light-surface/95 border border-light-outline-variant text-light-primary shadow-md flex items-center justify-center hover:border-light-primary"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                fit_screen
+              </span>
+            </button>
+          </div>
+        </section>
+
+        {/* Active Selected Destination & Start Navigation Bar */}
+        {selectedDestination && (
+          <section
+            aria-label="Ringkasan Tujuan Navigasi Terpilih"
+            className="rounded-2xl bg-glass-surface text-on-glass-surface p-3.5 md:p-4 border border-champagne-cream/55 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="min-w-0 flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[10px] font-semibold">
+                  {selectedDestination.categoryLabel}
+                </span>
+                <span className="font-mono text-[11px] text-champagne-cream/90 tabular-nums">
+                  {formatDistanceId(remainingDistanceMeters)} · {loadingRoute ? 'Menghitung rute...' : formatDurationId(remainingSeconds)}
+                </span>
+                <span className="font-body text-[10px] text-on-glass-surface/75">
+                  · Tiba ~{formatArrivalClock(remainingSeconds)}
+                </span>
+              </div>
+              <h2 className="font-headline text-title-md text-white truncate">
+                {selectedDestination.name}
+              </h2>
+              <p className="font-body text-label-sm text-on-glass-surface/85 line-clamp-1">
+                {selectedDestination.subtitle}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setFitSignal((s) => s + 1)}
+                className="px-3.5 py-2.5 rounded-full bg-on-glass-surface/15 border border-on-glass-surface/25 text-white font-body text-label-sm font-semibold hover:bg-on-glass-surface/25 transition-colors whitespace-nowrap"
+              >
+                Lihat Rute
+              </button>
+              <button
+                type="button"
+                onClick={handleStartFullScreenNav}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-emerald-500 text-neutral-950 font-body text-label-lg font-bold shadow-xl hover:bg-emerald-400 active:scale-[0.98] transition-all whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  navigation
+                </span>
+                <span>Mulai Navigasi</span>
+              </button>
+            </div>
+          </section>
+        )}
+
+        {/* Filtered Destinations Cards */}
+        <section aria-label="Daftar Tujuan Tersaring" className="flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-headline text-headline-md text-light-on-surface">
+              Daftar Tujuan ({filteredDestinations.length})
+            </h2>
+            {searchText && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchText('');
+                  setRemoteResults([]);
+                }}
+                className="font-body text-label-sm text-light-primary hover:underline"
+              >
+                Reset Pencarian
+              </button>
+            )}
+          </div>
+
+          {filteredDestinations.length === 0 ? (
+            <div className="rounded-2xl bg-light-surface-container-low border border-dashed border-light-outline-variant p-6 text-center flex flex-col items-center gap-2">
+              <span className="material-symbols-outlined text-[34px] text-light-primary/70" aria-hidden="true">
+                location_off
+              </span>
+              <p className="font-body text-title-md text-light-on-surface">
+                Tidak ada tujuan yang cocok dengan filter ini
+              </p>
+              <p className="font-body text-label-sm text-light-on-surface-variant max-w-md">
+                Ubah filter kategori/jarak atau tekan tombol &ldquo;Cari Lokasi&rdquo; untuk mencari alamat baru di seluruh dunia.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {filteredDestinations.map((dest) => {
+                const isSel = dest.id === selectedDestination?.id;
+                return (
+                  <article
+                    key={dest.id}
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                      isSel
+                        ? 'bg-light-surface-container-low border-light-primary shadow-md ring-1 ring-light-primary/25'
+                        : 'bg-light-surface-container-lowest border-light-outline-variant/70'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="inline-block px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-body text-[10px] font-semibold">
+                          {dest.categoryLabel}
+                        </span>
+                        <h3 className="font-headline text-title-md text-light-on-surface truncate mt-1">
+                          {dest.name}
+                        </h3>
+                        <p className="font-body text-label-sm text-light-on-surface-variant line-clamp-2 mt-0.5">
+                          {dest.subtitle}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-lg bg-light-surface-container-high font-mono text-[11px] font-semibold text-light-on-surface shrink-0 tabular-nums">
+                        {formatDistanceId(dest.distanceMeters)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDestId(dest.id);
+                          setFitSignal((s) => s + 1);
+                        }}
+                        className="flex-1 py-2 px-3 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm font-semibold hover:border-light-primary transition-colors whitespace-nowrap"
+                      >
+                        Sorot di Peta
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDestId(dest.id);
+                          setFollowUser(true);
+                          setIsNavigating(true);
+                        }}
+                        className="flex-1 py-2 px-3 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          navigation
+                        </span>
+                        <span>Navigasi</span>
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </main>
+
+      {/* ==================== FULL-SCREEN TURN-BY-TURN NAVIGATION OVERLAY ==================== */}
+      {isNavigating && selectedDestination && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Navigasi Layar Penuh menuju ${selectedDestination.name}`}
+          className="fixed inset-0 z-[95] w-screen h-[100dvh] bg-neutral-950 text-white flex flex-col overflow-hidden select-none"
+        >
+          {/* Full-screen Map Canvas Background */}
+          <div className="absolute inset-0 w-full h-full z-0">
+            <NavigationLeafletMap
+              destinations={[selectedDestination]}
+              selectedDestinationId={selectedDestination.id}
+              userCoords={userCoords}
+              userHeadingDeg={liveHeadingDeg}
+              routePoints={computedRoute?.points || []}
+              isNavigating
+              followUser={followUser}
+              onUserPanMap={() => setFollowUser(false)}
+              mapStyle={navMapStyle}
+              zoomControlSignal={zoomSignal}
+              zoomDelta={zoomDelta}
+              fitRouteSignal={fitSignal}
+            />
+          </div>
+
+          {/* TOP HUD: Turn-by-Turn Banner + Wake Lock Indicator + Exit */}
+          <div className="relative z-20 px-3 pt-[calc(env(safe-area-inset-top,0px)+10px)] flex flex-col gap-2 pointer-events-none">
+            {/* Primary Maneuver Banner */}
+            <div className="pointer-events-auto rounded-2xl bg-emerald-950/92 backdrop-blur-md border border-emerald-400/50 shadow-2xl p-3 sm:p-4 flex items-center gap-3">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-emerald-500 text-neutral-950 flex items-center justify-center shrink-0 shadow-lg">
+                <span className="material-symbols-outlined text-[30px] sm:text-[34px] font-bold" aria-hidden="true">
+                  {currentStep
+                    ? getManeuverIcon(currentStep.maneuverType, currentStep.maneuverModifier)
+                    : 'navigation'}
+                </span>
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-mono text-title-md sm:text-headline-md font-bold text-emerald-300 tabular-nums">
+                    {currentStep ? formatDistanceId(currentStep.distanceMeters) : formatDistanceId(remainingDistanceMeters)}
+                  </span>
+                  {upcomingStep && (
+                    <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/85 font-body text-[10px] truncate">
+                      Lalu: {upcomingStep.roadName}
+                    </span>
+                  )}
+                </div>
+                <p className="font-body text-label-lg sm:text-title-md font-semibold text-white leading-snug line-clamp-2 mt-0.5">
+                  {currentStep?.instruction || `Menuju ${selectedDestination.name}`}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleExitFullScreenNav}
+                aria-label="Keluar dari navigasi layar penuh"
+                className="w-10 h-10 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shrink-0 shadow-md transition-colors"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  close
+                </span>
+              </button>
+            </div>
+
+            {/* Secondary Supporting Status Strip: Always-On Screen Lock + Voice + Mode */}
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div
+                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-950/85 backdrop-blur-md border border-emerald-400/45 shadow-lg"
+                title={
+                  wakeLockStatus === 'native'
+                    ? 'Screen Wake Lock API aktif menjaga layar tetap menyala'
+                    : 'Mode jaga layar aktif berjalan'
+                }
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isScreenAwake ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="font-body text-[11px] font-semibold text-emerald-200 whitespace-nowrap">
+                  Layar Tetap Menyala
+                </span>
+              </div>
+
+              <div className="pointer-events-auto flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !voiceEnabled;
+                    setVoiceEnabled(next);
+                    if (!next && 'speechSynthesis' in window) {
+                      window.speechSynthesis.cancel();
+                    }
+                    showToast(next ? 'Panduan suara aktif' : 'Panduan suara dibisukan');
+                  }}
+                  aria-label={voiceEnabled ? 'Bisukan panduan suara' : 'Aktifkan panduan suara'}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border font-body text-[11px] font-semibold transition-colors ${
+                    voiceEnabled
+                      ? 'bg-neutral-950/85 border-white/25 text-white'
+                      : 'bg-rose-950/85 border-rose-400/40 text-rose-200'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {voiceEnabled ? 'volume_up' : 'volume_off'}
+                  </span>
+                  <span>{voiceEnabled ? 'Suara' : 'Bisukan'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={toggleBrowserFullscreen}
+                  aria-label="Perbesar layar penuh perangkat"
+                  className="w-8 h-8 rounded-full bg-neutral-950/85 backdrop-blur-md border border-white/25 text-white flex items-center justify-center"
+                >
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                    fullscreen
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT SIDE FLOATING SUPPORTING CONTROLS */}
+          <div className="relative z-20 mt-auto mb-auto self-end mr-3 flex flex-col items-end gap-2 pointer-events-none">
+            {/* Live Compass + Speedometer */}
+            <div className="pointer-events-auto rounded-2xl bg-neutral-950/88 backdrop-blur-md border border-white/20 px-2.5 py-2 flex flex-col items-center gap-1 shadow-xl">
+              <span
+                className="material-symbols-outlined text-[20px] text-emerald-400 transition-transform"
+                style={{ transform: `rotate(${liveHeadingDeg}deg)` }}
+                aria-hidden="true"
+              >
+                navigation
+              </span>
+              <span className="font-mono text-sm font-bold tabular-nums leading-none">
+                {liveSpeedKmh}
+              </span>
+              <span className="font-body text-[9px] text-white/70 uppercase tracking-wider leading-none">
+                km/j · {cardinalDirectionId(liveHeadingDeg)}
+              </span>
+            </div>
+
+            {/* Map Theme Switcher (Admin / Day / Night / Satellite when allowLayerSwitch enabled) */}
+            {mapSettings.allowLayerSwitch && (
+              <button
+                type="button"
+                onClick={() =>
+                  setNavMapStyle((prev) =>
+                    prev === 'admin'
+                      ? 'voyager'
+                      : prev === 'voyager'
+                        ? 'night'
+                        : prev === 'night'
+                          ? 'satellite'
+                          : 'admin'
+                  )
+                }
+                aria-label="Ubah mode peta Admin, Siang, Malam, atau Satelit"
+                className="pointer-events-auto w-11 h-11 rounded-full bg-neutral-950/88 backdrop-blur-md border border-white/25 text-white flex flex-col items-center justify-center shadow-xl"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  {navMapStyle === 'admin'
+                    ? 'map'
+                    : navMapStyle === 'night'
+                      ? 'dark_mode'
+                      : navMapStyle === 'satellite'
+                        ? 'satellite_alt'
+                        : 'light_mode'}
+                </span>
+                <span className="font-body text-[8px] uppercase leading-none mt-0.5">
+                  {navMapStyle === 'admin'
+                    ? 'Admin'
+                    : navMapStyle === 'night'
+                      ? 'Malam'
+                      : navMapStyle === 'satellite'
+                        ? 'Sat'
+                        : 'Siang'}
+                </span>
+              </button>
+            )}
+
+            {/* Recenter GPS Follow Me */}
+            <button
+              type="button"
+              onClick={() => {
+                setFollowUser(true);
+                requestSingleGps(true);
+              }}
+              aria-label="Ikuti posisi GPS saya"
+              className={`pointer-events-auto w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center shadow-xl transition-colors ${
+                followUser
+                  ? 'bg-emerald-500 text-neutral-950 border-emerald-300'
+                  : 'bg-neutral-950/88 text-white border-white/25'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                my_location
+              </span>
+            </button>
+
+            {/* Route Overview */}
+            <button
+              type="button"
+              onClick={() => {
+                setFollowUser(false);
+                setFitSignal((s) => s + 1);
+              }}
+              aria-label="Lihat seluruh rute"
+              className="pointer-events-auto w-11 h-11 rounded-full bg-neutral-950/88 backdrop-blur-md border border-white/25 text-white flex items-center justify-center shadow-xl"
+            >
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                alt_route
+              </span>
+            </button>
+
+            {/* Simulate Drive Demo Toggle */}
+            <button
+              type="button"
+              onClick={() => setSimulatingMove((s) => !s)}
+              aria-label={simulatingMove ? 'Hentikan simulasi rute' : 'Simulasikan gerak rute'}
+              className={`pointer-events-auto px-2.5 py-2 rounded-2xl backdrop-blur-md border flex flex-col items-center justify-center shadow-xl transition-colors ${
+                simulatingMove
+                  ? 'bg-amber-400 text-neutral-950 border-amber-200'
+                  : 'bg-neutral-950/88 text-white border-white/25'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                {simulatingMove ? 'pause_circle' : 'play_circle'}
+              </span>
+              <span className="font-body text-[8px] font-semibold leading-none mt-0.5">
+                {simulatingMove ? 'Sim Aktif' : 'Simulasi'}
+              </span>
+            </button>
+          </div>
+
+          {/* BOTTOM LIVE NAVIGATION DOCK + EXPANDABLE STEPS DRAWER */}
+          <div className="relative z-20 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] flex flex-col gap-2 pointer-events-none">
+            {stepsDrawerOpen && computedRoute && (
+              <div className="pointer-events-auto rounded-2xl bg-neutral-950/95 backdrop-blur-md border border-white/20 p-3 max-h-[38dvh] overflow-y-auto shadow-2xl flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/15">
+                  <span className="font-body text-label-sm font-semibold text-emerald-300">
+                    Panduan Langkah Rute ({computedRoute.steps.length} tahap)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setStepsDrawerOpen(false)}
+                    className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">close</span>
+                  </button>
+                </div>
+                {computedRoute.steps.map((s, idx) => (
+                  <div
+                    key={`${s.roadName}-${idx}`}
+                    className={`flex items-start gap-2.5 p-2 rounded-xl ${
+                      idx === activeStepIdx
+                        ? 'bg-emerald-500/20 border border-emerald-400/50'
+                        : 'bg-white/5'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[18px] text-emerald-300 shrink-0 mt-0.5">
+                      {getManeuverIcon(s.maneuverType, s.maneuverModifier)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-body text-label-sm text-white leading-snug">{s.instruction}</p>
+                      <p className="font-mono text-[10px] text-white/70 mt-0.5 tabular-nums">
+                        {formatDistanceId(s.distanceMeters)} · {formatDurationId(s.durationSeconds)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="pointer-events-auto rounded-2xl bg-neutral-950/92 backdrop-blur-md border border-white/20 p-3.5 shadow-2xl flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-headline text-headline-md text-emerald-400 font-bold tabular-nums">
+                      {formatDurationId(remainingSeconds)}
+                    </span>
+                    <span className="font-mono text-label-sm text-white/85 tabular-nums">
+                      ({formatDistanceId(remainingDistanceMeters)})
+                    </span>
+                  </div>
+                  <p className="font-body text-[11px] text-white/75 truncate">
+                    Tiba pukul {formatArrivalClock(remainingSeconds)} · Menuju{' '}
+                    <strong className="text-white">{selectedDestination.name}</strong>
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleShareLiveLocation}
+                    aria-label="Bagikan lokasi dan rute"
+                    className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      share_location
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStepsDrawerOpen((v) => !v)}
+                    aria-label="Lihat langkah rute"
+                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                      stepsDrawerOpen
+                        ? 'bg-emerald-500 text-neutral-950'
+                        : 'bg-white/10 hover:bg-white/20 text-white'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                      format_list_numbered
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Travel Mode Quick Switch + Stop Navigation */}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/15">
+                <div className="flex items-center gap-1 p-0.5 rounded-full bg-white/10">
+                  {(
+                    [
+                      { id: 'driving', label: 'Mobil', icon: 'directions_car' },
+                      { id: 'motorcycle', label: 'Motor', icon: 'two_wheeler' },
+                      { id: 'walking', label: 'Jalan', icon: 'directions_walk' },
+                    ] as Array<{ id: TravelMode; label: string; icon: string }>
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setTravelMode(m.id)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-body text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                        travelMode === m.id
+                          ? 'bg-emerald-500 text-neutral-950'
+                          : 'text-white/80 hover:text-white'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                        {m.icon}
+                      </span>
+                      <span>{m.label}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleExitFullScreenNav}
+                  className="px-4 py-1.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-body text-label-sm font-semibold whitespace-nowrap transition-colors"
+                >
+                  Selesai
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

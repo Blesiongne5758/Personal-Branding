@@ -125,6 +125,63 @@ function stripLeadingPolitePrefix(text: string): string {
 const HOW_TO_QUESTION_PATTERN =
   /\b(bagaimana|gimana|cara(?:nya)?|petunjuk|panduan|tutorial|fungsi|kegunaan|apa\s+itu|jelaskan|menggunakan|memakai|mengoperasikan|fitur\s+apa\s+saja|semua\s+fitur)\b/i;
 
+const NAV_BOUTIQUE_DESTINATIONS: Array<{
+  keywords: RegExp;
+  name: string;
+  lat: number;
+  lng: number;
+}> = [
+  {
+    keywords: /\b(plaza\s*indonesia|menteng)\b/i,
+    name: 'Bunawan Private Corner · Plaza Indonesia',
+    lat: -6.1938,
+    lng: 106.8214,
+  },
+  {
+    keywords: /\b(senayan|senayan\s*city|sency|asia\s*afrika)\b/i,
+    name: 'Bunawan Couture Studio · Senayan City',
+    lat: -6.2273,
+    lng: 106.7975,
+  },
+  {
+    keywords: /\b(kemang|mampang|pickup\s*hub)\b/i,
+    name: 'Bunawan Kemang Atelier & Pickup Hub',
+    lat: -6.2607,
+    lng: 106.8141,
+  },
+  {
+    keywords: /\b(thamrin|flagship|butik\s*utama|bunawan\s*lounge)\b/i,
+    name: 'Bunawan Atelier Flagship Lounge',
+    lat: -6.1931,
+    lng: 106.822,
+  },
+];
+
+function matchNavigationDestination(
+  lowerText: string,
+  trips: JastipTrip[]
+): { name: string; lat: number; lng: number } | null {
+  for (const b of NAV_BOUTIQUE_DESTINATIONS) {
+    if (b.keywords.test(lowerText)) {
+      return { name: b.name, lat: b.lat, lng: b.lng };
+    }
+  }
+  const tripHit = trips.find(
+    (t) =>
+      lowerText.includes(t.city.toLowerCase()) ||
+      lowerText.includes(t.dest.toLowerCase()) ||
+      lowerText.includes(t.key.toLowerCase())
+  );
+  if (tripHit && Number.isFinite(tripHit.lat) && Number.isFinite(tripHit.lng)) {
+    return {
+      name: `${tripHit.city} · ${tripHit.dest}`,
+      lat: tripHit.lat,
+      lng: tripHit.lng,
+    };
+  }
+  return null;
+}
+
 function resolveScreenTarget(
   lowerText: string,
   ctx: Pick<ParseVoiceCommandContext, 'trips' | 'isAdminAuthed'>
@@ -153,14 +210,14 @@ function resolveScreenTarget(
   if (/\b(high\s*value|branded|circle\s*spin|3d|atelier\s*3d|showroom\s*3d|ruang\s*3d|showroom|galeri\s*3d)\b/i.test(lowerText)) {
     return {
       screen: '3d-showroom',
-      label: 'Buka High Value & Branded',
+      label: 'Buka High Value & Branded 3D',
     };
   }
   if (/\b(live\s*voice|panggilan\s*suara|voice\s*call|telepon\s*balqis|bicara\s*langsung)\b/i.test(lowerText)) {
     return {
       screen: 'ai-assistant',
       params: { aiMode: 'live' },
-      label: 'Buka Live Voice Call',
+      label: 'Buka Live Voice Call Balqis',
     };
   }
   if (/\b(chat\s*balqis|halaman\s*ai|halaman\s*balqis|my\s*ai|ai\s*stylist|ai\s*assistant|asisten\s*ai|ruang\s*chat|chat\s*ai)\b/i.test(lowerText)) {
@@ -187,10 +244,10 @@ function resolveScreenTarget(
       label: 'Buka Daftar Pemesan',
     };
   }
-  if (/\b(checkout|pembayaran|bayar|qris|transfer\s*bank)\b/i.test(lowerText)) {
+  if (/\b(checkout|pembayaran|bayar|qris|unduh\s*qris|download\s*qris|transfer\s*bank)\b/i.test(lowerText)) {
     return {
       screen: 'checkout',
-      label: 'Buka Checkout & Pembayaran',
+      label: 'Buka Checkout & Pembayaran QRIS',
     };
   }
   if (/\b(booking|private\s*fitting|fitting)\b/i.test(lowerText)) {
@@ -203,6 +260,39 @@ function resolveScreenTarget(
     return {
       screen: 'post-trip',
       label: 'Buka Post Trip Map',
+    };
+  }
+  if (
+    /\b(mulai\s+navigasi|navigasi\s+layar\s+penuh|navigasi\s+penuh|navigasi\s+ke|arahkan\s+ke|buka\s+navigasi|rute\s+perjalanan)\b/i.test(
+      lowerText
+    )
+  ) {
+    const matchedDest = matchNavigationDestination(lowerText, ctx.trips);
+    return {
+      screen: 'map-nav',
+      params: matchedDest
+        ? {
+            navAutoStart: true,
+            destLat: matchedDest.lat,
+            destLng: matchedDest.lng,
+            destName: matchedDest.name,
+          }
+        : { navAutoStart: true },
+      label: matchedDest ? `Navigasi ke ${matchedDest.name}` : 'Mulai Navigasi Layar Penuh',
+    };
+  }
+  if (/\b(map|peta\s*tujuan|filter\s*tujuan|peta\s*interaktif|navigasi|lokasi\s*butik|peta\s*bunawan)\b/i.test(lowerText)) {
+    const matchedDest = matchNavigationDestination(lowerText, ctx.trips);
+    return {
+      screen: 'map-nav',
+      params: matchedDest
+        ? {
+            destLat: matchedDest.lat,
+            destLng: matchedDest.lng,
+            destName: matchedDest.name,
+          }
+        : undefined,
+      label: matchedDest ? `Lihat Peta ${matchedDest.name}` : 'Buka Map & Filter Tujuan',
     };
   }
   if (/\b(my\s*trip|mytrip|jadwal\s*trip|jadwal\s*jastip|jadwal\s*keberangkatan)\b/i.test(lowerText)) {
@@ -255,16 +345,16 @@ function resolveScreenTarget(
       label: 'Buka Kalender & Agenda',
     };
   }
-  if (/\b(apk|download\s*apk|unduh\s*apk|aplikasi\s*android|personal\s*branding\s*app|pesan\s*aplikasi)\b/i.test(lowerText)) {
+  if (/\b(apk|download\s*apk|unduh\s*apk|aplikasi\s*android|ios|iphone|install\s*app|izin\s*perangkat|personal\s*branding\s*app|pesan\s*aplikasi)\b/i.test(lowerText)) {
     return {
       screen: 'download-apk',
-      label: 'Buka Download APK',
+      label: 'Buka Download APK & App',
     };
   }
-  if (/\b(home|beranda|halaman\s*utama|showcase|tema\s*ootd)\b/i.test(lowerText)) {
+  if (/\b(home|beranda|halaman\s*utama|showcase|tema\s*ootd|tema\s*libur|cake\s*(?:&|dan)\s*(?:little\s*)?pony|little\s*pony|animasi\s*libur)\b/i.test(lowerText)) {
     return {
       screen: 'home',
-      label: 'Buka Beranda Utama',
+      label: 'Buka Beranda & Tema Perayaan',
     };
   }
   return null;
@@ -354,8 +444,8 @@ export function parseStylistVoiceCommand(
       movieTitle: chosen?.title,
       actionLabel: 'Buka & Putar Playlist YouTube',
       replyText: chosen
-        ? `Baik! Membuka halaman **Hiburan (My Channel)** dan langsung memutar playlist YouTube **"${chosen.title}"** secara otomatis.`
-        : 'Baik! Membuka halaman **Hiburan (My Channel)** untuk memutar playlist YouTube.',
+        ? `Salam hangat dari Balqis! Siap menemani santai Anda—yuk langsung buka **Hiburan (My Channel)** dan putar playlist YouTube **"${chosen.title}"**!`
+        : 'Salam hangat dari Balqis! Siap menemani waktu santai Anda—membuka halaman **Hiburan (My Channel)** sekarang.',
     };
   }
 
@@ -370,7 +460,7 @@ export function parseStylistVoiceCommand(
         kind: 'navigate',
         screen: 'komentar',
         replyText:
-          'Siap! Membuka halaman **Kolom Komentar Publik**. Anda juga bisa langsung menyebutkan isi komentarnya, misalnya: *"Beri komentar produknya elegan sekali atas nama Rani"*.',
+          'Dengan senang hati! Membuka halaman **Kolom Komentar Publik** untuk Anda. Bisa juga langsung sebutkan ulasannya, misalnya: *"Beri komentar produknya cantik sekali atas nama Rani"*.',
         actionLabel: 'Buka Kolom Komentar',
       };
     }
@@ -419,7 +509,7 @@ export function parseStylistVoiceCommand(
         kind: 'navigate',
         screen: 'komentar',
         params: { showcaseKey: targetShowcaseKey },
-        replyText: `Membuka **Kolom Komentar Publik** untuk **${targetTitle}**. Silakan sampaikan isi komentar Anda.`,
+        replyText: `Siap! Balqis buka **Kolom Komentar Publik** untuk **${targetTitle}** ya.`,
         actionLabel: 'Buka Kolom Komentar',
       };
     }
@@ -432,7 +522,7 @@ export function parseStylistVoiceCommand(
       authorName,
       commentText: cleanCommentBody,
       actionLabel: 'Lihat Komentar di Halaman Publik',
-      replyText: `Komentar publik berhasil dikirim untuk **${targetTitle}** atas nama **${authorName}**:\n"${cleanCommentBody}"\n\nMembuka halaman Kolom Komentar untuk menampilkan ulasan Anda.`,
+      replyText: `Yay! Komentar manis Anda untuk **${targetTitle}** atas nama **${authorName}** sudah Balqis kirimkan:\n"${cleanCommentBody}"\n\nMembuka halaman Kolom Komentar sekarang.`,
     };
   }
 
@@ -447,7 +537,7 @@ export function parseStylistVoiceCommand(
   if (
     searchLeadMatch &&
     (explicitProductWord ||
-      !/\b(halaman|menu|fitur|tv|youtube|diary|kalender|3d|showroom|komentar|booking|keranjang|checkout|pemesan|apk|admin|login|balqis|ai|voice|wisata|travel|travelling|liburan|hotel|itinerary|restoran|resto|kafe|cafe|kuliner|makanan|resep|cara\s+membuat)\b/i.test(
+      !/\b(halaman|menu|fitur|map|peta|navigasi|rute|filter\s+tujuan|tv|youtube|diary|kalender|3d|showroom|komentar|booking|keranjang|checkout|qris|pemesan|apk|ios|admin|login|balqis|ai|voice|game|onet|tetris|mario|pow\s*pet|mahjong|othello|tema\s*libur|hari\s*libur|animasi\s*libur|wisata|travel|travelling|liburan|hotel|itinerary|restoran|resto|kafe|cafe|kuliner|makanan|resep|cara\s+membuat)\b/i.test(
         searchLeadMatch[1]
       ))
   ) {
@@ -538,7 +628,7 @@ export function parseStylistVoiceCommand(
 
   // 4. Membuka Fitur & Halaman Webapp via Voice (mendukung awalan sopan / nama Balqis / bahasa Inggris)
   const openPageIntent =
-    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|tampilkan|lihat(?:kan)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|nyalakan|main(?:kan)?|open|go\s+to|show(?:\s+me)?|launch)\b/i.test(
+    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|tampilkan|lihat(?:kan)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|navigasi(?:\s+ke)?|mulai\s+navigasi|akses|nyalakan|main(?:kan)?|open|go\s+to|show(?:\s+me)?|launch)\b/i.test(
       normalizedLower
     );
 
@@ -560,7 +650,7 @@ export function parseStylistVoiceCommand(
           matchedProductIds: [hit.id],
           preferInlinePreview: false,
           actionLabel: `Buka Detail ${hit.name}`,
-          replyText: `Baik! Membuka halaman detail produk **${hit.name}** (${formatRp(hit.price)}).`,
+          replyText: `Salam hangat! Balqis buka halaman detail **${hit.name}** (${formatRp(hit.price)}) ya—siapa tahu langsung jatuh hati!`,
         };
       }
     }
@@ -573,7 +663,7 @@ export function parseStylistVoiceCommand(
           screen: 'login-admin',
           actionLabel: screenTarget.label,
           replyText:
-            'Baik! Membuka halaman **Login Admin**. Silakan masuk menggunakan akun Owner atau Staf berwenang untuk membuka Dasbor Admin.',
+            'Dengan senang hati! Balqis arahkan ke halaman **Login Admin** ya. Silakan masuk sebagai Owner atau Staf berwenang untuk membuka Dasbor Admin.',
         };
       }
       if (screenTarget.screen === 'admin') {
@@ -581,7 +671,23 @@ export function parseStylistVoiceCommand(
           kind: 'navigate',
           screen: 'admin',
           actionLabel: screenTarget.label,
-          replyText: 'Baik! Membuka **Dasbor Admin Bunawan Atelier**.',
+          replyText: 'Siap kapten! Membuka **Dasbor Admin Bunawan Atelier** sekarang.',
+        };
+      }
+      if (screenTarget.screen === 'map-nav') {
+        const isAutoNav = Boolean(screenTarget.params?.navAutoStart);
+        return {
+          kind: 'navigate',
+          screen: 'map-nav',
+          params: screenTarget.params,
+          actionLabel: screenTarget.label,
+          replyText: isAutoNav
+            ? `Siap meluncur! Balqis buka **Navigasi Layar Penuh**${
+                screenTarget.params?.destName ? ` menuju **${screenTarget.params.destName}**` : ''
+              } ya—layar perangkat akan dijaga tetap menyala dan peta sudah disesuaikan dengan pilihan Admin!`
+            : `Salam hangat! Membuka **Map & Filter Tujuan**${
+                screenTarget.params?.destName ? ` dengan fokus ke **${screenTarget.params.destName}**` : ''
+              } sesuai peta pilihan Admin.`,
         };
       }
       return {
@@ -589,7 +695,7 @@ export function parseStylistVoiceCommand(
         screen: screenTarget.screen,
         params: screenTarget.params,
         actionLabel: screenTarget.label,
-        replyText: `Baik! Membuka halaman **${screenTarget.label.replace(/^Buka\s+/i, '')}**.`,
+        replyText: `Salam hangat dari Balqis! Dengan senang hati membuka **${screenTarget.label.replace(/^Buka\s+/i, '')}** untuk Anda.`,
       };
     }
 
@@ -600,7 +706,7 @@ export function parseStylistVoiceCommand(
         screen: 'etalase',
         params: { cat: catHint.catId },
         actionLabel: `Buka Kategori ${catHint.label}`,
-        replyText: `Baik! Membuka **Etalase Kategori ${catHint.label}**.`,
+        replyText: `Wah, pilihan manis! Membuka **Etalase Kategori ${catHint.label}** untuk Anda lihat-lihat.`,
       };
     }
 
@@ -610,7 +716,7 @@ export function parseStylistVoiceCommand(
         screen: 'etalase',
         params: { cat: 'all' },
         actionLabel: 'Buka Etalase Produk',
-        replyText: 'Baik! Membuka halaman **Etalase Semua Produk**.',
+        replyText: 'Siap! Balqis antarkan ke **Etalase Semua Produk**—selamat berburu koleksi favorit!',
       };
     }
   }

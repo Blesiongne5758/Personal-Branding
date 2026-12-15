@@ -326,8 +326,25 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
   if (!cleanName || cleanName === 'My AI Stylist' || cleanName === 'AI Stylist') {
     merged.assistantName = 'Balqis';
   }
-  if (merged.welcomeMessage.trim().startsWith('Halo! Saya My AI Stylist')) {
+  const cleanWelcome = merged.welcomeMessage.trim();
+  if (
+    cleanWelcome.startsWith('Halo! Saya My AI Stylist') ||
+    cleanWelcome.startsWith('Halo! Saya Balqis, AI Stylist Bunawan Atelier.')
+  ) {
     merged.welcomeMessage = INITIAL_AI_ASSISTANT_SETTINGS.welcomeMessage;
+  }
+  if (
+    merged.systemPrompt
+      .trim()
+      .startsWith('Kamu adalah Balqis, personal AI Stylist Bunawan Atelier.')
+  ) {
+    merged.systemPrompt = INITIAL_AI_ASSISTANT_SETTINGS.systemPrompt;
+  }
+  if (
+    merged.tagline.trim() ===
+    'Personal Fit Stylist, Fashion, Pastry, Jewelry, Food & Travelling'
+  ) {
+    merged.tagline = INITIAL_AI_ASSISTANT_SETTINGS.tagline;
   }
   return merged;
 }

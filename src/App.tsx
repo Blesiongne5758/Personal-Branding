@@ -45,6 +45,9 @@ const KolomKomentarScreen = lazy(() =>
 const LoginAdminScreen = lazy(() =>
   import('./screens/LoginAdminScreen').then((m) => ({ default: m.LoginAdminScreen }))
 );
+const MapNavScreen = lazy(() =>
+  import('./screens/MapNavScreen').then((m) => ({ default: m.MapNavScreen }))
+);
 const MyAiAssistantScreen = lazy(() =>
   import('./screens/MyAiAssistantScreen').then((m) => ({ default: m.MyAiAssistantScreen }))
 );
@@ -221,6 +224,8 @@ function AtelierStage() {
         return <MyTripScreen />;
       case 'post-trip':
         return <PostTripMapScreen />;
+      case 'map-nav':
+        return <MapNavScreen />;
       case 'komentar':
         return <KolomKomentarScreen />;
       case 'hiburan':

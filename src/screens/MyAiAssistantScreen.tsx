@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
-import { formatRp } from '../data/initialData';
+import { formatRp, MAP_PROVIDER_PRESETS } from '../data/initialData';
 import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { getFrameScaleClass } from '../utils/imageTransform';
@@ -120,6 +120,13 @@ export function MyAiAssistantScreen() {
     preloved,
     trips,
     movies,
+    tvChannels,
+    diaryPosts,
+    calendarEvents,
+    activeTheme,
+    activeHolidayCelebration,
+    mapSettings,
+    apkSettings,
     addComment,
     addToCart,
     paymentSettings,
@@ -466,6 +473,27 @@ export function MyAiAssistantScreen() {
         )}, Status: ${t.open ? 'Open PO' : 'Segera'})`
     );
 
+    const pubDiaries = diaryPosts
+      .filter((d) => d.published)
+      .slice(0, 6)
+      .map((d) => `- ${d.title}${d.location ? ` (${d.location})` : ''}${d.mood ? ` · Mood: ${d.mood}` : ''}`);
+
+    const pubEvents = calendarEvents
+      .filter((e) => e.published)
+      .slice(0, 6)
+      .map((e) => `- ${e.startDate}: ${e.title}${e.highlightBadge ? ` [${e.highlightBadge}]` : ''}`);
+
+    const pubMovies = movies
+      .filter((m) => m.published)
+      .slice(0, 6)
+      .map((m) => `- ${m.title} (${m.genre})`);
+
+    const pubTvCount = tvChannels.filter((c) => c.published).length;
+    const adminMapLabel = MAP_PROVIDER_PRESETS[mapSettings.provider]?.label || mapSettings.provider;
+    const themeInfo = activeHolidayCelebration
+      ? `Tema Perayaan Libur Aktif: ${activeHolidayCelebration.holidayName} — ${activeHolidayCelebration.theme.fashionStyleName} | Cake: ${activeHolidayCelebration.theme.cakeTitle} | Little Pony: ${activeHolidayCelebration.theme.ponyTitle}`
+      : `Tema Webapp Aktif: ${activeTheme.name} (${activeTheme.subtitle}) | Cake: ${activeTheme.cakeTitle} | Little Pony: ${activeTheme.ponyTitle}`;
+
     return [
       'PRODUK ETALASE:',
       ...activeProducts,
@@ -476,9 +504,33 @@ export function MyAiAssistantScreen() {
       'JADWAL JASTIP:',
       ...tripLines,
       '',
-      `PEMBAYARAN: Transfer Bank ${paymentSettings.bankName} atau QRIS (${paymentSettings.rekHolder}). Kode promo: BUNAWAN10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
+      `TEMA FASHION, CAKE & LITTLE PONY SAAT INI: ${themeInfo}`,
+      `PETA NAVIGASI PILIHAN ADMIN: ${adminMapLabel} (Zoom default: ${mapSettings.defaultZoom}, Layar tetap menyala saat navigasi penuh).`,
+      ...(pubDiaries.length > 0 ? ['MY DIARY TERBIT:', ...pubDiaries] : []),
+      ...(pubEvents.length > 0 ? ['KALENDER & AGENDA TERBARU:', ...pubEvents] : []),
+      ...(pubMovies.length > 0 ? ['HIBURAN MY CHANNEL YOUTUBE:', ...pubMovies] : []),
+      `FREE TV LIVE & GAME 4 FUN: ${pubTvCount} saluran TV Live + 6 mini-game (Onet, Tetris, Mario, Pow Pet, Mahjong, Othello).`,
+      `DOWNLOAD APP: ${apkSettings.appName} v${apkSettings.version} (Android APK & iOS Web App + Izin Kamera/Mikrofon/GPS/Notifikasi).`,
+      '',
+      `PEMBAYARAN: Transfer Bank ${paymentSettings.bankName} atau QRIS (${paymentSettings.rekHolder}) dengan tombol Unduh QRIS aktif. Kode promo: BUNAWAN10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
     ].join('\n');
-  }, [aiSettings.includeCatalogContext, products, preloved, trips, paymentSettings]);
+  }, [
+    aiSettings.includeCatalogContext,
+    products,
+    preloved,
+    trips,
+    diaryPosts,
+    calendarEvents,
+    movies,
+    tvChannels,
+    activeTheme,
+    activeHolidayCelebration,
+    mapSettings.provider,
+    mapSettings.defaultZoom,
+    apkSettings.appName,
+    apkSettings.version,
+    paymentSettings,
+  ]);
 
   const sendMessage = async (textOverride?: string, options?: { fromVoice?: boolean }) => {
     const clean = (textOverride ?? input).trim();
@@ -1331,7 +1383,7 @@ export function MyAiAssistantScreen() {
     setLiveStatus('connected');
     setLiveMatchedProducts([]);
     setLiveSuggestedAction(null);
-    const welcomeVoice = `Halo! Saya ${aiSettings.assistantName}. Silakan berbicara untuk konsultasi gaya, cari pratinjau produk, tanya cara pakai aplikasi, atau minta saya membuka halaman.`;
+    const welcomeVoice = `Salam hangat! Saya ${aiSettings.assistantName}, sahabat gaya ceria Anda di Bunawan Atelier. Yuk mengobrol—mau Balqis bantu pilih produk ke keranjang & bayar QRIS, jelaskan fitur baru, atau bukakan halaman apa saja termasuk Map Navigasi?`;
     appendLiveTranscript('assistant', welcomeVoice);
     speakInteractiveCallReply(welcomeVoice, startInteractiveBrowserVoiceLoop);
   };
@@ -1863,38 +1915,50 @@ export function MyAiAssistantScreen() {
             </section>
           )}
 
-          {/* Direct Store Shortcuts */}
-          <section className="hidden md:flex flex-col gap-2 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3.5">
-            <h2 className="font-body text-label-lg text-light-on-surface">Akses Cepat Toko</h2>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => navigate('etalase', { cat: 'all' })}
-                className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-label-sm text-light-on-surface text-left"
-              >
-                Semua Produk
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('3d-showroom')}
-                className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-label-sm text-light-on-surface text-left"
-              >
-                High Value &amp; Branded
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('jastip')}
-                className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-label-sm text-light-on-surface text-left"
-              >
-                Pemesanan Jastip
-              </button>
-              <button
-                type="button"
-                onClick={() => navigate('booking')}
-                className="px-3 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-label-sm text-light-on-surface text-left"
-              >
-                Private Fitting
-              </button>
+          {/* Direct Store & All Features Shortcuts */}
+          <section className="flex flex-col gap-2 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-body text-label-lg text-light-on-surface">
+                Buka Semua Halaman &amp; Fitur
+              </h2>
+              <span className="font-body text-[10px] text-light-primary font-semibold">
+                Ketuk langsung
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+              {(
+                [
+                  { label: 'Beranda & Tema', screen: 'home' },
+                  { label: 'Map & Filter Tujuan', screen: 'map-nav' },
+                  { label: 'Navigasi Penuh', screen: 'map-nav', params: { navAutoStart: true } },
+                  { label: 'Etalase Produk', screen: 'etalase', params: { cat: 'all' } },
+                  { label: 'Koleksi Preloved', screen: 'preloved' },
+                  { label: 'High Value 3D', screen: '3d-showroom' },
+                  { label: 'Pemesanan Jastip', screen: 'jastip' },
+                  { label: 'My Trip & Jadwal', screen: 'mytrip' },
+                  { label: 'Post Trip Map', screen: 'post-trip' },
+                  { label: 'Private Fitting', screen: 'booking' },
+                  { label: 'Keranjang & Promo', screen: 'cart' },
+                  { label: 'Checkout & QRIS', screen: 'checkout' },
+                  { label: 'Daftar Pemesan', screen: 'pemesan' },
+                  { label: 'My Diary', screen: 'my-diary' },
+                  { label: 'Kalender & Libur', screen: 'kalender' },
+                  { label: 'Kolom Komentar', screen: 'komentar' },
+                  { label: 'My Channel YouTube', screen: 'hiburan', params: { hiburanMode: 'movies' } },
+                  { label: 'Free TV Live', screen: 'hiburan', params: { hiburanMode: 'tv' } },
+                  { label: 'Game 4 Fun', screen: 'hiburan', params: { hiburanMode: 'games' } },
+                  { label: 'Download APK & iOS', screen: 'download-apk' },
+                ] as Array<{ label: string; screen: ScreenId; params?: ScreenParams }>
+              ).map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => navigate(item.screen, item.params)}
+                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-[11px] font-medium text-light-on-surface text-left truncate transition-colors"
+                >
+                  {item.label}
+                </button>
+              ))}
             </div>
           </section>
         </aside>
@@ -2510,11 +2574,15 @@ export function MyAiAssistantScreen() {
                     Perintah Cepat:
                   </span>
                   {[
+                    'Cara memilih produk, pesan & bayar',
                     'Petunjuk semua fitur',
+                    'Buka Map & Navigasi',
+                    'Mulai navigasi ke Plaza Indonesia',
                     'Tunjukkan preview tas',
                     'Buka My Diary',
                     'Buka Kalender',
                     'Putar playlist YouTube',
+                    'Buka Game 4 Fun',
                     'Buka Free TV Live',
                   ].map((cmd) => (
                     <button

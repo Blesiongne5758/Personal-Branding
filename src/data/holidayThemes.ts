@@ -29,6 +29,12 @@ export interface HolidayAnimationThemeSpec {
   heroDesktop: string;
   heroMobileObjClass: string;
   heroDesktopObjClass: string;
+  cakeTitle: string;
+  cakeStyleDesc: string;
+  cakeImg: string;
+  ponyTitle: string;
+  ponyStyleDesc: string;
+  ponyImg: string;
 }
 
 export const HOLIDAY_ANIMATION_THEME_IDS: HolidayAnimationThemeId[] = [
@@ -71,6 +77,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroParisCoutureDesktop,
     heroMobileObjClass: 'w-full h-full object-cover object-[50%_20%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[72%_20%] lg:object-center',
+    cakeTitle: 'Midnight Champagne Gala Cake',
+    cakeStyleDesc: 'Tier cake ivory tweed berhias makaron champagne & pita mutiara pesta malam.',
+    cakeImg: IMAGES.cakePastelCouture,
+    ponyTitle: 'Pony Gala New Year Tiara',
+    ponyStyleDesc: 'Figur pony berhias tiara champagne & tas mini gala pergantian tahun.',
+    ponyImg: IMAGES.pony,
   },
   imlek: {
     id: 'imlek',
@@ -96,6 +108,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroHolidayImlek,
     heroMobileObjClass: 'w-full h-full object-cover object-[64%_14%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[64%_16%]',
+    cakeTitle: 'Crimson Imperial Mei-Hua Cake',
+    cakeStyleDesc: 'Kue beludru merah berdaun emas 24k & pita qipao Imlek penuh keberuntungan.',
+    cakeImg: IMAGES.cakeFestiveCrimson,
+    ponyTitle: 'Pony Qipao Crimson Gold',
+    ponyStyleDesc: 'Figur pony berjubah merah-emas brokat oriental & mahkota mutiara Imlek.',
+    ponyImg: IMAGES.ponyFestiveCape,
   },
   'islamic-lantern': {
     id: 'islamic-lantern',
@@ -121,6 +139,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroHijabLuxuryDesktop,
     heroMobileObjClass: 'w-full h-full object-cover object-[50%_22%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[74%_25%] lg:object-center',
+    cakeTitle: 'Fanoos Zamrud Filigree Cake',
+    cakeStyleDesc: 'Kue gading ukiran arsitektur lengkung fanoos emas & selendang zamrud.',
+    cakeImg: IMAGES.cakeModestEmerald,
+    ponyTitle: 'Pony Fanoos Silk Hijab Style',
+    ponyStyleDesc: 'Figur pony bermantel sulaman zamrud-emas & kekang mutiara fanoos.',
+    ponyImg: IMAGES.ponyModestSilk,
   },
   nyepi: {
     id: 'nyepi',
@@ -146,6 +170,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroHolidayNyepi,
     heroMobileObjClass: 'w-full h-full object-cover object-[61%_15%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[62%_16%]',
+    cakeTitle: 'Senja Songket & Teratai Cake',
+    cakeStyleDesc: 'Kue gading ukiran mandala emas lembut berhias bunga kamboja tenang Nyepi.',
+    cakeImg: IMAGES.cakeModestEmerald,
+    ponyTitle: 'Pony Kebaya Bali Hening',
+    ponyStyleDesc: 'Figur pony bersadle songket emas lembut & ornamen teratai senja Nyepi.',
+    ponyImg: IMAGES.ponyModestSilk,
   },
   'idul-fitri': {
     id: 'idul-fitri',
@@ -171,6 +201,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroHolidayLebaran,
     heroMobileObjClass: 'w-full h-full object-cover object-[65%_14%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[65%_16%]',
+    cakeTitle: 'Ketupat Zamrud Couture Cake',
+    cakeStyleDesc: 'Tier cake gading berselendang sutra zamrud & motif sulam emas Lebaran.',
+    cakeImg: IMAGES.cakeModestEmerald,
+    ponyTitle: 'Pony Kaftan Zamrud Fitri',
+    ponyStyleDesc: 'Figur pony berbusana kain zamrud sulam emas senada kaftan Idul Fitri.',
+    ponyImg: IMAGES.ponyModestSilk,
   },
   paskah: {
     id: 'paskah',
@@ -196,6 +232,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroResortGoldDesktop,
     heroMobileObjClass: 'w-full h-full object-cover object-[50%_18%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[68%_18%] lg:object-center',
+    cakeTitle: 'Easter Lily Pearl Cake',
+    cakeStyleDesc: 'Kue putih gading dengan pita lavender lembut & bunga gula fajar Paskah.',
+    cakeImg: IMAGES.cakePastelCouture,
+    ponyTitle: 'Pony Pastel Lily Grace',
+    ponyStyleDesc: 'Figur pony berhias pita gading mutiara & tas klasik perayaan Paskah.',
+    ponyImg: IMAGES.ponyChicAtelier,
   },
   waisak: {
     id: 'waisak',
@@ -221,6 +263,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroHolidayWaisak,
     heroMobileObjClass: 'w-full h-full object-cover object-[63%_14%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[62%_16%]',
+    cakeTitle: 'Teratai Emas Waisak Cake',
+    cakeStyleDesc: 'Kue gading bertabur kelopak bunga teratai suci & aksen emas pelita Waisak.',
+    cakeImg: IMAGES.cakeModestEmerald,
+    ponyTitle: 'Pony Teratai Pelita Waisak',
+    ponyStyleDesc: 'Figur pony bersulam bunga teratai emas & tali kekang mutiara Waisak.',
+    ponyImg: IMAGES.ponyModestSilk,
   },
   kemerdekaan: {
     id: 'kemerdekaan',
@@ -246,6 +294,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroHolidayKemerdekaan,
     heroMobileObjClass: 'w-full h-full object-cover object-[50%_12%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[50%_14%]',
+    cakeTitle: 'Merah Putih Garuda Cake',
+    cakeStyleDesc: 'Tier cake beludru merah merdeka dengan pita emas & kilau kemerdekaan RI.',
+    cakeImg: IMAGES.cakeFestiveCrimson,
+    ponyTitle: 'Pony Blazer Merah Merdeka',
+    ponyStyleDesc: 'Figur pony berjubah merah-emas bersulam bros kebanggaan Kemerdekaan RI.',
+    ponyImg: IMAGES.ponyFestiveCape,
   },
   natal: {
     id: 'natal',
@@ -271,6 +325,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroHolidayNatal,
     heroMobileObjClass: 'w-full h-full object-cover object-[64%_14%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[62%_16%]',
+    cakeTitle: 'Holly Crimson & Pine Yule Cake',
+    cakeStyleDesc: 'Kue Natal beludru merah & glasir pinus zamrud berdaun emas dan beri.',
+    cakeImg: IMAGES.cakeFestiveCrimson,
+    ponyTitle: 'Pony Emerald Velvet Natal',
+    ponyStyleDesc: 'Figur pony berjubah beludru pinus-merah & bros emas senada gaun Natal.',
+    ponyImg: IMAGES.ponyFestiveCape,
   },
   'kasih-sayang': {
     id: 'kasih-sayang',
@@ -296,6 +356,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroDesktop,
     heroMobileObjClass: 'w-[110%] h-full max-w-none object-cover object-top',
     heroDesktopObjClass: 'w-full h-full object-cover object-[78%_20%] lg:object-[72%_center]',
+    cakeTitle: 'Rose Velvet Romance Cake',
+    cakeStyleDesc: 'Kue tingkat blush mawar romantis dengan makaron champagne & pita mutiara.',
+    cakeImg: IMAGES.cakePastelCouture,
+    ponyTitle: 'Pony Blush Romance Bag',
+    ponyStyleDesc: 'Figur pony berbusana tweed rose & tas quilted mini Hari Kasih Sayang.',
+    ponyImg: IMAGES.ponyChicAtelier,
   },
   'wanita-kartini-ibu': {
     id: 'wanita-kartini-ibu',
@@ -321,6 +387,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroKebayaJogloDesktop,
     heroMobileObjClass: 'w-full h-full object-cover object-[50%_20%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[72%_25%] lg:object-center',
+    cakeTitle: 'Melati Kartini Couture Cake',
+    cakeStyleDesc: 'Kue blush rose-champagne berhias pita mutiara merayakan keanggunan Kartini.',
+    cakeImg: IMAGES.cake,
+    ponyTitle: 'Pony Melati Kebaya Anggun',
+    ponyStyleDesc: 'Figur pony berhias pita tweed rose & aksesori kebaya modern Kartini.',
+    ponyImg: IMAGES.ponyChicAtelier,
   },
   'batik-bumi': {
     id: 'batik-bumi',
@@ -346,6 +418,12 @@ export const HOLIDAY_ANIMATION_THEMES: Record<HolidayAnimationThemeId, HolidayAn
     heroDesktop: IMAGES.heroKebayaJogloDesktop,
     heroMobileObjClass: 'w-full h-full object-cover object-[50%_15%]',
     heroDesktopObjClass: 'w-full h-full object-cover object-[72%_25%] lg:object-center',
+    cakeTitle: 'Sogan Kawung Batik Cake',
+    cakeStyleDesc: 'Patisserie marmer ukiran emas tradisional selaras wastra Batik Nusantara.',
+    cakeImg: IMAGES.cakeModestEmerald,
+    ponyTitle: 'Pony Wastra Sogan Nusantara',
+    ponyStyleDesc: 'Figur pony berbalut selendang bordir emas & kekang mutiara Hari Batik.',
+    ponyImg: IMAGES.ponyFestiveCape,
   },
 };
 

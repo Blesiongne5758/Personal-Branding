@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
-import { formatRp } from '../data/initialData';
+import { formatRp, MAP_PROVIDER_PRESETS } from '../data/initialData';
 import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
 import { Product } from '../types/atelier';
@@ -32,6 +32,13 @@ export function StylistStandbyController() {
     preloved,
     trips,
     movies,
+    tvChannels,
+    diaryPosts,
+    calendarEvents,
+    activeTheme,
+    activeHolidayCelebration,
+    mapSettings,
+    apkSettings,
     paymentSettings,
     isAdminAuthed,
     navigate,
@@ -91,6 +98,27 @@ export function StylistStandbyController() {
         )}, Status: ${t.open ? 'Open PO' : 'Segera'})`
     );
 
+    const pubDiaries = diaryPosts
+      .filter((d) => d.published)
+      .slice(0, 6)
+      .map((d) => `- ${d.title}${d.location ? ` (${d.location})` : ''}${d.mood ? ` · Mood: ${d.mood}` : ''}`);
+
+    const pubEvents = calendarEvents
+      .filter((e) => e.published)
+      .slice(0, 6)
+      .map((e) => `- ${e.startDate}: ${e.title}${e.highlightBadge ? ` [${e.highlightBadge}]` : ''}`);
+
+    const pubMovies = movies
+      .filter((m) => m.published)
+      .slice(0, 6)
+      .map((m) => `- ${m.title} (${m.genre})`);
+
+    const pubTvCount = tvChannels.filter((c) => c.published).length;
+    const adminMapLabel = MAP_PROVIDER_PRESETS[mapSettings.provider]?.label || mapSettings.provider;
+    const themeInfo = activeHolidayCelebration
+      ? `Tema Perayaan Libur Aktif: ${activeHolidayCelebration.holidayName} — ${activeHolidayCelebration.theme.fashionStyleName} | Cake: ${activeHolidayCelebration.theme.cakeTitle} | Little Pony: ${activeHolidayCelebration.theme.ponyTitle}`
+      : `Tema Webapp Aktif: ${activeTheme.name} (${activeTheme.subtitle}) | Cake: ${activeTheme.cakeTitle} | Little Pony: ${activeTheme.ponyTitle}`;
+
     return [
       'PRODUK ETALASE:',
       ...activeProducts,
@@ -101,9 +129,37 @@ export function StylistStandbyController() {
       'JADWAL JASTIP:',
       ...tripLines,
       '',
-      `PEMBAYARAN: Transfer Bank ${paymentSettings.bankName} atau QRIS (${paymentSettings.rekHolder}). Kode promo: BUNAWAN10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
+      `TEMA FASHION, CAKE & LITTLE PONY SAAT INI: ${themeInfo}`,
+      `PETA NAVIGASI PILIHAN ADMIN: ${adminMapLabel} (Zoom default: ${mapSettings.defaultZoom}, Layar tetap menyala saat navigasi penuh).`,
+      ...(pubDiaries.length > 0 ? ['MY DIARY TERBIT:', ...pubDiaries] : []),
+      ...(pubEvents.length > 0 ? ['KALENDER & AGENDA TERBARU:', ...pubEvents] : []),
+      ...(pubMovies.length > 0 ? ['HIBURAN MY CHANNEL YOUTUBE:', ...pubMovies] : []),
+      `FREE TV LIVE & GAME 4 FUN: ${pubTvCount} saluran TV Live + 6 mini-game (Onet, Tetris, Mario, Pow Pet, Mahjong, Othello).`,
+      `DOWNLOAD APP: ${apkSettings.appName} v${apkSettings.version} (Android APK & iOS Web App + Izin Kamera/Mikrofon/GPS/Notifikasi).`,
+      '',
+      `PEMBAYARAN: Transfer Bank ${paymentSettings.bankName} atau QRIS (${paymentSettings.rekHolder}) dengan tombol Unduh QRIS aktif. Kode promo: BUNAWAN10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
     ].join('\n');
-  }, [aiSettings.includeCatalogContext, paymentSettings.bankName, paymentSettings.rekHolder, preloved, products, trips]);
+  }, [
+    activeHolidayCelebration,
+    activeTheme.cakeTitle,
+    activeTheme.name,
+    activeTheme.ponyTitle,
+    activeTheme.subtitle,
+    aiSettings.includeCatalogContext,
+    apkSettings.appName,
+    apkSettings.version,
+    calendarEvents,
+    diaryPosts,
+    mapSettings.defaultZoom,
+    mapSettings.provider,
+    movies,
+    paymentSettings.bankName,
+    paymentSettings.rekHolder,
+    preloved,
+    products,
+    trips,
+    tvChannels,
+  ]);
 
   const stopRecognitionOnly = useCallback(() => {
     if (restartTimerRef.current !== null) {
@@ -448,7 +504,7 @@ export function StylistStandbyController() {
     setSuggestedAction(null);
     setStandbyPhase('listening');
     setLastReplyText(
-      'Mode Standby aktif. Silakan bicara dengan Balqis untuk membuka halaman, cari produk, atau tanya cara pakai fitur.'
+      'Salam hangat dari Balqis! Mode Standby sudah aktif nih—silakan bicara untuk buka halaman apa saja, cek cara pilih produk & bayar QRIS, atau buka peta navigasi!'
     );
     startRecognitionRef.current();
 

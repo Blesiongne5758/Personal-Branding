@@ -17,6 +17,7 @@ export type ScreenId =
   | 'my-diary'
   | 'kalender'
   | 'post-trip'
+  | 'map-nav'
   | 'login-admin'
   | 'admin';
 
@@ -32,6 +33,10 @@ export interface ScreenParams {
   autoPlay?: boolean;
   showcaseKey?: string;
   aiMode?: 'text' | 'live';
+  navAutoStart?: boolean;
+  destLat?: number;
+  destLng?: number;
+  destName?: string;
 }
 
 export type CategoryId =
@@ -529,6 +534,12 @@ export interface WebappThemePreset {
   heroMobileObjClass: string;
   heroDesktopObjClass: string;
   swatches: [string, string, string, string];
+  cakeTitle: string;
+  cakeStyleDesc: string;
+  cakeImg: string;
+  ponyTitle: string;
+  ponyStyleDesc: string;
+  ponyImg: string;
 }
 
 export type ActivityLogCategory = 'admin' | 'order' | 'catalog' | 'visitor' | 'team';

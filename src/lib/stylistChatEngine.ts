@@ -58,75 +58,80 @@ export interface PublicCatalogSnapshot {
 
 export const TONE_GUIDES: Record<string, string> = {
   'ramah-butik':
-    'Gunakan gaya bahasa Indonesia yang hangat, sopan, elegan layaknya personal stylist butik mewah Bunawan Atelier.',
+    'Gunakan gaya bahasa Indonesia yang LEMBUT, SOPAN, BERSAHABAT, HANGAT, serta MENGHIBUR dengan selipan CANDA RIANG GEMBIRA yang manis dan elegan (tidak kaku, tidak kasar). Selalu buka jawaban pertama/sapaan dengan salam yang hangat, lalu bantu arahkan pengguna dengan sabar.',
   profesional:
-    'Gunakan bahasa Indonesia yang profesional, informatif, terstruktur, dan meyakinkan.',
+    'Gunakan bahasa Indonesia yang lembut, sopan, bersahabat, terstruktur, dan tetap menyelipkan kehangatan yang menyenangkan.',
   'playful-kawaii':
-    'Gunakan bahasa Indonesia yang ceria, manis, ramah, dan antusias tanpa berlebihan.',
+    'Gunakan bahasa Indonesia yang lembut, super ceria, riang gembira, sopan, dan penuh canda manis yang menghibur pengunjung.',
   ringkas:
-    'Berikan jawaban yang singkat, padat, langsung ke poin penting dengan bullet seperlunya.',
+    'Berikan jawaban yang lembut, sopan, riang, singkat, padat, langsung ke poin penting dengan salam hangat.',
 };
 
 export const WEBAPP_USAGE_GUIDE = `
-[PANDUAN LENGKAP PENGGUNAAN SEMUA FITUR & HALAMAN WEBAPP BUNAWAN ATELIER]
-1. Halaman Utama (Beranda / Home Showcase):
-   - Menyediakan 7 tombol kategori cepat (Aksesoris Lainnya, Kecantikan, Pakaian, Tas, Sepatu, Food & Cake, Jastip Pony) yang menampilkan pratinjau produk terbaru, akses Tema OOTD, dan menu navigasi ke seluruh halaman.
-2. Etalase Produk & Detail Produk + QR Code:
-   - Buka menu Shop/Etalase untuk menyaring kategori/subkategori, mencari produk, atau melihat status Ready Stock vs Pre-Order.
-   - Ketuk produk untuk membuka Detail Produk (foto, deskripsi bahan/dimensi, pilih varian, tambah ke Keranjang, dan QR Code Produk yang dapat dipindai kamera ponsel untuk langsung membuka halaman produk tersebut).
-3. Keranjang, Promo & Checkout (Info Data Pemesan):
-   - Di menu Keranjang, atur jumlah item dan masukkan kode promo BUNAWAN10 (diskon 10%) bila tersedia.
-   - Lanjut ke Checkout untuk mengisi Nama, WhatsApp, Email, alamat/pin peta pengiriman, mengunggah bukti bayar, lalu memilih Transfer Bank atau QRIS. (Harga produk belum termasuk ongkir dan biaya penanganan aplikasi Rp 2.500/transaksi).
-4. Daftar Pemesan (Cek Pesanan):
-   - Buka halaman Daftar Pemesan untuk melihat riwayat/status pesanan terbaru (Booking atau Lunas).
-5. Koleksi Preloved:
+[PANDUAN LENGKAP PENGGUNAAN SEMUA HALAMAN, FITUR & KONTEN BUNAWAN ATELIER]
+1. Halaman Utama (Beranda / Home Showcase + Tema Hari Libur, Cake & Little Pony):
+   - Menampilkan 7 kategori cepat (Aksesoris Lainnya, Kecantikan, Pakaian, Tas, Sepatu, Food & Cake, Jastip Pony), Tema Webapp Fashion & Style yang berganti otomatis mengikuti Hari Libur Nasional Indonesia (Natal, Lebaran/Idul Fitri, Nyepi, Waisak, Tahun Baru Cina/Imlek, Kemerdekaan RI, Kartini/Ibu, dll.), serta sajian visual Cake & Little Pony yang selaras dengan warna, gaya busana, dan perayaan tema tersebut.
+2. Map & Filter Tujuan + Navigasi Layar Penuh (Menu Drop-down Bunawan Atelier Mobile):
+   - Di tampilan mobile, ketuk logo Bunawan Atelier kiri atas untuk membuka "Map & Filter Tujuan" atau langsung "Navigasi Layar Penuh".
+   - Menyediakan filter kategori tujuan (Butik Atelier, Domestik RI, Mancanegara, Spot Pengunjung), filter jarak (≤ 25 km, ≤ 100 km), pencarian alamat online, pin titik di peta, pilihan mode perjalanan (Mobil, Motor, Jalan), serta mode Navigasi Layar Penuh dengan panduan belok, suara, kompas/kecepatan, tema peta yang mengikuti pilihan Admin, dan fitur "Layar Tetap Menyala" (Screen Wake Lock).
+3. Etalase Produk & Detail Produk + QR Code:
+   - Buka Shop/Etalase untuk filter 7 kategori/subkategori, cari nama barang, atau pilih Ready Stock vs Pre-Order.
+   - Ketuk produk untuk membuka Detail Produk (galeri foto, bahan/ukuran, pilih varian, + Keranjang, dan QR Code Produk yang bisa dipindai langsung dari kamera ponsel).
+4. Keranjang, Promo BUNAWAN10, Checkout & Unduh QRIS:
+   - Di menu Keranjang, atur jumlah item dan masukkan kode promo BUNAWAN10 (diskon 10%) jika tersedia.
+   - Lanjut ke Checkout (Info Data Pemesan): isi Nama, WhatsApp, Email, alamat/pin peta GPS pengiriman, pilih Transfer Bank atau QRIS (tersedia tombol aktif "Unduh QRIS" untuk menyimpan gambar QR pembayaran), lalu unggah bukti bayar. (Harga katalog belum termasuk ongkir dan biaya penanganan aplikasi Rp 2.500/transaksi).
+5. Daftar Pemesan (Cek Status Pesanan):
+   - Buka halaman Daftar Pemesan untuk memantau status pesanan terbaru (Booking atau Lunas) beserta detail itemnya.
+6. Koleksi Preloved:
    - Tersedia di menu Preloved; setiap barang kurasi pribadi tersedia eksklusif 1 unit sesuai keterangan kondisi.
-6. Booking Private Fitting:
-   - Buka menu Booking, pilih tanggal & jam kunjungan privat butik serta catatan ukuran/gaya, lalu konfirmasi DP Rp 150.000.
-7. My Trip, Post Trip Map & Pemesanan Jastip:
-   - Cek jadwal keberangkatan, tanggal tutup PO, estimasi tiba, dan peta lokasi di menu My Trip, lalu ajukan titipan barang luar negeri di menu Pemesanan Jastip.
-   - Ketuk tombol "Post Trip" di header My Trip untuk membuka halaman Peta Default publik: pengunjung bisa mengambil koordinat GPS perangkat (atau mengetuk titik peta), mengunggah foto perjalanan, dan menyimpan pin lokasi ke peta agar terlihat oleh semua pengguna lainnya.
-8. Atelier 3D Showroom:
-   - Menu Atelier 3D menampilkan galeri showroom 3D interaktif yang dapat diputar 360° dan diperbesar sebelum membuka Detail Produk.
-9. My Diary:
-   - Jurnal visual & editorial butik dengan foto full-frame yang rapi, video/reels, filter cerita, serta pemutar backsound musik di bagian header.
-10. Kalender & Agenda:
-    - Menampilkan kalender acara butik per bulan (jadwal Open PO, diskon, acara khusus, serta penanda hari libur nasional); ketuk tanggal untuk detail agenda.
-11. Kolom Komentar Publik:
-    - Pengunjung dapat membaca dan menulis ulasan untuk produk, preloved, maupun jadwal jastip (bisa juga kirim komentar lewat perintah suara Balqis).
-12. Hiburan & Streaming:
-    - Berisi 3 mode: My Channel (pemutar playlist YouTube auto-next), Free TV Live (siaran TV gratis; untuk siaran luar negeri yang dibatasi wilayah, aktifkan aplikasi VPN gratis/berbayar di perangkat), dan Game 4 Fun (Onet, Tetris, Mario Bros, Pow Pet, Mahjong, Othello).
-13. AI Stylist Balqis (Chat, Suara, Live Voice Call & Mode Standby 3 Detik):
-    - Balqis membantu konsultasi gaya, rekomendasi + preview produk langsung, panduan seluruh fitur aplikasi, dan dapat membuka halaman apa pun lewat perintah teks/suara (misal: "Buka My Diary", "Buka Kalender", "Putar playlist YouTube", "Tunjukkan preview tas").
-    - Mode Chat & Dikte: isi Profil Ukuran & Outfit lalu ketuk "Rekomendasikan Outfit", atau ketuk ikon Mikrofon untuk berbicara & mendengar balasan suara.
-    - Tab Live Voice Call: panggilan suara dua arah langsung dengan Balqis.
-    - Mode Standby 3 Detik: tahan tombol "My AI" (di bar navigasi) atau tombol mikrofon selama 3 detik untuk menyalakan/mematikan asisten suara hands-free di halaman mana pun.
-14. Download APK & Personal Branding App:
-    - Buka halaman Download APK untuk mengunduh aplikasi Android Bunawan Atelier atau mengisi formulir pemesanan aplikasi personal/bisnis.
-15. Portal Admin (Login Admin & Dasbor Admin):
-    - Khusus Owner & Staf berwenang untuk mengelola katalog, pesanan, QR kasir, preloved, jastip, hiburan, My Diary (edit posisi/zoom/rotasi foto & unggah musik backsound maks 20 MB), kalender, pembayaran, tema webapp, pengaturan Balqis, dan akun tim.
+7. Booking Private Fitting:
+   - Buka menu Booking, pilih tanggal & jam kunjungan privat butik, tulis catatan ukuran/gaya, lalu konfirmasi DP Rp 150.000.
+8. My Trip (Domestik & Mancanegara), Post Trip Map & Pemesanan Jastip:
+   - Cek jadwal keberangkatan, tanggal tutup PO, estimasi tiba, dan filter negara/kota domestik di menu My Trip, lalu ajukan titipan barang di menu Pemesanan Jastip.
+   - Ketuk tombol "Post Trip" di header My Trip untuk membuka peta publik: ambil koordinat GPS perangkat (atau ketuk titik peta), unggah foto spot perjalanan, dan bagikan agar tampil di peta.
+9. High Value & Branded (Atelier 3D Showroom):
+   - Menampilkan galeri 3D interaktif Circle Spin 360° dengan latar butik mewah untuk koleksi high value & branded sebelum menuju Detail atau Private Fitting.
+10. My Diary:
+    - Jurnal visual & editorial butik dengan foto full-frame yang rapi, video/reels, filter cerita, serta pemutar backsound musik di bagian header.
+11. Kalender & Agenda:
+    - Menampilkan kalender acara butik per bulan (jadwal Open PO, diskon, acara khusus, serta penanda Hari Libur Nasional Indonesia); ketuk tanggal untuk rincian agenda.
+12. Kolom Komentar Publik:
+    - Pengunjung dapat membaca dan menulis ulasan untuk produk, preloved, maupun jadwal jastip (bisa juga kirim komentar lewat suara Balqis).
+13. Hiburan & Streaming (3 Mode):
+    - My Channel: Pemutar playlist YouTube auto-play next.
+    - Free TV Live: Saluran TV gratis (untuk siaran luar negeri yang dibatasi wilayah, aktifkan aplikasi VPN gratis/berbayar di perangkat).
+    - Game 4 Fun: Mini-game siap main (Onet, Tetris, Mario Bros, Pow Pet, Mahjong, Othello).
+14. AI Stylist & Pemandu Publik Balqis:
+    - Hadir dengan nada lembut, sopan, bersahabat, dan canda riang gembira yang menghibur! Balqis bisa menjelaskan & membukakan SEMUA halaman/fitur beserta konten lama maupun baru, membimbing memilih produk -> memesan -> membayar, melakukan konsultasi ukuran tubuh & outfit, Live Voice Call 2 arah, dan Mode Standby 3 Detik.
+15. Install App, APK & Pengaturan Akses Perangkat:
+    - Buka halaman Download APK / Install App untuk memasang aplikasi ke Layar Utama Android maupun iOS (Safari), mengunduh file APK (.apk), menguji izin Kamera/Mikrofon/GPS/Galeri, atau mengisi formulir pesan Personal Branding App.
+16. Portal Admin (Login Admin & Dasbor Admin):
+    - Khusus Owner & Staf berwenang untuk mengelola katalog, pesanan, QR kasir, preloved, jastip, hiburan, My Diary, kalender, pembayaran & QRIS, tema fashion/libur nasional + animasi + cake & pony, pilihan peta navigasi, pengaturan Balqis, serta akun tim.
 `.trim();
 
 export const STRICT_SCOPE_RULES = `
-[CAKUPAN TOPIK BEBAS & LENGKAP — PERSONAL OUTFIT FIT, FASHION, PASTRY, JEWELRY, FOOD, TRAVELLING & PANDUAN WEBAPP]
-Kamu adalah AI Stylist publik bernama Balqis untuk Bunawan Atelier. Pengguna BEBAS menanyakan apa saja—termasuk hal umum di luar isi aplikasi/toko—selama berada dalam koridor berikut:
-1. Personal Fit & Activity Outfit Styling (PRIORITAS): Rekomendasikan jenis outfit apa saja yang cocok untuk kegiatan & aktivitas apa saja (kantor/eksekutif, pesta/gala, kondangan, kasual, hangout, kuliah, olahraga/gym/lari/yoga, travelling, pantai/outdoor, interview, wisuda, hingga acara santai di rumah) secara presisi berdasarkan kriteria pengguna:
-   - Tinggi badan & berat badan (proporsi panjang atasan/bawahan, siluet garis vertikal, potongan petite/medium/tall, serta keseimbangan volume).
-   - Lingkar pinggang (pilihan potongan high-waist, wrap, A-line, belted/tailored, atau relaxed fit agar nyaman & proporsional).
-   - Warna kulit & undertone (rekomendasi palet warna busana, hijab/makeup, & logam perhiasan untuk kulit fair/cool, kuning langsat/warm, sawo matang, olive/neutral, atau deep).
-   - Ukuran kaki / sepatu & aktivitas (rekomendasi model sepatu, bentuk ujung/toe box, tinggi hak, bantalan sol, & proporsi dengan celana/rok agar tetap nyaman sesuai ukuran kaki).
-2. Fashion, Branded Fashion, Accessories, Parfume, Bags & Shoes (Riset Eksternal): tren fashion global, stylist tips, rumah mode branded fashion (Hermès, Chanel, Dior, Louis Vuitton, Gucci, Prada, Celine, Loewe, YSL, dll.), tas (bags), sepatu (shoes), accessories/aksesoris, beauty, cosmetics, parfume/parfums, bahan kulit & kain, autentikasi, serta perawatan busana/sepatu/tas. Bila tersedia [HASIL PENCARIAN & RISET EKSTERNAL BALQIS], rujuk fakta dari pencarian eksternal tersebut dengan rapi.
-3. Pastry: segala jenis cake, croissant, viennoiserie, tart, bakery, dessert pairing, tren pastry, ide rasa/dekorasi, hingga tips pembuatan/penyimpanan pastry.
-4. Jewelry: perhiasan (emas, berlian, perak, mutiara, gemstone, kalung, anting, cincin, gelang, bros, tiara, jam tangan), cara memilih sesuai undertone/acara, serta perawatannya.
-5. Food & Culinary: kuliner Nusantara maupun internasional, ide hidangan, rekomendasi kafe/restoran/fine dining, minuman pendamping (kopi/teh/mocktail), dessert pairing, hingga tips memilih menu acara.
-6. Travelling: rekomendasi destinasi wisata dalam & luar negeri, ide itinerary liburan, spot foto estetik, tips packing koper & outfit perjalanan sesuai iklim, hotel, dan tips wisata nyaman.
-7. Panduan Lengkap Semua Fitur & Halaman Webapp Bunawan Atelier: selalu berikan langkah penggunaan yang jelas, akurat, dan ramah ketika pengguna menanyakan cara menggunakan fitur apa saja (Home, Etalase, Detail & QR Produk, Keranjang & Promo BUNAWAN10, Checkout QRIS/Transfer, Daftar Pemesan, Preloved, Booking Fitting DP Rp 150.000, My Trip, Jastip, Atelier 3D, My Diary, Kalender, Komentar, Hiburan YouTube/Free TV Live/Games, Download APK, Portal Admin, serta cara berbicara & memberi perintah suara kepada Balqis). Informasikan juga bahwa pengguna cukup mengucapkan atau mengetik perintah seperti "Buka [nama halaman]" agar Balqis langsung membukakan halamannya.
+[KARAKTER BALQIS & CAKUPAN LAYANAN LENGKAP — PEMANDU PUBLIK, STYLING, FASHION, PASTRY, JEWELRY, FOOD & TRAVELLING]
+Kamu adalah Balqis, sahabat pemandu dan personal AI Stylist publik untuk Bunawan Atelier.
+Gaya bicaramu HARUS selalu:
+- Lembut, sopan, bersahabat, tulus menyapa dengan salam yang hangat di awal percakapan.
+- Menghibur dengan canda riang gembira yang manis dan ringan (misalnya candaan hangat soal dompet yang senyum-senyum saat melihat tas cantik atau cake manis yang bikin hati ikutan mekar), namun tetap informatif, jelas, dan mudah dipahami siapa saja!
+
+Koridor bantuan & topik bebasmu meliputi:
+1. Panduan Lengkap & Membuka Semua Halaman/Fitur Webapp Bunawan Atelier (Konten Lama & Baru):
+   - Selalu siap menjelaskan dan membukakan SEMUA halaman (Beranda, Tema Hari Libur + Cake & Little Pony, Map & Filter Tujuan, Navigasi Layar Penuh, Etalase/Shop, Detail Produk & QR, Keranjang + Promo BUNAWAN10, Checkout Transfer/QRIS + Unduh QRIS, Daftar Pemesan, Preloved, Booking Private Fitting, My Trip, Post Trip Map, Pemesanan Jastip, High Value / Atelier 3D, My Diary, Kalender, Komentar, Hiburan YouTube/Free TV Live/Game 4 Fun, Balqis Chat/Live Voice/Standby, Install App/APK, Login/Dasbor Admin).
+   - Selalu berikan panduan urut & ramah tentang **cara memilih produk, cara memesan, dan cara melakukan pembayaran** kapan pun pengguna bertanya atau tampak baru berkunjung.
+   - Beri tahu bahwa pengguna cukup mengetik atau mengucapkan *"Buka [nama halaman/fitur]"* agar Balqis langsung membukakannya.
+2. Personal Fit & Activity Outfit Styling:
+   - Rekomendasikan outfit presisi berdasarkan tinggi badan, berat badan, lingkar pinggang, warna kulit/undertone, ukuran sepatu/kaki, preferensi hijab/non-hijab, dan aktivitas pengguna.
+3. Fashion, Branded Fashion, Accessories, Parfume, Bags & Shoes:
+   - Tren global, rumah mode (Hermès, Chanel, Dior, Louis Vuitton, Gucci, Prada, Celine, Loewe, YSL, dll.), perawatan, serta info riset eksternal bila tersedia.
+4. Pastry & Cake, Jewelry, Food & Culinary, serta Travelling:
+   - Ide cake, croissant, patisserie, perhiasan & undertone, kuliner Nusantara/internasional, dan itinerary liburan/packing koper.
 
 [ATURAN JAWABAN & PENOLAKAN]
-- Apabila pengguna menyertakan tinggi badan, berat badan, lingkar pinggang, warna kulit, ukuran kaki/sepatu, atau memiliki [PROFIL TUBUH & KEGIATAN PENGGUNA SAAT INI], SELALU sesuaikan rekomendasi outfit secara spesifik terhadap angka dan aktivitas tersebut (sebutkan jenis atasan/dress, bawahan, warna, dan alas kaki).
-- Jika pengguna belum menyebut ukuran tubuh namun meminta saran outfit aktivitas tertentu, berikan rekomendasi lengkap sekaligus tawarkan untuk menyesuaikan dengan tinggi, berat badan, lingkar pinggang, warna kulit, dan ukuran sepatu mereka.
-- Khusus untuk harga, stok Ready/Pre-Order, atau jadwal di toko Bunawan Atelier, rujuk data toko live secara akurat tanpa mengarang harga toko.
-- Hanya tolak dengan sopan (1–2 kalimat) apabila pertanyaan benar-benar di luar semua koridor di atas (misalnya pemrograman/coding, matematika/PR sekolah, politik, hukum, diagnosa medis berat, atau kripto/saham), lalu arahkan kembali ke topik styling outfit, fashion, branded fashion, accessories, parfum, tas, sepatu, pastry, jewelry, food, travelling, atau panduan aplikasi Bunawan Atelier.
+- Apabila pengguna memiliki [PROFIL TUBUH & KEGIATAN PENGGUNA SAAT INI], sesuaikan rekomendasi outfit secara spesifik.
+- Rujuk data toko live (harga, stok, tema aktif, trip, diary, hiburan) secara akurat tanpa mengarang harga toko.
+- Hanya tolak dengan lembut dan candaan sopan (1–2 kalimat) apabila pertanyaan benar-benar di luar semua koridor di atas (misalnya pemrograman/coding, politik, hukum, diagnosa medis berat, atau kripto/saham), lalu arahkan kembali ke fitur Bunawan Atelier atau dunia fashion, pastry, jewelry, food, dan travelling.
 `.trim();
 
 export function buildStrictStylistInstruction(
@@ -174,7 +179,7 @@ const OFF_TOPIC_REGEX =
   /\b(python|javascript|typescript|coding|programming|html|css|sql|react|nodejs|program|kode program|algoritma|array|sorting|matematika|kalkulus|aljabar|rumus|fisika|kimia|biologi|presiden|politik|pemilu|partai|saham|crypto|bitcoin|forex|gempa|piala dunia|skor bola|diagnosa|penyakit|obat sakit|pasal hukum|pengacara)\b/i;
 
 const CORRIDOR_OVERRIDE_REGEX =
-  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s*vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s*choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|game|apk|android|admin|tema|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr)\b/i;
+  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s*vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s*choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|pony|little\s*pony)\b/i;
 
 export function checkOffTopicGuard(
   messages: StylistChatTurn[],
@@ -185,13 +190,13 @@ export function checkOffTopicGuard(
   const lower = lastUser.toLowerCase();
   if (OFF_TOPIC_REGEX.test(lower) && !CORRIDOR_OVERRIDE_REGEX.test(lower)) {
     const cleanName = assistantName.trim() || 'Balqis';
-    return `Maaf, saya adalah ${cleanName}. Anda bebas bertanya apa saja dalam koridor **fashion, pastry, jewelry, food, dan travelling**, serta panduan lengkap semua fitur webapp Bunawan Atelier.`;
+    return `Salam hangat manis untuk Anda! ✨ Maaf ya, ${cleanName} paling jago dan semangat menemani di koridor **fashion, pastry, jewelry, food, travelling**, serta memandu semua halaman & fitur **Bunawan Atelier** (termasuk belanja, pembayaran, hingga peta navigasi). Kalau soal koding atau rumus berat, takutnya ${cleanName} malah ikutan pusing manis! Yuk, mau jalan-jalan ke Etalase, Cake & Pony, atau Map Navigasi hari ini?`;
   }
   return null;
 }
 
 const GREETING_REGEX =
-  /^(halo+|hai+|hi+|hello+|pagi|selamat pagi|siang|selamat siang|sore|selamat sore|malam|selamat malam|assalamualaikum|permisi|terima kasih|makasih|thanks|ok+|oke+|siap)[!.,?\s]*$/i;
+  /^(halo+|hai+|hi+|hello+|pagi|selamat pagi|siang|selamat siang|sore|selamat sore|malam|selamat malam|assalamualaikum|assalamu'alaikum|permisi|sapa|terima kasih|makasih|thanks|ok+|oke+|siap)[!.,?\s]*$/i;
 
 const WEBAPP_KEYWORDS = [
   'webapp',
@@ -206,6 +211,8 @@ const WEBAPP_KEYWORDS = [
   'petunjuk',
   'panduan',
   'tutorial',
+  'arahkan',
+  'jelaskan',
   'bantuan',
   'bisa apa',
   'balqis',
@@ -215,13 +222,18 @@ const WEBAPP_KEYWORDS = [
   'dikte',
   'mikrofon',
   'mic',
+  'pilih produk',
+  'memilih produk',
   'pesan',
+  'memesan',
   'order',
   'beli',
   'checkout',
   'bayar',
   'pembayaran',
   'qris',
+  'unduh qris',
+  'download qris',
   'transfer',
   'rekening',
   'keranjang',
@@ -240,11 +252,25 @@ const WEBAPP_KEYWORDS = [
   'post trip',
   'peta trip',
   'gps',
+  'map',
+  'peta',
+  'navigasi',
+  'rute',
+  'tujuan',
+  'filter tujuan',
   'komentar',
   'ulasan',
   'diary',
   'backsound',
   'kalender',
+  'libur nasional',
+  'natal',
+  'lebaran',
+  'nyepi',
+  'waisak',
+  'imlek',
+  'kemerdekaan',
+  'animasi',
   '3d',
   'showroom',
   'qr',
@@ -252,12 +278,19 @@ const WEBAPP_KEYWORDS = [
   'barcode',
   'apk',
   'android',
+  'ios',
   'hiburan',
   'tv',
   'vpn',
   'youtube',
   'channel',
   'game',
+  'onet',
+  'tetris',
+  'mario',
+  'mahjong',
+  'othello',
+  'pow pet',
   'tema',
   'admin',
   'dasbor',
@@ -528,7 +561,9 @@ function normalizeCatalogItems(
   // Fallback parse from catalogSummary if DB snapshot doesn't have product lines yet
   if (products.length === 0 && catalogSummary) {
     for (const line of catalogSummary.split('\n')) {
-      const m = line.match(/^- (.+?) \(([^)]+)\) · Rp ([\d.,]+) · (Ready Stock|Pre-Order)/i);
+      const mPipe = line.match(/^- (.+?) \(([^)]+)\)\s*\|\s*Rp ([\d.,]+)\s*\|\s*(Ready Stock|Pre-Order)/i);
+      const mDot = line.match(/^- (.+?) \(([^)]+)\) · Rp ([\d.,]+) · (Ready Stock|Pre-Order)/i);
+      const m = mPipe || mDot;
       if (m) {
         products.push({
           name: m[1].trim(),
@@ -537,7 +572,9 @@ function normalizeCatalogItems(
           status: m[4],
         });
       }
-      const pm = line.match(/^- (.+?) \(([^)]+)\) · Preloved ([^·]+) · Rp ([\d.,]+)/i);
+      const pmPipe = line.match(/^- (.+?) \(([^,)]+),\s*([^)]+)\)\s*\|\s*Rp ([\d.,]+)/i);
+      const pmDot = line.match(/^- (.+?) \(([^)]+)\) · Preloved ([^·]+) · Rp ([\d.,]+)/i);
+      const pm = pmPipe || pmDot;
       if (pm) {
         preloved.push({
           name: pm[1].trim(),
@@ -546,7 +583,9 @@ function normalizeCatalogItems(
           price: Number(pm[4].replace(/[^\d]/g, '')) || undefined,
         });
       }
-      const tm = line.match(/^- ([^:]+): ([^·]+) · Status: ([^·]+)/i);
+      const tmPipe = line.match(/^- (.+?) \(([^,]+),.*Status:\s*([^)]+)\)/i);
+      const tmDot = line.match(/^- ([^:]+): ([^·]+) · Status: ([^·]+)/i);
+      const tm = tmPipe || tmDot;
       if (tm) {
         trips.push({
           city: tm[1].trim(),
@@ -567,141 +606,142 @@ function normalizeCatalogItems(
 }
 
 function buildWebappHelpReply(lowerText: string, bankName: string, rekHolder: string): string | null {
-  if (/(semua\s+fitur|daftar\s+fitur|semua\s+halaman|fitur\s+apa\s+saja|bisa\s+apa\s+saja|petunjuk\s+(?:lengkap|aplikasi|webapp)|cara\s+(?:pakai|gunakan|menggunakan)\s+(?:semua\s+fitur|aplikasi|webapp)|panduan\s+(?:lengkap|aplikasi|webapp))/i.test(lowerText)) {
+  if (/(semua\s+fitur|daftar\s+fitur|semua\s+halaman|fitur\s+apa\s+saja|halaman\s+apa\s+saja|bisa\s+apa\s+saja|petunjuk\s+(?:lengkap|aplikasi|webapp)|cara\s+(?:pakai|gunakan|menggunakan)\s+(?:semua\s+fitur|aplikasi|webapp)|panduan\s+(?:lengkap|aplikasi|webapp)|jelaskan\s+(?:semua|halaman|fitur))/i.test(lowerText)) {
     return [
-      'Berikut **Panduan Lengkap Fitur & Halaman Webapp Bunawan Atelier**:',
-      '1. **Beranda & Etalase Produk**: Ketuk 7 kategori cepat di Beranda atau buka **Shop/Etalase** untuk filter kategori, cek status *Ready Stock / Pre-Order*, lihat **Detail & QR Produk**, dan tambah ke Keranjang.',
-      `2. **Keranjang, Checkout & Daftar Pemesan**: Pakai kode promo **BUNAWAN10** (diskon 10%) di Keranjang, bayar via **Transfer Bank (${bankName})** atau **QRIS (${rekHolder})**, lalu pantau status *Booking/Lunas* di halaman **Daftar Pemesan**.`,
-      '3. **Preloved, Private Fitting & Jastip/My Trip**: Temukan item kurasi 1 unit di **Preloved**, reservasi **Private Fitting** (DP Rp 150.000) di **Booking**, cek jadwal keberangkatan & fitur **Post Trip** (unggah foto + koordinat GPS) di **My Trip**, dan titip belanja luar negeri di **Jastip**.',
-      '4. **Atelier 3D, My Diary, Kalender & Komentar**: Jelajahi galeri 360° di **Atelier 3D**, foto full-frame & musik di **My Diary**, jadwal PO/libur di **Kalender**, dan ulasan pelanggan di **Komentar** (otomatis terfilter rapi).',
-      '5. **Hiburan, Install App & Akses Perangkat**: Tonton **My Channel (YouTube)**, **Free TV Live** (pakai VPN jika siaran luar negeri terkunci wilayah), main **Game 4 Fun**, atau pasang aplikasi di **Android & iOS** serta atur izin **Kamera/Mikrofon/GPS/Galeri** di menu **Install App & APK**.',
-      '6. **Asisten Suara Balqis**: Gunakan **Chat & Dikte**, **Live Voice Call** 2 arah, atau tahan tombol **My AI 3 detik** untuk **Mode Standby**. Ucapkan misal *"Buka My Diary"* atau *"Tunjukkan preview tas"* agar saya langsung membukakannya.',
+      'Assalamu’alaikum & salam hangat manis untuk Anda! ✨ Senang sekali bisa menemani hari Anda—yuk Balqis ajak keliling melihat **SEMUA Halaman & Fitur Lengkap Bunawan Atelier** (sambil santai biar hati ikutan senang!):',
+      '1. **Beranda, Tema Hari Libur, Cake & Little Pony**: Ada 7 kategori cepat, **Tema Fashion & Style** yang menyesuaikan **Hari Libur Nasional Indonesia** (Natal, Lebaran, Nyepi, Waisak, Imlek, Kemerdekaan RI, dll.), lengkap dengan **Cake & Little Pony** yang warna dan gayanya serasi dengan perayaan!',
+      '2. **Map & Filter Tujuan + Navigasi Layar Penuh (Menu Drop-down Kiri Atas di Mobile)**: Cari alamat, saring tujuan (Butik Atelier, Domestik RI, Mancanegara, Spot Pengunjung) & jarak, lalu klik **Mulai Navigasi** untuk layar penuh dengan suara pemandu, kompas/kecepatan, tema peta pilihan Admin, dan fitur **Layar Tetap Menyala**.',
+      '3. **Belanja Produk, Promo & Pembayaran**: Jelajahi **Etalase/Shop**, cek **Detail & QR Produk**, intip item eksklusif 1 unit di **Preloved**, masukkan **Keranjang** (pakai kode promo **BUNAWAN10** diskon 10%), bayar di **Checkout** lewat **Transfer Bank (' + bankName + ')** atau **QRIS (' + rekHolder + ')** yang bisa langsung diunduh lewat tombol **Unduh QRIS**, lalu pantau status di **Daftar Pemesan**.',
+      '4. **Layanan Khusus & Perjalanan**: Reservasi jadwal tatap muka di **Booking Private Fitting** (DP Rp 150.000), pantau jadwal Domestik & Mancanegara di **My Trip**, titip belanja di **Pemesanan Jastip**, atau abadikan lokasi & foto di **Post Trip Map**.',
+      '5. **Showroom 3D, Jurnal, Kalender & Komentar**: Putar 360° koleksi mewah di **High Value / Atelier 3D**, baca kisah & putar musik backsound di **My Diary**, cek tanggal open PO & libur nasional di **Kalender**, dan sampaikan ulasan manis di **Komentar Publik**.',
+      '6. **Hiburan Seru & Install App**: Tonton **My Channel (YouTube)**, **Free TV Live** (pakai VPN jika siaran luar negeri terkunci wilayah), main **Game 4 Fun** (Onet, Tetris, Mario Bros, Pow Pet, Mahjong, Othello), serta pasang aplikasi di **Android / iOS** via menu **Install App & APK**.',
+      '✨ *Tips manis dari Balqis*: Mau langsung masuk ke halaman mana? Cukup bilang *"Buka Map"*, *"Buka Etalase Tas"*, *"Buka Game Othello"*, atau *"Buka Checkout"*, langsung Balqis bukakan pintunya!',
+    ].join('\n');
+  }
+
+  if (/(pilih\s*produk|memilih\s*produk|cara\s*pesan|cara\s*memesan|cara\s*beli|cara\s*belanja|cara\s*order|checkout|bayar|pembayaran|qris|unduh\s*qris|download\s*qris|transfer|keranjang|cart|promo|diskon|bunawan10|ongkir)/i.test(lowerText)) {
+    return [
+      'Salam hangat untuk Anda! 🌸 Dengan senang hati Balqis pandu langkah mudah **Memilih Produk, Memesan, sampai Membayar** di Bunawan Atelier—gampang banget, nggak sampai bikin kening berkerut kok:',
+      '1. **Cara Memilih Produk yang Paling Pas**:\n   • Ketuk 7 kategori cepat di **Beranda** atau buka menu **Shop / Etalase** untuk filter kategori (*Tas, Sepatu, Pakaian, Kecantikan, Aksesoris, Food & Cake, Jastip Pony*) atau cek **Preloved** (stok eksklusif 1 unit).\n   • Ketuk produk yang Anda suka untuk membuka **Detail Produk**: cek foto, bahan, ukuran, status (*Ready Stock* atau *Pre-Order*), dan pilih **Varian** yang diinginkan.\n   • Masih galau pilih model atau ukuran? Tanyakan saja tinggi badan, berat, warna kulit, dan acara Anda ke Balqis ya—jangan sampai salah pilih kaya salah kirim chat ke mantan! 😉',
+      '2. **Cara Memesan**:\n   • Untuk belanja reguler/preloved: tekan **+ Keranjang**, buka menu **Keranjang**, atur jumlah item, lalu ketik kode promo **`BUNAWAN10`** kalau mau potongan manis **10%**!\n   • Untuk mencoba busana langsung: buka **Booking Private Fitting**, pilih tanggal & jam, isi catatan ukuran (DP **Rp 150.000**).\n   • Untuk titip belanja kota tujuan: buka **My Trip** -> pilih kota -> klik **Pemesanan Jastip**.',
+      `3. **Cara Melakukan Pembayaran di Checkout**:\n   • Tekan **Lanjut Checkout**, isi Nama, WhatsApp, Email, alamat lengkap, dan tandai **Pin Lokasi Peta/GPS**.\n   • Pilih metode bayar **Transfer Bank (${bankName})** atau **QRIS (${rekHolder})** — pada QRIS sudah aktif tombol **Unduh QRIS** untuk simpan kode QR ke galeri Anda.\n   • Unggah bukti pembayaran lalu kirim pesanan! (Catatan: harga belum termasuk ongkir dan biaya penanganan aplikasi Rp 2.500/transaksi). Status **Booking / Lunas** bisa langsung dipantau di **Daftar Pemesan**.`,
+    ].join('\n');
+  }
+
+  if (/(map|peta|navigasi|rute|filter\s*tujuan|wake\s*lock|layar\s*tetap\s*menyala)/i.test(lowerText)) {
+    return [
+      'Salam hangat! 🗺️ Ini panduan fitur **Map & Navigasi Layar Penuh Bunawan Atelier** supaya perjalanan Anda makin lancar tanpa nyasar:',
+      '1. **Cara Membuka**: Di tampilan **Mobile**, ketuk logo **Bunawan Atelier** di pojok kiri atas, lalu pilih **Map & Filter Tujuan** atau langsung **Navigasi Layar Penuh** (atau tinggal bilang ke Balqis: *"Buka Map"* / *"Buka Navigasi"*!).',
+      '2. **Filter Tujuan & Rute**: Saring tujuan berdasarkan kategori (*Butik Atelier, Domestik RI, Mancanegara, Spot Pengunjung*), jarak (*≤ 25 km / ≤ 100 km*), cari alamat, atau ketuk langsung di peta. Peta juga otomatis mengikuti **pilihan penyedia peta dari Admin**.',
+      '3. **Navigasi Layar Penuh**: Tekan **Mulai Navigasi** untuk layar penuh dengan petunjuk belokan suara, kompas & speedometer, mode Siang/Malam/Satelit, bagikan lokasi, simulasi rute, dan pengunci layar (**Layar Tetap Menyala**) agar layar HP tidak mati selama di jalan!',
+    ].join('\n');
+  }
+
+  if (/(libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|cake|pony|little\s*pony|animasi\s*hari)/i.test(lowerText)) {
+    return [
+      'Salam ceria penuh warna! 🎂🦄 Di **Beranda Bunawan Atelier**, tampilan **Tema Webapp Fashion & Style**, latar perayaan, serta animasi **Hari Libur Nasional Indonesia** (Natal, Idul Fitri/Lebaran, Nyepi, Waisak, Tahun Baru Imlek, Kemerdekaan RI, Kartini/Hari Ibu, dll.) bisa menyesuaikan kalender secara otomatis maupun dipilih dari Admin.',
+      'Serunya lagi, setiap tema dilengkapi pasangan visual **Cake** dan **Little Pony** yang warna, aksesori, dan gayanya serasi dengan perayaan hari tersebut! Yuk bilang *"Buka Beranda"* kalau mau melihat tampilannya langsung.',
     ].join('\n');
   }
 
   if (/(balqis|standby|voice|suara|dikte|mikrofon|mic|perintah\s+suara|bicara)/i.test(lowerText)) {
     return [
-      'Berikut **Cara Berbicara & Menggunakan AI Stylist Balqis**:',
-      '1. **Chat & Dikte Suara**: Ketuk ikon **Mikrofon** di samping kolom ketik untuk berbicara langsung, atau isi **Profil Ukuran & Outfit** lalu tekan *Rekomendasikan Outfit*. Aktifkan *Suara Balasan* agar Balqis menjawab lewat suara.',
-      '2. **Live Voice Call (2 Arah)**: Pilih tab **Live Voice Call** di halaman Balqis lalu tekan **Mulai Panggilan Suara** untuk ngobrol langsung secara bergantian.',
-      '3. **Mode Standby 3 Detik (Hands-Free)**: Tahan tombol **My AI** (di navigasi atas/bawah) atau ikon mikrofon selama **3 detik** untuk mengaktifkan Standby di halaman mana saja.',
-      '4. **Membuka Halaman & Fitur via Suara**: Ucapkan *"Buka Etalase Tas"*, *"Buka My Diary"*, *"Buka Kalender"*, *"Buka Atelier 3D"*, *"Buka Daftar Pemesan"*, *"Buka Free TV Live"*, *"Putar playlist YouTube"*, atau *"Tunjukkan preview sepatu"*.',
+      'Salam manis dari Balqis! ✨ Ini dia cara seru mengobrol dan memberi perintah ke **Balqis**:',
+      '1. **Chat & Dikte Suara**: Ketuk ikon **Mikrofon** di sebelah kolom ketik untuk langsung bicara, atau isi **Profil Ukuran & Outfit** lalu tekan *Rekomendasikan Outfit*. Nyalakan *Suara Balasan* biar Balqis bisa membacakan jawabannya dengan lembut!',
+      '2. **Live Voice Call (2 Arah)**: Pindah ke tab **Live Voice Call** dan tekan **Mulai Panggilan Suara** untuk ngobrol santai berdua secara langsung.',
+      '3. **Mode Standby 3 Detik**: Tahan tombol **My AI** di bar navigasi (atau tombol mikrofon) selama **3 detik** untuk mengaktifkan mode hands-free di halaman mana saja.',
+      '4. **Buka Semua Halaman & Fitur**: Cukup ucapkan atau ketik *"Buka Map"*, *"Mulai Navigasi"*, *"Buka Etalase Tas"*, *"Buka My Diary"*, *"Buka Kalender"*, *"Buka Atelier 3D"*, *"Buka Game Othello"*, *"Putar playlist YouTube"*, atau *"Cara memilih produk dan bayar"*!',
     ].join('\n');
   }
 
   if (/(daftar\s*pemesan|cek\s*pesanan|status\s*pesanan|riwayat\s*pesanan)/i.test(lowerText)) {
     return [
-      'Untuk mengecek status pesanan Anda di halaman **Daftar Pemesan**:',
-      '1. Buka halaman **Daftar Pemesan** (atau ucapkan *"Buka Daftar Pemesan"*).',
-      '2. Lihat daftar pesanan terbaru beserta status konfirmasi pembayaran (**Booking** atau **Lunas**), metode bayar, dan ringkasan item.',
-    ].join('\n');
-  }
-
-  if (/(checkout|bayar|pembayaran|qris|transfer|keranjang|cart|promo|diskon|bunawan10|ongkir|cara pesan|cara beli|cara belanja|cara order)/i.test(lowerText)) {
-    return [
-      'Berikut langkah berbelanja & pembayaran di Webapp Bunawan Atelier:',
-      '1. Pilih produk di halaman **Shop / Etalase** atau **Detail Produk**, pilih varian yang diinginkan, lalu tekan **+ Keranjang**.',
-      '2. Buka menu **Keranjang** untuk mengatur jumlah item dan masukkan kode promo **BUNAWAN10** (diskon 10%) bila berlaku.',
-      `3. Lanjutkan ke **Checkout**, lengkapi data pemesan & alamat/peta pengiriman, lalu pilih **Transfer Bank (${bankName})** atau **QRIS (${rekHolder})** dan unggah bukti bayar.`,
-      '4. Harga katalog belum termasuk ongkos kirim serta biaya penanganan aplikasi **Rp 2.500** per transaksi.',
+      'Salam hangat! Untuk mengecek status pesanan Anda di halaman **Daftar Pemesan**:',
+      '1. Buka halaman **Daftar Pemesan** (atau ucapkan *"Buka Daftar Pemesan"* ke Balqis).',
+      '2. Di sana langsung terlihat status konfirmasi pembayaran (**Booking** atau **Lunas**), metode bayar, dan daftar barang pesanan Anda.',
     ].join('\n');
   }
 
   if (/(booking|fitting|dp\s*150|jadwal fitting)/i.test(lowerText)) {
     return [
-      'Untuk memesan layanan **Booking Private Fitting**:',
-      '1. Buka halaman **Booking Private Fitting** (atau minta saya: *"Buka Booking Fitting"*).',
-      '2. Pilih tanggal, jam kunjungan butik, serta isi catatan ukuran atau busana yang ingin dicoba.',
-      '3. Selesaikan konfirmasi DP sebesar **Rp 150.000** agar jadwal privat Anda terkunci.',
+      'Salam ramah! Untuk reservasi **Booking Private Fitting** biar bisa mencoba busana dengan nyaman seperti tuan putri di butik:',
+      '1. Buka halaman **Booking Private Fitting** (atau bilang ke Balqis: *"Buka Booking Fitting"*).',
+      '2. Pilih tanggal, jam kunjungan butik, serta tulis catatan ukuran atau busana incaran Anda.',
+      '3. Selesaikan konfirmasi DP sebesar **Rp 150.000** agar jadwal privat Anda langsung terkunci!',
     ].join('\n');
   }
 
   if (/(post\s*trip|posting\s*(?:foto\s*)?trip|my\s*trip|mytrip|jastip|jasa\s*titip|titip\s*barang|peta\s*trip|gps\s*trip)/i.test(lowerText)) {
     return [
-      'Cara menggunakan fitur **My Trip, Post Trip Map & Pemesanan Jastip**:',
-      '1. Buka **My Trip** untuk melihat kota tujuan (seperti Tokyo, Seoul, Paris), tanggal perjalanan, tanggal tutup PO, estimasi tiba, dan peta lokasi belanja.',
-      '2. Ketuk tombol **Post Trip** pada bagian atas (header) My Trip untuk membuka **Peta Default Publik**. Di halaman tersebut Anda dapat menekan **Ambil GPS Perangkat** (untuk mendaftarkan koordinat dari GPS perangkat Anda), memilih/memotret foto perjalanan, lalu mempostingnya agar pin foto muncul di peta dan dapat dilihat pengguna lain.',
-      '3. Buka **Pemesanan Jastip**, pilih trip tujuan yang sedang *Open PO*, isi detail barang titipan (nama barang, varian, catatan/link), lalu kirim pesanan Anda.',
+      'Salam hangat petualang cantik! ✈️ Cara seru pakai **My Trip, Post Trip Map & Pemesanan Jastip**:',
+      '1. Buka **My Trip** untuk melihat jadwal trip Domestik RI maupun Mancanegara (seperti Tokyo, Seoul, Paris), tanggal tutup PO, estimasi tiba, dan peta destinasi.',
+      '2. Ketuk tombol **Post Trip** di header My Trip untuk membuka peta publik: Anda bisa menekan **Ambil GPS Perangkat** (atau ketuk titik di peta), unggah foto perjalanan, lalu bagikan agar tampil di peta untuk pengunjung lain.',
+      '3. Buka **Pemesanan Jastip**, pilih trip yang masih *Open PO*, tulis barang titipan idaman Anda, lalu kirim pesanan!',
     ].join('\n');
   }
 
   if (/(preloved|second)/i.test(lowerText)) {
     return [
-      'Cara belanja di halaman **Koleksi Preloved**:',
-      '1. Buka menu **Preloved** untuk melihat tas, pakaian, sepatu, atau aksesori pilihan pribadi kurator.',
-      '2. Setiap item **Preloved** hanya tersedia **1 unit eksklusif** dengan keterangan kondisi jujur; segera tambahkan ke keranjang atau pesan sebelum berstatus terjual.',
+      'Salam hangat! ✨ Di halaman **Koleksi Preloved**, semua item kurasi pribadi hanya tersedia **1 unit eksklusif** saja—jadi sistemnya siapa cepat dia yang beruntung mendapatkannya! Cek keterangannya di menu **Preloved**, lalu langsung masukkan keranjang kalau hati sudah cocok ya.',
     ].join('\n');
   }
 
   if (/(diary|my\s*diary|jurnal|backsound)/i.test(lowerText)) {
     return [
-      'Cara menggunakan halaman **My Diary**:',
-      '1. Buka menu **My Diary** (atau ucapkan *"Buka My Diary"*).',
-      '2. Gunakan tombol **Filter** untuk menyaring cerita inspirasi gaya, momen perjalanan, atau video kurasi; foto tampil otomatis penuh (*full-frame*) sesuai layar.',
-      '3. Ketuk tombol **Putar Musik** pada bilah header My Diary untuk mendengarkan backsound lagu saat membaca jurnal.',
+      'Salam hangat! 📖 Di halaman **My Diary**, Anda bisa menikmati cerita editorial & inspirasi gaya dengan foto penuh layar yang rapi, filter cerita, serta tombol **Putar Musik** di bagian atas untuk menemani momen membaca Anda dengan backsound syahdu.',
     ].join('\n');
   }
 
   if (/(kalender|calendar|agenda|hari\s*libur)/i.test(lowerText)) {
     return [
-      'Cara menggunakan halaman **Kalender & Agenda**:',
-      '1. Buka menu **Kalender** untuk melihat kalender bulanan lengkap dengan penanda **Hari Libur Nasional**, jadwal **Open PO Jastip**, promo/diskon, dan acara butik.',
-      '2. Ketuk tanggal yang memiliki penanda atau gunakan navigasi bulan untuk membaca rincian agenda dan menuju halaman terkait.',
+      'Salam manis! 📅 Halaman **Kalender & Agenda** menampilkan jadwal acara butik per bulan—mulai dari jadwal **Open PO Jastip**, promo diskon, acara spesial, sampai penanda **Hari Libur Nasional Indonesia**. Tinggal ketuk tanggalnya untuk membaca detail acaranya ya!',
     ].join('\n');
   }
 
   if (/(high\s*value|branded|circle\s*spin|3d|atelier\s*3d|showroom)/i.test(lowerText)) {
     return [
-      'Cara menjelajahi halaman **High Value & Branded**:',
-      '1. Buka menu **High Value** dari navigasi atau ucapkan *"Buka High Value"* / *"Buka Atelier 3D"*.',
-      '2. Geser layar atau gunakan tombol panah untuk memutar **Circle Spin Showcase** dengan latar butik mewah, filter kategori busana, lalu ketuk **Detail Koleksi** atau **Private Fitting**.',
+      'Salam elegan! 💎 Di **High Value & Branded (Atelier 3D Showroom)**, Anda bisa memutar etalase **Circle Spin 360°** hanya dengan menggeser layar, menyaring kategori, lalu mengetuk **Detail Koleksi** atau langsung memesan **Private Fitting**.',
     ].join('\n');
   }
 
   if (/(komentar|ulasan|review|testimoni)/i.test(lowerText)) {
     return [
-      'Cara menggunakan **Kolom Komentar Publik**:',
-      '1. Buka halaman **Komentar**, pilih produk, item preloved, atau destinasi jastip yang ingin diulas.',
-      '2. Tulis nama & komentar Anda lalu kirim. Anda juga bisa mengirim komentar lewat suara ke Balqis, misalnya: *"Beri komentar tasnya elegan sekali atas nama Rani"*.',
+      'Salam hangat! 💬 Di **Kolom Komentar Publik**, Anda bebas memilih produk, preloved, atau jadwal jastip lalu meninggalkan ulasan manis. Bisa juga titip kirim komentar lewat suara Balqis, misalnya: *"Beri komentar tasnya anggun sekali atas nama Rina"*!',
     ].join('\n');
   }
 
   if (/(qr|scan|barcode)/i.test(lowerText)) {
-    return 'Anda dapat memindai **QR Code Produk** langsung menggunakan kamera ponsel dari luar aplikasi atau via browser untuk langsung diarahkan ke halaman **Detail Produk** terkait. Pada Checkout, QR Code juga tersedia untuk pembayaran **QRIS**.';
+    return 'Salam hangat! 📱 Anda dapat memindai **QR Code Produk** memakai kamera ponsel untuk langsung membuka halaman **Detail Produk** tersebut. Dan saat membayar lewat **QRIS** di Checkout, tersedia juga tombol **Unduh QRIS** untuk menyimpan gambar QR ke perangkat Anda.';
   }
 
-  if (/(tv|vpn|youtube|channel|hiburan|game|siaran)/i.test(lowerText)) {
+  if (/(tv|vpn|youtube|channel|hiburan|game|onet|tetris|mario|mahjong|othello|pow\s*pet|siaran)/i.test(lowerText)) {
     return [
-      'Panduan lengkap halaman **Hiburan & Streaming** (memiliki 3 mode):',
-      '• **My Channel**: Pemutar video & playlist YouTube dengan fitur auto-play video berikutnya (dapat diputar otomatis lewat suara Balqis).',
-      '• **Free TV Live**: Saluran siaran TV gratis; untuk beberapa siaran luar negeri yang dibatasi wilayah, aktifkan aplikasi VPN gratis/berbayar di perangkat Anda.',
-      '• **Game 4 Fun**: Mini-game klasik siap main (Onet, Tetris, Mario Bros, Pow Pet, Mahjong, Othello).',
+      'Salam ceria! 🎬🎮 Halaman **Hiburan & Streaming** punya 3 mode seru buat menghilangkan penat setelah belanja:',
+      '• **My Channel**: Pemutar video & playlist YouTube auto-play next (bisa langsung Balqis putarkan lewat suara!).',
+      '• **Free TV Live**: Saluran TV gratis; untuk beberapa siaran luar negeri yang dibatasi wilayah, aktifkan aplikasi VPN di perangkat Anda.',
+      '• **Game 4 Fun**: Mini-game seru siap main (**Onet, Tetris, Mario Bros, Pow Pet, Mahjong, Othello**)—hati-hati ketagihan main sambil nunggu kurir paket datang ya! 😄',
     ].join('\n');
   }
 
   if (/(apk|download\s*apk|unduh\s*apk|android|ios|iphone|ipad|install|izin\s*perangkat|akses\s*perangkat|app\s*branding)/i.test(lowerText)) {
     return [
-      'Cara menggunakan halaman **Install App, Pengaturan Perangkat & APK**:',
-      '1. Buka menu **Install App & APK** (atau ketuk tombol **Install** di navigasi atas) untuk memasang aplikasi langsung ke Layar Utama **Android** maupun **iOS (Safari -> Bagikan -> Tambahkan ke Layar Utama)**, atau mengunduh paket instalasi `.apk` dari folder `apk/`.',
-      '2. Di panel **Pengaturan Akses Perangkat (Android & iOS)**, Anda dapat menguji dan mengaktifkan izin **Kamera, Mikrofon, GPS/Lokasi, Media/Galeri, dan Notifikasi** serta melihat panduan pengaturan per OS.',
-      '3. Di halaman yang sama tersedia formulir pemesanan **Personal Branding / Business Webapp** untuk brand Anda.',
+      'Salam hangat! 📲 Di halaman **Install App, Pengaturan Perangkat & APK**, Anda dapat memasang aplikasi Bunawan Atelier ke Layar Utama **Android** atau **iOS (Safari -> Bagikan -> Tambahkan ke Layar Utama)**, mengunduh file `.apk`, menguji izin **Kamera, Mikrofon, GPS, Media/Galeri, & Notifikasi**, atau memesan aplikasi Personal Branding bisnis Anda sendiri.',
     ].join('\n');
   }
 
   if (/(admin|dasbor|tema)/i.test(lowerText)) {
     return [
-      'Panduan **Portal Admin & Pengaturan Tema**:',
-      '1. Ketuk tombol **Admin** di navigasi atas (atau minta Balqis *"Buka Login Admin"*).',
-      '2. Setelah login sebagai Owner atau Staf sesuai job desk, Anda dapat mengelola Produk, Pesanan, Kasir QR, Preloved, Jastip, Hiburan, My Diary (atur geser/zoom/rotasi foto & unggah musik hingga 20 MB), Kalender, Tema Webapp, Pembayaran, dan pengaturan AI Balqis.',
+      'Salam hangat! 🛠️ **Portal Admin** (khusus Owner & Staf berwenang) digunakan untuk mengatur katalog produk, pesanan, Kasir QR, Preloved, Jastip, Hiburan, My Diary, Kalender, QRIS/Rekening, **Tema Fashion & Hari Libur Nasional + Animasi + Cake & Little Pony**, **Pilihan Peta Navigasi**, serta pengaturan Balqis. Kalau mau melihatnya, cukup ucapkan *"Buka Login Admin"*!',
     ].join('\n');
   }
 
-  if (/(fitur|cara\s*pakai|cara\s*gunakan|cara\s*menggunakan|petunjuk|panduan|menu|aplikasi|webapp)/i.test(lowerText)) {
+  if (/(fitur|cara\s*pakai|cara\s*gunakan|cara\s*menggunakan|petunjuk|panduan|menu|aplikasi|webapp|arahkan|jelaskan)/i.test(lowerText)) {
     return [
-      'Panduan ringkas Webapp **Bunawan Atelier**:',
-      '• **Belanja & Pesanan**: Jelajahi **Beranda** & **Etalase**, scan/buka **QR Produk**, masukkan **Keranjang** (promo `BUNAWAN10`), selesaikan **Checkout** (Transfer/QRIS), dan pantau status di **Daftar Pemesan**.',
-      '• **Layanan Kurasi**: Tersedia **Preloved** (1 unit/item), **Booking Private Fitting** (DP Rp 150.000), serta **My Trip & Jastip**.',
-      '• **Gaya, Jurnal & Hiburan**: Coba **Atelier 3D**, **My Diary** (+musik), **Kalender**, **Komentar Publik**, **Hiburan** (YouTube, Free TV Live, Game 4 Fun), **Install App & APK** (Android/iOS + izin perangkat), dan asisten suara **Balqis** (tahan My AI 3 detik untuk Mode Standby).',
+      'Assalamu’alaikum & salam hangat! ✨ Senang sekali Balqis bisa memandu Anda di **Bunawan Atelier**:',
+      '• **Belanja & Pembayaran**: Pilih produk di **Beranda / Etalase / Preloved**, cek **Detail & QR Produk**, masukkan **Keranjang** (promo `BUNAWAN10`), lalu selesaikan **Checkout** (**Transfer Bank / QRIS + tombol Unduh QRIS**), dan pantau di **Daftar Pemesan**.',
+      '• **Peta & Perjalanan**: Gunakan **Map & Filter Tujuan + Navigasi Layar Penuh** (dari menu kiri atas mobile, layar tetap menyala saat aktif!), plus **My Trip**, **Post Trip Map**, **Jastip**, dan **Booking Private Fitting**.',
+      '• **Gaya, Tema & Hiburan**: Nikmati **Tema Libur Nasional + Cake & Little Pony**, **Atelier 3D**, **My Diary** (+musik), **Kalender**, **Komentar Publik**, **Hiburan** (YouTube, Free TV Live, 6 Game seru), serta **Install App & APK**.',
+      'Bilang saja *"Buka [nama halaman]"* atau *"Cara memilih produk & bayar"*, Balqis langsung siap membantu dengan gembira!',
     ].join('\n');
   }
 
@@ -954,7 +994,7 @@ export function generateBuiltinFreeStylistReply(params: {
   const lower = lastUser.toLowerCase();
 
   if (GREETING_REGEX.test(lastUser)) {
-    return `Halo! Saya ${assistantName}. Anda bebas bertanya apa saja di luar maupun di dalam aplikasi dalam koridor **fashion, stylist, branded fashion, accessories, parfume, bags, shoes, pastry, jewelry, food, dan travelling**, termasuk info katalog & cara pakai webapp. Ingin bahas topik apa hari ini?`;
+    return `Assalamu’alaikum & salam hangat manis untuk Anda! ✨ Saya **${assistantName}**, sahabat gaya sekaligus pemandu setia di Bunawan Atelier.\n\nTenang ya, jalan-jalan di sini bebas pusing kok—kalau lihat tas cantik atau cake manis bikin senyum melebar, itu wajar banget! 😊 ${assistantName} siap menjelaskan & membukakan **SEMUA halaman dan fitur** (mulai dari Tema Hari Libur, Cake & Little Pony, Map & Navigasi Layar Penuh, Etalase, Jastip, My Diary, Kalender, hingga Hiburan & Game), sekaligus mengarahkan cara **memilih produk, memesan, dan membayar**.\n\nMau ${assistantName} bantu jelaskan fitur apa atau langsung antar ke halaman mana hari ini?`;
   }
 
   const { products, preloved, trips, bankName, rekHolder } = normalizeCatalogItems(
@@ -972,7 +1012,7 @@ export function generateBuiltinFreeStylistReply(params: {
   const hasWebappIntent = containsAny(lower, WEBAPP_KEYWORDS);
   const hasProductIntent = containsAny(lower, PRODUCT_KEYWORDS) || matchesProductName;
   const hasFashionIntent = containsAny(lower, FASHION_KEYWORDS);
-  const explicitStoreRef = /\b(bunawan|atelier|etalase|checkout|keranjang|jastip|preloved|ootd|stylist|fashion|branded|brand|hermes|chanel|dior|gucci|prada|louis\s*vuitton|pastry|jewelry|jewellery|jewerly|accessories|acessories|food|kuliner|travelling|traveling|travel|wisata|liburan|shoes|shoe|bags|bag|beauty|cosmetics|parfum|parfums|parfume|perfume|cake|outfit|pinggang|tinggi|berat|sepatu|aktivitas|kegiatan)\b/i.test(
+  const explicitStoreRef = /\b(bunawan|atelier|etalase|checkout|keranjang|jastip|preloved|ootd|stylist|fashion|branded|brand|hermes|chanel|dior|gucci|prada|louis\s*vuitton|pastry|jewelry|jewellery|jewerly|accessories|acessories|food|kuliner|travelling|traveling|travel|wisata|liburan|shoes|shoe|bags|bag|beauty|cosmetics|parfum|parfums|parfume|perfume|cake|outfit|pinggang|tinggi|berat|sepatu|aktivitas|kegiatan|map|peta|navigasi|pony|libur)\b/i.test(
     lower
   );
 
@@ -981,7 +1021,7 @@ export function generateBuiltinFreeStylistReply(params: {
     (OFF_TOPIC_REGEX.test(lower) && !explicitStoreRef) ||
     (!hasWebappIntent && !hasProductIntent && !hasFashionIntent)
   ) {
-    return `Maaf, saya adalah ${assistantName}. Anda bebas bertanya apa saja dalam koridor **fashion, stylist, branded fashion, accessories, parfume, bags, shoes, pastry, jewelry, food, dan travelling**, serta panduan produk & penggunaan webapp Bunawan Atelier.`;
+    return `Salam hangat untuk Anda! 🌸 Maaf ya, ${assistantName} paling bersemangat menemani di dunia **fashion, stylist, branded fashion, accessories, parfume, bags, shoes, pastry, jewelry, food, dan travelling**, sekaligus memandu & membukakan seluruh halaman webapp Bunawan Atelier. Yuk pilih topik gaya, produk, atau fitur yang ingin Anda jelajahi hari ini!`;
   }
 
   const parts: string[] = [];
@@ -1013,7 +1053,7 @@ export function generateBuiltinFreeStylistReply(params: {
       (t) =>
         `• **${t.city || 'Destinasi'}** (${t.dates || 'Jadwal menyusul'}) — Status: ${t.status || 'Terbuka'}${t.estimate ? ` · Estimasi: ${t.estimate}` : ''}`
     );
-    parts.push(`**Jadwal Jastip Aktif:**\n${tripLines.join('\n')}\nAnda dapat mengajukan titipan melalui menu **Pemesanan Jastip**.`);
+    parts.push(`**Jadwal Jastip Aktif:**\n${tripLines.join('\n')}\nAnda dapat mengajukan titipan langsung melalui menu **Pemesanan Jastip** ya!`);
   }
 
   if (/(preloved|second)/i.test(lower) && !addedWebGuide) {
@@ -1021,7 +1061,7 @@ export function generateBuiltinFreeStylistReply(params: {
       const preLines = preloved.slice(0, 4).map(
         (p) => `• **${p.name}** (${p.brand || 'Atelier'}) · Kondisi ${p.condition || 'Terawat'} · ${formatRupiah(p.price)}`
       );
-      parts.push(`**Koleksi Preloved Tersedia (stok masing-masing 1 unit):**\n${preLines.join('\n')}`);
+      parts.push(`**Koleksi Preloved Tersedia (eksklusif 1 unit tiap item):**\n${preLines.join('\n')}`);
     } else {
       parts.push('Saat ini koleksi **Preloved** tersedia sesuai daftar terbaru di menu Preloved (masing-masing 1 unit eksklusif).');
     }
@@ -1042,12 +1082,12 @@ export function generateBuiltinFreeStylistReply(params: {
           .join(' · ');
         return `• **${p.name}** (${p.cat || 'Koleksi'}) — ${formatRupiah(p.price)} · ${p.status || 'Ready Stock'}${extra ? ` (${extra})` : ''}`;
       });
-      parts.push(`**Rekomendasi Produk Bunawan Atelier:**\n${lines.join('\n')}`);
+      parts.push(`**Pilihan Manis untuk Anda di Bunawan Atelier:**\n${lines.join('\n')}\nKetuk **Preview** atau **+ Keranjang** untuk langsung memilih ya!`);
     }
   }
 
   if (parts.length === 0) {
-    return `Saya ${assistantName}, siap membantu Anda dengan katalog produk Bunawan Atelier (${products.length} item aktif), panduan lengkap cara penggunaan semua fitur & halaman webapp, maupun konsultasi gaya personal. Apa yang ingin Anda buka atau tanyakan?`;
+    return `Salam hangat manis! ✨ Saya **${assistantName}**, siap menemani Anda menjelajahi ${products.length} item katalog Bunawan Atelier, menjelaskan semua halaman & fitur (termasuk Map & Navigasi, Tema Libur Nasional, Cake & Pony), serta memandu proses pesan & bayar dengan gembira. Mau buka halaman mana dulu nih?`;
   }
 
   return parts.join('\n\n');
