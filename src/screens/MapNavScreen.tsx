@@ -108,9 +108,86 @@ function computeBearingDeg(lat1: number, lng1: number, lat2: number, lng2: numbe
   return (toDeg(Math.atan2(y, x)) + 360) % 360;
 }
 
+function normalizeAngleDeg(deg: number): number {
+  return ((deg % 360) + 360) % 360;
+}
+
+function shortestAngleDiffDeg(fromDeg: number, toDeg: number): number {
+  return ((toDeg - fromDeg + 540) % 360) - 180;
+}
+
+function blendCircularAngleDeg(fromDeg: number, toDeg: number, weight: number): number {
+  const diff = shortestAngleDiffDeg(fromDeg, toDeg);
+  return normalizeAngleDeg(fromDeg + diff * weight);
+}
+
+function computeRoadBearingNearUser(
+  user: { lat: number; lng: number },
+  points: Array<[number, number]>
+): { bearingDeg: number; distanceToRouteMeters: number } | null {
+  if (points.length < 2) return null;
+  let nearestIdx = 0;
+  let nearestDist = Infinity;
+  for (let i = 0; i < points.length; i += 1) {
+    const d = haversineMeters(user.lat, user.lng, points[i][0], points[i][1]);
+    if (d < nearestDist) {
+      nearestDist = d;
+      nearestIdx = i;
+    }
+  }
+  const baseIdx = Math.min(nearestIdx, points.length - 2);
+  let aheadIdx = baseIdx + 1;
+  while (aheadIdx < points.length - 1) {
+    const segDist = haversineMeters(
+      points[baseIdx][0],
+      points[baseIdx][1],
+      points[aheadIdx][0],
+      points[aheadIdx][1]
+    );
+    if (segDist >= 25) break;
+    aheadIdx += 1;
+  }
+  return {
+    bearingDeg: computeBearingDeg(
+      points[baseIdx][0],
+      points[baseIdx][1],
+      points[aheadIdx][0],
+      points[aheadIdx][1]
+    ),
+    distanceToRouteMeters: nearestDist,
+  };
+}
+
+interface DeviceOrientationEventExtended extends DeviceOrientationEvent {
+  webkitCompassHeading?: number;
+}
+
+interface DeviceOrientationPermissionStatic {
+  requestPermission?: () => Promise<'granted' | 'denied'>;
+}
+
+function extractDeviceCompassHeading(evt: DeviceOrientationEvent): {
+  headingDeg: number;
+  isAbsolute: boolean;
+} | null {
+  const ext = evt as DeviceOrientationEventExtended;
+  if (typeof ext.webkitCompassHeading === 'number' && Number.isFinite(ext.webkitCompassHeading)) {
+    return { headingDeg: normalizeAngleDeg(ext.webkitCompassHeading), isAbsolute: true };
+  }
+  if (typeof evt.alpha === 'number' && Number.isFinite(evt.alpha)) {
+    const screenAngle =
+      typeof window !== 'undefined' && window.screen?.orientation?.angle
+        ? Number(window.screen.orientation.angle) || 0
+        : 0;
+    const rawHeading = 360 - evt.alpha + screenAngle;
+    return { headingDeg: normalizeAngleDeg(rawHeading), isAbsolute: Boolean(evt.absolute) };
+  }
+  return null;
+}
+
 function cardinalDirectionId(deg: number): string {
   const dirs = ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut'];
-  return dirs[Math.round(deg / 45) % 8];
+  return dirs[Math.round(normalizeAngleDeg(deg) / 45) % 8];
 }
 
 function formatDistanceId(meters: number): string {
@@ -200,6 +277,8 @@ export function MapNavScreen() {
   const [gpsLoading, setGpsLoading] = useState(false);
   const [liveSpeedKmh, setLiveSpeedKmh] = useState<number>(0);
   const [liveHeadingDeg, setLiveHeadingDeg] = useState<number>(0);
+  const [deviceCompassDeg, setDeviceCompassDeg] = useState<number | null>(null);
+  const [hasAbsoluteCompass, setHasAbsoluteCompass] = useState(false);
 
   // Route & Navigation State
   const [travelMode, setTravelMode] = useState<TravelMode>('driving');
@@ -208,6 +287,7 @@ export function MapNavScreen() {
 
   const [isNavigating, setIsNavigating] = useState(false);
   const [followUser, setFollowUser] = useState(true);
+  const [headingUp, setHeadingUp] = useState(true);
   const [navMapStyle, setNavMapStyle] = useState<NavMapStyleMode>('admin');
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [stepsDrawerOpen, setStepsDrawerOpen] = useState(false);
@@ -231,6 +311,9 @@ export function MapNavScreen() {
   const lastSpokenStepRef = useRef<string>('');
   const watchIdRef = useRef<number | null>(null);
   const autoStartedRef = useRef(false);
+  const hasAbsoluteCompassRef = useRef(false);
+  const prevGpsSampleRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
+  const gpsCourseDegRef = useRef<number | null>(null);
 
   // Keep device screen awake while full-screen navigation is active
   const { wakeLockStatus, isScreenAwake } = useScreenWakeLock(isNavigating);
@@ -560,6 +643,108 @@ export function MapNavScreen() {
     [voiceEnabled]
   );
 
+  // Request iOS Safari compass permission when starting navigation or tapping compass
+  const requestDeviceCompassAccess = useCallback(async () => {
+    if (typeof window === 'undefined') return;
+    const ctor = (
+      window as unknown as {
+        DeviceOrientationEvent?: DeviceOrientationPermissionStatic;
+      }
+    ).DeviceOrientationEvent;
+    if (ctor && typeof ctor.requestPermission === 'function') {
+      try {
+        await ctor.requestPermission();
+      } catch {
+        // Permission dismissed or unavailable in embedded preview
+      }
+    }
+  }, []);
+
+  // Live device compass sensor (magnetometer / deviceorientationabsolute)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    const handleOrientation = (evt: Event) => {
+      const parsed = extractDeviceCompassHeading(evt as DeviceOrientationEvent);
+      if (!parsed) return;
+      if (parsed.isAbsolute) {
+        hasAbsoluteCompassRef.current = true;
+        setHasAbsoluteCompass(true);
+      } else if (hasAbsoluteCompassRef.current) {
+        return;
+      }
+
+      setDeviceCompassDeg((prev) =>
+        prev === null ? parsed.headingDeg : blendCircularAngleDeg(prev, parsed.headingDeg, 0.28)
+      );
+    };
+
+    window.addEventListener('deviceorientationabsolute', handleOrientation, true);
+    window.addEventListener('deviceorientation', handleOrientation, true);
+
+    return () => {
+      window.removeEventListener('deviceorientationabsolute', handleOrientation, true);
+      window.removeEventListener('deviceorientation', handleOrientation, true);
+    };
+  }, []);
+
+  // Compute road-aligned navigation heading & vehicle moving status consistently
+  const roadSnap = useMemo(() => {
+    if (!computedRoute?.points || computedRoute.points.length < 2) return null;
+    return computeRoadBearingNearUser(userCoords, computedRoute.points);
+  }, [userCoords.lat, userCoords.lng, computedRoute?.points]);
+
+  const isVehicleMoving = simulatingMove || liveSpeedKmh >= 3;
+
+  const navHeadingDeg = useMemo(() => {
+    if (simulatingMove) {
+      return normalizeAngleDeg(liveHeadingDeg);
+    }
+
+    const roadBearing =
+      roadSnap && roadSnap.distanceToRouteMeters <= 140 ? roadSnap.bearingDeg : null;
+
+    if (isVehicleMoving && gpsCourseDegRef.current !== null) {
+      const course = gpsCourseDegRef.current;
+      if (roadBearing !== null && Math.abs(shortestAngleDiffDeg(course, roadBearing)) <= 50) {
+        return blendCircularAngleDeg(course, roadBearing, 0.72);
+      }
+      return course;
+    }
+
+    if (deviceCompassDeg !== null) {
+      if (
+        isNavigating &&
+        roadBearing !== null &&
+        Math.abs(shortestAngleDiffDeg(deviceCompassDeg, roadBearing)) <= 24
+      ) {
+        return blendCircularAngleDeg(deviceCompassDeg, roadBearing, 0.45);
+      }
+      return deviceCompassDeg;
+    }
+
+    if (roadBearing !== null) return roadBearing;
+    if (selectedDestination) {
+      return computeBearingDeg(
+        userCoords.lat,
+        userCoords.lng,
+        selectedDestination.lat,
+        selectedDestination.lng
+      );
+    }
+    return normalizeAngleDeg(liveHeadingDeg);
+  }, [
+    simulatingMove,
+    liveHeadingDeg,
+    roadSnap,
+    isVehicleMoving,
+    deviceCompassDeg,
+    isNavigating,
+    selectedDestination,
+    userCoords.lat,
+    userCoords.lng,
+  ]);
+
   // Live GPS watchPosition while full-screen navigation is active
   useEffect(() => {
     if (!isNavigating) {
@@ -567,7 +752,10 @@ export function MapNavScreen() {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
+      prevGpsSampleRef.current = null;
+      gpsCourseDegRef.current = null;
       setSimulatingMove(false);
+      setLiveSpeedKmh(0);
       if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
         window.speechSynthesis.cancel();
       }
@@ -577,14 +765,59 @@ export function MapNavScreen() {
     if (!simulatingMove && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
+          const nowTs = Date.now();
           const nextCoords = {
             lat: Number(pos.coords.latitude.toFixed(6)),
             lng: Number(pos.coords.longitude.toFixed(6)),
           };
+
+          let computedSpeedKmh: number | null =
+            typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)
+              ? Math.max(0, Math.round(pos.coords.speed * 3.6))
+              : null;
+
+          let computedCourseDeg: number | null =
+            typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)
+              ? normalizeAngleDeg(pos.coords.heading)
+              : null;
+
+          const prevSample = prevGpsSampleRef.current;
+          if (prevSample) {
+            const dtSec = (nowTs - prevSample.ts) / 1000;
+            const movedMeters = haversineMeters(
+              prevSample.lat,
+              prevSample.lng,
+              nextCoords.lat,
+              nextCoords.lng
+            );
+            if (dtSec >= 0.4) {
+              if (computedSpeedKmh === null) {
+                computedSpeedKmh =
+                  movedMeters >= 1.5 ? Math.round((movedMeters / dtSec) * 3.6) : 0;
+              }
+              if (computedCourseDeg === null && movedMeters >= 2.2) {
+                computedCourseDeg = computeBearingDeg(
+                  prevSample.lat,
+                  prevSample.lng,
+                  nextCoords.lat,
+                  nextCoords.lng
+                );
+              }
+            }
+          }
+
+          prevGpsSampleRef.current = { ...nextCoords, ts: nowTs };
           setUserCoords(nextCoords);
           setHasRealGps(true);
-          if (typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)) {
-            setLiveHeadingDeg(pos.coords.heading);
+
+          if (computedSpeedKmh !== null) {
+            setLiveSpeedKmh(computedSpeedKmh);
+          }
+          if (computedCourseDeg !== null) {
+            gpsCourseDegRef.current = computedCourseDeg;
+            setLiveHeadingDeg(computedCourseDeg);
+          } else if (roadSnap && roadSnap.distanceToRouteMeters <= 140) {
+            setLiveHeadingDeg(roadSnap.bearingDeg);
           } else if (selectedDestination) {
             setLiveHeadingDeg(
               computeBearingDeg(
@@ -595,12 +828,9 @@ export function MapNavScreen() {
               )
             );
           }
-          if (typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)) {
-            setLiveSpeedKmh(Math.max(0, Math.round(pos.coords.speed * 3.6)));
-          }
         },
         () => {},
-        { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 1500, timeout: 10000 }
       );
     }
 
@@ -610,7 +840,7 @@ export function MapNavScreen() {
         watchIdRef.current = null;
       }
     };
-  }, [isNavigating, simulatingMove, selectedDestination?.lat, selectedDestination?.lng]);
+  }, [isNavigating, simulatingMove, selectedDestination?.lat, selectedDestination?.lng, roadSnap]);
 
   // Optional route simulation mode so users can test turn-by-turn steps indoors
   useEffect(() => {
@@ -624,10 +854,13 @@ export function MapNavScreen() {
       setSimIndex((prev) => {
         const nextIdx = Math.min(pts.length - 1, prev + stepStride);
         const curPt = pts[nextIdx];
+        const lookPt = pts[Math.min(pts.length - 1, nextIdx + stepStride)];
         const prevPt = pts[Math.max(0, nextIdx - stepStride)];
         if (curPt) {
           setUserCoords({ lat: curPt[0], lng: curPt[1] });
-          if (prevPt && (prevPt[0] !== curPt[0] || prevPt[1] !== curPt[1])) {
+          if (lookPt && (lookPt[0] !== curPt[0] || lookPt[1] !== curPt[1])) {
+            setLiveHeadingDeg(computeBearingDeg(curPt[0], curPt[1], lookPt[0], lookPt[1]));
+          } else if (prevPt && (prevPt[0] !== curPt[0] || prevPt[1] !== curPt[1])) {
             setLiveHeadingDeg(computeBearingDeg(prevPt[0], prevPt[1], curPt[0], curPt[1]));
           }
           setLiveSpeedKmh(travelMode === 'walking' ? 5 : travelMode === 'motorcycle' ? 42 : 48);
@@ -741,10 +974,12 @@ export function MapNavScreen() {
 
   const handleStartFullScreenNav = () => {
     if (!selectedDestination) return;
+    void requestDeviceCompassAccess();
     lastSpokenStepRef.current = '';
     setActiveStepIdx(0);
     setSimIndex(0);
     setFollowUser(true);
+    setHeadingUp(true);
     setIsNavigating(true);
 
     const firstInstruction =
@@ -1037,7 +1272,7 @@ export function MapNavScreen() {
               setFitSignal((s) => s + 1);
             }}
             userCoords={userCoords}
-            userHeadingDeg={liveHeadingDeg}
+            userHeadingDeg={navHeadingDeg}
             routePoints={computedRoute?.points || []}
             customPinCoords={
               customDestination && customDestination.id === selectedDestination?.id
@@ -1263,8 +1498,10 @@ export function MapNavScreen() {
                       <button
                         type="button"
                         onClick={() => {
+                          void requestDeviceCompassAccess();
                           setSelectedDestId(dest.id);
                           setFollowUser(true);
+                          setHeadingUp(true);
                           setIsNavigating(true);
                         }}
                         className="flex-1 py-2 px-3 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
@@ -1297,7 +1534,10 @@ export function MapNavScreen() {
               destinations={[selectedDestination]}
               selectedDestinationId={selectedDestination.id}
               userCoords={userCoords}
-              userHeadingDeg={liveHeadingDeg}
+              userHeadingDeg={navHeadingDeg}
+              headingUp={headingUp}
+              vehicleSpeedKmh={liveSpeedKmh}
+              isMoving={isVehicleMoving}
               routePoints={computedRoute?.points || []}
               isNavigating
               followUser={followUser}
@@ -1410,22 +1650,61 @@ export function MapNavScreen() {
 
           {/* RIGHT SIDE FLOATING SUPPORTING CONTROLS */}
           <div className="relative z-20 mt-auto mb-auto self-end mr-3 flex flex-col items-end gap-2 pointer-events-none">
-            {/* Live Compass + Speedometer */}
-            <div className="pointer-events-auto rounded-2xl bg-neutral-950/88 backdrop-blur-md border border-white/20 px-2.5 py-2 flex flex-col items-center gap-1 shadow-xl">
-              <span
-                className="material-symbols-outlined text-[20px] text-emerald-400 transition-transform"
-                style={{ transform: `rotate(${liveHeadingDeg}deg)` }}
-                aria-hidden="true"
-              >
-                navigation
-              </span>
+            {/* Live Device Compass + Speedometer + Heading-Up Toggle */}
+            <button
+              type="button"
+              onClick={() => {
+                void requestDeviceCompassAccess();
+                setHeadingUp((prev) => {
+                  const next = !prev;
+                  if (next) setFollowUser(true);
+                  showToast(
+                    next
+                      ? 'Kompas ikut arah jalan (Heading-Up) aktif'
+                      : 'Arah peta Utara di atas (North-Up)'
+                  );
+                  return next;
+                });
+              }}
+              aria-label="Ubah orientasi kompas ikut jalan atau Utara di atas"
+              className={`pointer-events-auto rounded-2xl backdrop-blur-md border px-2.5 py-2 flex flex-col items-center gap-1 shadow-xl transition-colors ${
+                headingUp && followUser
+                  ? 'bg-neutral-950/92 border-emerald-400/55'
+                  : 'bg-neutral-950/88 border-white/25'
+              }`}
+            >
+              <div className="relative w-9 h-9 rounded-full border border-white/25 bg-white/5 flex items-center justify-center">
+                <div
+                  className="absolute inset-0 flex flex-col items-center justify-between py-0.5 transition-transform duration-200"
+                  style={{
+                    transform: `rotate(${headingUp && followUser ? -navHeadingDeg : 0}deg)`,
+                  }}
+                >
+                  <span className="text-[8px] font-bold text-rose-400 leading-none">U</span>
+                  <span className="w-1 h-1 rounded-full bg-white/40" />
+                </div>
+                <span
+                  className="material-symbols-outlined text-[18px] text-emerald-400 transition-transform duration-200"
+                  style={{
+                    transform: `rotate(${headingUp && followUser ? 0 : navHeadingDeg}deg)`,
+                  }}
+                  aria-hidden="true"
+                >
+                  navigation
+                </span>
+              </div>
               <span className="font-mono text-sm font-bold tabular-nums leading-none">
                 {liveSpeedKmh}
               </span>
-              <span className="font-body text-[9px] text-white/70 uppercase tracking-wider leading-none">
-                km/j · {cardinalDirectionId(liveHeadingDeg)}
+              <span className="font-body text-[9px] text-white/75 uppercase tracking-wider leading-none">
+                km/j · {cardinalDirectionId(navHeadingDeg)}
               </span>
-            </div>
+              <span className="font-body text-[8px] font-semibold text-emerald-300 leading-none">
+                {headingUp && followUser
+                  ? `${Math.round(navHeadingDeg)}° · ${hasAbsoluteCompass || deviceCompassDeg !== null ? 'Kompas' : 'Jalan'}`
+                  : 'Utara Atas'}
+              </span>
+            </button>
 
             {/* Map Theme Switcher (Admin / Day / Night / Satellite when allowLayerSwitch enabled) */}
             {mapSettings.allowLayerSwitch && (

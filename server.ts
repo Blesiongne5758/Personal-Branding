@@ -200,10 +200,12 @@ function getGeminiClient(): {
   return null;
 }
 
-let geminiQuotaCooldownUntil = 0;
-const GEMINI_QUOTA_COOLDOWN_MS = 45_000;
+let geminiChatQuotaCooldownUntil = 0;
+let geminiTtsQuotaCooldownUntil = 0;
+const GEMINI_CHAT_QUOTA_COOLDOWN_MS = 12_000;
+const GEMINI_TTS_QUOTA_COOLDOWN_MS = 15_000;
 
-function isGeminiQuotaOrTransientError(message: string): boolean {
+function isGeminiStrictQuotaError(message: string): boolean {
   const lower = message.toLowerCase();
   return (
     lower.includes('429') ||
@@ -211,7 +213,14 @@ function isGeminiQuotaOrTransientError(message: string): boolean {
     lower.includes('quota') ||
     lower.includes('rate limit') ||
     lower.includes('too many requests') ||
-    lower.includes('limit exceeded') ||
+    lower.includes('limit exceeded')
+  );
+}
+
+function isGeminiQuotaOrTransientError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    isGeminiStrictQuotaError(lower) ||
     lower.includes('500') ||
     lower.includes('502') ||
     lower.includes('503') ||
@@ -1393,21 +1402,30 @@ async function startServer() {
     );
     const groqConfigured = Boolean(cleanSecretKey(process.env.GROQ_API_KEY));
     const geminiConfigured = Boolean(gemini);
-    const inQuotaCooldown = Date.now() < geminiQuotaCooldownUntil;
+    const inQuotaCooldown = Date.now() < geminiChatQuotaCooldownUntil;
+    const enginePriorityOrder = [
+      ...(geminiConfigured ? ['Google Gemini Free API (Utama)'] : []),
+      ...(openrouterConfigured ? ['OpenRouter AI'] : []),
+      ...(grokConfigured ? ['xAI Grok'] : []),
+      ...(groqConfigured ? ['Groq'] : []),
+      'Balqis Free Public AI',
+    ];
     const fallbackEngines = [
       ...(openrouterConfigured ? ['OpenRouter AI'] : []),
-      ...(groqConfigured ? ['Groq'] : []),
       ...(grokConfigured ? ['xAI Grok'] : []),
+      ...(groqConfigured ? ['Groq'] : []),
       'Balqis Free Public AI',
     ];
     res.json({
       configured: true,
+      primaryEngine: 'gemini-free',
       geminiConfigured,
       geminiFreeEngine: geminiConfigured,
       geminiQuotaCooldown: inQuotaCooldown,
       openrouterConfigured,
       grokConfigured,
       groqConfigured,
+      enginePriorityOrder,
       fallbackEngines,
       chatAvailable: true,
       freePublicChat: true,
@@ -1421,10 +1439,10 @@ async function startServer() {
         ? gemini.mode
         : openrouterConfigured
           ? 'openrouter-fallback'
-          : groqConfigured
-            ? 'groq-fallback'
-            : grokConfigured
-              ? 'xai-grok-fallback'
+          : grokConfigured
+            ? 'xai-grok-fallback'
+            : groqConfigured
+              ? 'groq-fallback'
               : 'stylist-free-public',
     });
   });
@@ -1476,8 +1494,9 @@ async function startServer() {
     const gemini = getGeminiClient();
 
     let geminiQuotaError: string | null = null;
-    const geminiInCooldown = Boolean(gemini && Date.now() < geminiQuotaCooldownUntil);
+    const geminiInCooldown = Boolean(gemini && Date.now() < geminiChatQuotaCooldownUntil);
 
+    // Urutan #1 (Utama): Selalu prioritaskan Google Gemini Free API terlebih dahulu
     if (gemini && !geminiInCooldown) {
       const ai = gemini.client;
       const primaryModel = resolveFreeGeminiModel(settings.model);
@@ -1489,7 +1508,10 @@ async function startServer() {
         parts: [{ text: msg.text.trim().slice(0, 2000) }],
       }));
 
-      const buildModelConfig = (targetModel: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite') => {
+      const buildModelConfig = (
+        targetModel: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
+        enableSearchTool: boolean
+      ) => {
         const cfg: {
           systemInstruction: string;
           thinkingConfig?: { thinkingLevel: ThinkingLevel };
@@ -1498,7 +1520,7 @@ async function startServer() {
           systemInstruction,
         };
 
-        if (needsExternalSearch) {
+        if (enableSearchTool) {
           cfg.tools = [{ googleSearch: {} }];
         }
 
@@ -1519,14 +1541,15 @@ async function startServer() {
 
       const callGeminiChat = async (
         targetModel: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
-        retries = 1
+        retries = 1,
+        enableSearchTool = needsExternalSearch
       ) => {
         const response = await withGeminiRetry(
           () =>
             ai.models.generateContent({
               model: targetModel,
               contents,
-              config: buildModelConfig(targetModel),
+              config: buildModelConfig(targetModel, enableSearchTool),
             }),
           retries
         );
@@ -1536,11 +1559,22 @@ async function startServer() {
       try {
         let result: Awaited<ReturnType<typeof callGeminiChat>>;
         try {
-          result = await callGeminiChat(primaryModel, 1);
+          result = await callGeminiChat(primaryModel, 1, needsExternalSearch);
         } catch (primaryErr: unknown) {
           const primaryMsg = primaryErr instanceof Error ? primaryErr.message : '';
           if (isTransientGeminiError(primaryMsg) || primaryMsg.toLowerCase().includes('404')) {
-            result = await callGeminiChat(fallbackModel, 0);
+            try {
+              result = await callGeminiChat(fallbackModel, 0, needsExternalSearch);
+            } catch (secondaryErr: unknown) {
+              if (needsExternalSearch) {
+                // Retry Gemini without googleSearch tool before routing to backup engines
+                result = await callGeminiChat(fallbackModel, 0, false);
+              } else {
+                throw secondaryErr;
+              }
+            }
+          } else if (needsExternalSearch) {
+            result = await callGeminiChat(primaryModel, 0, false);
           } else {
             throw primaryErr;
           }
@@ -1552,7 +1586,7 @@ async function startServer() {
           throw new Error('UNAVAILABLE: empty Gemini response');
         }
 
-        geminiQuotaCooldownUntil = 0;
+        geminiChatQuotaCooldownUntil = 0;
 
         const groundingChunks = (
           response as {
@@ -1580,20 +1614,26 @@ async function startServer() {
           }
         }
 
-        res.json({ reply, modelUsed: usedModel, engineTier: 'gemini-free', sources });
+        res.json({
+          reply,
+          modelUsed: usedModel,
+          engineTier: 'gemini-free',
+          engineProvider: 'Google Gemini Free API',
+          sources,
+        });
         return;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Terjadi gangguan pada layanan AI.';
-        if (isGeminiQuotaOrTransientError(message)) {
-          geminiQuotaCooldownUntil = Date.now() + GEMINI_QUOTA_COOLDOWN_MS;
+        if (isGeminiStrictQuotaError(message)) {
+          geminiChatQuotaCooldownUntil = Date.now() + GEMINI_CHAT_QUOTA_COOLDOWN_MS;
         }
         geminiQuotaError = message;
         console.warn(
-          `[AI Stylist][Balqis Router] Gemini unavailable/congested (${message.slice(0, 120)}). Routing automatically to existing free AI engines (OpenRouter / Groq / xAI Grok / Balqis Free Public AI).`
+          `[AI Stylist][Balqis Router] Primary Gemini unavailable/congested (${message.slice(0, 120)}). Routing automatically to backup free AI engines (OpenRouter -> xAI Grok -> Groq -> Balqis Free Public AI).`
         );
       }
     } else if (geminiInCooldown) {
-      geminiQuotaError = '429 RESOURCE_EXHAUSTED (Gemini quota cooldown active)';
+      geminiQuotaError = '429 RESOURCE_EXHAUSTED (Gemini chat quota cooldown active)';
     }
 
     const externalResearch = needsExternalSearch
@@ -1606,6 +1646,7 @@ async function startServer() {
     const responseSources = externalResearch.sources.map(({ title, url }) => ({ title, url }));
     const routedFromGemini = Boolean(geminiQuotaError);
 
+    // Urutan #2: OpenRouter AI (cadangan pertama saat kuota Gemini padat)
     const openrouterKey = cleanSecretKey(process.env.OPENROUTER_API_KEY);
     if (openrouterKey) {
       const orResult = await callOpenAiCompatibleChatProvider({
@@ -1640,30 +1681,7 @@ async function startServer() {
       }
     }
 
-    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
-    if (groqKey) {
-      const groqResult = await callOpenAiCompatibleChatProvider({
-        providerLabel: 'Groq',
-        engineTier: 'groq',
-        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
-        apiKey: groqKey,
-        models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
-        systemInstruction: enrichedSystemInstruction,
-        messages: cleanedMessages,
-      });
-      if (groqResult) {
-        res.json({
-          reply: groqResult.reply,
-          modelUsed: groqResult.modelUsed,
-          engineTier: groqResult.engineTier,
-          engineProvider: groqResult.engineProvider,
-          routedFromGeminiQuota: routedFromGemini,
-          sources: responseSources,
-        });
-        return;
-      }
-    }
-
+    // Urutan #3: xAI Grok (cadangan kedua saat Gemini & OpenRouter penuh)
     const xaiGrokKey =
       cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY);
     if (xaiGrokKey) {
@@ -1687,6 +1705,31 @@ async function startServer() {
           modelUsed: xaiResult.modelUsed,
           engineTier: xaiResult.engineTier,
           engineProvider: xaiResult.engineProvider,
+          routedFromGeminiQuota: routedFromGemini,
+          sources: responseSources,
+        });
+        return;
+      }
+    }
+
+    // Urutan #4: Groq (cadangan ketiga)
+    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
+    if (groqKey) {
+      const groqResult = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'Groq',
+        engineTier: 'groq',
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: groqKey,
+        models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+        systemInstruction: enrichedSystemInstruction,
+        messages: cleanedMessages,
+      });
+      if (groqResult) {
+        res.json({
+          reply: groqResult.reply,
+          modelUsed: groqResult.modelUsed,
+          engineTier: groqResult.engineTier,
+          engineProvider: groqResult.engineProvider,
           routedFromGeminiQuota: routedFromGemini,
           sources: responseSources,
         });
@@ -1784,7 +1827,7 @@ async function startServer() {
       });
       return;
     }
-    if (Date.now() < geminiQuotaCooldownUntil) {
+    if (Date.now() < geminiTtsQuotaCooldownUntil) {
       res.status(429).json({
         code: 'GEMINI_QUOTA_COOLDOWN',
         error: 'Kuota suara Gemini sedang padat, beralih cepat ke suara perangkat gratis.',
@@ -1905,7 +1948,7 @@ async function startServer() {
         return;
       }
 
-      geminiQuotaCooldownUntil = 0;
+      geminiTtsQuotaCooldownUntil = 0;
       res.json({
         audioBase64: base64Audio,
         mimeType: 'audio/wav',
@@ -1915,7 +1958,7 @@ async function startServer() {
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Gagal menghasilkan audio TTS.';
       if (isGeminiQuotaOrTransientError(message)) {
-        geminiQuotaCooldownUntil = Date.now() + GEMINI_QUOTA_COOLDOWN_MS;
+        geminiTtsQuotaCooldownUntil = Date.now() + GEMINI_TTS_QUOTA_COOLDOWN_MS;
         res.status(429).json({
           code: 'GEMINI_QUOTA_COOLDOWN',
           error: 'Kuota suara Gemini sedang padat, beralih ke suara perangkat gratis.',

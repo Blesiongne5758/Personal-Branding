@@ -294,7 +294,6 @@ let activeSpeechSession = 0;
 let activeGeminiAudio: HTMLAudioElement | null = null;
 let activeAccompanimentStop: (() => void) | null = null;
 const TTS_AUDIO_CACHE = new Map<string, string>();
-let geminiTtsUnavailableSession = false;
 let geminiTtsCooldownUntil = 0;
 
 function stopSingingAccompaniment(): void {
@@ -605,7 +604,6 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
   if (
     options.preferGemini === false ||
-    geminiTtsUnavailableSession ||
     Date.now() < geminiTtsCooldownUntil ||
     typeof fetch === 'undefined'
   ) {
@@ -738,12 +736,12 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         code?: string;
       };
       if (res.status === 503 && data.code === 'AI_SERVER_UNCONFIGURED') {
-        geminiTtsUnavailableSession = true;
+        geminiTtsCooldownUntil = Date.now() + 45_000;
         triggerFallback();
         return;
       }
       if (res.status === 429) {
-        geminiTtsCooldownUntil = Date.now() + 45_000;
+        geminiTtsCooldownUntil = Date.now() + 15_000;
         triggerFallback();
         return;
       }
@@ -751,6 +749,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         triggerFallback();
         return;
       }
+      geminiTtsCooldownUntil = 0;
       const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
       if (TTS_AUDIO_CACHE.size >= 20) {
         const firstKey = TTS_AUDIO_CACHE.keys().next().value;

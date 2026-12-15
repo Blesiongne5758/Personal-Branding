@@ -4,6 +4,7 @@ import { HolidayAnimationOverlay } from './components/HolidayAnimationOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SilhouetteLoader } from './components/SilhouetteLoader';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
+import { useScreenWakeLock } from './hooks/useScreenWakeLock';
 import { HomeShowcaseScreen } from './screens/HomeShowcaseScreen';
 
 const Atelier3DScreen = lazy(() =>
@@ -96,10 +97,17 @@ function readTermsAck(): boolean {
 }
 
 function AtelierStage() {
-  const { screen, isAdminAuthed, toastMessage, aiStandbyActive } = useAtelier();
+  const { screen, isAdminAuthed, toastMessage, aiStandbyActive, aiStandbySpeaking } = useAtelier();
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [hasAckedTerms, setHasAckedTerms] = useState<boolean>(readTermsAck);
   const [showTermsModal, setShowTermsModal] = useState(false);
+
+  const shouldKeepScreenAwake =
+    aiStandbyActive ||
+    aiStandbySpeaking ||
+    screen === 'ai-assistant' ||
+    screen === 'hiburan';
+  useScreenWakeLock(shouldKeepScreenAwake);
 
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);

@@ -20,6 +20,9 @@ interface NavigationLeafletMapProps {
   onSelectDestination?: (id: string) => void;
   userCoords: { lat: number; lng: number } | null;
   userHeadingDeg?: number | null;
+  headingUp?: boolean;
+  vehicleSpeedKmh?: number;
+  isMoving?: boolean;
   routePoints?: Array<[number, number]>;
   customPinCoords?: { lat: number; lng: number } | null;
   onPickMapPoint?: (lat: number, lng: number) => void;
@@ -56,12 +59,29 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function shortestAngleDelta(fromDeg: number, toDeg: number): number {
+  const diff = ((toDeg - fromDeg + 540) % 360) - 180;
+  return diff;
+}
+
+function computeVehicleNavigationZoom(speedKmh: number, isMoving: boolean): number {
+  if (isMoving || speedKmh >= 3) {
+    if (speedKmh <= 25) return 18;
+    if (speedKmh <= 55) return 17.5;
+    return 16.75;
+  }
+  return 16.5;
+}
+
 export function NavigationLeafletMap({
   destinations,
   selectedDestinationId,
   onSelectDestination,
   userCoords,
   userHeadingDeg = 0,
+  headingUp = false,
+  vehicleSpeedKmh = 0,
+  isMoving = false,
   routePoints = [],
   customPinCoords = null,
   onPickMapPoint,
@@ -80,6 +100,9 @@ export function NavigationLeafletMap({
   const layersRef = useRef<L.LayerGroup | null>(null);
   const userLayerRef = useRef<L.LayerGroup | null>(null);
 
+  const continuousRotationRef = useRef<number>(0);
+  const manualZoomHoldUntilRef = useRef<number>(0);
+
   const onSelectDestRef = useRef(onSelectDestination);
   const onPickRef = useRef(onPickMapPoint);
   const onUserPanRef = useRef(onUserPanMap);
@@ -87,18 +110,40 @@ export function NavigationLeafletMap({
   onPickRef.current = onPickMapPoint;
   onUserPanRef.current = onUserPanMap;
 
+  const targetCompassRot =
+    isNavigating && headingUp && followUser && Number.isFinite(userHeadingDeg)
+      ? ((Number(userHeadingDeg) % 360) + 360) % 360
+      : 0;
+
+  if (targetCompassRot === 0 && !headingUp) {
+    // Smoothly unwind toward nearest 360 multiple when returning to North-Up
+    const mod = ((continuousRotationRef.current % 360) + 360) % 360;
+    const delta = mod > 180 ? 360 - mod : -mod;
+    continuousRotationRef.current += delta;
+  } else {
+    continuousRotationRef.current += shortestAngleDelta(
+      continuousRotationRef.current,
+      targetCompassRot
+    );
+  }
+  const activeMapRotationDeg = continuousRotationRef.current;
+
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const initialZoom = Number.isFinite(mapSettings.defaultZoom)
-      ? Math.min(18, Math.max(3, mapSettings.defaultZoom))
-      : 12;
+    const initialZoom = isNavigating
+      ? computeVehicleNavigationZoom(vehicleSpeedKmh, isMoving)
+      : Number.isFinite(mapSettings.defaultZoom)
+        ? Math.min(18, Math.max(3, mapSettings.defaultZoom))
+        : 12;
 
     const map = L.map(containerRef.current, {
       center: userCoords ? [userCoords.lat, userCoords.lng] : [-6.2088, 106.8456],
       zoom: initialZoom,
+      zoomSnap: 0.25,
+      zoomDelta: 0.5,
       zoomControl: false,
-      attributionControl: true,
+      attributionControl: !isNavigating,
       scrollWheelZoom: true,
     });
 
@@ -191,7 +236,7 @@ export function NavigationLeafletMap({
     if (routePoints.length >= 2) {
       L.polyline(routePoints, {
         color: isNavigating ? '#0F172A' : '#5A1134',
-        weight: isNavigating ? 9 : 6,
+        weight: isNavigating ? 10 : 6,
         opacity: 0.45,
         lineJoin: 'round',
         lineCap: 'round',
@@ -199,7 +244,7 @@ export function NavigationLeafletMap({
 
       L.polyline(routePoints, {
         color: isNavigating ? '#10B981' : '#981652',
-        weight: isNavigating ? 5.5 : 3.5,
+        weight: isNavigating ? 6 : 3.5,
         opacity: 0.96,
         lineJoin: 'round',
         lineCap: 'round',
@@ -215,7 +260,7 @@ export function NavigationLeafletMap({
       const pinColor = isSelected ? '#981652' : dest.accentHex || '#5A1134';
       const icon = L.divIcon({
         className: 'atelier-nav-dest-pin',
-        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-88%);cursor:pointer">
+        html: `<div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-88%) rotate(var(--atelier-map-counter-rot, 0deg));transition:transform 0.25s linear;cursor:pointer">
           <div style="width:${isSelected ? 34 : 26}px;height:${isSelected ? 34 : 26}px;border-radius:9999px;background:${pinColor};color:#FFFDF8;border:2.5px solid #F5DFBB;display:flex;align-items:center;justify-content:center;font-size:${isSelected ? 15 : 12}px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,0.35)">${isSelected ? '★' : '•'}</div>
           <span style="margin-top:2px;padding:2px 7px;border-radius:6px;background:${isSelected ? '#981652' : 'rgba(255,255,255,0.95)'};color:${isSelected ? '#FFFFFF' : '#24181C'};border:1px solid #DDBFC6;font-size:10px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.2)">${safeName}</span>
         </div>`,
@@ -250,7 +295,7 @@ export function NavigationLeafletMap({
     }
   }, [destinations, selectedDestinationId, routePoints, customPinCoords, isNavigating]);
 
-  // Live user GPS puck + directional bearing cone
+  // Live user GPS puck + road-aligned directional cone
   useEffect(() => {
     const userGroup = userLayerRef.current;
     if (!userGroup) return;
@@ -260,15 +305,18 @@ export function NavigationLeafletMap({
     const heading = Number.isFinite(userHeadingDeg) ? Number(userHeadingDeg) : 0;
     const puckIcon = L.divIcon({
       className: 'atelier-live-user-puck',
-      html: `<div style="position:relative;width:44px;height:44px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center">
-        <div style="position:absolute;inset:2px;border-radius:9999px;background:rgba(16,185,129,0.22);border:1.5px solid rgba(16,185,129,0.55)"></div>
-        <div style="width:28px;height:28px;border-radius:9999px;background:#0F172A;border:2.5px solid #34D399;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(0,0,0,0.45);transform:rotate(${heading}deg);transition:transform 0.25s ease">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="#34D399" xmlns="http://www.w3.org/2000/svg">
+      html: `<div style="position:relative;width:54px;height:54px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center">
+        <div style="position:absolute;inset:0;transform:rotate(${heading}deg);transition:transform 0.22s linear;display:flex;align-items:flex-start;justify-content:center;pointer-events:none">
+          <div style="width:30px;height:28px;background:linear-gradient(180deg, rgba(16,185,129,0.48) 0%, rgba(16,185,129,0.02) 100%);clip-path:polygon(15% 0%, 85% 0%, 58% 100%, 42% 100%)"></div>
+        </div>
+        <div style="position:absolute;inset:6px;border-radius:9999px;background:rgba(16,185,129,0.22);border:1.5px solid rgba(16,185,129,0.55)"></div>
+        <div style="position:relative;width:30px;height:30px;border-radius:9999px;background:#0F172A;border:2.5px solid #34D399;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,0.5);transform:rotate(${heading}deg);transition:transform 0.22s linear">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="#34D399" xmlns="http://www.w3.org/2000/svg">
             <path d="M12 2L19 20L12 16.5L5 20L12 2Z" />
           </svg>
         </div>
       </div>`,
-      iconSize: [44, 44],
+      iconSize: [54, 54],
     });
 
     L.marker([userCoords.lat, userCoords.lng], {
@@ -278,17 +326,27 @@ export function NavigationLeafletMap({
     }).addTo(userGroup);
   }, [userCoords?.lat, userCoords?.lng, userHeadingDeg]);
 
-  // Auto-follow user in active navigation OR focus selected destination in filter mode
+  // Auto-follow user & dynamically zoom in when vehicle is moving during active navigation
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     if (isNavigating && followUser && userCoords) {
-      map.flyTo([userCoords.lat, userCoords.lng], Math.max(map.getZoom(), 16), {
-        duration: 0.45,
+      const hasManualZoomOverride = Date.now() < manualZoomHoldUntilRef.current;
+      const currentZoom = map.getZoom();
+      const targetAutoZoom = computeVehicleNavigationZoom(vehicleSpeedKmh, isMoving);
+      const nextZoom = hasManualZoomOverride
+        ? currentZoom
+        : isMoving || vehicleSpeedKmh >= 3
+          ? Math.max(currentZoom, targetAutoZoom)
+          : Math.max(currentZoom, 16.5);
+
+      map.setView([userCoords.lat, userCoords.lng], nextZoom, {
+        animate: true,
+        duration: 0.42,
       });
     }
-  }, [isNavigating, followUser, userCoords?.lat, userCoords?.lng]);
+  }, [isNavigating, followUser, userCoords?.lat, userCoords?.lng, vehicleSpeedKmh, isMoving]);
 
   // Fit bounds when destination or route overview is explicitly triggered
   useEffect(() => {
@@ -327,6 +385,7 @@ export function NavigationLeafletMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!map || zoomControlSignal === 0) return;
+    manualZoomHoldUntilRef.current = Date.now() + 8000;
     if (zoomDelta > 0) {
       map.zoomIn();
     } else if (zoomDelta < 0) {
@@ -334,9 +393,26 @@ export function NavigationLeafletMap({
     }
   }, [zoomControlSignal, zoomDelta]);
 
+  const mapContainerStyle: React.CSSProperties | undefined = isNavigating
+    ? ({
+        width: '155vmax',
+        height: '155vmax',
+        position: 'absolute',
+        left: '50%',
+        top: '50%',
+        transform: `translate(-50%, -50%) rotate(${-activeMapRotationDeg}deg)`,
+        transition: 'transform 0.28s linear',
+        '--atelier-map-counter-rot': `${activeMapRotationDeg}deg`,
+      } as React.CSSProperties)
+    : undefined;
+
   return (
-    <div className="relative w-full h-full">
-      <div ref={containerRef} className="w-full h-full atelier-leaflet-map" />
+    <div className="relative w-full h-full overflow-hidden">
+      <div
+        ref={containerRef}
+        style={mapContainerStyle}
+        className={`${isNavigating ? '' : 'w-full h-full '}atelier-leaflet-map`}
+      />
     </div>
   );
 }

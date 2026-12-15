@@ -324,6 +324,8 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
   };
   if ((merged.model as string) === 'gemini-3.1-flash-lite') {
     merged.model = 'gemini-3.5-flash-lite';
+  } else if (merged.model !== 'gemini-4-hydrogen' && merged.model !== 'gemini-3.5-flash-lite') {
+    merged.model = 'gemini-4-hydrogen';
   }
   const cleanName = (merged.assistantName || '').trim();
   if (!cleanName || cleanName === 'My AI Stylist' || cleanName === 'AI Stylist') {
