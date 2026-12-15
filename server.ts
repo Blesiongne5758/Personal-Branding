@@ -49,8 +49,15 @@ const cliPort = cliPortIdx !== -1 ? Number(process.argv[cliPortIdx + 1]) : NaN;
 const PORT = Number.isFinite(cliPort) && cliPort > 0 ? cliPort : Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-const ALLOWED_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+const ALLOWED_MODELS = new Set(['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
 const ALLOWED_VOICES = new Set(['Puck', 'Charon', 'Kore', 'Fenrir', 'Zephyr']);
+
+function resolveFreeGeminiModel(requested?: unknown): 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite' {
+  if (requested === 'gemini-3.5-flash-lite' || requested === 'gemini-3.1-flash-lite') {
+    return 'gemini-3.5-flash-lite';
+  }
+  return 'gemini-4-hydrogen';
+}
 
 const aiChatRateBuckets = new Map<string, number[]>();
 const AI_CHAT_RATE_WINDOW_MS = 60_000;
@@ -104,31 +111,49 @@ function cleanSecretKey(raw?: string): string {
   return cleaned;
 }
 
+interface CachedGeminiBundle {
+  cacheKey: string;
+  client: GoogleGenAI;
+  ttsClient: GoogleGenAI;
+  liveClient: GoogleGenAI;
+  mode: 'key' | 'vertex-adc';
+}
+
+let cachedGeminiBundle: CachedGeminiBundle | null = null;
+
 function getGeminiClient(): {
   client: GoogleGenAI;
   ttsClient: GoogleGenAI;
+  liveClient: GoogleGenAI;
   mode: 'key' | 'vertex-adc';
 } | null {
   const apiKey =
     cleanSecretKey(process.env.GEMINI_API_KEY) || cleanSecretKey(process.env.GOOGLE_API_KEY);
   if (apiKey) {
+    if (cachedGeminiBundle?.mode === 'key' && cachedGeminiBundle.cacheKey === apiKey) {
+      return cachedGeminiBundle;
+    }
     const httpOptions = {
       headers: {
         'User-Agent': 'aistudio-build',
       },
     };
-    return {
+    const v1betaClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions,
+    });
+    cachedGeminiBundle = {
+      cacheKey: apiKey,
       mode: 'key',
       client: new GoogleGenAI({
         apiKey,
         httpOptions,
       }),
-      ttsClient: new GoogleGenAI({
-        apiKey,
-        apiVersion: 'v1beta',
-        httpOptions,
-      }),
+      ttsClient: v1betaClient,
+      liveClient: v1betaClient,
     };
+    return cachedGeminiBundle;
   }
 
   // Vertex ADC is opt-in because some GCP projects restrict aiplatform.googleapis.com
@@ -141,12 +166,24 @@ function getGeminiClient(): {
   if (enableVertexAdc && hasGcpAdc && FIREBASE_PROJECT_ID) {
     const project = process.env.GOOGLE_CLOUD_PROJECT || FIREBASE_PROJECT_ID;
     const location = process.env.GOOGLE_CLOUD_LOCATION || 'us-central1';
+    const cacheKey = `vertex:${project}:${location}`;
+    if (cachedGeminiBundle?.mode === 'vertex-adc' && cachedGeminiBundle.cacheKey === cacheKey) {
+      return cachedGeminiBundle;
+    }
     const httpOptions = {
       headers: {
         'User-Agent': 'aistudio-build',
       },
     };
-    return {
+    const v1betaVertex = new GoogleGenAI({
+      vertexai: true,
+      project,
+      location,
+      apiVersion: 'v1beta',
+      httpOptions,
+    });
+    cachedGeminiBundle = {
+      cacheKey,
       mode: 'vertex-adc',
       client: new GoogleGenAI({
         vertexai: true,
@@ -154,39 +191,86 @@ function getGeminiClient(): {
         location,
         httpOptions,
       }),
-      ttsClient: new GoogleGenAI({
-        vertexai: true,
-        project,
-        location,
-        apiVersion: 'v1beta',
-        httpOptions,
-      }),
+      ttsClient: v1betaVertex,
+      liveClient: v1betaVertex,
     };
+    return cachedGeminiBundle;
   }
 
   return null;
 }
 
+let geminiQuotaCooldownUntil = 0;
+const GEMINI_QUOTA_COOLDOWN_MS = 45_000;
+
+function isGeminiQuotaOrTransientError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('429') ||
+    lower.includes('resource_exhausted') ||
+    lower.includes('quota') ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests') ||
+    lower.includes('limit exceeded') ||
+    lower.includes('500') ||
+    lower.includes('502') ||
+    lower.includes('503') ||
+    lower.includes('504') ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded') ||
+    lower.includes('capacity') ||
+    lower.includes('deadline') ||
+    lower.includes('econnreset') ||
+    lower.includes('etimedout') ||
+    lower.includes('fetch failed')
+  );
+}
+
+function isTransientGeminiError(message: string): boolean {
+  return isGeminiQuotaOrTransientError(message);
+}
+
+async function withGeminiRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : '';
+      if (attempt >= maxRetries || !isTransientGeminiError(msg)) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 function mapGeminiErrorStatus(message: string): { status: number; userMessage: string } {
   const lower = message.toLowerCase();
-  if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
+  if (
+    lower.includes('api_key_invalid') ||
+    lower.includes('permission_denied') ||
+    lower.includes('403')
+  ) {
     return {
       status: 503,
       userMessage:
-        'Akses layanan AI server belum aktif atau izin akses belum tersedia.',
+        'Akses Gemini API belum aktif atau kunci API di Settings > Secrets belum valid.',
     };
   }
-  if (lower.includes('resource_exhausted') || lower.includes('429')) {
+  if (lower.includes('resource_exhausted') || lower.includes('429') || lower.includes('quota')) {
     return {
       status: 429,
       userMessage:
-        'Batas kuota permintaan AI sementara tercapai. Silakan tunggu beberapa saat lalu coba lagi.',
+        'Batas kuota gratis Gemini lagi padat nih, bestie! Tambahkan OPENROUTER_API_KEY, XAI_API_KEY (Grok), atau GROQ_API_KEY di Settings > Secrets untuk backup otomatis, atau tunggu beberapa detik lalu coba lagi.',
     };
   }
   if (lower.includes('not_found') || lower.includes('404')) {
     return {
       status: 404,
-      userMessage: 'Model AI tidak ditemukan. Silakan pilih model aktif pada pengaturan Admin.',
+      userMessage: 'Model Gemini yang dipilih tidak ditemukan. Pilih model gratis aktif pada pengaturan Admin.',
     };
   }
   return {
@@ -195,11 +279,88 @@ function mapGeminiErrorStatus(message: string): { status: number; userMessage: s
   };
 }
 
+interface ExternalProviderCallResult {
+  reply: string;
+  modelUsed: string;
+  engineTier: 'openrouter' | 'xai-grok' | 'groq';
+  engineProvider: string;
+}
+
+async function callOpenAiCompatibleChatProvider(params: {
+  providerLabel: string;
+  engineTier: 'openrouter' | 'xai-grok' | 'groq';
+  endpoint: string;
+  apiKey: string;
+  models: string[];
+  systemInstruction: string;
+  messages: IncomingChatMessage[];
+  extraHeaders?: Record<string, string>;
+}): Promise<ExternalProviderCallResult | null> {
+  const uniqueModels = Array.from(new Set(params.models.map((m) => m.trim()).filter(Boolean)));
+  for (const model of uniqueModels) {
+    try {
+      const apiRes = await fetch(params.endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.apiKey}`,
+          ...(params.extraHeaders || {}),
+        },
+        signal: AbortSignal.timeout(12_000),
+        body: JSON.stringify({
+          model,
+          temperature: 0.65,
+          max_tokens: 1400,
+          messages: [
+            { role: 'system', content: params.systemInstruction },
+            ...params.messages.map((m) => ({
+              role: m.role,
+              content: m.text.trim().slice(0, 2000),
+            })),
+          ],
+        }),
+      });
+      const json = (await apiRes.json().catch(() => ({}))) as {
+        choices?: Array<{ message?: { content?: string } }>;
+        error?: { message?: string };
+      };
+      const reply = json?.choices?.[0]?.message?.content?.trim();
+      if (apiRes.ok && reply) {
+        return {
+          reply,
+          modelUsed: model,
+          engineTier: params.engineTier,
+          engineProvider: params.providerLabel,
+        };
+      }
+      console.warn(
+        `[AI Stylist][${params.providerLabel}:${model}] HTTP ${apiRes.status}:`,
+        json?.error?.message || 'empty response'
+      );
+      if (apiRes.status === 401 || apiRes.status === 403) break;
+    } catch (err: unknown) {
+      console.warn(
+        `[AI Stylist][${params.providerLabel}:${model}] network error:`,
+        err instanceof Error ? err.message : 'unknown'
+      );
+    }
+  }
+  return null;
+}
+
 function buildSystemInstruction(
   settings: IncomingAiSettings,
   catalogSummary?: string
 ): string {
-  return buildStrictStylistInstruction(settings, catalogSummary);
+  const base = buildStrictStylistInstruction(settings, catalogSummary);
+  const jakartaDate = new Date().toLocaleDateString('id-ID', {
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  });
+  return `${base}\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini.`;
 }
 
 const ADMIN_TOKEN_SECRET =
@@ -1226,26 +1387,45 @@ async function startServer() {
 
   app.get('/api/ai/status', (_req: Request, res: Response) => {
     const gemini = getGeminiClient();
-    const groqConfigured = Boolean(cleanSecretKey(process.env.GROQ_API_KEY));
     const openrouterConfigured = Boolean(cleanSecretKey(process.env.OPENROUTER_API_KEY));
+    const grokConfigured = Boolean(
+      cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY)
+    );
+    const groqConfigured = Boolean(cleanSecretKey(process.env.GROQ_API_KEY));
     const geminiConfigured = Boolean(gemini);
+    const inQuotaCooldown = Date.now() < geminiQuotaCooldownUntil;
+    const fallbackEngines = [
+      ...(openrouterConfigured ? ['OpenRouter AI'] : []),
+      ...(groqConfigured ? ['Groq'] : []),
+      ...(grokConfigured ? ['xAI Grok'] : []),
+      'Balqis Free Public AI',
+    ];
     res.json({
       configured: true,
       geminiConfigured,
-      groqConfigured,
+      geminiFreeEngine: geminiConfigured,
+      geminiQuotaCooldown: inQuotaCooldown,
       openrouterConfigured,
+      grokConfigured,
+      groqConfigured,
+      fallbackEngines,
       chatAvailable: true,
       freePublicChat: true,
       transcribeAvailable: geminiConfigured,
       ttsAvailable: geminiConfigured,
       liveAvailable: geminiConfigured,
-      mode: gemini
+      defaultChatModel: 'gemini-4-hydrogen',
+      defaultTtsModel: 'gemini-3.8-flash-tts',
+      defaultLiveModel: 'gemini-4-live',
+      mode: gemini && !inQuotaCooldown
         ? gemini.mode
-        : groqConfigured
-          ? 'groq-free'
-          : openrouterConfigured
-            ? 'openrouter-free'
-            : 'builtin-stylist',
+        : openrouterConfigured
+          ? 'openrouter-fallback'
+          : groqConfigured
+            ? 'groq-fallback'
+            : grokConfigured
+              ? 'xai-grok-fallback'
+              : 'stylist-free-public',
     });
   });
 
@@ -1295,55 +1475,84 @@ async function startServer() {
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const gemini = getGeminiClient();
 
-    if (gemini) {
+    let geminiQuotaError: string | null = null;
+    const geminiInCooldown = Boolean(gemini && Date.now() < geminiQuotaCooldownUntil);
+
+    if (gemini && !geminiInCooldown) {
       const ai = gemini.client;
-      const requestedModel = typeof settings.model === 'string' ? settings.model : 'gemini-4-hydrogen';
-      const model = ALLOWED_MODELS.has(requestedModel) ? requestedModel : 'gemini-4-hydrogen';
+      const primaryModel = resolveFreeGeminiModel(settings.model);
+      const fallbackModel =
+        primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
 
       const contents = cleanedMessages.map((msg) => ({
         role: msg.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: msg.text.trim().slice(0, 2000) }],
       }));
 
-      const config: {
-        systemInstruction: string;
-        thinkingConfig?: { thinkingLevel: ThinkingLevel };
-        tools?: Array<{ googleSearch: Record<string, never> }>;
-      } = {
-        systemInstruction,
+      const buildModelConfig = (targetModel: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite') => {
+        const cfg: {
+          systemInstruction: string;
+          thinkingConfig?: { thinkingLevel: ThinkingLevel };
+          tools?: Array<{ googleSearch: Record<string, never> }>;
+        } = {
+          systemInstruction,
+        };
+
+        if (needsExternalSearch) {
+          cfg.tools = [{ googleSearch: {} }];
+        }
+
+        if (targetModel === 'gemini-4-hydrogen') {
+          const level = settings.thinkingLevel;
+          if (level === 'LOW') {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+          } else if (level === 'MEDIUM') {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
+          } else if (level === 'HIGH') {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
+          } else if (level === 'XHIGH') {
+            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.XHIGH };
+          }
+        }
+        return cfg;
       };
 
-      if (needsExternalSearch) {
-        config.tools = [{ googleSearch: {} }];
-      }
-
-      if (model === 'gemini-4-hydrogen') {
-        const level = settings.thinkingLevel;
-        if (level === 'LOW') {
-          config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
-        } else if (level === 'MEDIUM') {
-          config.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
-        } else if (level === 'HIGH') {
-          config.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
-        } else if (level === 'XHIGH') {
-          config.thinkingConfig = { thinkingLevel: ThinkingLevel.XHIGH };
-        }
-      }
+      const callGeminiChat = async (
+        targetModel: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
+        retries = 1
+      ) => {
+        const response = await withGeminiRetry(
+          () =>
+            ai.models.generateContent({
+              model: targetModel,
+              contents,
+              config: buildModelConfig(targetModel),
+            }),
+          retries
+        );
+        return { response, usedModel: targetModel };
+      };
 
       try {
-        const response = await ai.models.generateContent({
-          model,
-          contents,
-          config,
-        });
+        let result: Awaited<ReturnType<typeof callGeminiChat>>;
+        try {
+          result = await callGeminiChat(primaryModel, 1);
+        } catch (primaryErr: unknown) {
+          const primaryMsg = primaryErr instanceof Error ? primaryErr.message : '';
+          if (isTransientGeminiError(primaryMsg) || primaryMsg.toLowerCase().includes('404')) {
+            result = await callGeminiChat(fallbackModel, 0);
+          } else {
+            throw primaryErr;
+          }
+        }
 
+        const { response, usedModel } = result;
         const reply = (response.text || '').trim();
         if (!reply) {
-          res.status(502).json({
-            error: 'Asisten AI tidak mengembalikan teks jawaban. Silakan coba ulangi pertanyaan Anda.',
-          });
-          return;
+          throw new Error('UNAVAILABLE: empty Gemini response');
         }
+
+        geminiQuotaCooldownUntil = 0;
 
         const groundingChunks = (
           response as {
@@ -1363,7 +1572,7 @@ async function startServer() {
             if (url && /^https?:\/\//i.test(url) && !seenUrls.has(url)) {
               seenUrls.add(url);
               sources.push({
-                title: chunk?.web?.title?.trim() || 'Referensi Web Fashion',
+                title: chunk?.web?.title?.trim() || 'Referensi Info Terkini',
                 url,
               });
               if (sources.length >= 5) break;
@@ -1371,14 +1580,20 @@ async function startServer() {
           }
         }
 
-        res.json({ reply, modelUsed: model, sources });
+        res.json({ reply, modelUsed: usedModel, engineTier: 'gemini-free', sources });
         return;
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Terjadi gangguan pada layanan AI.';
-        const mapped = mapGeminiErrorStatus(message);
-        res.status(mapped.status).json({ error: mapped.userMessage });
-        return;
+        if (isGeminiQuotaOrTransientError(message)) {
+          geminiQuotaCooldownUntil = Date.now() + GEMINI_QUOTA_COOLDOWN_MS;
+        }
+        geminiQuotaError = message;
+        console.warn(
+          `[AI Stylist][Balqis Router] Gemini unavailable/congested (${message.slice(0, 120)}). Routing automatically to existing free AI engines (OpenRouter / Groq / xAI Grok / Balqis Free Public AI).`
+        );
       }
+    } else if (geminiInCooldown) {
+      geminiQuotaError = '429 RESOURCE_EXHAUSTED (Gemini quota cooldown active)';
     }
 
     const externalResearch = needsExternalSearch
@@ -1389,103 +1604,93 @@ async function startServer() {
       ? `${systemInstruction}\n\n${externalResearch.contextText}`
       : systemInstruction;
     const responseSources = externalResearch.sources.map(({ title, url }) => ({ title, url }));
-
-    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
-    if (groqKey) {
-      const groqModels = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
-      for (const groqModel of groqModels) {
-        try {
-          const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${groqKey}`,
-            },
-            body: JSON.stringify({
-              model: groqModel,
-              temperature: 0.5,
-              max_tokens: 1400,
-              messages: [
-                { role: 'system', content: enrichedSystemInstruction },
-                ...cleanedMessages.map((m) => ({
-                  role: m.role,
-                  content: m.text.trim().slice(0, 2000),
-                })),
-              ],
-            }),
-          });
-          const groqJson = (await groqRes.json().catch(() => ({}))) as {
-            choices?: Array<{ message?: { content?: string } }>;
-            error?: { message?: string };
-          };
-          const reply = groqJson?.choices?.[0]?.message?.content?.trim();
-          if (groqRes.ok && reply) {
-            res.json({ reply, modelUsed: groqModel, sources: responseSources });
-            return;
-          }
-          console.warn(
-            `[AI Stylist][Groq:${groqModel}] HTTP ${groqRes.status}:`,
-            groqJson?.error?.message || 'empty response'
-          );
-          if (groqRes.status === 401 || groqRes.status === 403) break;
-        } catch (err: unknown) {
-          console.warn(
-            `[AI Stylist][Groq:${groqModel}] network error:`,
-            err instanceof Error ? err.message : 'unknown'
-          );
-        }
-      }
-    }
+    const routedFromGemini = Boolean(geminiQuotaError);
 
     const openrouterKey = cleanSecretKey(process.env.OPENROUTER_API_KEY);
     if (openrouterKey) {
-      const openrouterModels = [
-        'openrouter/free',
-        'meta-llama/llama-3.3-70b-instruct:free',
-        'google/gemma-3-27b-it:free',
-      ];
-      for (const orModel of openrouterModels) {
-        try {
-          const orRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${openrouterKey}`,
-              'X-Title': 'Bunawan Atelier AI Stylist',
-            },
-            body: JSON.stringify({
-              model: orModel,
-              temperature: 0.5,
-              max_tokens: 1400,
-              messages: [
-                { role: 'system', content: enrichedSystemInstruction },
-                ...cleanedMessages.map((m) => ({
-                  role: m.role,
-                  content: m.text.trim().slice(0, 2000),
-                })),
-              ],
-            }),
-          });
-          const orJson = (await orRes.json().catch(() => ({}))) as {
-            choices?: Array<{ message?: { content?: string } }>;
-            error?: { message?: string };
-          };
-          const reply = orJson?.choices?.[0]?.message?.content?.trim();
-          if (orRes.ok && reply) {
-            res.json({ reply, modelUsed: orModel, sources: responseSources });
-            return;
-          }
-          console.warn(
-            `[AI Stylist][OpenRouter:${orModel}] HTTP ${orRes.status}:`,
-            orJson?.error?.message || 'empty response'
-          );
-          if (orRes.status === 401 || orRes.status === 403) break;
-        } catch (err: unknown) {
-          console.warn(
-            `[AI Stylist][OpenRouter:${orModel}] network error:`,
-            err instanceof Error ? err.message : 'unknown'
-          );
-        }
+      const orResult = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'OpenRouter',
+        engineTier: 'openrouter',
+        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: openrouterKey,
+        models: [
+          process.env.OPENROUTER_MODEL || '',
+          'openrouter/free',
+          'meta-llama/llama-3.3-70b-instruct:free',
+          'google/gemma-3-27b-it:free',
+          'qwen/qwen-2.5-72b-instruct:free',
+        ],
+        systemInstruction: enrichedSystemInstruction,
+        messages: cleanedMessages,
+        extraHeaders: {
+          'HTTP-Referer': cleanSecretKey(process.env.APP_URL) || 'https://bunawanatelier.local',
+          'X-Title': 'Bunawan Atelier Balqis AI',
+        },
+      });
+      if (orResult) {
+        res.json({
+          reply: orResult.reply,
+          modelUsed: orResult.modelUsed,
+          engineTier: orResult.engineTier,
+          engineProvider: orResult.engineProvider,
+          routedFromGeminiQuota: routedFromGemini,
+          sources: responseSources,
+        });
+        return;
+      }
+    }
+
+    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
+    if (groqKey) {
+      const groqResult = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'Groq',
+        engineTier: 'groq',
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: groqKey,
+        models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+        systemInstruction: enrichedSystemInstruction,
+        messages: cleanedMessages,
+      });
+      if (groqResult) {
+        res.json({
+          reply: groqResult.reply,
+          modelUsed: groqResult.modelUsed,
+          engineTier: groqResult.engineTier,
+          engineProvider: groqResult.engineProvider,
+          routedFromGeminiQuota: routedFromGemini,
+          sources: responseSources,
+        });
+        return;
+      }
+    }
+
+    const xaiGrokKey =
+      cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY);
+    if (xaiGrokKey) {
+      const xaiResult = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'xAI Grok',
+        engineTier: 'xai-grok',
+        endpoint: 'https://api.x.ai/v1/chat/completions',
+        apiKey: xaiGrokKey,
+        models: [
+          process.env.XAI_MODEL || '',
+          'grok-3-mini',
+          'grok-3-mini-fast',
+          'grok-2-latest',
+        ],
+        systemInstruction: enrichedSystemInstruction,
+        messages: cleanedMessages,
+      });
+      if (xaiResult) {
+        res.json({
+          reply: xaiResult.reply,
+          modelUsed: xaiResult.modelUsed,
+          engineTier: xaiResult.engineTier,
+          engineProvider: xaiResult.engineProvider,
+          routedFromGeminiQuota: routedFromGemini,
+          sources: responseSources,
+        });
+        return;
       }
     }
 
@@ -1498,7 +1703,14 @@ async function startServer() {
         settings,
         externalSources: externalResearch.sources,
       });
-      res.json({ reply, modelUsed: 'stylist-free-public', sources: responseSources });
+      res.json({
+        reply,
+        modelUsed: 'stylist-free-public',
+        engineTier: 'free-public',
+        engineProvider: 'Balqis Free Public AI',
+        routedFromGeminiQuota: routedFromGemini,
+        sources: responseSources,
+      });
     } catch {
       res.status(500).json({
         error: 'Layanan AI Stylist sedang sibuk. Silakan coba lagi sebentar lagi.',
@@ -1572,6 +1784,13 @@ async function startServer() {
       });
       return;
     }
+    if (Date.now() < geminiQuotaCooldownUntil) {
+      res.status(429).json({
+        code: 'GEMINI_QUOTA_COOLDOWN',
+        error: 'Kuota suara Gemini sedang padat, beralih cepat ke suara perangkat gratis.',
+      });
+      return;
+    }
     const ai = gemini.ttsClient;
 
     const body = req.body as {
@@ -1580,7 +1799,13 @@ async function startServer() {
       style?: string;
     };
 
-    const cleanText = typeof body?.text === 'string' ? body.text.trim().slice(0, 1200) : '';
+    const rawClean = typeof body?.text === 'string' ? body.text.trim() : '';
+    const cleanText = rawClean
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`#>]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 1200);
     if (!cleanText) {
       res.status(400).json({ error: 'Teks untuk dibacakan tidak boleh kosong.' });
       return;
@@ -1589,38 +1814,56 @@ async function startServer() {
     const voiceName =
       typeof body?.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
         ? body.voiceName
-        : 'Kore';
+        : 'Zephyr';
 
     const style =
       typeof body?.style === 'string' && body.style.trim()
-        ? body.style.trim().slice(0, 120)
-        : 'Gentle, polite, friendly, cheerful and playfully entertaining Indonesian boutique concierge stylist';
+        ? body.style.trim().slice(0, 260)
+        : 'Playful, sweet, slightly coquettish and affectionate (manja), cheerful, relaxed, witty Indonesian Gen-Z/young-adult female bestie speaking with bubbly lilting intonation, cute expressive pauses, gentle giggles, and humorous Jakarta youth slang';
 
-    try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.8-flash-lite-tts',
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              {
-                text: cleanText,
-                speechMetadata: {
-                  style,
+    const synthesizeWithModel = async (ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
+      return withGeminiRetry(() =>
+        ai.models.generateContent({
+          model: ttsModel,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: cleanText,
+                  speechMetadata: {
+                    style,
+                  },
                 },
+              ],
+            },
+          ],
+          config: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName },
               },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ['AUDIO'],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
             },
           },
-        },
-      });
+        })
+      );
+    };
+
+    try {
+      let usedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = 'gemini-3.8-flash-tts';
+      let response;
+      try {
+        response = await synthesizeWithModel('gemini-3.8-flash-tts');
+      } catch (errPrimary: unknown) {
+        const msg = errPrimary instanceof Error ? errPrimary.message : '';
+        if (isTransientGeminiError(msg) || msg.toLowerCase().includes('404')) {
+          usedTtsModel = 'gemini-3.8-flash-lite-tts';
+          response = await synthesizeWithModel('gemini-3.8-flash-lite-tts');
+        } else {
+          throw errPrimary;
+        }
+      }
 
       const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!base64Audio) {
@@ -1628,9 +1871,23 @@ async function startServer() {
         return;
       }
 
-      res.json({ audioBase64: base64Audio, mimeType: 'audio/wav' });
+      geminiQuotaCooldownUntil = 0;
+      res.json({
+        audioBase64: base64Audio,
+        mimeType: 'audio/wav',
+        modelUsed: usedTtsModel,
+        voiceName,
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Gagal menghasilkan audio TTS.';
+      if (isGeminiQuotaOrTransientError(message)) {
+        geminiQuotaCooldownUntil = Date.now() + GEMINI_QUOTA_COOLDOWN_MS;
+        res.status(429).json({
+          code: 'GEMINI_QUOTA_COOLDOWN',
+          error: 'Kuota suara Gemini sedang padat, beralih ke suara perangkat gratis.',
+        });
+        return;
+      }
       const mapped = mapGeminiErrorStatus(message);
       res.status(mapped.status).json({ error: mapped.userMessage });
     }
@@ -4521,7 +4778,7 @@ async function startServer() {
       clientWs.close();
       return;
     }
-    const ai = gemini.client;
+    const ai = gemini.liveClient;
 
     const assistantName = url.searchParams.get('name') || 'Balqis';
     const rawVoice = url.searchParams.get('voice') || 'Zephyr';
@@ -4537,12 +4794,12 @@ async function startServer() {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah percakapan suara real-time dengan pelanggan publik Bunawan Atelier. Awali dengan salam yang hangat, berbicara dengan nada lembut, sopan, bersahabat, riang gembira serta candaan ringan yang menghibur. Bantu jelaskan & arahkan semua halaman/fitur (termasuk Map & Navigasi, Tema Hari Libur, Cake & Little Pony, cara pilih produk, pesan, dan bayar via Transfer/QRIS).',
+            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier. Gunakan gaya suara dan bicara yang MANJA GEMESIN, SANTAI, HUMORIS, bersahabat, serta pakai bahasa gaul anak muda yang sopan & menghibur (aku-kamu/bestie/say, intonasi manja ceria dengan jeda manis dan candaan ringan bikin ngakak). Awali dengan salam hangat manja, bebas ngobrol santai apa saja di luar Bunawan Atelier (gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, serta film-film baru yang sedang tayang di layar lebar Indonesia), sekaligus tetap siap memandu seluruh halaman & fitur (Map & Navigasi, Tema Hari Libur, Cake & Little Pony, pilih produk, pesan, promo BUNAWAN10, hingga bayar Transfer/QRIS).',
         }
       );
 
       liveSession = await ai.live.connect({
-        model: 'gemini-3.8-live',
+        model: 'gemini-4-live',
         config: {
           responseModalities: [Modality.AUDIO],
           speechConfig: {

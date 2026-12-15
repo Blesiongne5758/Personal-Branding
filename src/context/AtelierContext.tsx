@@ -322,6 +322,9 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     ...INITIAL_AI_ASSISTANT_SETTINGS,
     ...(raw || {}),
   };
+  if ((merged.model as string) === 'gemini-3.1-flash-lite') {
+    merged.model = 'gemini-3.5-flash-lite';
+  }
   const cleanName = (merged.assistantName || '').trim();
   if (!cleanName || cleanName === 'My AI Stylist' || cleanName === 'AI Stylist') {
     merged.assistantName = 'Balqis';
@@ -329,22 +332,35 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
   const cleanWelcome = merged.welcomeMessage.trim();
   if (
     cleanWelcome.startsWith('Halo! Saya My AI Stylist') ||
-    cleanWelcome.startsWith('Halo! Saya Balqis, AI Stylist Bunawan Atelier.')
+    cleanWelcome.startsWith('Halo! Saya Balqis, AI Stylist Bunawan Atelier.') ||
+    cleanWelcome.startsWith('Assalamu’alaikum & salam hangat manis untuk Anda!') ||
+    cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat dulu nih!')
   ) {
     merged.welcomeMessage = INITIAL_AI_ASSISTANT_SETTINGS.welcomeMessage;
   }
+  const cleanSystem = merged.systemPrompt.trim();
   if (
-    merged.systemPrompt
-      .trim()
-      .startsWith('Kamu adalah Balqis, personal AI Stylist Bunawan Atelier.')
+    cleanSystem.startsWith('Kamu adalah Balqis, personal AI Stylist Bunawan Atelier.') ||
+    cleanSystem.startsWith('Kamu adalah Balqis, sahabat pemandu dan personal stylist Bunawan Atelier') ||
+    cleanSystem.startsWith('Kamu adalah Balqis, bestie gaya sekaligus pemandu publik Bunawan Atelier dengan nada bicara')
   ) {
     merged.systemPrompt = INITIAL_AI_ASSISTANT_SETTINGS.systemPrompt;
   }
+  const cleanTagline = merged.tagline.trim();
   if (
-    merged.tagline.trim() ===
-    'Personal Fit Stylist, Fashion, Pastry, Jewelry, Food & Travelling'
+    cleanTagline === 'Personal Fit Stylist, Fashion, Pastry, Jewelry, Food & Travelling' ||
+    cleanTagline === 'Sahabat Gaya, Panduan Fitur & Pemandu Belanja Bunawan Atelier' ||
+    cleanTagline === 'Bestie Gaya Santai, Humoris & Pemandu Belanja Bunawan Atelier'
   ) {
     merged.tagline = INITIAL_AI_ASSISTANT_SETTINGS.tagline;
+  }
+  if (
+    !Array.isArray(merged.quickPrompts) ||
+    merged.quickPrompts.length === 0 ||
+    merged.quickPrompts[0] === 'Hai Balqis! Spill semua halaman & fitur seru di sini dong' ||
+    merged.quickPrompts[0]?.startsWith('Jelaskan semua halaman')
+  ) {
+    merged.quickPrompts = INITIAL_AI_ASSISTANT_SETTINGS.quickPrompts;
   }
   return merged;
 }

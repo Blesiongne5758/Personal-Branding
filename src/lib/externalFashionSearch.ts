@@ -14,8 +14,8 @@ export interface ExternalFashionResearchResult {
 const PURE_INTERNAL_APP_PATTERN =
   /^(?:buka|bukakan|pindah\s+ke|tampilkan|lihat\s+halaman|putar\s+playlist|status\s+pesanan|cek\s+pesanan|daftar\s+pemesan|cara\s+(?:checkout|bayar|qris|transfer|booking|fitting|pakai\s+aplikasi|pakai\s+webapp|gunakan\s+aplikasi|pakai\s+qr|scan\s+qr|pakai\s+standby|pakai\s+balqis))\b/i;
 
-const EXTERNAL_FASHION_RESEARCH_PATTERN =
-  /\b(fashion|stylist|style|mode|tren|trend|couture|haute|branded|brand|desainer|designer|luxury|mewah|maison|house\s+of|authentic|autentik|original|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|saint\s+laurent|ysl|bottega|balenciaga|fendi|valentino|burberry|coach|kate\s+spade|tory\s+burch|michael\s+kors|longchamp|charles\s*&\s*keith|pedro|aldo|zara|uniqlo|mango|versace|givenchy|miu\s+miu|chloe|cartier|tiffany|bvlgari|bulgari|rolex|omega|van\s+cleef|swarovski|pandora|jo\s+malone|diptyque|byredo|le\s+labo|creed|kurkdjian|baccarat|tom\s+ford|lancome|lancôme|jean\s+paul\s+gaultier|nike|adidas|new\s+balance|asics|onitsuka|converse|vans|martens|louboutin|jimmy\s+choo|manolo|roger\s+vivier|ferragamo|jacquemus|polene|polène|goyard|rimowa|accessories|acessories|accessory|aksesoris|aksesori|jewelry|jewellery|jewerly|perhiasan|parfume|parfumes|perfume|parfum|parfums|fragrance|cologne|eau\s+de\s+parfum|edp|edt|extrait|notes\s+parfum|bags|bag|tas|handbag|tote|sling\s+bag|clutch|crossbody|shoes|shoe|sepatu|heels|stiletto|loafers|sneakers|boots|sandal|mules|flats|outfit|ootd|busana|gaun|dress|blazer|hijab|sejarah|asal|perbandingan|bandingkan|beda|perbedaan|rekomendasi\s+merek|merk|merek|kulit\s+togo|saffiano|caviar|riset|cari\s+di\s+internet|pencarian\s+luar)\b/i;
+const EXTERNAL_RESEARCH_PATTERN =
+  /\b(fashion|stylist|style|mode|tren|trend|couture|haute|branded|brand|desainer|designer|luxury|mewah|maison|house\s+of|authentic|autentik|original|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|saint\s+laurent|ysl|bottega|balenciaga|fendi|valentino|burberry|coach|kate\s+spade|tory\s+burch|michael\s+kors|longchamp|charles\s*&\s*keith|pedro|aldo|zara|uniqlo|mango|versace|givenchy|miu\s+miu|chloe|cartier|tiffany|bvlgari|bulgari|rolex|omega|van\s+cleef|swarovski|pandora|jo\s+malone|diptyque|byredo|le\s+labo|creed|kurkdjian|baccarat|tom\s+ford|lancome|lancôme|jean\s+paul\s+gaultier|nike|adidas|new\s+balance|asics|onitsuka|converse|vans|martens|louboutin|jimmy\s+choo|manolo|roger\s+vivier|ferragamo|jacquemus|polene|polène|goyard|rimowa|accessories|acessories|accessory|aksesoris|aksesori|jewelry|jewellery|jewerly|perhiasan|parfume|parfumes|perfume|parfum|parfums|fragrance|cologne|eau\s+de\s+parfum|edp|edt|extrait|notes\s+parfum|bags|bag|tas|handbag|tote|sling\s+bag|clutch|crossbody|shoes|shoe|sepatu|heels|stiletto|loafers|sneakers|boots|sandal|mules|flats|outfit|ootd|busana|gaun|dress|blazer|hijab|sejarah|asal|perbandingan|bandingkan|beda|perbedaan|rekomendasi\s+merek|merk|merek|kulit\s+togo|saffiano|caviar|riset|cari\s+di\s+internet|pencarian\s+luar|gosip|rumor|artis|seleb|selebriti|infotainment|viral|trending|heboh|berita|kabar\s+terbaru|fyp|tiktok|threads|kejadian\s+unik|aneh\s+tapi\s+nyata|fakta\s+unik|film|bioskop|layar\s+lebar|xxi|cinema\s*21|cgv|cinepolis|sedang\s+tayang|tayang|box\s+office|sinopsis|trailer|tix\s*id)\b/i;
 
 const INDONESIAN_STOPWORDS = new Set([
   'tolong',
@@ -124,10 +124,15 @@ const KNOWN_BRAND_OR_ENTITY_PATTERNS: RegExp[] = [
 export function shouldPerformExternalFashionSearch(rawQuery: string): boolean {
   const clean = rawQuery.trim();
   if (!clean || clean.length < 4) return false;
-  if (PURE_INTERNAL_APP_PATTERN.test(clean) && !/(chanel|dior|hermes|gucci|prada|parfum|perfume|parfume|brand)/i.test(clean)) {
+  if (
+    PURE_INTERNAL_APP_PATTERN.test(clean) &&
+    !/(chanel|dior|hermes|gucci|prada|parfum|perfume|parfume|brand|film|bioskop|layar\s*lebar|viral|berita|gosip)/i.test(
+      clean
+    )
+  ) {
     return false;
   }
-  return EXTERNAL_FASHION_RESEARCH_PATTERN.test(clean);
+  return EXTERNAL_RESEARCH_PATTERN.test(clean);
 }
 
 function normalizeTokenForSearch(token: string): string {
@@ -157,6 +162,16 @@ function buildSearchQueries(rawQuery: string): string[] {
     if (m && m[0]) {
       addQ(m[0]);
     }
+  }
+
+  if (/\b(film|bioskop|layar\s+lebar|xxi|cinema\s*21|cgv|cinepolis|sedang\s+tayang)\b/i.test(rawQuery)) {
+    addQ('film bioskop Indonesia sedang tayang terbaru 2026');
+  } else if (/\b(gosip|artis|seleb|selebriti|infotainment)\b/i.test(rawQuery)) {
+    addQ('gosip artis hiburan Indonesia terbaru viral');
+  } else if (/\b(viral|berita|trending|heboh|fyp)\b/i.test(rawQuery)) {
+    addQ('berita viral Indonesia terbaru trending hari ini');
+  } else if (/\b(kejadian\s+unik|aneh\s+tapi\s+nyata|fakta\s+unik)\b/i.test(rawQuery)) {
+    addQ('kejadian unik fakta menarik viral Indonesia');
   }
 
   // 2. Concise core keyword phrase (up to 4 meaningful words)
@@ -392,7 +407,7 @@ export async function fetchExternalFashionResearch(
 
   const contextText = [
     `[HASIL PENCARIAN & RISET EKSTERNAL BALQIS — Kata Kunci: "${queries.join(' | ')}"]`,
-    'Gunakan fakta relevan dari hasil riset eksternal di luar aplikasi di bawah ini untuk memberikan jawaban yang kaya, akurat, up-to-date, dan edukatif seputar fashion, stylist, branded fashion, accessories, parfum, bags, atau shoes:',
+    'Gunakan fakta relevan dari hasil pencarian internet di bawah ini untuk memberikan jawaban yang akurat, up-to-date, seru, dan menghibur (baik seputar berita viral, gosip lokal terbaru, film bioskop Indonesia, kejadian unik, maupun fashion/lifestyle):',
     ...lines,
   ].join('\n');
 

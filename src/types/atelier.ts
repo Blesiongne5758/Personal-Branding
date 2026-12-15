@@ -356,7 +356,7 @@ export interface ActiveAdminSession {
   allowedTabs: AdminTab[];
 }
 
-export type AiAssistantModel = 'gemini-4-hydrogen' | 'gemini-3.1-flash-lite';
+export type AiAssistantModel = 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
 
 export type AiAssistantTone = 'ramah-butik' | 'profesional' | 'playful-kawaii' | 'ringkas';
 

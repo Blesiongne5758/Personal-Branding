@@ -142,9 +142,28 @@ export interface SpeakBrowserHandle {
 }
 
 let activeSpeechSession = 0;
+let activeGeminiAudio: HTMLAudioElement | null = null;
+const TTS_AUDIO_CACHE = new Map<string, string>();
+let geminiTtsUnavailableSession = false;
+let geminiTtsCooldownUntil = 0;
+
+function stopActiveGeminiAudio(): void {
+  if (activeGeminiAudio) {
+    try {
+      activeGeminiAudio.onplay = null;
+      activeGeminiAudio.onended = null;
+      activeGeminiAudio.onerror = null;
+      activeGeminiAudio.pause();
+    } catch {
+      // ignore pause errors
+    }
+    activeGeminiAudio = null;
+  }
+}
 
 export function cancelAllBrowserSpeech(): void {
   activeSpeechSession += 1;
+  stopActiveGeminiAudio();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
       window.speechSynthesis.cancel();
@@ -155,17 +174,35 @@ export function cancelAllBrowserSpeech(): void {
 }
 
 export function unlockBrowserSpeech(): void {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  if (typeof window === 'undefined') return;
   try {
-    if (window.speechSynthesis.paused) {
-      window.speechSynthesis.resume();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      const ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
+      window.setTimeout(() => {
+        void ctx.close().catch(() => {});
+      }, 250);
     }
-    const utter = new SpeechSynthesisUtterance('');
-    utter.volume = 0;
-    utter.rate = 1;
-    window.speechSynthesis.speak(utter);
   } catch {
-    // ignore mobile speech unlock errors
+    // ignore AudioContext unlock failure
+  }
+  if ('speechSynthesis' in window) {
+    try {
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
+      const utter = new SpeechSynthesisUtterance('');
+      utter.volume = 0;
+      utter.rate = 1;
+      window.speechSynthesis.speak(utter);
+    } catch {
+      // ignore mobile speech unlock errors
+    }
   }
 }
 
@@ -177,6 +214,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
   }
 
   const sessionId = ++activeSpeechSession;
+  stopActiveGeminiAudio();
   const chunks = splitSpeechIntoChunks(clean, 155);
   let cancelled = false;
   let startTimer: number | null = null;
@@ -244,6 +282,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       const utter = new SpeechSynthesisUtterance(chunkText);
       utter.lang = options.lang || 'id-ID';
       utter.rate = options.rate ?? 1.02;
+      utter.pitch = 1.12;
       const voice = pickIndonesianSpeechVoice();
       if (voice) utter.voice = voice;
 
@@ -269,6 +308,184 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     options.onStart?.();
     speakChunk(0);
   }, 45);
+
+  return { cancel, supported: true };
+}
+
+export interface SpeakGeminiOptions extends SpeakBrowserOptions {
+  voiceName?: string;
+  style?: string;
+  preferGemini?: boolean;
+}
+
+export const DEFAULT_CASUAL_TTS_STYLE =
+  'Playful, sweet, slightly coquettish and affectionate (manja), cheerful, relaxed, witty Indonesian Gen-Z/young-adult female bestie speaking with bubbly lilting intonation, cute expressive pauses, gentle giggles, and humorous Jakarta youth slang';
+
+export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrowserHandle {
+  const clean = cleanSpeechText(options.text);
+  if (!clean) {
+    options.onEnd?.();
+    return { cancel: () => {}, supported: false };
+  }
+
+  if (
+    options.preferGemini === false ||
+    geminiTtsUnavailableSession ||
+    Date.now() < geminiTtsCooldownUntil ||
+    typeof fetch === 'undefined'
+  ) {
+    return speakWithBrowserSpeech(options);
+  }
+
+  const sessionId = ++activeSpeechSession;
+  stopActiveGeminiAudio();
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+
+  let cancelled = false;
+  let fallbackHandle: SpeakBrowserHandle | null = null;
+  const abortController = new AbortController();
+
+  const cancel = () => {
+    if (cancelled) return;
+    cancelled = true;
+    abortController.abort();
+    if (sessionId === activeSpeechSession) {
+      stopActiveGeminiAudio();
+    }
+    fallbackHandle?.cancel();
+    fallbackHandle = null;
+  };
+
+  const triggerFallback = () => {
+    if (cancelled || sessionId !== activeSpeechSession) return;
+    fallbackHandle = speakWithBrowserSpeech({
+      text: clean,
+      rate: options.rate ?? 1.04,
+      lang: options.lang,
+      onStart: options.onStart,
+      onEnd: () => {
+        fallbackHandle = null;
+        if (!cancelled) {
+          cancelled = true;
+          options.onEnd?.();
+        }
+      },
+    });
+  };
+
+  const voiceName = options.voiceName || 'Zephyr';
+  const ttsSnippet = clean.slice(0, 720);
+  const cacheKey = `${voiceName}:${ttsSnippet}`;
+
+  const playDataUri = (dataUri: string) => {
+    if (cancelled || sessionId !== activeSpeechSession) return;
+    try {
+      const audio = new Audio(dataUri);
+      activeGeminiAudio = audio;
+      let ended = false;
+      const done = () => {
+        if (ended) return;
+        ended = true;
+        if (activeGeminiAudio === audio) {
+          activeGeminiAudio = null;
+        }
+        if (!cancelled && sessionId === activeSpeechSession) {
+          cancelled = true;
+          options.onEnd?.();
+        }
+      };
+
+      audio.onplay = () => {
+        if (!cancelled && sessionId === activeSpeechSession) {
+          options.onStart?.();
+        }
+      };
+      audio.onended = done;
+      audio.onerror = () => {
+        if (activeGeminiAudio === audio) {
+          activeGeminiAudio = null;
+        }
+        triggerFallback();
+      };
+
+      const playPromise = audio.play();
+      if (playPromise) {
+        playPromise
+          .then(() => {
+            if (!cancelled && sessionId === activeSpeechSession) {
+              options.onStart?.();
+            }
+          })
+          .catch(() => {
+            if (activeGeminiAudio === audio) {
+              activeGeminiAudio = null;
+            }
+            triggerFallback();
+          });
+      }
+    } catch {
+      triggerFallback();
+    }
+  };
+
+  const cachedUri = TTS_AUDIO_CACHE.get(cacheKey);
+  if (cachedUri) {
+    window.setTimeout(() => playDataUri(cachedUri), 15);
+    return { cancel, supported: true };
+  }
+
+  const timeoutId = window.setTimeout(() => abortController.abort(), 5500);
+
+  void fetch('/api/ai/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal: abortController.signal,
+    body: JSON.stringify({
+      text: ttsSnippet,
+      voiceName,
+      style: options.style || DEFAULT_CASUAL_TTS_STYLE,
+    }),
+  })
+    .then(async (res) => {
+      window.clearTimeout(timeoutId);
+      if (cancelled || sessionId !== activeSpeechSession) return;
+      const data = (await res.json().catch(() => ({}))) as {
+        audioBase64?: string;
+        mimeType?: string;
+        code?: string;
+      };
+      if (res.status === 503 && data.code === 'AI_SERVER_UNCONFIGURED') {
+        geminiTtsUnavailableSession = true;
+        triggerFallback();
+        return;
+      }
+      if (res.status === 429) {
+        geminiTtsCooldownUntil = Date.now() + 45_000;
+        triggerFallback();
+        return;
+      }
+      if (!res.ok || !data.audioBase64) {
+        triggerFallback();
+        return;
+      }
+      const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
+      if (TTS_AUDIO_CACHE.size >= 20) {
+        const firstKey = TTS_AUDIO_CACHE.keys().next().value;
+        if (firstKey) TTS_AUDIO_CACHE.delete(firstKey);
+      }
+      TTS_AUDIO_CACHE.set(cacheKey, dataUri);
+      playDataUri(dataUri);
+    })
+    .catch(() => {
+      window.clearTimeout(timeoutId);
+      triggerFallback();
+    });
 
   return { cancel, supported: true };
 }

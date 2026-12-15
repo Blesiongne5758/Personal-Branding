@@ -6629,7 +6629,7 @@ export function DasborAdminScreen() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="flex flex-col gap-1">
                   <label htmlFor="ai-model" className="font-body text-label-sm text-light-on-surface-variant">
-                    Model Gemini (Gratis)
+                    Engine Balqis (Gemini Free API)
                   </label>
                   <select
                     id="ai-model"
@@ -6637,8 +6637,8 @@ export function DasborAdminScreen() {
                     onChange={(e) => setAiModel(e.target.value as AiAssistantModel)}
                     className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   >
-                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen — Gratis &amp; Cerdas</option>
-                    <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite — Gratis &amp; Super Cepat</option>
+                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen — Free API &amp; Paling Ekspresif</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite — Free API &amp; Super Ngebut</option>
                   </select>
                 </div>
 

@@ -23,9 +23,11 @@ import {
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
   cleanSpeechText,
+  DEFAULT_CASUAL_TTS_STYLE,
   getSpeechRecognitionCtor,
   SpeakBrowserHandle,
   speakWithBrowserSpeech,
+  speakWithGeminiOrBrowser,
 } from '../utils/stylistSpeech';
 import {
   FeatureNavigationSuggestion,
@@ -46,11 +48,11 @@ interface LiveTranscriptItem {
 }
 
 const VOICE_OPTIONS: { id: LiveVoiceName; label: string }[] = [
-  { id: 'Zephyr', label: 'Zephyr (Lembut & Jernih)' },
-  { id: 'Kore', label: 'Kore (Hangat & Butik)' },
-  { id: 'Puck', label: 'Puck (Ceria & Ringan)' },
-  { id: 'Charon', label: 'Charon (Tenang & Dalam)' },
-  { id: 'Fenrir', label: 'Fenrir (Tegas & Jelas)' },
+  { id: 'Zephyr', label: 'Zephyr (Manja, Humoris & Gaul — Bestie)' },
+  { id: 'Puck', label: 'Puck (Ceria, Lincah & Tukang Bercanda)' },
+  { id: 'Kore', label: 'Kore (Manis, Lembut & Manja)' },
+  { id: 'Charon', label: 'Charon (Kalem & Chill)' },
+  { id: 'Fenrir', label: 'Fenrir (Jelas & Enerjik)' },
 ];
 
 function formatNowTime(): string {
@@ -1023,7 +1025,11 @@ export function MyAiAssistantScreen() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ text, voiceName: 'Kore' }),
+        body: JSON.stringify({
+          text,
+          voiceName: voiceName || 'Zephyr',
+          style: DEFAULT_CASUAL_TTS_STYLE,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         audioBase64?: string;
@@ -1123,9 +1129,10 @@ export function MyAiAssistantScreen() {
     setLivePhase('speaking');
     stopLiveSpeechOnly();
 
-    const handle = speakWithBrowserSpeech({
+    const handle = speakWithGeminiOrBrowser({
       text: rawText,
-      rate: 1.03,
+      voiceName: voiceName || 'Zephyr',
+      rate: 1.04,
       onEnd: () => {
         liveSpeechHandleRef.current = null;
         liveSpeakingRef.current = false;
@@ -1386,7 +1393,7 @@ export function MyAiAssistantScreen() {
     setLiveStatus('connected');
     setLiveMatchedProducts([]);
     setLiveSuggestedAction(null);
-    const welcomeVoice = `Salam hangat! Saya ${aiSettings.assistantName}, sahabat gaya ceria Anda di Bunawan Atelier. Yuk mengobrol—mau Balqis bantu pilih produk ke keranjang & bayar QRIS, jelaskan fitur baru, atau bukakan halaman apa saja termasuk Map Navigasi?`;
+    const welcomeVoice = `Haiii bestie! Salam hangat manja dari ${aiSettings.assistantName} nih! Aduh seneng banget ditelfon kamu, jadi semangat nih! Yuk curhat atau gibah santai aja—mau bahas gosip lokal terbaru, berita yang lagi viral, kejadian unik buat joke, film baru yang lagi tayang di bioskop Indonesia, atau jalan-jalan belanja QRIS di Bunawan Atelier? Tinggal ngomong aja ya bestie!`;
     appendLiveTranscript('assistant', welcomeVoice);
     speakInteractiveCallReply(welcomeVoice, startInteractiveBrowserVoiceLoop);
   };
@@ -2150,7 +2157,7 @@ export function MyAiAssistantScreen() {
                       Transkrip Percakapan Suara Langsung
                     </p>
                     <p className="font-body text-label-sm max-w-sm">
-                      Ketuk <strong>Mulai Panggilan Suara</strong> lalu tanyakan saran outfit, rekomendasi produk, atau beri perintah halaman secara lisan.
+                      Ketuk <strong>Mulai Panggilan Suara</strong> lalu ngobrol santai soal gosip lokal, berita viral, joke receh, film layar lebar Indonesia, atau belanja &amp; buka fitur Bunawan Atelier.
                     </p>
                   </div>
                 ) : (
@@ -2365,7 +2372,7 @@ export function MyAiAssistantScreen() {
                   auto_awesome
                 </span>
                 <p className="font-body text-label-sm text-light-on-surface-variant">
-                  Riset luar &amp; dalam aplikasi: <strong className="text-light-on-surface">Fashion &amp; Branded Fashion</strong> · <strong className="text-light-on-surface">Accessories</strong> · <strong className="text-light-on-surface">Parfume</strong> · <strong className="text-light-on-surface">Bags &amp; Shoes</strong> · <strong className="text-light-on-surface">Pastry, Food &amp; Travelling</strong>
+                  Ngobrol &amp; riset terkini: <strong className="text-light-on-surface">Gosip Lokal &amp; Viral</strong> · <strong className="text-light-on-surface">Kejadian Unik &amp; Jokes</strong> · <strong className="text-light-on-surface">Film Bioskop Indonesia</strong> · <strong className="text-light-on-surface">Fashion, Culinary &amp; Fitur Atelier</strong>
                 </p>
               </div>
               {/* Messages Feed */}

@@ -11,7 +11,7 @@ import {
   classifySpeechRecognitionError,
   getSpeechRecognitionCtor,
   SpeakBrowserHandle,
-  speakWithBrowserSpeech,
+  speakWithGeminiOrBrowser,
 } from '../utils/stylistSpeech';
 import {
   FeatureNavigationSuggestion,
@@ -192,9 +192,10 @@ export function StylistStandbyController() {
       setAiStandbySpeaking(true);
       stopRecognitionOnly();
 
-      const handle = speakWithBrowserSpeech({
+      const handle = speakWithGeminiOrBrowser({
         text: rawText,
-        rate: 1.02,
+        voiceName: 'Zephyr',
+        rate: 1.04,
         onStart: () => {
           if (activeRef.current) {
             setAiStandbySpeaking(true);
@@ -260,7 +261,7 @@ export function StylistStandbyController() {
       try {
         if (STOP_STANDBY_PATTERN.test(clean)) {
           const farewell =
-            'Baik, terima kasih ya sudah mengobrol bersama Balqis! Mode Standby dimatikan, sampai jumpa lagi!';
+            'Oke siap bestie sayang, makasih udah ngobrol seru dan ketawa bareng Balqis ya! Aku off dulu nih, jangan kangen lama-lama yaa, dadah!';
           setLastReplyText(farewell);
           setSuggestedAction(null);
           speakStandbyReply(farewell, () => {
@@ -348,7 +349,7 @@ export function StylistStandbyController() {
         const replyText =
           data.reply?.trim() ||
           data.error ||
-          'Maaf, silakan ulangi pertanyaan Anda seputar fashion, pastry, jewelry, food, travelling, atau produk Bunawan Atelier.';
+          'Ihhh maaf bestie, suaranya agak putus dikit nih. Coba bilang ulang yuk, mau bahas berita viral, film bioskop, joke, atau Bunawan Atelier?';
 
         const prodMatch = matchRecommendedProducts(clean, replyText, products, preloved, 2);
         setMatchedProducts(
@@ -518,7 +519,7 @@ export function StylistStandbyController() {
     setMinimized(false);
     setErrorDetail(null);
     setSuggestedAction(null);
-    const greetingText = `Salam hangat! Hai sahabat Bunawan Atelier, saya ${aiSettings.assistantName}. Senang sekali menyapa Anda! Silakan sebutkan halaman apa saja untuk dibuka, cara memilih produk dan bayar QRIS, atau tanya gaya hari ini. Balqis tetap aktif menemani sampai Anda bilang off atau selesai!`;
+    const greetingText = `Haiii bestie! Salam hangat manja dari ${aiSettings.assistantName} nih! Ih seneng banget deh kamu aktifin aku. Yuk ngobrol santai aja, mau kepoin gosip lokal, berita viral, bahan joke ngakak, film baru di bioskop, atau bukain halaman plus belanja QRIS di Bunawan Atelier? Balqis standby terus sampai kamu bilang off atau selesai!`;
     setLastReplyText(greetingText);
     speakStandbyReply(greetingText);
 
@@ -743,7 +744,7 @@ export function StylistStandbyController() {
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <span className="font-body text-[10px] text-champagne-cream/85 truncate">
-                Ucapkan: Buka halaman · Cari produk · Cara pakai fitur
+                Ucapkan: Gosip &amp; viral · Film bioskop · Jokes · Buka halaman
               </span>
               <button
                 type="button"

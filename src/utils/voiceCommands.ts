@@ -444,8 +444,8 @@ export function parseStylistVoiceCommand(
       movieTitle: chosen?.title,
       actionLabel: 'Buka & Putar Playlist YouTube',
       replyText: chosen
-        ? `Salam hangat dari Balqis! Siap menemani santai Anda—yuk langsung buka **Hiburan (My Channel)** dan putar playlist YouTube **"${chosen.title}"**!`
-        : 'Salam hangat dari Balqis! Siap menemani waktu santai Anda—membuka halaman **Hiburan (My Channel)** sekarang.',
+        ? `Gasss bestie! Langsung kita buka **Hiburan (My Channel)** buat puter playlist YouTube **"${chosen.title}"** biar makin santuy!`
+        : 'Siap bestie! Membuka halaman **Hiburan (My Channel)** buat chill bareng sekarang!',
     };
   }
 
@@ -460,7 +460,7 @@ export function parseStylistVoiceCommand(
         kind: 'navigate',
         screen: 'komentar',
         replyText:
-          'Dengan senang hati! Membuka halaman **Kolom Komentar Publik** untuk Anda. Bisa juga langsung sebutkan ulasannya, misalnya: *"Beri komentar produknya cantik sekali atas nama Rani"*.',
+          'Siap bestie! Aku bukain **Kolom Komentar Publik** ya. Kamu juga bisa langsung titip review lewat suara, misal: *"Beri komentar produknya kece parah atas nama Rani"*.',
         actionLabel: 'Buka Kolom Komentar',
       };
     }
@@ -509,7 +509,7 @@ export function parseStylistVoiceCommand(
         kind: 'navigate',
         screen: 'komentar',
         params: { showcaseKey: targetShowcaseKey },
-        replyText: `Siap! Balqis buka **Kolom Komentar Publik** untuk **${targetTitle}** ya.`,
+        replyText: `Oke siap! Aku bukain **Kolom Komentar Publik** buat **${targetTitle}** ya bestie.`,
         actionLabel: 'Buka Kolom Komentar',
       };
     }
@@ -522,7 +522,7 @@ export function parseStylistVoiceCommand(
       authorName,
       commentText: cleanCommentBody,
       actionLabel: 'Lihat Komentar di Halaman Publik',
-      replyText: `Yay! Komentar manis Anda untuk **${targetTitle}** atas nama **${authorName}** sudah Balqis kirimkan:\n"${cleanCommentBody}"\n\nMembuka halaman Kolom Komentar sekarang.`,
+      replyText: `Asik! Komentar kece kamu buat **${targetTitle}** atas nama **${authorName}** udah langsung Balqis post nih:\n"${cleanCommentBody}"\n\nMeluncur ke Kolom Komentar sekarang!`,
     };
   }
 
@@ -591,7 +591,7 @@ export function parseStylistVoiceCommand(
           actionLabel: `Buka Detail ${matches[0].name}`,
           matchedProductIds: [matches[0].id],
           preferInlinePreview: false,
-          replyText: `Menemukan **${matches[0].name}** (${formatRp(matches[0].price)}). Membuka halaman detail produk sekarang.`,
+          replyText: `Ketemu nih bestie! **${matches[0].name}** (${formatRp(matches[0].price)}). Langsung aku bukain detailnya ya!`,
         };
       }
 
@@ -604,12 +604,12 @@ export function parseStylistVoiceCommand(
 
       const replySummary =
         matches.length > 0
-          ? `Menemukan **${matches.length} produk** yang sesuai dengan **"${rawQuery}"**:\n${topLines.join('\n')}${
+          ? `Ketemu **${matches.length} koleksi kece** buat **"${rawQuery}"**:\n${topLines.join('\n')}${
               wantsInlinePreviewOnly
-                ? '\n\nBerikut pratinjau produk yang dapat langsung Anda lihat atau tambahkan ke keranjang.'
-                : '\n\nMenampilkan pratinjau & Etalase Produk.'
+                ? '\n\nNih pratinjaunya—tinggal intip atau langsung cemplungin ke keranjang ya!'
+                : '\n\nLangsung kita buka preview & Etalase Produk-nya!'
             }`
-          : `Belum ditemukan produk bernama persis **"${rawQuery}"**, silakan lihat koleksi pilihan atau buka Etalase Produk.`;
+          : `Wah belum nemu nama persis **"${rawQuery}"** nih bestie, tapi tenang—aku kasih lihat koleksi pilihan kece lainnya di Etalase ya!`;
 
       return {
         kind: 'search-product',
@@ -650,7 +650,7 @@ export function parseStylistVoiceCommand(
           matchedProductIds: [hit.id],
           preferInlinePreview: false,
           actionLabel: `Buka Detail ${hit.name}`,
-          replyText: `Salam hangat! Balqis buka halaman detail **${hit.name}** (${formatRp(hit.price)}) ya—siapa tahu langsung jatuh hati!`,
+          replyText: `Meluncur! Ini detail **${hit.name}** (${formatRp(hit.price)})—ati-ati langsung naksir berat ya bestie!`,
         };
       }
     }
@@ -663,7 +663,7 @@ export function parseStylistVoiceCommand(
           screen: 'login-admin',
           actionLabel: screenTarget.label,
           replyText:
-            'Dengan senang hati! Balqis arahkan ke halaman **Login Admin** ya. Silakan masuk sebagai Owner atau Staf berwenang untuk membuka Dasbor Admin.',
+            'Siap bestie! Aku anter ke halaman **Login Admin** ya. Masuk dulu pakai akun Owner atau Staf buat buka Dasbor Admin.',
         };
       }
       if (screenTarget.screen === 'admin') {
@@ -671,7 +671,7 @@ export function parseStylistVoiceCommand(
           kind: 'navigate',
           screen: 'admin',
           actionLabel: screenTarget.label,
-          replyText: 'Siap kapten! Membuka **Dasbor Admin Bunawan Atelier** sekarang.',
+          replyText: 'Siap kapten kece! Membuka **Dasbor Admin Bunawan Atelier** sekarang!',
         };
       }
       if (screenTarget.screen === 'map-nav') {
@@ -682,12 +682,12 @@ export function parseStylistVoiceCommand(
           params: screenTarget.params,
           actionLabel: screenTarget.label,
           replyText: isAutoNav
-            ? `Siap meluncur! Balqis buka **Navigasi Layar Penuh**${
-                screenTarget.params?.destName ? ` menuju **${screenTarget.params.destName}**` : ''
-              } ya—layar perangkat akan dijaga tetap menyala dan peta sudah disesuaikan dengan pilihan Admin!`
-            : `Salam hangat! Membuka **Map & Filter Tujuan**${
-                screenTarget.params?.destName ? ` dengan fokus ke **${screenTarget.params.destName}**` : ''
-              } sesuai peta pilihan Admin.`,
+            ? `Gaspol meluncur bestie! **Navigasi Layar Penuh**${
+                screenTarget.params?.destName ? ` ke **${screenTarget.params.destName}**` : ''
+              } udah aktif nih—layar HP bakal tetep nyala terus dan peta udah ikut pilihan Admin!`
+            : `Siap! Ini **Map & Filter Tujuan**${
+                screenTarget.params?.destName ? ` buat area **${screenTarget.params.destName}**` : ''
+              } sesuai peta pilihan Admin. Tinggal gas jalan!`,
         };
       }
       return {
@@ -695,7 +695,7 @@ export function parseStylistVoiceCommand(
         screen: screenTarget.screen,
         params: screenTarget.params,
         actionLabel: screenTarget.label,
-        replyText: `Salam hangat dari Balqis! Dengan senang hati membuka **${screenTarget.label.replace(/^Buka\s+/i, '')}** untuk Anda.`,
+        replyText: `Sat-set anti ribet! Langsung Balqis bukain **${screenTarget.label.replace(/^Buka\s+/i, '')}** buat kamu nih!`,
       };
     }
 
@@ -706,7 +706,7 @@ export function parseStylistVoiceCommand(
         screen: 'etalase',
         params: { cat: catHint.catId },
         actionLabel: `Buka Kategori ${catHint.label}`,
-        replyText: `Wah, pilihan manis! Membuka **Etalase Kategori ${catHint.label}** untuk Anda lihat-lihat.`,
+        replyText: `Pilihan cakep nih bestie! Meluncur ke **Etalase Kategori ${catHint.label}** buat cuci mata!`,
       };
     }
 
@@ -716,7 +716,7 @@ export function parseStylistVoiceCommand(
         screen: 'etalase',
         params: { cat: 'all' },
         actionLabel: 'Buka Etalase Produk',
-        replyText: 'Siap! Balqis antarkan ke **Etalase Semua Produk**—selamat berburu koleksi favorit!',
+        replyText: 'Gasss! Balqis anter ke **Etalase Semua Produk**—selamat berburu wishlist favorit ya bestie!',
       };
     }
   }
