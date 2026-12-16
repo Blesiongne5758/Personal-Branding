@@ -325,8 +325,13 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
   };
   if ((merged.model as string) === 'gemini-3.1-flash-lite') {
     merged.model = 'gemini-3.5-flash-lite';
-  } else if (merged.model !== 'gemini-4-hydrogen' && merged.model !== 'gemini-3.5-flash-lite') {
-    merged.model = 'gemini-4-hydrogen';
+  } else if (
+    merged.model !== 'xai-grok' &&
+    merged.model !== 'openrouter' &&
+    merged.model !== 'gemini-4-hydrogen' &&
+    merged.model !== 'gemini-3.5-flash-lite'
+  ) {
+    merged.model = 'xai-grok';
   }
   const cleanName = (merged.assistantName || '').trim();
   if (!cleanName || cleanName === 'My AI Stylist' || cleanName === 'AI Stylist') {
@@ -4395,9 +4400,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           if (!targetProduct) {
             targetPreloved = snapshot.preloved.find(
               (p) =>
-                p.published &&
-                !p.soldOut &&
-                (p.name.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q))
+                !p.sold &&
+                (p.name.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))
             );
           }
         }
@@ -4413,12 +4417,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
         if (targetProduct) {
           addToCart({
+            productId: targetProduct.id,
             name: targetProduct.name,
             variant: targetProduct.variants[0] || 'Signature',
             price: targetProduct.price,
             qty,
             img: targetProduct.img,
-            catLabel: targetProduct.catLabel,
           });
           if (action.openCart) navigate('cart');
           return {
@@ -4430,11 +4434,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         if (targetPreloved) {
           addToCart({
             name: `${targetPreloved.name} (Preloved)`,
-            variant: targetPreloved.condition,
+            variant: targetPreloved.cond || 'Preloved',
             price: targetPreloved.price,
             qty: 1,
             img: targetPreloved.img,
-            catLabel: `Preloved · ${targetPreloved.brand}`,
           });
           if (action.openCart) navigate('cart');
           return {

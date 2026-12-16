@@ -18,19 +18,27 @@ import {
   StyleFitProfile,
 } from '../lib/styleProfile';
 import { AiChatMessage, AiChatSource, Product, ScreenId, ScreenParams } from '../types/atelier';
+import { extractBalqisActionsFromReply } from '../utils/balqisActions';
 import {
+  AudioRouteState,
+  applyAudioSinkIfSupported,
   BrowserSpeechRecognition,
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
   cleanSpeechText,
+  createResilientAudioContext,
   DEFAULT_CASUAL_TTS_STYLE,
+  getAudioRouteState,
+  getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
   isSingingReply,
   isSingingRequest,
+  notifyMicReleasedForBluetooth,
   SINGING_TTS_STYLE,
   SpeakBrowserHandle,
   speakWithBrowserSpeech,
   speakWithGeminiOrBrowser,
+  subscribeAudioRouteChange,
   unlockBrowserSpeech,
 } from '../utils/stylistSpeech';
 import {
@@ -119,6 +127,7 @@ export function MyAiAssistantScreen() {
   const {
     goBack,
     navigate,
+    executeBalqisAction,
     params,
     isAdminAuthed,
     aiSettings,
@@ -143,6 +152,9 @@ export function MyAiAssistantScreen() {
     setAiStandbyActive,
     toggleAiStandby,
   } = useAtelier();
+
+  const [audioRoute, setAudioRoute] = useState<AudioRouteState>(() => getAudioRouteState());
+  useEffect(() => subscribeAudioRouteChange(setAudioRoute), []);
 
   const standbyHold = useLongPressStandby({
     durationMs: 3000,
@@ -243,6 +255,7 @@ export function MyAiAssistantScreen() {
   const liveConsecutiveNetErrRef = useRef(0);
   const liveProcessedIdxRef = useRef(0);
   const liveTranscriptsRef = useRef<LiveTranscriptItem[]>([]);
+  const liveWsOutputBufRef = useRef('');
   const liveActiveRef = useRef(false);
   const liveMutedRef = useRef(false);
   const micStreamRef = useRef<MediaStream | null>(null);
@@ -346,6 +359,7 @@ export function MyAiAssistantScreen() {
       } catch {
         // ignore
       }
+      notifyMicReleasedForBluetooth();
     }
   };
 
@@ -561,10 +575,11 @@ export function MyAiAssistantScreen() {
     setMessages(nextMessages);
     if (!textOverride) setInput('');
 
-    // Check deterministic voice/app action command (navigate, play YouTube, search product, add comment)
+    // Check deterministic voice/app action command across ALL pages & buttons
     const voiceCommand = parseStylistVoiceCommand(clean, {
       products,
       movies,
+      tvChannels,
       preloved,
       trips,
       isAdminAuthed,
@@ -603,7 +618,9 @@ export function MyAiAssistantScreen() {
 
       const aiMsgId = `a-${Date.now()}`;
       const matchedIds =
-        voiceCommand.kind === 'search-product' ? voiceCommand.matchedProductIds : undefined;
+        voiceCommand.kind === 'search-product' || voiceCommand.kind === 'app-action'
+          ? voiceCommand.matchedProductIds
+          : undefined;
       const aiMsg: AiChatMessage = {
         id: aiMsgId,
         role: 'assistant',
@@ -627,15 +644,37 @@ export function MyAiAssistantScreen() {
       });
 
       const shouldStayInChatForPreview =
-        voiceCommand.kind === 'search-product' && Boolean(voiceCommand.preferInlinePreview);
+        (voiceCommand.kind === 'search-product' && Boolean(voiceCommand.preferInlinePreview)) ||
+        (voiceCommand.kind === 'app-action' && Boolean(voiceCommand.stayOnCurrentScreen));
 
       if (!shouldStayInChatForPreview && (options?.fromVoice || autoSpeakVoice)) {
-        // Keep Balqis's spoken confirmation playing smoothly across screen navigation
         preserveSpeechOnUnmountRef.current = true;
       }
 
       if (options?.fromVoice || autoSpeakVoice) {
         void handlePlayTts(aiMsgId, cleanSpeechText(voiceCommand.replyText));
+      }
+
+      if (voiceCommand.kind === 'app-action') {
+        const immediateNoNav =
+          shouldStayInChatForPreview ||
+          voiceCommand.appAction.type === 'set-theme' ||
+          voiceCommand.appAction.type === 'toggle-bottom-nav' ||
+          voiceCommand.appAction.type === 'toggle-standby' ||
+          (voiceCommand.appAction.type === 'add-to-cart' && !voiceCommand.appAction.openCart) ||
+          (voiceCommand.appAction.type === 'apply-promo' && !voiceCommand.appAction.openCart);
+
+        if (immediateNoNav) {
+          executeBalqisAction(voiceCommand.appAction);
+          return;
+        }
+        if (pendingNavTimerRef.current !== null) {
+          window.clearTimeout(pendingNavTimerRef.current);
+        }
+        pendingNavTimerRef.current = window.setTimeout(() => {
+          executeBalqisAction(voiceCommand.appAction);
+        }, options?.fromVoice ? 750 : 600);
+        return;
       }
 
       if (!shouldStayInChatForPreview) {
@@ -649,7 +688,7 @@ export function MyAiAssistantScreen() {
             return;
           }
           navigate(voiceCommand.screen, voiceCommand.params);
-        }, options?.fromVoice ? 1100 : 850);
+        }, options?.fromVoice ? 850 : 650);
       }
       return;
     }
@@ -694,8 +733,8 @@ export function MyAiAssistantScreen() {
         error?: string;
       };
 
-      const replyText = data.reply;
-      if (!res.ok || !replyText) {
+      const rawReply = data.reply;
+      if (!res.ok || !rawReply) {
         const errText =
           res.status === 503
             ? 'Respon otomatis AI Agent Stylist sedang tidak aktif. Anda tetap dapat menggunakan Perintah Suara untuk membuka halaman atau mencari produk.'
@@ -712,6 +751,14 @@ export function MyAiAssistantScreen() {
         ]);
         return;
       }
+
+      const { cleanText, actions: aiActions } = extractBalqisActionsFromReply(rawReply, {
+        products,
+        preloved,
+        movies,
+        tvChannels,
+      });
+      const replyText = cleanText || rawReply;
 
       const matched = matchRecommendedProducts(clean, replyText, products, preloved, 4);
       const featureLink = inferFeatureLinkFromQuestion(clean, { trips, isAdminAuthed });
@@ -732,7 +779,17 @@ export function MyAiAssistantScreen() {
       };
       setMessages((prev) => [...prev, aiMsg]);
 
-      if (featureLink) {
+      const navAct = aiActions.find((a) => a.type === 'navigate' || (a.type === 'ui-event' && a.screen));
+      if (navAct && navAct.type === 'navigate') {
+        setCommandActions((prev) => ({
+          ...prev,
+          [aiMsgId]: {
+            screen: navAct.screen,
+            params: navAct.params,
+            label: navAct.label || 'Buka Halaman Terkait',
+          },
+        }));
+      } else if (featureLink) {
         setCommandActions((prev) => ({
           ...prev,
           [aiMsgId]: {
@@ -744,8 +801,21 @@ export function MyAiAssistantScreen() {
       }
 
       const shouldSing = wantsToSing || isSingingReply(replyText);
+      const willNavigateAway = aiActions.some(
+        (a) => a.type === 'navigate' || a.type === 'go-back' || (a.type === 'ui-event' && Boolean(a.screen))
+      );
+      if (willNavigateAway && (options?.fromVoice || autoSpeakVoice || shouldSing)) {
+        preserveSpeechOnUnmountRef.current = true;
+      }
+
       if (options?.fromVoice || autoSpeakVoice || shouldSing) {
         void handlePlayTts(aiMsg.id, replyText, { singing: shouldSing });
+      }
+
+      if (aiActions.length > 0) {
+        window.setTimeout(() => {
+          aiActions.forEach((act) => executeBalqisAction(act));
+        }, willNavigateAway ? 650 : 60);
       }
     } catch (err: unknown) {
       const errText =
@@ -869,9 +939,11 @@ export function MyAiAssistantScreen() {
           // ignore
         }
         recognitionRef.current = null;
+        notifyMicReleasedForBluetooth();
       }
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
         mediaRecorderRef.current.stop();
+        notifyMicReleasedForBluetooth();
       }
       setIsRecording(false);
       return;
@@ -880,14 +952,8 @@ export function MyAiAssistantScreen() {
     // Stop active speech cleanly when starting mic
     stopActiveTtsPlayback();
 
-    // Use native browser SpeechRecognition directly when server Gemini transcription isn't active
-    if (!aiStatus.transcribeAvailable) {
-      if (!startBrowserSpeechDictation()) {
-        const msg =
-          'Pengenalan suara mikrofon tidak didukung di browser ini. Gunakan Chrome/Edge atau ketik langsung.';
-        setDictationNotice(msg);
-        showToast(msg);
-      }
+    // Prefer instant native browser SpeechRecognition first (fast turnaround + Bluetooth SCO/HFP friendly)
+    if (getSpeechRecognitionCtor() && startBrowserSpeechDictation()) {
       return;
     }
 
@@ -921,6 +987,7 @@ export function MyAiAssistantScreen() {
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         recordStreamRef.current = null;
+        notifyMicReleasedForBluetooth();
         const mimeType = recorder.mimeType || 'audio/webm';
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
         if (blob.size < 200) return;
@@ -1024,6 +1091,7 @@ export function MyAiAssistantScreen() {
     const cached = ttsCacheRef.current[msgId];
     if (cached) {
       const audio = new Audio(cached);
+      await applyAudioSinkIfSupported(audio);
       ttsAudioRef.current = audio;
       setTtsPlayingId(msgId);
       audio.onended = () => setTtsPlayingId(null);
@@ -1045,6 +1113,7 @@ export function MyAiAssistantScreen() {
         headers: {
           'Content-Type': 'application/json',
         },
+        signal: AbortSignal.timeout(shouldSing ? 7500 : 3500),
         body: JSON.stringify({
           text: clean,
           voiceName: voiceName || 'Zephyr',
@@ -1074,6 +1143,7 @@ export function MyAiAssistantScreen() {
       const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
       ttsCacheRef.current[msgId] = dataUri;
       const audio = new Audio(dataUri);
+      await applyAudioSinkIfSupported(audio);
       ttsAudioRef.current = audio;
       setTtsPlayingId(msgId);
       audio.onended = () => setTtsPlayingId(null);
@@ -1162,7 +1232,7 @@ export function MyAiAssistantScreen() {
           setLivePhase('listening');
           liveSpeechRestartRef.current = window.setTimeout(() => {
             resumeListening();
-          }, 260);
+          }, getRecommendedMicRestartDelayMs());
         } else {
           setLivePhase('idle');
         }
@@ -1189,6 +1259,7 @@ export function MyAiAssistantScreen() {
       const voiceCmd = parseStylistVoiceCommand(trimmed, {
         products,
         movies,
+        tvChannels,
         preloved,
         trips,
         isAdminAuthed,
@@ -1210,7 +1281,7 @@ export function MyAiAssistantScreen() {
           }
           showToast('Komentar suara dipublikasikan');
         }
-        if (voiceCmd.kind === 'search-product' && voiceCmd.matchedProductIds) {
+        if ((voiceCmd.kind === 'search-product' || voiceCmd.kind === 'app-action') && voiceCmd.matchedProductIds) {
           const hits = products.filter((p) => voiceCmd.matchedProductIds?.includes(p.id));
           if (hits.length > 0) setLiveMatchedProducts(hits);
         }
@@ -1220,8 +1291,10 @@ export function MyAiAssistantScreen() {
           label: voiceCmd.actionLabel,
         });
         appendLiveTranscript('assistant', voiceCmd.replyText);
+
         const stayForPreview =
-          voiceCmd.kind === 'search-product' && Boolean(voiceCmd.preferInlinePreview);
+          (voiceCmd.kind === 'search-product' && Boolean(voiceCmd.preferInlinePreview)) ||
+          (voiceCmd.kind === 'app-action' && Boolean(voiceCmd.stayOnCurrentScreen));
         const selfLiveModeSwitch =
           voiceCmd.screen === 'ai-assistant' && voiceCmd.params?.aiMode === 'text';
 
@@ -1232,6 +1305,13 @@ export function MyAiAssistantScreen() {
           if (selfLiveModeSwitch) {
             stopLiveVoice();
             setMode('text');
+            return;
+          }
+          if (voiceCmd.kind === 'app-action') {
+            executeBalqisAction(voiceCmd.appAction);
+            if (stayForPreview && liveActiveRef.current) {
+              startInteractiveBrowserVoiceLoop();
+            }
             return;
           }
           if (!stayForPreview && !(voiceCmd.screen === 'ai-assistant' && voiceCmd.params?.aiMode === 'live')) {
@@ -1276,10 +1356,18 @@ export function MyAiAssistantScreen() {
         reply?: string;
         error?: string;
       };
-      const replyText =
+      const rawReply =
         data.reply?.trim() ||
         data.error ||
         'Maaf, silakan ulangi pertanyaan Anda.';
+
+      const { cleanText, actions: aiActions } = extractBalqisActionsFromReply(rawReply, {
+        products,
+        preloved,
+        movies,
+        tvChannels,
+      });
+      const replyText = cleanText || rawReply;
 
       const matched = matchRecommendedProducts(trimmed, replyText, products, preloved, 3);
       if (matched.productIds.length > 0) {
@@ -1289,7 +1377,20 @@ export function MyAiAssistantScreen() {
       setLiveSuggestedAction(guideLink);
 
       appendLiveTranscript('assistant', replyText);
-      speakInteractiveCallReply(replyText, startInteractiveBrowserVoiceLoop);
+      const willNavigate = aiActions.some(
+        (a) => a.type === 'navigate' || a.type === 'go-back' || (a.type === 'ui-event' && Boolean(a.screen))
+      );
+      if (willNavigate) {
+        preserveSpeechOnUnmountRef.current = true;
+      }
+      speakInteractiveCallReply(replyText, () => {
+        if (aiActions.length > 0) {
+          aiActions.forEach((act) => executeBalqisAction(act));
+        }
+        if (!willNavigate) {
+          startInteractiveBrowserVoiceLoop();
+        }
+      });
     } catch {
       const errReply = 'Koneksi sedang sibuk. Silakan ucapkan pertanyaan Anda kembali.';
       appendLiveTranscript('assistant', errReply);
@@ -1359,6 +1460,16 @@ export function MyAiAssistantScreen() {
       };
 
       recognition.onerror = (evt) => {
+        if (evt.error === 'audio-capture' && liveConsecutiveNetErrRef.current < 2) {
+          liveConsecutiveNetErrRef.current += 1;
+          stopLiveSpeechOnly();
+          if (liveActiveRef.current && !liveSpeakingRef.current && !liveMutedRef.current) {
+            liveSpeechRestartRef.current = window.setTimeout(() => {
+              startInteractiveBrowserVoiceLoop();
+            }, getRecommendedMicRestartDelayMs() + 340);
+          }
+          return;
+        }
         const errInfo = classifySpeechRecognitionError(evt.error);
         if (errInfo.fatal) {
           setLiveError(errInfo.userMessage);
@@ -1384,7 +1495,7 @@ export function MyAiAssistantScreen() {
         ) {
           liveSpeechRestartRef.current = window.setTimeout(() => {
             startInteractiveBrowserVoiceLoop();
-          }, 300);
+          }, getRecommendedMicRestartDelayMs() + 60);
         }
       };
 
@@ -1471,9 +1582,14 @@ export function MyAiAssistantScreen() {
       });
       micStreamRef.current = stream;
 
-      const playbackCtx = new AudioContext({ sampleRate: 24000 });
+      const playbackCtx = createResilientAudioContext(24000);
+      if (!playbackCtx) {
+        throw new Error('AudioContext tidak tersedia');
+      }
+      void playbackCtx.resume().catch(() => {});
       playbackCtxRef.current = playbackCtx;
       nextPlayTimeRef.current = playbackCtx.currentTime;
+      liveWsOutputBufRef.current = '';
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const qs = new URLSearchParams({
@@ -1492,6 +1608,7 @@ export function MyAiAssistantScreen() {
             audio?: string;
             inputTranscript?: string;
             outputTranscript?: string;
+            turnComplete?: boolean;
             interrupted?: boolean;
           };
 
@@ -1511,7 +1628,9 @@ export function MyAiAssistantScreen() {
             liveActiveRef.current = true;
             setLiveStatus('connected');
 
-            const inputCtx = new AudioContext({ sampleRate: 16000 });
+            const inputCtx = createResilientAudioContext(16000);
+            if (!inputCtx) return;
+            void inputCtx.resume().catch(() => {});
             inputAudioCtxRef.current = inputCtx;
             const source = inputCtx.createMediaStreamSource(stream);
             const processor = inputCtx.createScriptProcessor(4096, 1, 1);
@@ -1534,9 +1653,24 @@ export function MyAiAssistantScreen() {
             appendLiveTranscript('user', msg.inputTranscript);
           }
           if (msg.outputTranscript) {
-            appendLiveTranscript('assistant', msg.outputTranscript);
+            liveWsOutputBufRef.current = `${liveWsOutputBufRef.current} ${msg.outputTranscript}`.trim();
+            const parsedOut = extractBalqisActionsFromReply(liveWsOutputBufRef.current, {
+              products,
+              preloved,
+              movies,
+              tvChannels,
+            });
+            if (parsedOut.actions.length > 0) {
+              liveWsOutputBufRef.current = '';
+              parsedOut.actions.forEach((act) => executeBalqisAction(act));
+            }
+            appendLiveTranscript('assistant', msg.outputTranscript.replace(/\[\[BALQIS_ACTION:[\s\S]*?\]\]/gi, '').trim());
+          }
+          if (msg.turnComplete) {
+            liveWsOutputBufRef.current = '';
           }
           if (msg.interrupted) {
+            liveWsOutputBufRef.current = '';
             activeSourcesRef.current.forEach((src) => {
               try {
                 src.stop();
@@ -1737,6 +1871,17 @@ export function MyAiAssistantScreen() {
               <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
                 {aiSettings.enabled ? 'Aktif' : 'Nonaktif'}
               </span>
+              {audioRoute.isBluetooth && (
+                <span
+                  title={`Terhubung ke perangkat Bluetooth: ${audioRoute.outputLabel}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-300/45 text-sky-100 font-body text-label-sm"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    bluetooth_audio
+                  </span>
+                  <span>Bluetooth Aktif</span>
+                </span>
+              )}
             </div>
           </section>
 

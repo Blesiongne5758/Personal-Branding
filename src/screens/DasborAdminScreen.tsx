@@ -261,6 +261,7 @@ export function DasborAdminScreen() {
     holidayAnimationSettings,
     activeHolidayCelebration,
     updateHolidayAnimationSettings,
+    showToast,
   } = useAtelier();
 
   const isOwnerSession = activeAdminSession?.accountType !== 'staff';
@@ -525,8 +526,24 @@ export function DasborAdminScreen() {
   const [aiSaved, setAiSaved] = useState(false);
   const [aiTestInput, setAiTestInput] = useState('Rekomendasikan tas dan gaun untuk pesta malam');
   const [aiTestReply, setAiTestReply] = useState<string | null>(null);
+  const [aiTestMeta, setAiTestMeta] = useState<string | null>(null);
   const [aiTestError, setAiTestError] = useState<string | null>(null);
   const [aiTesting, setAiTesting] = useState(false);
+  const [aiEngineStatus, setAiEngineStatus] = useState<{
+    checked: boolean;
+    loading: boolean;
+    grokConfigured: boolean;
+    geminiConfigured: boolean;
+    openrouterConfigured: boolean;
+    groqConfigured: boolean;
+  }>({
+    checked: false,
+    loading: false,
+    grokConfigured: false,
+    geminiConfigured: false,
+    openrouterConfigured: false,
+    groqConfigured: false,
+  });
 
   // APK & iOS Download + Client App Requests form state
   const [apkAppName, setApkAppName] = useState(apkSettings.appName);
@@ -759,6 +776,36 @@ export function DasborAdminScreen() {
     setAiIncludeCatalog(aiSettings.includeCatalogContext);
     setAiQuickPromptsText(aiSettings.quickPrompts.join('\n'));
   }, [aiSettings]);
+
+  const refreshAiEngineStatus = async () => {
+    setAiEngineStatus((prev) => ({ ...prev, loading: true }));
+    try {
+      const res = await fetch('/api/ai/status');
+      if (!res.ok) throw new Error('status error');
+      const data = (await res.json()) as {
+        grokConfigured?: boolean;
+        geminiConfigured?: boolean;
+        openrouterConfigured?: boolean;
+        groqConfigured?: boolean;
+      };
+      setAiEngineStatus({
+        checked: true,
+        loading: false,
+        grokConfigured: Boolean(data.grokConfigured),
+        geminiConfigured: Boolean(data.geminiConfigured),
+        openrouterConfigured: Boolean(data.openrouterConfigured),
+        groqConfigured: Boolean(data.groqConfigured),
+      });
+    } catch {
+      setAiEngineStatus((prev) => ({ ...prev, loading: false }));
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'ai') {
+      void refreshAiEngineStatus();
+    }
+  }, [activeTab]);
 
   const refreshServerPackages = async () => {
     try {
@@ -1376,6 +1423,17 @@ export function DasborAdminScreen() {
       .slice(0, 8),
   });
 
+  const handleActivateAiEngine = (targetModel: AiAssistantModel, label: string) => {
+    setAiModel(targetModel);
+    updateAiSettings({
+      ...buildAiPayload(),
+      model: targetModel,
+    });
+    setAiSaved(true);
+    showToast(`Engine AI Balqis diaktifkan: ${label}`);
+    window.setTimeout(() => setAiSaved(false), 2500);
+  };
+
   const handleSaveAiSettings = (e: React.FormEvent) => {
     e.preventDefault();
     updateAiSettings(buildAiPayload());
@@ -1389,6 +1447,7 @@ export function DasborAdminScreen() {
     setAiTesting(true);
     setAiTestError(null);
     setAiTestReply(null);
+    setAiTestMeta(null);
     try {
       const cfg = buildAiPayload();
       const res = await fetch('/api/ai/chat', {
@@ -1413,11 +1472,21 @@ export function DasborAdminScreen() {
             : '',
         }),
       });
-      const data = (await res.json()) as { reply?: string; error?: string };
+      const data = (await res.json()) as {
+        reply?: string;
+        modelUsed?: string;
+        engineProvider?: string;
+        error?: string;
+      };
       if (!res.ok || !data.reply) {
         setAiTestError(data.error || 'Gagal mendapatkan respons uji coba AI.');
         return;
       }
+      setAiTestMeta(
+        data.engineProvider || data.modelUsed
+          ? `Dijawab oleh: ${data.engineProvider || 'AI Engine'}${data.modelUsed ? ` (${data.modelUsed})` : ''}`
+          : null
+      );
       setAiTestReply(data.reply);
     } catch {
       setAiTestError('Tidak dapat terhubung ke endpoint server AI.');
@@ -6737,10 +6806,120 @@ export function DasborAdminScreen() {
                 />
               </div>
 
+              {/* Pilihan Engine AI Terintegrasi (Gemini, OpenRouter AI, xAI Grok) */}
+              <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-body text-label-lg font-semibold text-light-on-surface">
+                      Pilih Engine AI Utama Balqis
+                    </p>
+                    <p className="font-body text-[11px] text-light-on-surface-variant">
+                      Ketuk engine yang ingin diaktifkan langsung; engine lain otomatis menjadi cadangan.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refreshAiEngineStatus()}
+                    disabled={aiEngineStatus.loading}
+                    aria-label="Muat ulang status engine AI"
+                    className="w-7 h-7 rounded-full bg-light-surface-container-high border border-light-outline-variant flex items-center justify-center text-light-on-surface-variant hover:text-light-primary shrink-0"
+                  >
+                    <span
+                      className={`material-symbols-outlined text-[15px] ${
+                        aiEngineStatus.loading ? 'animate-spin' : ''
+                      }`}
+                      aria-hidden="true"
+                    >
+                      refresh
+                    </span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        key: 'gemini',
+                        title: 'Google Gemini',
+                        desc: 'Gemini Free + Suara TTS/Live',
+                        targetModel:
+                          aiModel === 'gemini-3.5-flash-lite'
+                            ? 'gemini-3.5-flash-lite'
+                            : 'gemini-4-hydrogen',
+                        isSelected:
+                          aiModel === 'gemini-4-hydrogen' || aiModel === 'gemini-3.5-flash-lite',
+                        configured: aiEngineStatus.geminiConfigured,
+                      },
+                      {
+                        key: 'openrouter',
+                        title: 'OpenRouter AI',
+                        desc: 'Routing Multi-Model',
+                        targetModel: 'openrouter' as AiAssistantModel,
+                        isSelected: aiModel === 'openrouter',
+                        configured: aiEngineStatus.openrouterConfigured,
+                      },
+                      {
+                        key: 'xai-grok',
+                        title: 'xAI Grok',
+                        desc: 'Cepat & Ekspresif',
+                        targetModel: 'xai-grok' as AiAssistantModel,
+                        isSelected: aiModel === 'xai-grok',
+                        configured: aiEngineStatus.grokConfigured,
+                      },
+                    ] as const
+                  ).map((eng) => (
+                    <button
+                      key={eng.key}
+                      type="button"
+                      onClick={() => handleActivateAiEngine(eng.targetModel, eng.title)}
+                      aria-pressed={eng.isSelected}
+                      className={`text-left rounded-lg border p-2.5 flex flex-col gap-1 transition-all ${
+                        eng.isSelected
+                          ? 'bg-light-primary-container/25 border-light-primary shadow-sm ring-1 ring-light-primary/40'
+                          : 'bg-light-surface-container-low border-light-outline-variant/70 hover:border-light-primary/60'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-body text-label-md font-semibold text-light-on-surface truncate">
+                          {eng.title}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full font-body text-[10px] font-semibold shrink-0 ${
+                            eng.isSelected
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'bg-light-surface-container-high text-light-on-surface-variant'
+                          }`}
+                        >
+                          {eng.isSelected ? 'Aktif' : 'Pilih'}
+                        </span>
+                      </div>
+                      <span className="font-body text-[11px] text-light-on-surface-variant truncate">
+                        {eng.desc}
+                      </span>
+                      <span
+                        className={`font-body text-[10px] font-medium ${
+                          !aiEngineStatus.checked
+                            ? 'text-light-on-surface-variant'
+                            : eng.configured
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                        }`}
+                      >
+                        {!aiEngineStatus.checked
+                          ? 'Memeriksa status...'
+                          : eng.configured
+                            ? '● API Terintegrasi & Siap'
+                            : '○ API Key Belum Diisi'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="flex flex-col gap-1">
                   <label htmlFor="ai-model" className="font-body text-label-sm text-light-on-surface-variant">
-                    Engine Utama Balqis (#1 Gemini Free API)
+                    Model / Varian Engine Aktif
                   </label>
                   <select
                     id="ai-model"
@@ -6748,11 +6927,13 @@ export function DasborAdminScreen() {
                     onChange={(e) => setAiModel(e.target.value as AiAssistantModel)}
                     className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   >
-                    <option value="gemini-4-hydrogen">Gemini 4 Hydrogen — Utama (#1 Free API &amp; Paling Ekspresif)</option>
-                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite — Utama (#1 Free API &amp; Super Ngebut)</option>
+                    <option value="gemini-4-hydrogen">Google Gemini — Gemini 4 Hydrogen</option>
+                    <option value="gemini-3.5-flash-lite">Google Gemini — Gemini 3.5 Flash Lite (Cepat)</option>
+                    <option value="openrouter">OpenRouter AI — Multi-Model Gratis &amp; Pro</option>
+                    <option value="xai-grok">xAI Grok — Grok API (Cepat &amp; Ekspresif)</option>
                   </select>
                   <p className="font-body text-[11px] text-light-on-surface-variant leading-snug">
-                    Prioritas otomatis Balqis: 1. Gemini Free API (Utama) → 2. OpenRouter AI → 3. xAI Grok → 4. Groq → 5. Balqis Free AI (aktif saat kuota Gemini padat).
+                    Engine terpilih akan diprioritaskan pertama kali oleh Balqis saat membalas chat &amp; perintah suara.
                   </p>
                 </div>
 
@@ -6903,8 +7084,15 @@ export function DasborAdminScreen() {
                 )}
 
                 {aiTestReply && (
-                  <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 font-body text-label-sm text-light-on-surface whitespace-pre-wrap max-h-40 overflow-y-auto">
-                    {aiTestReply}
+                  <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 flex flex-col gap-1.5">
+                    {aiTestMeta && (
+                      <span className="font-body text-[11px] font-semibold text-light-primary">
+                        {aiTestMeta}
+                      </span>
+                    )}
+                    <div className="font-body text-label-sm text-light-on-surface whitespace-pre-wrap max-h-40 overflow-y-auto">
+                      {aiTestReply}
+                    </div>
                   </div>
                 )}
               </div>

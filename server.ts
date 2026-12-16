@@ -315,7 +315,7 @@ async function callOpenAiCompatibleChatProvider(params: {
           Authorization: `Bearer ${params.apiKey}`,
           ...(params.extraHeaders || {}),
         },
-        signal: AbortSignal.timeout(12_000),
+        signal: AbortSignal.timeout(9_000),
         body: JSON.stringify({
           model,
           temperature: 0.65,
@@ -1444,21 +1444,21 @@ async function startServer() {
     const geminiConfigured = Boolean(gemini);
     const inQuotaCooldown = Date.now() < geminiChatQuotaCooldownUntil;
     const enginePriorityOrder = [
-      ...(geminiConfigured ? ['Google Gemini Free API (Utama)'] : []),
+      ...(grokConfigured ? ['xAI Grok API (Utama)'] : []),
+      ...(geminiConfigured ? [grokConfigured ? 'Google Gemini Free API' : 'Google Gemini Free API (Utama)'] : []),
       ...(openrouterConfigured ? ['OpenRouter AI'] : []),
-      ...(grokConfigured ? ['xAI Grok'] : []),
       ...(groqConfigured ? ['Groq'] : []),
       'Balqis Free Public AI',
     ];
     const fallbackEngines = [
+      ...(grokConfigured && geminiConfigured ? ['Google Gemini Free API'] : []),
       ...(openrouterConfigured ? ['OpenRouter AI'] : []),
-      ...(grokConfigured ? ['xAI Grok'] : []),
       ...(groqConfigured ? ['Groq'] : []),
       'Balqis Free Public AI',
     ];
     res.json({
       configured: true,
-      primaryEngine: 'gemini-free',
+      primaryEngine: grokConfigured ? 'xai-grok' : 'gemini-free',
       geminiConfigured,
       geminiFreeEngine: geminiConfigured,
       geminiQuotaCooldown: inQuotaCooldown,
@@ -1472,15 +1472,15 @@ async function startServer() {
       transcribeAvailable: geminiConfigured,
       ttsAvailable: geminiConfigured,
       liveAvailable: geminiConfigured,
-      defaultChatModel: 'gemini-4-hydrogen',
+      defaultChatModel: grokConfigured ? (process.env.XAI_MODEL || 'grok-3-mini-fast') : 'gemini-4-hydrogen',
       defaultTtsModel: 'gemini-3.8-flash-tts',
       defaultLiveModel: 'gemini-4-live',
-      mode: gemini && !inQuotaCooldown
-        ? gemini.mode
-        : openrouterConfigured
-          ? 'openrouter-fallback'
-          : grokConfigured
-            ? 'xai-grok-fallback'
+      mode: grokConfigured
+        ? 'xai-grok'
+        : gemini && !inQuotaCooldown
+          ? gemini.mode
+          : openrouterConfigured
+            ? 'openrouter-fallback'
             : groqConfigured
               ? 'groq-fallback'
               : 'stylist-free-public',
@@ -1532,12 +1532,99 @@ async function startServer() {
     const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const gemini = getGeminiClient();
+    const xaiGrokKey =
+      cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY);
+    const openrouterKey = cleanSecretKey(process.env.OPENROUTER_API_KEY);
+    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
+
+    let externalResearchPromise: Promise<Awaited<ReturnType<typeof fetchExternalFashionResearch>>> | null = null;
+    const getExternalResearch = () => {
+      if (!needsExternalSearch) {
+        return Promise.resolve({ triggered: false, query: '', sources: [], contextText: '' });
+      }
+      if (!externalResearchPromise) {
+        externalResearchPromise = fetchExternalFashionResearch(lastUserText);
+      }
+      return externalResearchPromise;
+    };
 
     let geminiQuotaError: string | null = null;
     const geminiInCooldown = Boolean(gemini && Date.now() < geminiChatQuotaCooldownUntil);
 
-    // Urutan #1 (Utama): Selalu prioritaskan Google Gemini Free API terlebih dahulu
-    if (gemini && !geminiInCooldown) {
+    const tryXaiGrok = async (isFallback = false) => {
+      if (!xaiGrokKey) return null;
+      const ext = await getExternalResearch();
+      const enrichedPrompt = ext.contextText
+        ? `${systemInstruction}\n\n${ext.contextText}`
+        : systemInstruction;
+      const xaiResult = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'xAI Grok',
+        engineTier: 'xai-grok',
+        endpoint: 'https://api.x.ai/v1/chat/completions',
+        apiKey: xaiGrokKey,
+        models: [
+          process.env.XAI_MODEL || '',
+          'grok-3-mini-fast',
+          'grok-3-mini',
+          'grok-3-fast',
+          'grok-2-latest',
+        ],
+        systemInstruction: enrichedPrompt,
+        messages: cleanedMessages,
+      });
+      if (!xaiResult) return null;
+      return {
+        reply: xaiResult.reply,
+        modelUsed: xaiResult.modelUsed,
+        engineTier: xaiResult.engineTier,
+        engineProvider: xaiResult.engineProvider,
+        routedFromGeminiQuota: isFallback && Boolean(geminiQuotaError),
+        sources: ext.sources.map(({ title, url }) => ({ title, url })),
+      };
+    };
+
+    const tryOpenRouter = async (isFallback = false) => {
+      if (!openrouterKey) return null;
+      const ext = await getExternalResearch();
+      const enrichedPrompt = ext.contextText
+        ? `${systemInstruction}\n\n${ext.contextText}`
+        : systemInstruction;
+      const orResult = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'OpenRouter',
+        engineTier: 'openrouter',
+        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: openrouterKey,
+        models: [
+          process.env.OPENROUTER_MODEL || '',
+          'openrouter/free',
+          'meta-llama/llama-3.3-70b-instruct:free',
+          'google/gemma-3-27b-it:free',
+          'qwen/qwen-2.5-72b-instruct:free',
+        ],
+        systemInstruction: enrichedPrompt,
+        messages: cleanedMessages,
+        extraHeaders: {
+          'HTTP-Referer': cleanSecretKey(process.env.APP_URL) || 'https://bunawanatelier.local',
+          'X-Title': 'Bunawan Atelier Balqis AI',
+        },
+      });
+      if (!orResult) return null;
+      return {
+        reply: orResult.reply,
+        modelUsed: orResult.modelUsed,
+        engineTier: orResult.engineTier,
+        engineProvider: orResult.engineProvider,
+        routedFromGeminiQuota: isFallback && Boolean(geminiQuotaError),
+        sources: ext.sources.map(({ title, url }) => ({ title, url })),
+      };
+    };
+
+    const tryGemini = async () => {
+      if (!gemini) return null;
+      if (geminiInCooldown) {
+        geminiQuotaError = '429 RESOURCE_EXHAUSTED (Gemini chat quota cooldown active)';
+        return null;
+      }
       const ai = gemini.client;
       const primaryModel = resolveFreeGeminiModel(settings.model);
       const fallbackModel =
@@ -1573,7 +1660,6 @@ async function startServer() {
           } else if (level === 'MEDIUM' && needsExternalSearch) {
             cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
           } else {
-            // Fast conversational turnaround (LOW thinking) when quick UI commands or casual chat
             cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
           }
         }
@@ -1608,7 +1694,6 @@ async function startServer() {
               result = await callGeminiChat(fallbackModel, 0, needsExternalSearch);
             } catch (secondaryErr: unknown) {
               if (needsExternalSearch) {
-                // Retry Gemini without googleSearch tool before routing to backup engines
                 result = await callGeminiChat(fallbackModel, 0, false);
               } else {
                 throw secondaryErr;
@@ -1655,14 +1740,13 @@ async function startServer() {
           }
         }
 
-        res.json({
+        return {
           reply,
           modelUsed: usedModel,
-          engineTier: 'gemini-free',
+          engineTier: 'gemini-free' as const,
           engineProvider: 'Google Gemini Free API',
           sources,
-        });
-        return;
+        };
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : 'Terjadi gangguan pada layanan AI.';
         if (isGeminiStrictQuotaError(message)) {
@@ -1670,113 +1754,66 @@ async function startServer() {
         }
         geminiQuotaError = message;
         console.warn(
-          `[AI Stylist][Balqis Router] Primary Gemini unavailable/congested (${message.slice(0, 120)}). Routing automatically to backup free AI engines (OpenRouter -> xAI Grok -> Groq -> Balqis Free Public AI).`
+          `[AI Stylist][Balqis Router] Gemini unavailable/congested (${message.slice(0, 120)}). Routing to next configured engine.`
         );
+        return null;
       }
-    } else if (geminiInCooldown) {
-      geminiQuotaError = '429 RESOURCE_EXHAUSTED (Gemini chat quota cooldown active)';
-    }
+    };
 
-    const externalResearch = needsExternalSearch
-      ? await fetchExternalFashionResearch(lastUserText)
-      : { triggered: false, query: '', sources: [], contextText: '' };
-
-    const enrichedSystemInstruction = externalResearch.contextText
-      ? `${systemInstruction}\n\n${externalResearch.contextText}`
-      : systemInstruction;
-    const responseSources = externalResearch.sources.map(({ title, url }) => ({ title, url }));
-    const routedFromGemini = Boolean(geminiQuotaError);
-
-    // Urutan #2: OpenRouter AI (cadangan pertama saat kuota Gemini padat)
-    const openrouterKey = cleanSecretKey(process.env.OPENROUTER_API_KEY);
-    if (openrouterKey) {
-      const orResult = await callOpenAiCompatibleChatProvider({
-        providerLabel: 'OpenRouter',
-        engineTier: 'openrouter',
-        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
-        apiKey: openrouterKey,
-        models: [
-          process.env.OPENROUTER_MODEL || '',
-          'openrouter/free',
-          'meta-llama/llama-3.3-70b-instruct:free',
-          'google/gemma-3-27b-it:free',
-          'qwen/qwen-2.5-72b-instruct:free',
-        ],
-        systemInstruction: enrichedSystemInstruction,
-        messages: cleanedMessages,
-        extraHeaders: {
-          'HTTP-Referer': cleanSecretKey(process.env.APP_URL) || 'https://bunawanatelier.local',
-          'X-Title': 'Bunawan Atelier Balqis AI',
-        },
-      });
-      if (orResult) {
-        res.json({
-          reply: orResult.reply,
-          modelUsed: orResult.modelUsed,
-          engineTier: orResult.engineTier,
-          engineProvider: orResult.engineProvider,
-          routedFromGeminiQuota: routedFromGemini,
-          sources: responseSources,
-        });
-        return;
-      }
-    }
-
-    // Urutan #3: xAI Grok (cadangan kedua saat Gemini & OpenRouter penuh)
-    const xaiGrokKey =
-      cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY);
-    if (xaiGrokKey) {
-      const xaiResult = await callOpenAiCompatibleChatProvider({
-        providerLabel: 'xAI Grok',
-        engineTier: 'xai-grok',
-        endpoint: 'https://api.x.ai/v1/chat/completions',
-        apiKey: xaiGrokKey,
-        models: [
-          process.env.XAI_MODEL || '',
-          'grok-3-mini',
-          'grok-3-mini-fast',
-          'grok-2-latest',
-        ],
-        systemInstruction: enrichedSystemInstruction,
-        messages: cleanedMessages,
-      });
-      if (xaiResult) {
-        res.json({
-          reply: xaiResult.reply,
-          modelUsed: xaiResult.modelUsed,
-          engineTier: xaiResult.engineTier,
-          engineProvider: xaiResult.engineProvider,
-          routedFromGeminiQuota: routedFromGemini,
-          sources: responseSources,
-        });
-        return;
-      }
-    }
-
-    // Urutan #4: Groq (cadangan ketiga)
-    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
-    if (groqKey) {
+    const tryGroq = async (isFallback = false) => {
+      if (!groqKey) return null;
+      const ext = await getExternalResearch();
+      const enrichedPrompt = ext.contextText
+        ? `${systemInstruction}\n\n${ext.contextText}`
+        : systemInstruction;
       const groqResult = await callOpenAiCompatibleChatProvider({
         providerLabel: 'Groq',
         engineTier: 'groq',
         endpoint: 'https://api.groq.com/openai/v1/chat/completions',
         apiKey: groqKey,
         models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
-        systemInstruction: enrichedSystemInstruction,
+        systemInstruction: enrichedPrompt,
         messages: cleanedMessages,
       });
-      if (groqResult) {
-        res.json({
-          reply: groqResult.reply,
-          modelUsed: groqResult.modelUsed,
-          engineTier: groqResult.engineTier,
-          engineProvider: groqResult.engineProvider,
-          routedFromGeminiQuota: routedFromGemini,
-          sources: responseSources,
-        });
+      if (!groqResult) return null;
+      return {
+        reply: groqResult.reply,
+        modelUsed: groqResult.modelUsed,
+        engineTier: groqResult.engineTier,
+        engineProvider: groqResult.engineProvider,
+        routedFromGeminiQuota: isFallback && Boolean(geminiQuotaError),
+        sources: ext.sources.map(({ title, url }) => ({ title, url })),
+      };
+    };
+
+    type AiEngineSlot = 'xai-grok' | 'gemini' | 'openrouter' | 'groq';
+    const engineOrder: AiEngineSlot[] =
+      settings.model === 'openrouter'
+        ? ['openrouter', 'xai-grok', 'gemini', 'groq']
+        : settings.model === 'gemini-4-hydrogen' || settings.model === 'gemini-3.5-flash-lite'
+          ? ['gemini', 'xai-grok', 'openrouter', 'groq']
+          : ['xai-grok', 'gemini', 'openrouter', 'groq'];
+
+    for (let idx = 0; idx < engineOrder.length; idx++) {
+      const slot = engineOrder[idx];
+      const isFallback = idx > 0;
+      const result =
+        slot === 'xai-grok'
+          ? await tryXaiGrok(isFallback)
+          : slot === 'openrouter'
+            ? await tryOpenRouter(isFallback)
+            : slot === 'gemini'
+              ? await tryGemini()
+              : await tryGroq(isFallback);
+      if (result) {
+        res.json(result);
         return;
       }
     }
+
+    const externalResearch = await getExternalResearch();
+    const responseSources = externalResearch.sources.map(({ title, url }) => ({ title, url }));
+    const routedFromGemini = Boolean(geminiQuotaError);
 
     try {
       const publicCatalog = (await getStoreSnapshot('public_catalog').catch(() => null)) as PublicCatalogSnapshot | null;

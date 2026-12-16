@@ -1300,7 +1300,7 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
   assistantName: 'Balqis',
   tagline: 'Bestie Manja, Humoris & Pemandu Serba Bisa Bunawan Atelier',
-  model: 'gemini-4-hydrogen',
+  model: 'xai-grok',
   thinkingLevel: 'MEDIUM',
   personaTone: 'ramah-butik',
   welcomeMessage:

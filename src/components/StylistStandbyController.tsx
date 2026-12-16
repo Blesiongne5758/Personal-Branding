@@ -4,16 +4,22 @@ import { formatRp, MAP_PROVIDER_PRESETS } from '../data/initialData';
 import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
 import { Product } from '../types/atelier';
+import { extractBalqisActionsFromReply } from '../utils/balqisActions';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import {
+  AudioRouteState,
   BrowserSpeechRecognition,
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
+  getAudioRouteState,
+  getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
   isSingingReply,
   isSingingRequest,
+  notifyMicReleasedForBluetooth,
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
+  subscribeAudioRouteChange,
 } from '../utils/stylistSpeech';
 import {
   FeatureNavigationSuggestion,
@@ -45,6 +51,7 @@ export function StylistStandbyController() {
     paymentSettings,
     isAdminAuthed,
     navigate,
+    executeBalqisAction,
     addComment,
     addToCart,
     showToast,
@@ -60,6 +67,9 @@ export function StylistStandbyController() {
   const [suggestedAction, setSuggestedAction] = useState<FeatureNavigationSuggestion | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [minimized, setMinimized] = useState(false);
+  const [audioRoute, setAudioRoute] = useState<AudioRouteState>(() => getAudioRouteState());
+
+  useEffect(() => subscribeAudioRouteChange(setAudioRoute), []);
 
   const activeRef = useRef(aiStandbyActive);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
@@ -180,6 +190,7 @@ export function StylistStandbyController() {
       } catch {
         // ignore stop errors
       }
+      notifyMicReleasedForBluetooth();
     }
   }, []);
 
@@ -213,7 +224,7 @@ export function StylistStandbyController() {
             setStandbyPhase('listening');
             restartTimerRef.current = window.setTimeout(() => {
               startRecognitionRef.current();
-            }, 300);
+            }, getRecommendedMicRestartDelayMs());
           }
         },
       });
@@ -277,6 +288,7 @@ export function StylistStandbyController() {
         const voiceCmd = parseStylistVoiceCommand(clean, {
           products,
           movies,
+          tvChannels,
           preloved,
           trips,
           isAdminAuthed,
@@ -300,7 +312,10 @@ export function StylistStandbyController() {
             }
             showToast('Komentar suara dipublikasikan');
           }
-          if (voiceCmd.kind === 'search-product' && voiceCmd.matchedProductIds) {
+          if (
+            (voiceCmd.kind === 'search-product' || voiceCmd.kind === 'app-action') &&
+            voiceCmd.matchedProductIds
+          ) {
             const hits = products.filter((p) => voiceCmd.matchedProductIds?.includes(p.id));
             setMatchedProducts(hits.slice(0, 2));
           } else {
@@ -311,10 +326,14 @@ export function StylistStandbyController() {
             params: voiceCmd.params,
             label: voiceCmd.actionLabel,
           });
-          const stayInHud =
-            voiceCmd.kind === 'search-product' && Boolean(voiceCmd.preferInlinePreview);
-          if (!stayInHud) {
-            navigate(voiceCmd.screen, voiceCmd.params);
+          if (voiceCmd.kind === 'app-action') {
+            executeBalqisAction(voiceCmd.appAction);
+          } else {
+            const stayInHud =
+              voiceCmd.kind === 'search-product' && Boolean(voiceCmd.preferInlinePreview);
+            if (!stayInHud) {
+              navigate(voiceCmd.screen, voiceCmd.params);
+            }
           }
           setLastReplyText(voiceCmd.replyText);
           speakStandbyReply(voiceCmd.replyText);
@@ -349,10 +368,22 @@ export function StylistStandbyController() {
           error?: string;
         };
 
-        const replyText =
+        const rawReply =
           data.reply?.trim() ||
           data.error ||
           'Ihhh maaf bestie, suaranya agak putus dikit nih. Coba bilang ulang yuk, mau bahas berita viral, film bioskop, joke, atau Bunawan Atelier?';
+
+        const { cleanText, actions: aiActions } = extractBalqisActionsFromReply(rawReply, {
+          products,
+          preloved,
+          movies,
+          tvChannels,
+        });
+        if (aiActions.length > 0) {
+          aiActions.forEach((act) => executeBalqisAction(act));
+        }
+
+        const replyText = cleanText || rawReply;
 
         const prodMatch = matchRecommendedProducts(clean, replyText, products, preloved, 2);
         setMatchedProducts(
@@ -389,6 +420,7 @@ export function StylistStandbyController() {
       aiSettings.systemPrompt,
       aiSettings.thinkingLevel,
       catalogSummary,
+      executeBalqisAction,
       isAdminAuthed,
       movies,
       navigate,
@@ -399,6 +431,7 @@ export function StylistStandbyController() {
       speakStandbyReply,
       stopRecognitionOnly,
       trips,
+      tvChannels,
     ]
   );
 
@@ -454,6 +487,16 @@ export function StylistStandbyController() {
       };
 
       recognition.onerror = (evt) => {
+        if (evt.error === 'audio-capture' && consecutiveNetErrorsRef.current < 2) {
+          consecutiveNetErrorsRef.current += 1;
+          stopRecognitionOnly();
+          if (activeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
+            restartTimerRef.current = window.setTimeout(() => {
+              startRecognitionRef.current();
+            }, getRecommendedMicRestartDelayMs() + 340);
+          }
+          return;
+        }
         const info = classifySpeechRecognitionError(evt.error);
         if (info.fatal) {
           fatalErrorRef.current = true;
@@ -482,7 +525,7 @@ export function StylistStandbyController() {
         ) {
           restartTimerRef.current = window.setTimeout(() => {
             startRecognitionRef.current();
-          }, 350);
+          }, getRecommendedMicRestartDelayMs() + 80);
         }
       };
 
@@ -600,6 +643,17 @@ export function StylistStandbyController() {
                 <p className="font-body text-label-sm font-semibold text-pink-200 truncate">
                   {aiSettings.assistantName} Standby
                 </p>
+                {audioRoute.isBluetooth && (
+                  <span
+                    title={`Audio Bluetooth Aktif: ${audioRoute.outputLabel}`}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-300/45 text-sky-100 font-body text-[9px] font-semibold shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
+                      bluetooth_audio
+                    </span>
+                    <span>BT</span>
+                  </span>
+                )}
                 {isBalqisSpeaking && (
                   <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
                     <span className="w-[2.5px] h-full rounded-full bg-pink-300 atelier-pink-voice-bar" />
