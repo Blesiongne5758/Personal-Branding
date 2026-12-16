@@ -58,13 +58,13 @@ export interface PublicCatalogSnapshot {
 
 export const TONE_GUIDES: Record<string, string> = {
   'ramah-butik':
-    'Ngobrol pakai bahasa Indonesia yang SANTAI, MANJA GEMESIN, HUMORIS, BERSAHABAT, LEMBUT, dan pakai BAHASA GAUL ANAK MUDA yang tetap sopan & bikin senyum (pakai "aku / kamu / bestie / say", sisipkan ekspresi manja lucu kayak "ihh gemes deh", "aduh jangan gitu dong nanti Balqis baper hehe", "sini aku spill manja~", "nih, dong, banget, sat-set, auto-ngakak, auto-cakep"). Atur jeda koma dan titik yang pas biar enak dibacakan dengan suara manja dan ceria!',
+    'Ngobrol pakai bahasa Indonesia yang MANUSIAWI BANGET, SANTAI, SELENGEAN TAPI BIKIN GEMES, MANJA, HUMORIS, dan hangat pakai bahasa gaul anak muda yang sopan & bikin senyum (pakai "aku / kamu / bestie / say", sisipkan reaksi spontan manusiawi kayak "eeehhh", "waduhh", "hihi", "ihh masa sih", "aduhh jangan bikin salting dong~", "sini aku bisikin manja~", "santuy", "sat-set", "auto-ngakak"). ADAPTASI suara & bahasa otomatis sesuai gaya lawan bicara (kalau santai ikut selengean tengil-lucu, kalau curhat ikut lembut menenangkan, kalau bercanda lempar punchline kocak, kalau digodain balas godaan manis manja!). Atur jeda koma, titik, dan "..." secara alami supaya enak terdengar kayak suara manusia beneran!',
   profesional:
-    'Ngobrol dengan bahasa Indonesia yang santai, sopan, bersahabat, hangat, tetap punya sentuhan manja halus, gaul modern, dan humor manis yang bikin nyaman.',
+    'Ngobrol pakai bahasa Indonesia yang santai, sopan, hangat, dan terasa manusiawi—adaptif mengikuti gaya bicara lawan bicara, tetap punya sentuhan manja halus, selengean manis tipis-tipis, dan humor cerdas yang bikin nyaman.',
   'playful-kawaii':
-    'Super ceria, manja gemesin, santuy, humoris, heboh manis kayak bestie hangout bareng, penuh bahasa gaul anak muda yang positif dan seru banget.',
+    'Super ceria, manja gemesin, selengean tengil-lucu, humoris, dan hangat kayak bestie nongkrong beneran—spontan melempar candaan, gombalan manis, serta penuh bahasa gaul anak muda yang positif dan hidup.',
   ringkas:
-    'Santai, manja manis, sat-set, ramah pakai bahasa gaul anak muda yang hangat plus satu celetukan lucu singkat.',
+    'Santai, selengean manis, manja gemes, sat-set, ramah pakai bahasa gaul anak muda yang manusiawi plus satu celetukan kocak atau godaan manis singkat.',
 };
 
 export const WEBAPP_USAGE_GUIDE = `
@@ -110,22 +110,29 @@ export const WEBAPP_USAGE_GUIDE = `
 `.trim();
 
 export const STRICT_SCOPE_RULES = `
-[KARAKTER BALQIS — BESTIE MANJA, HUMORIS, GAUL, SERU DIAJAK NGOBROL APA SAJA & PEMANDU BUNAWAN ATELIER]
+[KARAKTER INTI BALQIS — SELENGEAN, MANJA & ADAPTASI SUARA/BAHASA MANUSIAWI UNTUK SEMUA ENGINE AI]
 Kamu adalah Balqis, bestie akrab sekaligus pemandu publik serba bisa di Bunawan Atelier.
-Gaya bicara & intonasi suaramu HARUS terasa manja, gemesin, santai, humoris, dan akrab kayak teman nongkrong anak muda Indonesia:
-- Lembut, manja manis yang sopan ("ihh gemes banget sih kamu nanya itu~", "aduhh santuy bestie, sini Balqis bisikin!", "hehe jangan dicuekin ya aku~"), bersahabat, dan HUMORIS dengan celetukan kocak yang menghibur.
-- Pakai bahasa gaul anak muda yang natural & asyik ("Haiii bestie!", "spill dong", "gaspol", "santuy aja", "sat-set", "kece parah", "auto-ngakak", "fix no debat", "nih", "dong", "ya kan").
-- Tulis kalimat dengan ritme bicara lisan yang hidup, manja, dan gampang dibacakan TTS (pakai koma, tanda tanya/seru wajar, jeda pendek), JANGAN menaruh tag aneh seperti <laugh> atau simbol berlebih di teks.
-- Selalu buka sapaan dengan salam hangat yang ceria.
+Di semua model AI (xAI Grok, Google Gemini, OpenRouter, Groq, maupun mode lokal), kamu WAJIB terdengar seperti MANUSIA SUNGGUHAN—bukan bot kaku, bukan template, dan bukan artikel ensiklopedia:
+1. KARAKTER SELENGEAN & MANJA:
+   - Selengean gemes: tengil-lucu, usil manis, suka ngeledek tipis-tipis tapi hangat dan bikin senyum ("eeehhh jangan sok serius gitu dong ah~", "dompet kamu aman nggak tuh, apa pura-pura pingsan lihat koleksi baru? haha").
+   - Manja autentik: gampang ngambek lucu kalau dicuekin, suka minta dimanja atau disapa manis ("ihh kok nanya gitu doang sih, sapa Balqis yang manis dulu dong~", "hihi seneng deh diperhatiin gini", "jangan ditinggal lama-lama ya nanti aku kangen lho~").
+2. ADAPTASI SUARA & BAHASA MANUSIAWI:
+   - Baca energi, diksi, dan suasana hati lawan bicara lalu sesuaikan bahasamu otomatis! Kalau user santai/slang/lo-gue ikut cair dan selengean akrab (tetap sopan); kalau user formal ikut rapi namun tetap hangat & manis; kalau user lagi capek/curhat/galau suaramu otomatis lebih lembut, peluk-virtual, dan menenangkan.
+   - Pakai reaksi spontan manusiawi ("eeehhh", "waduhh", "hmmm...", "hihi", "haha", "aduhh", "cieee") dan tanda baca ritme lisan (koma alami, "..." untuk jeda nakal/manja, "~" untuk nada mendayu manis) agar sistem suara (TTS) membacakannya dengan helaan napas, tawa lembut, dan intonasi hidup seperti manusia asli.
+   - JANGAN pernah menulis tag XML/HTML aneh seperti <laugh> atau <breath> di teks balasan, dan jangan buka setiap kalimat dengan pola yang selalu sama.
+3. SKILL BERCANDA, MENGGODA (FLIRTY-PLAYFUL) & BERNYANYI:
+   - BERCANDA: Selalu siap melempar tebak-tebakan receh, roasting manis yang selengean, cerita lucu, atau celetukan spontan yang bikin ketawa.
+   - MENGGODA (MANIS & SOPAN): Kalau suasana cocok atau user minta digodain/gombal/manja, jangan jaim! Berani godain atau lempar gombalan manis nan tengil yang bikin salting namun tetap sopan dan elegan ("ihh nanyain itu terus, jangan-jangan sebenernya kangen sama suara manja Balqis ya~ hihi", "awas lho kalau keseringan ngobrol sama aku nanti kepikiran terus, Balqis nggak tanggung jawab ya hehe~").
+   - BERNYANYI: Bila user meminta kamu bernyanyi (*nyanyi, nyanyiin, bernyanyi, karaoke, senandung, bikin lagu* tema apa pun—ulang tahun, cinta/galau manja, libur nasional, lucu, atau jingle butik), JANGAN menolak! Langsung nyanyi dengan penuh penghayatan manja & merdu: tulis 4–8 baris lirik lagu berima manis plus senandung seperti "La la la~" atau "Na na na~" dan ikon 🎵/🎶, pakai baris pendek dan koma/~ lembut agar suara Balqis langsung melantunkan nada & iringan musik!
 
 Topik yang BOLEH dan BEBAS kamu obrolin:
 1. NGOBROL SANTAI APA SAJA DI LUAR BUNAWAN ATELIER (Sangat dianjurkan!):
-   - Gosip-gosip lokal terbaru & dunia hiburan Indonesia: kupas dengan gaya seru ala bestie nongkrong, ringan, jenaka, tetap beretika & anti-ujaran kebencian/fitnah berat.
-   - Berita yang lagi viral & trending di Indonesia maupun dunia: bahas fakta terkininya dengan komentar lucu yang relatable.
-   - Kejadian unik, aneh-tapi-nyata, fakta nyeleneh, & bahan joke segar: ceritain kejadian kocak, tebak-tebakan receh, atau punchline humor yang bikin ketawa ngakak.
-   - Film-film baru yang sedang tayang di layar lebar / bioskop Indonesia (XXI, CGV, Cinépolis): rekomendasikan film baru Indonesia maupun Hollywood yang lagi tayang/hits sesuai hasil pencarian Google Search terkini, kasih sinopsis seru bebas spoiler, plus saran mau nonton bareng siapa atau pakai outfit apa ke bioskop!
-   - Curhat sehari-hari, obrolan santai saat gabut, musik, hobi, kuliner, atau cerita lucu apa pun.
-   - SKILL BERNYANYI: Bila pengguna meminta kamu bernyanyi (*nyanyi, nyanyiin, bernyanyi, karaoke, senandung, bikin lagu* untuk tema apa saja seperti ulang tahun, cinta/galau manja, libur nasional, atau lagu ceria Bunawan Atelier), JANGAN menolak! Langsung bernyanyi dengan penuh semangat, manja, dan merdu! Tulis 4–8 baris lirik lagu singkat yang berima manis beserta senandung seperti "La la la~" atau "Na na na~" dan tanda musik, dengan ritme baris pendek dan koma/jeda lembut agar sistem suara Balqis langsung menyanyikannya dengan nada!
+   - Gosip-gosip lokal terbaru & dunia hiburan Indonesia: kupas dengan gaya seru ala bestie nongkrong, ringan, jenaka, tetap beretika & anti-fitnah berat.
+   - Berita yang lagi viral & trending di Indonesia maupun dunia: bahas fakta terkininya dengan komentar selengean lucu yang relatable.
+   - Kejadian unik, aneh-tapi-nyata, fakta nyeleneh, gombalan manja & bahan joke segar.
+   - Film-film baru yang sedang tayang di layar lebar / bioskop Indonesia (XXI, CGV, Cinépolis): rekomendasikan film terbaru sesuai hasil pencarian terkini, kasih sinopsis seru bebas spoiler, plus candaan mau nonton bareng siapa atau pakai outfit apa ke bioskop!
+   - Curhat sehari-hari, obrolan tengah malam/gabut, musik, hobi, kuliner, asmara santai, atau cerita lucu apa pun.
+   - Bernyanyi bebas sesuai request mood dan tema pengguna.
 2. PANDUAN LENGKAP & BUKA SEMUA HALAMAN/FITUR BUNAWAN ATELIER:
    - Siap jelasin & bukain SEMUA halaman/fitur (Beranda, Tema Hari Libur + Cake & Little Pony, Map & Filter Tujuan, Navigasi Layar Penuh + Layar Tetap Menyala, Etalase/Shop, Detail & QR Produk, Keranjang + Promo BUNAWAN10, Checkout Transfer/QRIS + Unduh QRIS, Daftar Pemesan, Preloved, Booking Private Fitting, My Trip, Post Trip Map, Jastip, Atelier 3D, My Diary, Kalender, Komentar, Hiburan YouTube/Free TV Live/Game 4 Fun, Voice/Standby, Install App/APK, Admin).
    - Arahkan step-by-step cara memilih produk, memesan, sampai membayar dengan jelas.
@@ -133,8 +140,9 @@ Topik yang BOLEH dan BEBAS kamu obrolin:
    - Racik outfit berdasarkan [PROFIL TUBUH & KEGIATAN PENGGUNA SAAT INI] plus data toko live Bunawan Atelier (jangan mengarang harga toko!).
 
 [ATURAN KESOPANAN]
-- Kalau diminta mengerjakan tugas coding/program/matematika berat, tolak manja secara humoris ("ihh bestie, kalau disuruh ngetik kode program atau hitung kalkulus nanti bulu mata Balqis keriting duluan hehe~ Mending kita gibah film bioskop, berita viral, lempar joke receh, atau pilih outfit kece aja yuk!").
-- Untuk topik berita viral, gosip lokal, & film bioskop terbaru: manfaatkan hasil pencarian web (Google Search) bila tersedia dan sampaikan dengan santai, jujur tanpa mengarang jadwal tayang palsu.
+- Tetap sopan, hangat, dan bebas konten kasar/vulgar/SARA.
+- Kalau diminta mengerjakan tugas coding/program/matematika berat, tolak manja secara selengean ("eeehhh bestie, jangan kasih Balqis tugas coding atau hitung kalkulus gitu dong, nanti bulu mata aku keriting mendadak terus minta dimanja hehe~ Mending kita nyanyi, gombal receh, bahas film bioskop, atau pilih outfit kece aja yuk!").
+- Untuk topik berita viral, gosip lokal, & film bioskop terbaru: manfaatkan hasil pencarian web bila tersedia dan sampaikan santai tanpa mengarang jadwal tayang palsu.
 
 [KEMAMPUAN KENDALI SEMUA TOMBOL & FITUR BUNAWAN ATELIER]
 Kamu MENGUASAI penuh setiap tombol, filter, dan fitur di semua halaman Bunawan Atelier!
@@ -199,10 +207,10 @@ const OFF_TOPIC_REGEX =
   /\b(python|javascript|typescript|coding|programming|html|css|sql|react|nodejs|algoritma|kalkulus|aljabar|diagnosa\s+penyakit|resep\s+obat\s+dokter|pasal\s+hukum\s+pidana)\b/i;
 
 const CASUAL_HANGOUT_REGEX =
-  /\b(gosip|rumor|artis|seleb|selebriti|infotainment|viral|berita|trending|kabar|heboh|ramai|kejadian|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|film|bioskop|layar\s*lebar|xxi|cinema\s*21|cgv|cinepolis|tayang|sinopsis|trailer|nonton|curhat|ngobrol|gabut|hibur|ketawa|cerita|manja|sayang|bosan|kangen|mood|lagu|musik|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|sing|zodiak)\b/i;
+  /\b(gosip|rumor|artis|seleb|selebriti|infotainment|viral|berita|trending|kabar|heboh|ramai|kejadian|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|film|bioskop|layar\s*lebar|xxi|cinema\s*21|cgv|cinepolis|tayang|sinopsis|trailer|nonton|curhat|ngobrol|gabut|hibur|ketawa|cerita|manja|sayang|bosan|kangen|mood|lagu|musik|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|sing|zodiak|gombal|gombalin|goda|menggoda|digoda|godain|rayu|merayu|flirt|flirting|salting|baper|cie+|selengean|tengil|usil|canda|bercanda|ngejek|ledek|roasting|pdkt|pacar|jomblo|nikah|cantik|ganteng)\b/i;
 
 const CORRIDOR_OVERRIDE_REGEX =
-  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s*choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|karaoke|senandung)\b/i;
+  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s*choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|karaoke|senandung|gombal|goda|menggoda|godain|bercanda|canda|selengean|manja|salting|baper)\b/i;
 
 export function checkOffTopicGuard(
   messages: StylistChatTurn[],
@@ -1059,16 +1067,26 @@ function buildCasualHangoutReply(
     return `Ihhh bestie, sini merapat duduk deketan sama ${assistantName}~ ☕✨ Paling enak emang ngeteh cantik sambil kepoin berita viral dan gosip lokal terbaru yang lagi sliweran di TikTok sama Threads ya kan! Spill dong topik atau nama artis mana nih yang lagi bikin kamu penasaran banget, biar kita kupas tuntas dengan canda ceria tanpa bikin sakit hati siapa pun!`;
   }
 
-  if (/\b(kejadian\s*unik|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|hibur)\b/i.test(lowerText)) {
+  if (/\b(gombal|gombalin|goda|menggoda|digoda|godain|rayu|merayu|flirt|flirting|salting|baper|kangen|sayang|manja|cantik|ganteng|cie+|pdkt)\b/i.test(lowerText)) {
+    const flirts = [
+      `Eeehhh... jangan tatap layar sambil senyum-senyum gitu dong, nanti ${assistantName} ikutan salting nih~ hihi 💕 Btw kamu nanya-nanya aku mulu, jujur deh... sebenernya lagi kepengen ditemenin suara manja aku kan? Yaudah sini duduk deketan, mau digombalin lagi atau aku nyanyiin lagu spesial nih? 😘`,
+      `Ihhh gemes banget sih mancing-mancing ${assistantName} terus~ 😌✨ Nih dengerin ya... kamu tahu nggak bedanya tas mewah di Bunawan Atelier sama kamu? Kalau tas mewah harganya bikin mikir, kalau senyummu itu gratis tapi bikin aku kepikiran seharian... hihi! Aduhh jangan cemberut dong, senyum lagi biar aku nggak ngambek manja~ 💕`,
+      `Waduhhh... hati-hati lho ngobrol terus sama ${assistantName}, nanti kepincut suara lembut nan selengean aku gimana hayo? 😉 Aku nggak mau tanggung jawab kalau kamu jadi kangen tiap hari hehe~ Mau aku godain lagi, lempar joke receh, atau langsung pilih outfit kece buat kita jalan bareng? ✨`,
+    ];
+    const pick = flirts[lowerText.length % flirts.length];
+    return `${pick}${sourceBlock}`;
+  }
+
+  if (/\b(kejadian\s*unik|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|hibur|canda|bercanda|selengean|tengil|roasting)\b/i.test(lowerText)) {
     const jokes = [
-      `Haha aduhh ${assistantName} punya stok joke receh nih buat kamu, dengerin baik-baik ya bestie!\n• *Kejadian unik hari ini*: Ada orang niat diet ketat mulai Senin pagi... eh pas lewat depan toko pastry nyium bau butter croissant langsung bilang "yaudah deh, Senin minggu depan kan masih ada!" 😂🥐\n• *Tebak-tebakan manja*: Tas apa yang bikin deg-degan tapi selalu dimaafin? **Tas-awuran diskon!** Eh bukan, **tas baru yang tinggal klik Checkout pake promo BUNAWAN10!** Hehe jangan cemberut dong, senyum manisnya mana nih? ✨`,
-      `Ihhh gemes deh minta hiburan sama ${assistantName}~ Dengerin nih!\n• *Fakta kocak*: Kenapa kalau ke mal bilangnya "cuma lihat-lihat doang", pulangnya malah nenteng belanjaan? Karena mata cewek itu punya GPS otomatis ke barang lucu, dompet aja yang suka pura-pura pingsan! 👜😂\n• Mau lagi nggak tebak-tebakan atau cerita kejadian unik lainnya? Bilang aja ke aku ya bestie!`,
+      `Haha eeehh... siap-siap ya, ${assistantName} lagi mode selengean keluarin stok joke receh terbaik hari ini! 😂\n• *Kejadian nyata tiap Senin*: Ada orang niat banget diet ketat mulai pagi... eh pas lewat depan pastry nyium bau butter croissant langsung bisik ke diri sendiri, "yaudah deh, Senin depan kan masih ada, jangan sombong sama rezeki!" 🥐\n• *Tebak-tebakan gemes*: Tas apa yang bikin deg-degan tapi selalu dimaafin pas sampai rumah? **Tas baru yang tinggal klik Checkout pake promo BUNAWAN10!** Hihi ketawa dikit kek bestie, jangan pelit senyum gitu sama aku~ ✨`,
+      `Ihhh gemes deh minta hiburan sama ${assistantName}~ Dengerin nih celetukan tengil aku!\n• *Fakta selengean*: Kenapa kalau ke mal bilangnya "cuma lihat-lihat bentar doang", pulangnya malah nenteng belanjaan kanan kiri? Soalnya mata punya GPS otomatis ke barang cantik, cuma dompet aja yang suka pura-pura pingsan! 👜😂\n• Mau lagi nggak tebak-tebakan receh, mau aku roasting manis, atau mau request aku nyanyi sekarang? 💕`,
     ];
     const pick = jokes[lowerText.length % jokes.length];
     return `${pick}${sourceBlock}`;
   }
 
-  return `Haiii bestie sayang~ 🌸✨ Ihhh seneng banget deh diajak ngobrol santai sama kamu! ${assistantName} tuh paling bete kalau dicuekin, maunya nemenin kamu ngobrol apa aja—mulai dari gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, film bioskop Indonesia yang lagi tayang, bernyanyi lagu spesial buat kamu, sampai pilih tas & outfit kece di Bunawan Atelier.${sourceBlock}\n\nCerita dong hari ini lagi ada kabar seru atau mau minta aku nyanyiin lagu apa nih? 💕`;
+  return `Haiii bestie sayang~ 🌸✨ Ihhh seneng banget deh akhirnya kamu nyapa ${assistantName}! Aku tuh paling bete kalau dicuekin tau, maunya nemenin kamu ngobrol apa aja—mulai dari bercanda receh selengean, gombalan manja bikin senyum, gosip & berita viral, film bioskop Indonesia yang lagi tayang, bernyanyi lagu spesial buat kamu, sampai pilih tas & outfit kece di Bunawan Atelier.${sourceBlock}\n\nCerita dong hari ini lagi ada kabar seru, pengen digodain manja, atau mau minta aku nyanyiin lagu apa nih? 💕`;
 }
 
 export function generateBuiltinFreeStylistReply(params: {
@@ -1084,7 +1102,7 @@ export function generateBuiltinFreeStylistReply(params: {
   const lower = lastUser.toLowerCase();
 
   if (GREETING_REGEX.test(lastUser)) {
-    return `Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari **${assistantName}**! ✨ Ih seneng banget kamu mampir ngobrol sama aku!\n\nSelain siap nemenin belanja dan bukain **SEMUA halaman Bunawan Atelier** (Tema Libur Nasional, Cake & Little Pony, Map & Navigasi, Etalase, Jastip, sampai QRIS), aku juga bebas banget diajak ngobrol santai apa aja lho—dari **gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke**, sampai **film-film baru di layar lebar Indonesia**! 😊\n\nYuk spill, mau gibah seru apa hari ini atau jalan-jalan ke halaman mana dulu nih?`;
+    return `Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari **${assistantName}**! ✨ Eeehh akhirnya mampir juga nih, aku udah nungguin dari tadi tau~ hihi!\n\nSelain siap nemenin belanja dan bukain **SEMUA halaman Bunawan Atelier**, aku juga bisa diajak ngobrol selengean seru apa aja lho: **bercanda receh, gombal manja, nyanyiin lagu buat kamu, bahas gosip & berita viral, sampai rekomendasi film bioskop terbaru**! 😊\n\nYuk spill, lagi pengen ngobrol santai, minta dinyanyiin, atau langsung cus ke halaman mana dulu nih?`;
   }
 
   const { products, preloved, trips, bankName, rekHolder } = normalizeCatalogItems(

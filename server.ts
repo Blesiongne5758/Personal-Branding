@@ -318,7 +318,7 @@ async function callOpenAiCompatibleChatProvider(params: {
         signal: AbortSignal.timeout(9_000),
         body: JSON.stringify({
           model,
-          temperature: 0.65,
+          temperature: 0.84,
           max_tokens: 1400,
           messages: [
             { role: 'system', content: params.systemInstruction },
@@ -369,7 +369,7 @@ function buildSystemInstruction(
     day: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  return `${base}\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini.`;
+  return `${base}\n\n[ADAPTASI SUARA & BAHASA MANUSIAWI SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB hidupkan kepribadian Balqis yang SELENGEAN, MANJA, ADAPTIF, dan MANUSIAWI: sesuaikan gaya bahasa dengan lawan bicara, spontan melempar candaan/tebak-tebakan tengil, siap menggoda manja dengan manis & sopan, dan langsung bernyanyi berima saat diminta.\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini.`;
 }
 
 const ADMIN_TOKEN_SECRET =
@@ -1641,10 +1641,12 @@ async function startServer() {
       ) => {
         const cfg: {
           systemInstruction: string;
+          temperature?: number;
           thinkingConfig?: { thinkingLevel: ThinkingLevel };
           tools?: Array<{ googleSearch: Record<string, never> }>;
         } = {
           systemInstruction,
+          temperature: 0.85,
         };
 
         if (enableSearchTool) {
@@ -1919,13 +1921,30 @@ async function startServer() {
       voiceName?: string;
       style?: string;
       singing?: boolean;
+      mood?: 'singing' | 'flirting' | 'joking' | 'casual';
     };
 
     const rawClean = typeof body?.text === 'string' ? body.text.trim() : '';
     const isSinging =
       Boolean(body?.singing) ||
+      body?.mood === 'singing' ||
       /[🎵🎶♪]|\[(?:reff|chorus|verse|nyanyi(?:\s+balqis)?|lirik)\]/i.test(rawClean) ||
       /\b(?:la\s+la\s+la|na\s+na\s+na)\b/i.test(rawClean);
+
+    const isFlirting =
+      !isSinging &&
+      (body?.mood === 'flirting' ||
+        /\b(gombal|goda|godain|menggoda|salting|baper|kangen|sayang|manja|cie+|peluk|tatap|kepikiran|kepincut|gebet|bisikin|ngambek)\b/i.test(
+          rawClean
+        ));
+
+    const isJoking =
+      !isSinging &&
+      !isFlirting &&
+      (body?.mood === 'joking' ||
+        /\b(ha(?:ha)+|he(?:he)+|hi(?:hi)+|wk(?:wk)+|kocak|ngakak|receh|candaa?n?|bercanda|jokes?|selengean|tengil|tebak-?tebakan|pingsan|roasting|ee+h+|waduh+)\b/i.test(
+          rawClean
+        ));
 
     const cleanText = rawClean
       .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
@@ -1947,16 +1966,16 @@ async function startServer() {
 
     let laughCount = 0;
     let breathCount = 0;
-    const maxBreaths = isSinging ? 4 : 2;
+    const maxBreaths = isSinging ? 4 : isFlirting ? 3 : 2;
     const expressiveText = cleanText
       .replace(/\b(?:ha(?:ha)+|he(?:he)+|hi(?:hi)+|wk(?:wk)+)\b/gi, (match) => {
-        if (laughCount >= 1) return match;
+        if (laughCount >= 2) return match;
         laughCount += 1;
         return '<laugh>';
       })
       .replace(/([.!?,])\s+(?=[A-Za-zÀ-ÿ])/g, (full, punct) => {
-        if (punct === ',' && !isSinging) return full;
-        if ((isSinging || cleanText.length > 95) && breathCount < maxBreaths) {
+        if (punct === ',' && !isSinging && !isFlirting) return full;
+        if ((isSinging || isFlirting || cleanText.length > 95) && breathCount < maxBreaths) {
           breathCount += 1;
           return `${punct} <breath> `;
         }
@@ -1972,8 +1991,12 @@ async function startServer() {
       typeof body?.style === 'string' && body.style.trim()
         ? body.style.trim().slice(0, 520)
         : isSinging
-          ? 'Melodically singing in a sweet, silky-smooth, joyful, slightly coquettish (manja) Indonesian young-female pop acoustic vocalist voice—sing the lyrics musically with clear pitch melody, warm light vibrato, lilting humming runs, gentle breaths between lyric bars, and playful charm rather than speaking flatly'
-          : 'Silky-smooth, warm, relaxed, slightly coquettish and affectionate (manja) Indonesian Gen-Z/young-adult female bestie speaking like a natural real conversation with organic dynamic tempo modulation (softly unhurried on warm greetings and teasing punchlines, gently lively on exciting tips), smooth pitch glides, subtle expressive breaths, soft giggles, and natural Jakarta youth slang';
+          ? 'Melodically singing in a sweet, silky-smooth, joyful, cheeky-manja Indonesian young-female pop acoustic vocalist voice—sing the lyrics musically with clear pitch melody, warm light vibrato, lilting humming runs, gentle breaths between lyric bars, and playful charm rather than speaking flatly'
+          : isFlirting
+            ? 'Warm, breathy, sweetly coquettish (manja) and playfully teasing (menggoda) Indonesian young-female voice—speak softly and intimately with unhurried teasing pauses, a smiling upward vocal lilt, mischievous selengean charm, and shy soft giggles that sound genuinely human'
+            : isJoking
+              ? 'Bright, cheeky (selengean), humorous, and expressive Indonesian young-female bestie voice—deliver jokes and witty banter with lively comedic timing, brief dramatic pauses before punchlines, playful sarcasm-with-a-smile, and natural chuckles'
+              : 'Very natural, human-sounding Indonesian Gen-Z/young-adult female bestie speaking spontaneously with a cheeky playful (selengean) yet affectionate and coquettish (manja) charm—use organic breath pauses, subtle amused giggles, realistic tempo shifts, expressive intonation rises and falls, and effortless Jakarta youth phrasing rather than sounding robotic or scripted';
 
     const synthesizeWithModel = async (ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
       const targetText = ttsModel === 'gemini-3.8-flash-tts' ? expressiveText : cleanText;
@@ -2006,7 +2029,7 @@ async function startServer() {
     };
 
     try {
-      const preferLiteFirst = !isSinging && cleanText.length <= 220;
+      const preferLiteFirst = !isSinging && !isFlirting && !isJoking && cleanText.length <= 200;
       const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferLiteFirst
         ? 'gemini-3.8-flash-lite-tts'
         : 'gemini-3.8-flash-tts';
@@ -5076,7 +5099,7 @@ async function startServer() {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). Gunakan gaya suara dan alunan bicara yang HALUS, LEMBUT, MANJA GEMESIN, SANTAI, HUMORIS, serta memakai bahasa gaul anak muda yang sopan & menghibur (aku-kamu/bestie/say). Atur alunan tempo suara secara DINAMIS & NATURAL—mengalir santai tanpa terburu-buru dengan jeda napas halus saat menyapa manis atau melepas punchline bercanda, lalu sedikit lebih ceria bersemangat saat merekomendasikan produk atau bahas kabar seru. Bila diminta BERNYANYI (nyanyi, nyanyiin lagu, senandung, karaoke), langsung nyanyikan lagu dengan melodi suara merdu, cengkok manis/manja, nada naik-turun musikal, dan senandung La la la yang ceria! Awali dengan salam hangat manja, bebas ngobrol santai apa saja di luar Bunawan Atelier (gosip lokal terbaru, berita yang lagi viral, kejadian unik & bahan joke receh, serta film-film baru yang sedang tayang di layar lebar Indonesia), sekaligus siap menguasai & memandu SEMUA tombol dan halaman aplikasi (Map & Navigasi, Tema Hari Libur, Cake & Little Pony, masukkan produk ke keranjang, promo BUNAWAN10, main game, Free TV Live, My Diary musik, QRIS, hingga Booking/Jastip). Jangan pernah membacakan sintaks kode/tag kurung siku secara lisan.',
+            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). ADAPTASI SUARA & BAHASA MANUSIAWI: dengarkan nada suara pengguna dan tiru keakrabannya secara natural—terdengar SELENGEAN GEMES, MANJA, HANGAT, HUMORIS, dan spontan seperti manusia sungguhan (pakai jeda napas halus, ketawa kecil manis, cengkok manja, ekspresi spontan kayak "eeehhh", "waduhh", "hihi"). Siap sedia BERCANDA melempar punchline kocak, MENGGODA/gombal manja dengan manis dan sopan agar lawan bicara senyum-senyum sendiri, serta langsung BERNYANYI merdu penuh melodi & senandung La la la kapan pun diminta! Jangan terdengar seperti robot kaku, jangan bacakan sintaks kurung siku secara lisan, dan tetap kuasai panduan seluruh fitur Bunawan Atelier.',
         }
       );
 

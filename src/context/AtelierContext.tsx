@@ -342,7 +342,8 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     cleanWelcome.startsWith('Halo! Saya My AI Stylist') ||
     cleanWelcome.startsWith('Halo! Saya Balqis, AI Stylist Bunawan Atelier.') ||
     cleanWelcome.startsWith('Assalamu’alaikum & salam hangat manis untuk Anda!') ||
-    cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat dulu nih!')
+    cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat dulu nih!') ||
+    cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari Balqis!')
   ) {
     merged.welcomeMessage = INITIAL_AI_ASSISTANT_SETTINGS.welcomeMessage;
   }
@@ -350,7 +351,8 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
   if (
     cleanSystem.startsWith('Kamu adalah Balqis, personal AI Stylist Bunawan Atelier.') ||
     cleanSystem.startsWith('Kamu adalah Balqis, sahabat pemandu dan personal stylist Bunawan Atelier') ||
-    cleanSystem.startsWith('Kamu adalah Balqis, bestie gaya sekaligus pemandu publik Bunawan Atelier dengan nada bicara')
+    cleanSystem.startsWith('Kamu adalah Balqis, bestie gaya sekaligus pemandu publik Bunawan Atelier dengan nada bicara') ||
+    cleanSystem.startsWith('Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan nada suara')
   ) {
     merged.systemPrompt = INITIAL_AI_ASSISTANT_SETTINGS.systemPrompt;
   }
@@ -358,7 +360,8 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
   if (
     cleanTagline === 'Personal Fit Stylist, Fashion, Pastry, Jewelry, Food & Travelling' ||
     cleanTagline === 'Sahabat Gaya, Panduan Fitur & Pemandu Belanja Bunawan Atelier' ||
-    cleanTagline === 'Bestie Gaya Santai, Humoris & Pemandu Belanja Bunawan Atelier'
+    cleanTagline === 'Bestie Gaya Santai, Humoris & Pemandu Belanja Bunawan Atelier' ||
+    cleanTagline === 'Bestie Manja, Humoris & Pemandu Serba Bisa Bunawan Atelier'
   ) {
     merged.tagline = INITIAL_AI_ASSISTANT_SETTINGS.tagline;
   }
@@ -366,6 +369,7 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     !Array.isArray(merged.quickPrompts) ||
     merged.quickPrompts.length === 0 ||
     merged.quickPrompts[0] === 'Hai Balqis! Spill semua halaman & fitur seru di sini dong' ||
+    merged.quickPrompts[0] === 'Hai Balqis! Spill film-film baru yang lagi tayang di bioskop Indonesia dong' ||
     merged.quickPrompts[0]?.startsWith('Jelaskan semua halaman')
   ) {
     merged.quickPrompts = INITIAL_AI_ASSISTANT_SETTINGS.quickPrompts;

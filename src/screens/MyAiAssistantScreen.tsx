@@ -27,14 +27,14 @@ import {
   classifySpeechRecognitionError,
   cleanSpeechText,
   createResilientAudioContext,
-  DEFAULT_CASUAL_TTS_STYLE,
+  detectBalqisSpeechMood,
   getAudioRouteState,
   getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
+  getTtsStyleForMood,
   isSingingReply,
   isSingingRequest,
   notifyMicReleasedForBluetooth,
-  SINGING_TTS_STYLE,
   SpeakBrowserHandle,
   speakWithBrowserSpeech,
   speakWithGeminiOrBrowser,
@@ -1056,13 +1056,15 @@ export function MyAiAssistantScreen() {
     const clean = cleanSpeechText(text);
     if (!clean) return false;
 
-    const shouldSing = Boolean(opts?.singing || isSingingReply(text));
+    const mood = detectBalqisSpeechMood(text, { singing: opts?.singing });
+    const shouldSing = mood === 'singing' || Boolean(opts?.singing || isSingingReply(text));
     browserSpeechHandleRef.current?.cancel();
     setTtsPlayingId(msgId);
     const handle = speakWithBrowserSpeech({
       text: clean,
       rate: 0.98,
       singing: shouldSing,
+      mood,
       onEnd: () => {
         browserSpeechHandleRef.current = null;
         setTtsPlayingId((curr) => (curr === msgId ? null : curr));
@@ -1084,7 +1086,8 @@ export function MyAiAssistantScreen() {
 
     stopActiveTtsPlayback();
 
-    const shouldSing = Boolean(opts?.singing || isSingingReply(text));
+    const mood = detectBalqisSpeechMood(text, { singing: opts?.singing });
+    const shouldSing = mood === 'singing' || Boolean(opts?.singing || isSingingReply(text));
     const clean = cleanSpeechText(text);
     if (!clean) return;
 
@@ -1118,7 +1121,8 @@ export function MyAiAssistantScreen() {
           text: clean,
           voiceName: voiceName || 'Zephyr',
           singing: shouldSing,
-          style: shouldSing ? SINGING_TTS_STYLE : DEFAULT_CASUAL_TTS_STYLE,
+          mood,
+          style: getTtsStyleForMood(mood),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
