@@ -5,7 +5,11 @@ import { buildAtelierCatalogSummary } from '../lib/buildCatalogSummary';
 import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
 import { AiChatSource, Product } from '../types/atelier';
-import { extractBalqisActionsFromReply } from '../utils/balqisActions';
+import {
+  dispatchBalqisUiAction,
+  extractBalqisActionsFromReply,
+  subscribeBalqisUiAction,
+} from '../utils/balqisActions';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import {
   AudioRouteState,
@@ -89,6 +93,39 @@ export function StylistStandbyController() {
   const consecutiveNetErrorsRef = useRef(0);
   const processedIdxRef = useRef(0);
   const historyRef = useRef<{ role: 'user' | 'assistant'; text: string }[]>([]);
+  const clearingSelfRef = useRef(false);
+
+  const resetStandbyHistoryLocal = useCallback(() => {
+    historyRef.current = [];
+    setInterimText('');
+    setLastHeardText('');
+    setLastReplyText('');
+    setLastSources([]);
+    setMatchedProducts([]);
+    setSuggestedAction(null);
+    try {
+      localStorage.removeItem('bunawan-ai-chat-v1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleClearStandbyHistory = useCallback(() => {
+    resetStandbyHistoryLocal();
+    clearingSelfRef.current = true;
+    dispatchBalqisUiAction({ type: 'ai-control', action: 'clear-chat' });
+    clearingSelfRef.current = false;
+    showToast('Riwayat chat dengan Balqis dihapus');
+  }, [resetStandbyHistoryLocal, showToast]);
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type === 'ai-control' && evt.action === 'clear-chat') {
+        if (clearingSelfRef.current) return;
+        resetStandbyHistoryLocal();
+      }
+    });
+  }, [resetStandbyHistoryLocal]);
 
   useEffect(() => {
     activeRef.current = aiStandbyActive;
@@ -826,18 +863,33 @@ export function StylistStandbyController() {
 
             <div className="flex items-center justify-between gap-2 pt-0.5">
               <span className="font-body text-[10px] text-champagne-cream/85 truncate">
-                Ucapkan: Gosip &amp; viral · Film bioskop · Jokes · Buka halaman
+                Ucapkan: Gosip &amp; viral · Hapus riwayat chat · Buka halaman
               </span>
-              <button
-                type="button"
-                onClick={() => navigate('ai-assistant')}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold hover:opacity-90"
-              >
-                <span>Buka Chat</span>
-                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                  open_in_new
-                </span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {(historyRef.current.length > 0 || lastHeardText || lastReplyText) && (
+                  <button
+                    type="button"
+                    onClick={handleClearStandbyHistory}
+                    aria-label="Hapus riwayat chat dengan Balqis"
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-on-glass-surface/15 hover:bg-rose-500/80 border border-on-glass-surface/25 text-on-glass-surface hover:text-white font-body text-[10px] font-semibold transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                      delete_sweep
+                    </span>
+                    <span>Clear Chat</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate('ai-assistant')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold hover:opacity-90"
+                >
+                  <span>Buka Chat</span>
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    open_in_new
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         )}

@@ -26,7 +26,8 @@ export type BalqisUiEventType =
   | { type: 'post-trip-control'; action: 'open-upload' | 'capture-gps' }
   | { type: 'download-apk-control'; action: 'request-all-permissions' | 'copy-apk-link' | 'copy-ios-link' }
   | { type: 'home-control'; objectKey?: 'wanita' | 'cake' | 'pony'; labelsVisible?: boolean }
-  | { type: 'admin-control'; tab: AdminTab };
+  | { type: 'admin-control'; tab: AdminTab }
+  | { type: 'ai-control'; action: 'clear-chat' };
 
 export type BalqisUniversalAction =
   | {
@@ -408,6 +409,13 @@ function convertJsonToBalqisAction(
       lng,
       openMap: obj.openMap !== false,
       startNav: Boolean(obj.startNav),
+    };
+  }
+
+  if (kind === 'clear_chat_history' || kind === 'clear_chat') {
+    return {
+      type: 'ui-event',
+      event: { type: 'ai-control', action: 'clear-chat' },
     };
   }
 

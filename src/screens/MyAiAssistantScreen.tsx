@@ -19,7 +19,11 @@ import {
   StyleFitProfile,
 } from '../lib/styleProfile';
 import { AiChatMessage, AiChatSource, Product, ScreenId, ScreenParams } from '../types/atelier';
-import { extractBalqisActionsFromReply } from '../utils/balqisActions';
+import {
+  dispatchBalqisUiAction,
+  extractBalqisActionsFromReply,
+  subscribeBalqisUiAction,
+} from '../utils/balqisActions';
 import {
   AudioRouteState,
   applyAudioSinkIfSupported,
@@ -336,7 +340,11 @@ export function MyAiAssistantScreen() {
   useEffect(() => {
     try {
       const nonError = messages.filter((m) => !m.error).slice(-30);
-      localStorage.setItem(AI_HISTORY_STORAGE_KEY, JSON.stringify(nonError));
+      if (nonError.length === 0 || (nonError.length === 1 && nonError[0].id === 'welcome-msg')) {
+        localStorage.removeItem(AI_HISTORY_STORAGE_KEY);
+      } else {
+        localStorage.setItem(AI_HISTORY_STORAGE_KEY, JSON.stringify(nonError));
+      }
     } catch {
       // Ignore storage quota errors
     }
@@ -1686,7 +1694,9 @@ export function MyAiAssistantScreen() {
     }
   };
 
-  const handleClearChat = () => {
+  const clearingSelfRef = useRef(false);
+
+  const performClearChatHistory = (opts?: { fromEvent?: boolean; preserveSpeech?: boolean }) => {
     const initialMsgs: AiChatMessage[] = [
       {
         id: 'welcome-msg',
@@ -1695,13 +1705,41 @@ export function MyAiAssistantScreen() {
         time: formatNowTime(),
       },
     ];
+    if (!opts?.preserveSpeech && !aiStandbySpeaking) {
+      stopActiveTtsPlayback();
+    }
     setMessages(initialMsgs);
+    setLiveTranscripts([]);
+    setLiveMatchedProducts([]);
+    setLiveSuggestedAction(null);
+    setLiveInterimText('');
+    setCommandActions({});
+    setDictationNotice(null);
+    ttsCacheRef.current = {};
     try {
-      localStorage.setItem(AI_HISTORY_STORAGE_KEY, JSON.stringify(initialMsgs));
+      localStorage.removeItem(AI_HISTORY_STORAGE_KEY);
     } catch {
       // ignore
     }
-    showToast('Percakapan AI dimulai ulang');
+    if (!opts?.fromEvent) {
+      clearingSelfRef.current = true;
+      dispatchBalqisUiAction({ type: 'ai-control', action: 'clear-chat' });
+      clearingSelfRef.current = false;
+    }
+    showToast('Riwayat chat dengan Balqis berhasil dihapus');
+  };
+
+  useEffect(() => {
+    return subscribeBalqisUiAction((evt) => {
+      if (evt.type === 'ai-control' && evt.action === 'clear-chat') {
+        if (clearingSelfRef.current) return;
+        performClearChatHistory({ fromEvent: true, preserveSpeech: true });
+      }
+    });
+  });
+
+  const handleClearChat = () => {
+    performClearChatHistory();
   };
 
   const handleCopy = async (id: string, text: string) => {
@@ -1796,12 +1834,14 @@ export function MyAiAssistantScreen() {
             <button
               type="button"
               onClick={handleClearChat}
+              aria-label="Hapus semua riwayat chat dengan Balqis"
+              title="Hapus semua riwayat chat & live transcript dengan Balqis"
               className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90 transition-opacity"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                refresh
+                delete_sweep
               </span>
-              <span>Chat Baru</span>
+              <span>Clear Chat</span>
             </button>
           </div>
         </div>
@@ -2184,9 +2224,23 @@ export function MyAiAssistantScreen() {
                   <span>Live Voice Call</span>
                 </button>
               </div>
-              <span className="hidden sm:inline font-body text-label-sm text-light-on-surface-variant">
-                {mode === 'live' ? 'Percakapan Suara 2 Arah' : 'Suara & Teks'}
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="hidden lg:inline font-body text-label-sm text-light-on-surface-variant">
+                  {mode === 'live' ? 'Percakapan Suara 2 Arah' : 'Suara & Teks'}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClearChat}
+                  aria-label="Clear chat history dengan Balqis"
+                  title="Hapus riwayat chat & transkrip percakapan Balqis"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-high hover:bg-rose-500/15 border border-light-outline-variant/70 hover:border-rose-400/60 text-light-on-surface hover:text-rose-700 font-body text-[11px] font-medium transition-colors whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    delete_sweep
+                  </span>
+                  <span>Clear Chat</span>
+                </button>
+              </div>
             </div>
           )}
 

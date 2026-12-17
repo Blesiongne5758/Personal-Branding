@@ -1018,6 +1018,13 @@ export function MapNavScreen() {
       const serverRes = await fetch(`/api/map/geocode?q=${encodeURIComponent(q)}`).catch(() => null);
       if (serverRes && serverRes.ok) {
         const srvJson = (await serverRes.json().catch(() => ({}))) as {
+          items?: Array<{
+            id: string;
+            name: string;
+            subtitle: string;
+            lat: number;
+            lng: number;
+          }>;
           results?: Array<{
             id: string;
             name: string;
@@ -1026,7 +1033,11 @@ export function MapNavScreen() {
             lng: number;
           }>;
         };
-        const srvItems = Array.isArray(srvJson.results) ? srvJson.results : [];
+        const srvItems = Array.isArray(srvJson.items)
+          ? srvJson.items
+          : Array.isArray(srvJson.results)
+            ? srvJson.results
+            : [];
         if (srvItems.length > 0) {
           if (directCoords) {
             const saved = addCustomMapDestination({

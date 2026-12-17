@@ -1211,6 +1211,26 @@ export function parseStylistVoiceCommand(
     };
   }
 
+  // 2b. Clear / Hapus Riwayat Chat dengan Balqis
+  if (
+    /\b(clear|hapus|bersihkan|reset|kosongkan|mulai\s+ulang)\s+(?:semua\s+)?(?:riwayat|history|jejak|isi\s+)?(?:chat|obrolan|percakapan)(?:\s+(?:dengan|sama|bareng)?\s*(?:balqis|ai|my\s*ai))?\b/i.test(
+      normalizedLower
+    )
+  ) {
+    return {
+      kind: 'app-action',
+      screen: 'ai-assistant',
+      stayOnCurrentScreen: true,
+      appAction: {
+        type: 'ui-event',
+        event: { type: 'ai-control', action: 'clear-chat' },
+      },
+      actionLabel: 'Clear Chat History Balqis',
+      replyText:
+        'Siap bestie! Semua riwayat chat sama Balqis udah aku bersihin sampai kinclong—yuk kita mulai obrolan baru yang lebih seru!',
+    };
+  }
+
   // 3. Mencari / Preview Produk via Voice
   const searchLeadMatch = normalizedLead.match(
     /^(?:cari(?:kan|in)?|temukan|search|tampilkan|tunjukkan|tunjukan|lihat(?:kan)?|preview|rekomendasikan)\s+(?:product\s+preview\s+|preview\s+produk\s+|preview\s+|produk\s+|koleksi\s+|item\s+|barang\s+)?(.+)$/i
