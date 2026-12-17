@@ -7,12 +7,14 @@ import {
   INITIAL_ADMIN_PROFILE,
   INITIAL_AI_ASSISTANT_SETTINGS,
   INITIAL_APK_SETTINGS,
+  INITIAL_BOOKING_SETTINGS,
   INITIAL_CALENDAR_EVENTS,
   INITIAL_CALENDAR_SETTINGS,
   INITIAL_CART,
   INITIAL_COMMENTS,
   INITIAL_DIARY_POSTS,
   INITIAL_DIARY_SETTINGS,
+  INITIAL_DISCOUNT_VOUCHERS,
   INITIAL_HOLIDAY_ANIMATION_SETTINGS,
   INITIAL_HOT_CATEGORIES,
   INITIAL_MAP_SETTINGS,
@@ -25,6 +27,7 @@ import {
   INITIAL_PRODUCTS,
   INITIAL_PUBLIC_NOTIFICATIONS,
   INITIAL_THEME_ID,
+  INITIAL_TIKTOK_LIVE_SETTINGS,
   INITIAL_TRIPS,
   INITIAL_TV_CHANNELS,
   INITIAL_WS_SETTINGS,
@@ -48,6 +51,7 @@ import {
   ApkSettings,
   AppPurchaseRequest,
   AppRequestStatus,
+  BookingSettings,
   CalendarActionTarget,
   CalendarEventCategory,
   CalendarEventItem,
@@ -64,6 +68,7 @@ import {
   DiaryPhotoScaleMode,
   DiaryPost,
   DiarySettings,
+  DiscountVoucher,
   HolidayAnimationSettings,
   HotCategoryConfig,
   JastipTrip,
@@ -81,9 +86,11 @@ import {
   ScreenId,
   ScreenParams,
   StreamProtocol,
+  TikTokLiveSettings,
   TvCategory,
   TvChannelItem,
   VisitorAnalyticsData,
+  VoucherDiscountType,
   WebappThemeId,
   WebappThemePreset,
   WebSocketSettings,
@@ -186,6 +193,9 @@ interface PersistedState {
   themeId: WebappThemeId;
   holidayAnimationSettings: HolidayAnimationSettings;
   customMapDestinations?: CustomMapDestination[];
+  bookingSettings: BookingSettings;
+  discountVouchers: DiscountVoucher[];
+  tiktokLiveSettings: TikTokLiveSettings;
 }
 
 const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
@@ -355,7 +365,10 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     cleanSystem.startsWith('Kamu adalah Balqis, personal AI Stylist Bunawan Atelier.') ||
     cleanSystem.startsWith('Kamu adalah Balqis, sahabat pemandu dan personal stylist Bunawan Atelier') ||
     cleanSystem.startsWith('Kamu adalah Balqis, bestie gaya sekaligus pemandu publik Bunawan Atelier dengan nada bicara') ||
-    cleanSystem.startsWith('Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan nada suara')
+    cleanSystem.startsWith('Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan nada suara') ||
+    cleanSystem.startsWith(
+      'Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan karakter SELENGEAN GEMES, MANJA, ADAPTIF SEPERTI MANUSIA SUNGGUHAN, HUMORIS, dan hangat pakai bahasa gaul'
+    )
   ) {
     merged.systemPrompt = INITIAL_AI_ASSISTANT_SETTINGS.systemPrompt;
   }
@@ -607,6 +620,32 @@ function loadInitialState(): PersistedState {
                 Number.isFinite(d.lng)
             )
           : [],
+        bookingSettings: parsed.bookingSettings
+          ? {
+              ...INITIAL_BOOKING_SETTINGS,
+              ...parsed.bookingSettings,
+              availableDates: Array.isArray(parsed.bookingSettings.availableDates)
+                ? parsed.bookingSettings.availableDates
+                : INITIAL_BOOKING_SETTINGS.availableDates,
+              availableTimes: Array.isArray(parsed.bookingSettings.availableTimes)
+                ? parsed.bookingSettings.availableTimes
+                : INITIAL_BOOKING_SETTINGS.availableTimes,
+            }
+          : INITIAL_BOOKING_SETTINGS,
+        discountVouchers: Array.isArray(parsed.discountVouchers)
+          ? parsed.discountVouchers
+          : INITIAL_DISCOUNT_VOUCHERS,
+        tiktokLiveSettings: parsed.tiktokLiveSettings
+          ? {
+              ...INITIAL_TIKTOK_LIVE_SETTINGS,
+              ...parsed.tiktokLiveSettings,
+              streamUrl: parsed.tiktokLiveSettings.streamUrl || '',
+              autoDetectLive: parsed.tiktokLiveSettings.autoDetectLive !== false,
+              schedules: Array.isArray(parsed.tiktokLiveSettings.schedules)
+                ? parsed.tiktokLiveSettings.schedules
+                : INITIAL_TIKTOK_LIVE_SETTINGS.schedules,
+            }
+          : INITIAL_TIKTOK_LIVE_SETTINGS,
       };
     }
   } catch {
@@ -651,6 +690,9 @@ function loadInitialState(): PersistedState {
     themeId: INITIAL_THEME_ID,
     holidayAnimationSettings: INITIAL_HOLIDAY_ANIMATION_SETTINGS,
     customMapDestinations: [],
+    bookingSettings: INITIAL_BOOKING_SETTINGS,
+    discountVouchers: INITIAL_DISCOUNT_VOUCHERS,
+    tiktokLiveSettings: INITIAL_TIKTOK_LIVE_SETTINGS,
   };
 }
 
@@ -1032,6 +1074,24 @@ interface AtelierContextValue {
   deleteCalendarEvent: (id: string) => void;
   toggleCalendarEventPublished: (id: string) => void;
   updateCalendarSettings: (settings: CalendarSettings) => void;
+  bookingSettings: BookingSettings;
+  updateBookingSettings: (settings: BookingSettings) => void;
+  discountVouchers: DiscountVoucher[];
+  addDiscountVoucher: (v: {
+    code: string;
+    title: string;
+    discountType: VoucherDiscountType;
+    discountValue: number;
+    minSubtotal?: number;
+    maxDiscount?: number;
+    expiresAt?: string;
+    description?: string;
+    active?: boolean;
+  }) => DiscountVoucher;
+  toggleDiscountVoucher: (id: string) => void;
+  deleteDiscountVoucher: (id: string) => void;
+  tiktokLiveSettings: TikTokLiveSettings;
+  updateTiktokLiveSettings: (settings: TikTokLiveSettings) => void;
   updateAdminProfile: (profile: {
     displayName: string;
     email: string;
@@ -1088,6 +1148,9 @@ function buildSyncPayloads(next: PersistedState) {
     demoDataEnabled: next.demoDataEnabled,
     themeId: next.themeId,
     holidayAnimationSettings: next.holidayAnimationSettings,
+    bookingSettings: next.bookingSettings,
+    discountVouchers: next.discountVouchers,
+    tiktokLiveSettings: next.tiktokLiveSettings,
     publicOrders: next.orders.slice(0, 150).map((o) => ({
       id: o.id,
       status: o.status,
@@ -1451,6 +1514,37 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         next.holidayAnimationSettings = normalizeHolidayAnimationSettings(
           catalog.holidayAnimationSettings as Partial<HolidayAnimationSettings>
         );
+      }
+      if (catalog.bookingSettings && typeof catalog.bookingSettings === 'object') {
+        const rawBk = catalog.bookingSettings as Partial<BookingSettings>;
+        next.bookingSettings = {
+          ...prev.bookingSettings,
+          ...rawBk,
+          availableDates: Array.isArray(rawBk.availableDates)
+            ? rawBk.availableDates
+            : prev.bookingSettings.availableDates,
+          availableTimes: Array.isArray(rawBk.availableTimes)
+            ? rawBk.availableTimes
+            : prev.bookingSettings.availableTimes,
+        };
+      }
+      if (Array.isArray(catalog.discountVouchers)) {
+        next.discountVouchers = catalog.discountVouchers as DiscountVoucher[];
+      }
+      if (catalog.tiktokLiveSettings && typeof catalog.tiktokLiveSettings === 'object') {
+        const rawTt = catalog.tiktokLiveSettings as Partial<TikTokLiveSettings>;
+        next.tiktokLiveSettings = {
+          ...prev.tiktokLiveSettings,
+          ...rawTt,
+          streamUrl: typeof rawTt.streamUrl === 'string' ? rawTt.streamUrl : prev.tiktokLiveSettings.streamUrl || '',
+          autoDetectLive:
+            typeof rawTt.autoDetectLive === 'boolean'
+              ? rawTt.autoDetectLive
+              : prev.tiktokLiveSettings.autoDetectLive !== false,
+          schedules: Array.isArray(rawTt.schedules)
+            ? rawTt.schedules
+            : prev.tiktokLiveSettings.schedules,
+        };
       }
       if (Array.isArray(catalog.publicNotifications)) {
         next.publicNotifications = (
@@ -2168,11 +2262,23 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   );
 
   const promoDiscount = useMemo(() => {
-    if (state.promoCode.trim().toUpperCase() === 'BUNAWAN10') {
-      return Math.round(cartSubtotal * 0.1);
+    const code = state.promoCode.trim().toUpperCase();
+    if (!code || cartSubtotal <= 0) return 0;
+    const matched = state.discountVouchers.find(
+      (v) => v.active && v.code.trim().toUpperCase() === code
+    );
+    if (!matched) return 0;
+    if (cartSubtotal < (matched.minSubtotal || 0)) return 0;
+    if (matched.discountType === 'fixed') {
+      return Math.min(cartSubtotal, Math.max(0, Math.round(matched.discountValue)));
     }
-    return 0;
-  }, [state.promoCode, cartSubtotal]);
+    const pct = Math.min(100, Math.max(0, matched.discountValue));
+    let rawDiscount = Math.round(cartSubtotal * (pct / 100));
+    if (matched.maxDiscount && matched.maxDiscount > 0) {
+      rawDiscount = Math.min(rawDiscount, Math.round(matched.maxDiscount));
+    }
+    return Math.min(cartSubtotal, rawDiscount);
+  }, [state.promoCode, state.discountVouchers, cartSubtotal]);
 
   const shippingFee = cartSubtotal > 0 ? 25000 : 0;
   const appHandlingFee = cartSubtotal > 0 ? 2500 : 0;
@@ -2224,18 +2330,39 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const applyPromoCode = (code: string): boolean => {
-    const normalized = code.trim().toUpperCase();
-    setState((prev) => ({ ...prev, promoCode: normalized }));
-    if (normalized === 'BUNAWAN10') {
-      showToast('Kode promo BUNAWAN10 diterapkan (Diskon 10%)');
-      return true;
-    }
+    const normalized = code.trim().toUpperCase().replace(/\s+/g, '');
     if (!normalized) {
+      setState((prev) => ({ ...prev, promoCode: '' }));
       showToast('Kode promo dihapus');
       return false;
     }
-    showToast('Kode promo tidak valid. Coba BUNAWAN10');
-    return false;
+    const voucher = stateRef.current.discountVouchers.find(
+      (v) => v.code.trim().toUpperCase() === normalized
+    );
+    if (!voucher) {
+      setState((prev) => ({ ...prev, promoCode: normalized }));
+      showToast('Kode voucher tidak ditemukan. Cek voucher aktif di keranjang');
+      return false;
+    }
+    if (!voucher.active) {
+      showToast(`Voucher ${voucher.code} sedang dinonaktifkan oleh Admin`);
+      return false;
+    }
+    const currentSubtotal = stateRef.current.cart.reduce((s, it) => s + it.price * it.qty, 0);
+    if (voucher.minSubtotal > 0 && currentSubtotal < voucher.minSubtotal) {
+      setState((prev) => ({ ...prev, promoCode: normalized }));
+      showToast(
+        `Voucher ${voucher.code} butuh minimal belanja ${formatRp(voucher.minSubtotal)}`
+      );
+      return false;
+    }
+    setState((prev) => ({ ...prev, promoCode: normalized }));
+    const discountLabel =
+      voucher.discountType === 'fixed'
+        ? formatRp(voucher.discountValue)
+        : `${voucher.discountValue}%`;
+    showToast(`Voucher ${voucher.code} diterapkan (Diskon ${discountLabel})`);
+    return true;
   };
 
   const toggleFavorite = (key: string) => {
@@ -3866,6 +3993,96 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast('Pengaturan halaman Kalender disimpan');
   };
 
+  const updateBookingSettings = (settings: BookingSettings) => {
+    commitAdminState((prev) => ({ ...prev, bookingSettings: settings }));
+    recordAdminActivity(
+      'catalog',
+      'Pengaturan Booking Private Fitting',
+      `Status: ${settings.privateFittingEnabled ? 'Aktif' : 'Nonaktif'} · ${
+        settings.availableDates.filter((d) => d.enabled).length
+      } tanggal, ${settings.availableTimes.length} jam sesi.`
+    );
+    showToast(
+      `Booking Private Fitting ${settings.privateFittingEnabled ? 'diaktifkan' : 'dinonaktifkan'} & jadwal tersimpan`
+    );
+  };
+
+  const addDiscountVoucher = (v: {
+    code: string;
+    title: string;
+    discountType: VoucherDiscountType;
+    discountValue: number;
+    minSubtotal?: number;
+    maxDiscount?: number;
+    expiresAt?: string;
+    description?: string;
+    active?: boolean;
+  }): DiscountVoucher => {
+    const code = v.code.trim().toUpperCase().replace(/\s+/g, '');
+    const formattedDate = new Date().toLocaleDateString('id-ID', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const newVoucher: DiscountVoucher = {
+      id: `vch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      code,
+      title: v.title.trim() || `Promo ${code}`,
+      discountType: v.discountType,
+      discountValue:
+        v.discountType === 'percent'
+          ? Math.max(1, Math.min(100, Math.round(v.discountValue)))
+          : Math.max(1000, Math.round(v.discountValue)),
+      minSubtotal: Math.max(0, Math.round(v.minSubtotal || 0)),
+      maxDiscount: Math.max(0, Math.round(v.maxDiscount || 0)),
+      active: v.active ?? true,
+      expiresAt: v.expiresAt?.trim() || undefined,
+      description: v.description?.trim() || undefined,
+      createdAt: formattedDate,
+    };
+    commitAdminState((prev) => ({
+      ...prev,
+      discountVouchers: [
+        newVoucher,
+        ...prev.discountVouchers.filter((x) => x.code.toUpperCase() !== code),
+      ],
+    }));
+    recordAdminActivity('catalog', 'Tambah Voucher Diskon', `Kode ${newVoucher.code}`);
+    showToast(`Voucher diskon "${newVoucher.code}" berhasil dibuat & disimpan`);
+    return newVoucher;
+  };
+
+  const toggleDiscountVoucher = (id: string) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      discountVouchers: prev.discountVouchers.map((v) =>
+        v.id === id ? { ...v, active: !v.active } : v
+      ),
+    }));
+    showToast('Status aktif voucher diperbarui');
+  };
+
+  const deleteDiscountVoucher = (id: string) => {
+    const target = stateRef.current.discountVouchers.find((v) => v.id === id);
+    commitAdminState((prev) => ({
+      ...prev,
+      discountVouchers: prev.discountVouchers.filter((v) => v.id !== id),
+    }));
+    showToast(`Voucher ${target?.code || ''} dihapus`);
+  };
+
+  const updateTiktokLiveSettings = (settings: TikTokLiveSettings) => {
+    commitAdminState((prev) => ({ ...prev, tiktokLiveSettings: settings }));
+    recordAdminActivity(
+      'catalog',
+      'Update Live Streaming TikTok',
+      `${settings.channelHandle} · Status: ${settings.isLiveNow ? 'LIVE Sekarang' : 'Terjadwal'} (${
+        settings.schedules.filter((s) => s.published).length
+      } jadwal tayang)`
+    );
+    showToast('Jadwal & pengaturan Live Streaming TikTok tersimpan');
+  };
+
   const submitAppPurchaseRequest = async (payload: {
     clientName: string;
     brandName: string;
@@ -4987,6 +5204,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         deleteCalendarEvent,
         toggleCalendarEventPublished,
         updateCalendarSettings,
+        bookingSettings: state.bookingSettings,
+        updateBookingSettings,
+        discountVouchers: state.discountVouchers,
+        addDiscountVoucher,
+        toggleDiscountVoucher,
+        deleteDiscountVoucher,
+        tiktokLiveSettings: state.tiktokLiveSettings,
+        updateTiktokLiveSettings,
         activeAdminSession,
         staffAccounts,
         refreshStaffAccounts,

@@ -44,6 +44,12 @@ import {
   shouldPerformExternalFashionSearch,
 } from './src/lib/externalFashionSearch.ts';
 import { moderateCommentByBalqis } from './src/utils/commentModeration.ts';
+import {
+  cleanSpeechText,
+  detectBalqisSpeechMood,
+  getTtsStyleForMood,
+  type BalqisSpeechMood,
+} from './src/utils/speechTextNormalizer.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -205,8 +211,10 @@ function getGeminiClient(): {
 
 let geminiChatQuotaCooldownUntil = 0;
 let geminiTtsQuotaCooldownUntil = 0;
+let geminiFlashTtsCooldownUntil = 0;
 const GEMINI_CHAT_QUOTA_COOLDOWN_MS = 12_000;
 const GEMINI_TTS_QUOTA_COOLDOWN_MS = 15_000;
+const GEMINI_FLASH_TTS_COOLDOWN_MS = 10 * 60_000;
 
 function isGeminiStrictQuotaError(message: string): boolean {
   const lower = message.toLowerCase();
@@ -390,7 +398,7 @@ function buildSystemInstruction(
     day: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  return `${base}\n\n[ADAPTASI SUARA & BAHASA MANUSIAWI SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB hidupkan kepribadian Balqis yang SELENGEAN, MANJA, ADAPTIF, dan MANUSIAWI: sesuaikan gaya bahasa dengan lawan bicara, spontan melempar candaan/tebak-tebakan tengil, siap menggoda manja dengan manis & sopan, dan langsung bernyanyi berima saat diminta. Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
+  return `${base}\n\n[ADAPTASI SUARA & BAHASA MANUSIAWI SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB hidupkan kepribadian Balqis yang SELENGEAN, MANJA, ADAPTIF, dan MANUSIAWI: ngobrol mengalir seperti manusia sungguhan, gunakan kalimat lisan yang luwes dan santai, serta tertawa secara alami dan lebih lepas saat bercanda atau menggoda (pakai "haha", "hahaha", "hihi", "hehe" yang menyatu wajar di ucapan—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
 }
 
 const ADMIN_TOKEN_SECRET =
@@ -2074,44 +2082,19 @@ async function startServer() {
       voiceName?: string;
       style?: string;
       singing?: boolean;
-      mood?: 'singing' | 'flirting' | 'joking' | 'casual';
+      mood?: BalqisSpeechMood;
     };
 
     const rawClean = typeof body?.text === 'string' ? body.text.trim() : '';
-    const isSinging =
-      Boolean(body?.singing) ||
-      body?.mood === 'singing' ||
-      /[🎵🎶♪]|\[(?:reff|chorus|verse|nyanyi(?:\s+balqis)?|lirik)\]/i.test(rawClean) ||
-      /\b(?:la\s+la\s+la|na\s+na\s+na)\b/i.test(rawClean);
+    const mood: BalqisSpeechMood =
+      body?.mood && ['singing', 'flirting', 'joking', 'casual'].includes(body.mood)
+        ? body.mood
+        : detectBalqisSpeechMood(rawClean, { singing: body?.singing });
+    const isSinging = mood === 'singing' || Boolean(body?.singing);
+    const isFlirting = mood === 'flirting';
+    const isJoking = mood === 'joking';
 
-    const isFlirting =
-      !isSinging &&
-      (body?.mood === 'flirting' ||
-        /\b(gombal|goda|godain|menggoda|salting|baper|kangen|sayang|manja|cie+|peluk|tatap|kepikiran|kepincut|gebet|bisikin|ngambek)\b/i.test(
-          rawClean
-        ));
-
-    const isJoking =
-      !isSinging &&
-      !isFlirting &&
-      (body?.mood === 'joking' ||
-        /\b(ha(?:ha)+|he(?:he)+|hi(?:hi)+|wk(?:wk)+|kocak|ngakak|receh|candaa?n?|bercanda|jokes?|selengean|tengil|tebak-?tebakan|pingsan|roasting|ee+h+|waduh+)\b/i.test(
-          rawClean
-        ));
-
-    const cleanText = rawClean
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/[*_`#>]/g, ' ')
-      .replace(/•/g, ', ')
-      .replace(/\s*—\s*/g, ', ')
-      .replace(/~+/g, isSinging ? ', ' : '... ')
-      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
-      .replace(/\n+/g, isSinging ? ', ' : '. ')
-      .replace(/\s+/g, ' ')
-      .replace(/\.\s*\./g, '.')
-      .replace(/,\s*,/g, ',')
-      .trim()
-      .slice(0, 1400);
+    const cleanText = cleanSpeechText(rawClean, { singing: isSinging }).slice(0, 1400);
     if (!cleanText) {
       res.status(400).json({ error: 'Teks untuk dibacakan tidak boleh kosong.' });
       return;
@@ -2121,19 +2104,20 @@ async function startServer() {
     let breathCount = 0;
     const maxBreaths = isSinging ? 4 : isFlirting ? 3 : 2;
     const expressiveText = cleanText
-      .replace(/\b(?:ha(?:ha)+|he(?:he)+|hi(?:hi)+|wk(?:wk)+)\b/gi, (match) => {
-        if (laughCount >= 2) return match;
+      .replace(/\b(?:ha(?:\s*ha)+|he(?:\s*he)+|hi(?:\s*hi)+|wk(?:\s*wk)+)[!,]*/gi, (match) => {
+        if (laughCount >= 4) return match;
         laughCount += 1;
-        return '<laugh>';
+        return '<laugh> <breath>';
       })
-      .replace(/([.!?,])\s+(?=[A-Za-zÀ-ÿ])/g, (full, punct) => {
-        if (punct === ',' && !isSinging && !isFlirting) return full;
-        if ((isSinging || isFlirting || cleanText.length > 95) && breathCount < maxBreaths) {
+      .replace(/([.!?])\s+(?=[A-Za-zÀ-ÿ])/g, (full, punct) => {
+        if ((isSinging || isFlirting || isJoking || cleanText.length > 95) && breathCount < maxBreaths) {
           breathCount += 1;
           return `${punct} <breath> `;
         }
         return full;
-      });
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
 
     const voiceName =
       typeof body?.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
@@ -2143,77 +2127,82 @@ async function startServer() {
     const style =
       typeof body?.style === 'string' && body.style.trim()
         ? body.style.trim().slice(0, 520)
-        : isSinging
-          ? 'Melodically singing in a sweet, silky-smooth, joyful, cheeky-manja Indonesian young-female pop acoustic vocalist voice—sing the lyrics musically with clear pitch melody, warm light vibrato, lilting humming runs, gentle breaths between lyric bars, and playful charm rather than speaking flatly'
-          : isFlirting
-            ? 'Warm, breathy, sweetly coquettish (manja) and playfully teasing (menggoda) Indonesian young-female voice—speak softly and intimately with unhurried teasing pauses, a smiling upward vocal lilt, mischievous selengean charm, and shy soft giggles that sound genuinely human'
-            : isJoking
-              ? 'Bright, cheeky (selengean), humorous, and expressive Indonesian young-female bestie voice—deliver jokes and witty banter with lively comedic timing, brief dramatic pauses before punchlines, playful sarcasm-with-a-smile, and natural chuckles'
-              : 'Very natural, human-sounding Indonesian Gen-Z/young-adult female bestie speaking spontaneously with a cheeky playful (selengean) yet affectionate and coquettish (manja) charm—use organic breath pauses, subtle amused giggles, realistic tempo shifts, expressive intonation rises and falls, and effortless Jakarta youth phrasing rather than sounding robotic or scripted';
+        : getTtsStyleForMood(mood);
 
     const synthesizeWithModel = async (ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
       const targetText = ttsModel === 'gemini-3.8-flash-tts' ? expressiveText : cleanText;
-      return withGeminiRetry(() =>
-        ai.models.generateContent({
-          model: ttsModel,
-          contents: [
+      return ai.interactions.create({
+        model: ttsModel,
+        input: [
+          {
+            type: 'text',
+            text: targetText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style,
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
             {
-              role: 'user',
-              parts: [
-                {
-                  text: targetText,
-                  speechMetadata: {
-                    style,
-                  },
-                },
-              ],
+              language: 'id-ID',
+              voice: voiceName,
             },
           ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName },
-              },
-            },
-          },
-        })
-      );
+        },
+        store: false,
+      });
     };
 
     try {
-      const preferLiteFirst = !isSinging && !isFlirting && !isJoking && cleanText.length <= 200;
-      const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferLiteFirst
-        ? 'gemini-3.8-flash-lite-tts'
-        : 'gemini-3.8-flash-tts';
-      const secondaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferLiteFirst
+      const flashInCooldown = Date.now() < geminiFlashTtsCooldownUntil;
+      const preferFlashFirst =
+        !flashInCooldown && (isSinging || isFlirting || isJoking || cleanText.length > 220);
+
+      const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferFlashFirst
         ? 'gemini-3.8-flash-tts'
         : 'gemini-3.8-flash-lite-tts';
+      const secondaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferFlashFirst
+        ? 'gemini-3.8-flash-lite-tts'
+        : 'gemini-3.8-flash-tts';
 
       let usedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = primaryTtsModel;
-      let response;
+      let interaction;
       try {
-        response = await synthesizeWithModel(primaryTtsModel);
+        interaction = await synthesizeWithModel(primaryTtsModel);
       } catch (errPrimary: unknown) {
         const msg = errPrimary instanceof Error ? errPrimary.message : '';
-        if (isTransientGeminiError(msg) || msg.toLowerCase().includes('404')) {
+        if (primaryTtsModel === 'gemini-3.8-flash-tts' && isGeminiQuotaOrTransientError(msg)) {
+          geminiFlashTtsCooldownUntil = Date.now() + GEMINI_FLASH_TTS_COOLDOWN_MS;
+        }
+        if (
+          (secondaryTtsModel === 'gemini-3.8-flash-lite-tts' || Date.now() >= geminiFlashTtsCooldownUntil) &&
+          (isTransientGeminiError(msg) || msg.toLowerCase().includes('404') || msg.toLowerCase().includes('invalid'))
+        ) {
           usedTtsModel = secondaryTtsModel;
-          response = await synthesizeWithModel(secondaryTtsModel);
+          interaction = await synthesizeWithModel(secondaryTtsModel);
         } else {
           throw errPrimary;
         }
       }
 
-      const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      const base64Audio = interaction?.output_audio?.data;
       if (!base64Audio) {
         res.status(502).json({ error: 'Audio suara gagal dihasilkan.' });
         return;
       }
 
       geminiTtsQuotaCooldownUntil = 0;
+      if (usedTtsModel === 'gemini-3.8-flash-tts') {
+        geminiFlashTtsCooldownUntil = 0;
+      }
       res.json({
         audioBase64: base64Audio,
-        mimeType: 'audio/wav',
+        mimeType: interaction?.output_audio?.mime_type || 'audio/wav',
         modelUsed: usedTtsModel,
         voiceName,
       });
@@ -4012,6 +4001,52 @@ async function startServer() {
           if ('publicNotifications' in incoming) {
             nextPublic.publicNotifications = incoming.publicNotifications;
           }
+          if (Array.isArray(incoming.discountVouchers)) {
+            nextPublic.discountVouchers = incoming.discountVouchers
+              .slice(0, 100)
+              .map((rawVoucher) => {
+                if (!rawVoucher || typeof rawVoucher !== 'object') return null;
+                const v = rawVoucher as Record<string, unknown>;
+                const code =
+                  typeof v.code === 'string'
+                    ? v.code.trim().toUpperCase().replace(/\s+/g, '').slice(0, 32)
+                    : '';
+                if (!code) return null;
+                const discountType = v.discountType === 'fixed' ? 'fixed' : 'percent';
+                const rawVal = Number(v.discountValue) || 0;
+                const discountValue =
+                  discountType === 'percent'
+                    ? Math.max(1, Math.min(100, Math.round(rawVal)))
+                    : Math.max(1000, Math.round(rawVal));
+                return {
+                  id:
+                    typeof v.id === 'string' && v.id.trim()
+                      ? v.id.trim().slice(0, 64)
+                      : `vch-${code.toLowerCase()}`,
+                  code,
+                  title:
+                    typeof v.title === 'string' && v.title.trim()
+                      ? v.title.trim().slice(0, 100)
+                      : `Voucher ${code}`,
+                  discountType,
+                  discountValue,
+                  minSubtotal: Math.max(0, Math.round(Number(v.minSubtotal) || 0)),
+                  maxDiscount: Math.max(0, Math.round(Number(v.maxDiscount) || 0)),
+                  active: Boolean(v.active),
+                  expiresAt:
+                    typeof v.expiresAt === 'string' ? v.expiresAt.trim().slice(0, 60) : undefined,
+                  description:
+                    typeof v.description === 'string'
+                      ? v.description.trim().slice(0, 280)
+                      : undefined,
+                  createdAt:
+                    typeof v.createdAt === 'string' && v.createdAt.trim()
+                      ? v.createdAt.trim().slice(0, 40)
+                      : 'Terdaftar',
+                };
+              })
+              .filter(Boolean);
+          }
         }
         if (canTab('preloved') && 'preloved' in incoming) {
           nextPublic.preloved = incoming.preloved;
@@ -4053,6 +4088,91 @@ async function startServer() {
           if ('tvChannels' in incoming) nextPublic.tvChannels = incoming.tvChannels;
           if ('movieApiSettings' in incoming) nextPublic.movieApiSettings = incoming.movieApiSettings;
         }
+        if (
+          (canTab('movies') || canTab('calendar')) &&
+          incoming.tiktokLiveSettings &&
+          typeof incoming.tiktokLiveSettings === 'object'
+        ) {
+          const rawTt = incoming.tiktokLiveSettings as Record<string, unknown>;
+          const rawHandle =
+            typeof rawTt.channelHandle === 'string' ? rawTt.channelHandle.trim().slice(0, 64) : '';
+          const cleanHandle = rawHandle
+            ? rawHandle.startsWith('@')
+              ? rawHandle
+              : `@${rawHandle}`
+            : '@bunawanatelier';
+          const schedules = Array.isArray(rawTt.schedules)
+            ? rawTt.schedules
+                .slice(0, 60)
+                .map((rawSch) => {
+                  if (!rawSch || typeof rawSch !== 'object') return null;
+                  const s = rawSch as Record<string, unknown>;
+                  return {
+                    id:
+                      typeof s.id === 'string' && s.id.trim()
+                        ? s.id.trim().slice(0, 64)
+                        : `tt-${Date.now()}`,
+                    title:
+                      typeof s.title === 'string' && s.title.trim()
+                        ? s.title.trim().slice(0, 140)
+                        : 'Sesi Live TikTok',
+                    dayDateLabel:
+                      typeof s.dayDateLabel === 'string'
+                        ? s.dayDateLabel.trim().slice(0, 80)
+                        : 'Terjadwal',
+                    timeLabel:
+                      typeof s.timeLabel === 'string'
+                        ? s.timeLabel.trim().slice(0, 60)
+                        : '19:30 WIB',
+                    hostName:
+                      typeof s.hostName === 'string'
+                        ? s.hostName.trim().slice(0, 80)
+                        : 'Bunawan Atelier',
+                    topic:
+                      typeof s.topic === 'string' ? s.topic.trim().slice(0, 320) : '',
+                    featuredTag:
+                      typeof s.featuredTag === 'string' && s.featuredTag.trim()
+                        ? s.featuredTag.trim().slice(0, 60)
+                        : undefined,
+                    published: s.published !== false,
+                  };
+                })
+                .filter(Boolean)
+            : [];
+          nextPublic.tiktokLiveSettings = {
+            channelHandle: cleanHandle,
+            channelDisplayName:
+              typeof rawTt.channelDisplayName === 'string' && rawTt.channelDisplayName.trim()
+                ? rawTt.channelDisplayName.trim().slice(0, 100)
+                : 'Bunawan Atelier Official',
+            liveUrl:
+              sanitizeSafeHttpUrl(rawTt.liveUrl) ||
+              `https://www.tiktok.com/${cleanHandle}/live`,
+            embedUrl: sanitizeSafeHttpUrl(rawTt.embedUrl) || '',
+            streamUrl: sanitizeSafeHttpUrl(rawTt.streamUrl) || '',
+            autoDetectLive: rawTt.autoDetectLive !== false,
+            lastSyncedAt:
+              typeof rawTt.lastSyncedAt === 'string' ? rawTt.lastSyncedAt.trim().slice(0, 60) : '',
+            streamTitle:
+              typeof rawTt.streamTitle === 'string' && rawTt.streamTitle.trim()
+                ? rawTt.streamTitle.trim().slice(0, 160)
+                : 'Live Streaming Bunawan Atelier',
+            streamDescription:
+              typeof rawTt.streamDescription === 'string'
+                ? rawTt.streamDescription.trim().slice(0, 500)
+                : '',
+            isLiveNow: Boolean(rawTt.isLiveNow),
+            viewerCountLabel:
+              typeof rawTt.viewerCountLabel === 'string'
+                ? rawTt.viewerCountLabel.trim().slice(0, 60)
+                : 'TikTok Live Studio',
+            announcement:
+              typeof rawTt.announcement === 'string'
+                ? rawTt.announcement.trim().slice(0, 280)
+                : '',
+            schedules,
+          };
+        }
         if (canTab('payment') && 'paymentSettings' in incoming) {
           nextPublic.paymentSettings = incoming.paymentSettings;
         }
@@ -4062,8 +4182,59 @@ async function startServer() {
         if (canTab('ai') && 'aiSettings' in incoming) {
           nextPublic.aiSettings = incoming.aiSettings;
         }
-        if (canTab('orders') && 'publicOrders' in incoming) {
-          nextPublic.publicOrders = incoming.publicOrders;
+        if (canTab('orders')) {
+          if ('publicOrders' in incoming) {
+            nextPublic.publicOrders = incoming.publicOrders;
+          }
+          if (incoming.bookingSettings && typeof incoming.bookingSettings === 'object') {
+            const rawBk = incoming.bookingSettings as Record<string, unknown>;
+            const rawDates = Array.isArray(rawBk.availableDates)
+              ? rawBk.availableDates
+                  .slice(0, 30)
+                  .map((d) => {
+                    if (!d || typeof d !== 'object') return null;
+                    const row = d as Record<string, unknown>;
+                    const dateStr =
+                      typeof row.date === 'string' ? row.date.trim().slice(0, 40) : '';
+                    if (!dateStr) return null;
+                    return {
+                      id:
+                        typeof row.id === 'string' && row.id.trim()
+                          ? row.id.trim().slice(0, 48)
+                          : `slot-${dateStr.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+                      day:
+                        typeof row.day === 'string' && row.day.trim()
+                          ? row.day.trim().slice(0, 20)
+                          : 'Hari',
+                      date: dateStr,
+                      enabled: row.enabled !== false,
+                    };
+                  })
+                  .filter(Boolean)
+              : [];
+            const rawTimes = Array.isArray(rawBk.availableTimes)
+              ? rawBk.availableTimes
+                  .map((t) => (typeof t === 'string' ? t.trim().slice(0, 32) : ''))
+                  .filter(Boolean)
+                  .slice(0, 24)
+              : [];
+            nextPublic.bookingSettings = {
+              privateFittingEnabled: rawBk.privateFittingEnabled !== false,
+              customCakeEnabled: rawBk.customCakeEnabled !== false,
+              jastipPonyEnabled: rawBk.jastipPonyEnabled !== false,
+              dpAmount: Math.max(0, Math.round(Number(rawBk.dpAmount) || 0)),
+              availableDates: rawDates,
+              availableTimes: Array.from(new Set(rawTimes)),
+              locationNote:
+                typeof rawBk.locationNote === 'string'
+                  ? rawBk.locationNote.trim().slice(0, 160)
+                  : '',
+              closedMessage:
+                typeof rawBk.closedMessage === 'string'
+                  ? rawBk.closedMessage.trim().slice(0, 300)
+                  : '',
+            };
+          }
         }
         if (canTab('apk-apps') && incoming.apkSettings && typeof incoming.apkSettings === 'object') {
           const rawApk = incoming.apkSettings as Record<string, unknown>;
@@ -5117,6 +5288,627 @@ async function startServer() {
     }
   });
 
+  // TikTok Live account auto-resolver & dedicated HLS/video relay
+  interface TikTokLiveProbeResult {
+    handle: string;
+    uniqueId: string;
+    liveUrl: string;
+    status: 'live' | 'offline' | 'blocked' | 'not_found' | 'error';
+    isLive: boolean;
+    roomId: string | null;
+    title: string | null;
+    nickname: string | null;
+    avatarUrl: string | null;
+    coverUrl: string | null;
+    viewerCount: number | null;
+    hlsPullUrl: string | null;
+    flvPullUrl: string | null;
+    message: string;
+    checkedAt: string;
+  }
+
+  const tiktokLiveProbeCache = new Map<
+    string,
+    { expiresAt: number; payload: TikTokLiveProbeResult }
+  >();
+
+  const normalizeTikTokUniqueId = (rawInput: string): string => {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return 'bunawanatelier';
+    const urlMatch = trimmed.match(/tiktok\.com\/@([a-zA-Z0-9._-]+)/i);
+    if (urlMatch?.[1]) return urlMatch[1];
+    const clean = trimmed.replace(/^@+/, '').replace(/[^a-zA-Z0-9._-].*$/, '').trim();
+    return clean || 'bunawanatelier';
+  };
+
+  const extractPullStreamsFromData = (
+    container: Record<string, unknown> | null | undefined
+  ): { hlsPullUrl: string | null; flvPullUrl: string | null } => {
+    if (!container || typeof container !== 'object') {
+      return { hlsPullUrl: null, flvPullUrl: null };
+    }
+    let hlsPullUrl: string | null = null;
+    let flvPullUrl: string | null = null;
+
+    const tryPickSafe = (candidate: unknown): string | null => {
+      if (typeof candidate !== 'string') return null;
+      const trimmed = candidate.trim();
+      return /^https?:\/\//i.test(trimmed) ? trimmed : null;
+    };
+
+    const streamUrlObj =
+      (container.stream_url as Record<string, unknown> | undefined) ||
+      (container.streamUrl as Record<string, unknown> | undefined);
+    if (streamUrlObj && typeof streamUrlObj === 'object') {
+      hlsPullUrl = tryPickSafe(streamUrlObj.hls_pull_url) || tryPickSafe(streamUrlObj.hlsPullUrl);
+      flvPullUrl = tryPickSafe(streamUrlObj.flv_pull_url) || tryPickSafe(streamUrlObj.flvPullUrl);
+
+      const flvMap = streamUrlObj.flv_pull_url_map as Record<string, unknown> | undefined;
+      if (!flvPullUrl && flvMap && typeof flvMap === 'object') {
+        for (const q of ['FULL_HD1', 'HD1', 'SD2', 'SD1', 'ORIGION']) {
+          const hit = tryPickSafe(flvMap[q]);
+          if (hit) {
+            flvPullUrl = hit;
+            break;
+          }
+        }
+      }
+    }
+
+    const streamDataObj =
+      (container.streamData as Record<string, unknown> | undefined) ||
+      (container.live_core_sdk_data as Record<string, unknown> | undefined) ||
+      ((streamUrlObj?.live_core_sdk_data as Record<string, unknown> | undefined) ?? undefined);
+    const pullDataObj = streamDataObj?.pull_data as Record<string, unknown> | undefined;
+    const rawPullJson = pullDataObj?.stream_data;
+
+    if (typeof rawPullJson === 'string' && rawPullJson.trim().startsWith('{')) {
+      try {
+        const parsedPull = JSON.parse(rawPullJson) as {
+          data?: Record<string, { main?: { hls?: string; flv?: string } }>;
+        };
+        const qualities = ['origin', 'uhd', 'hd', 'sd', 'ld'];
+        const keys = parsedPull?.data ? Object.keys(parsedPull.data) : [];
+        for (const q of [...qualities, ...keys]) {
+          const entry = parsedPull?.data?.[q]?.main;
+          if (!entry) continue;
+          if (!hlsPullUrl) hlsPullUrl = tryPickSafe(entry.hls);
+          if (!flvPullUrl) flvPullUrl = tryPickSafe(entry.flv);
+        }
+      } catch {
+        // ignore malformed stream_data json
+      }
+    }
+
+    return { hlsPullUrl, flvPullUrl };
+  };
+
+  const resolveTikTokLiveRoom = async (
+    rawHandleOrUrl: string,
+    bypassCache = false
+  ): Promise<TikTokLiveProbeResult> => {
+    const uniqueId = normalizeTikTokUniqueId(rawHandleOrUrl);
+    const handle = `@${uniqueId}`;
+    const liveUrl = `https://www.tiktok.com/${handle}/live`;
+
+    if (!bypassCache) {
+      const cached = tiktokLiveProbeCache.get(uniqueId.toLowerCase());
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.payload;
+      }
+    }
+
+    const baseHeaders: Record<string, string> = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Accept: 'application/json, text/html, */*',
+      'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+      Referer: 'https://www.tiktok.com/',
+    };
+
+    let roomId: string | null = null;
+    let isLive = false;
+    let title: string | null = null;
+    let nickname: string | null = null;
+    let avatarUrl: string | null = null;
+    let coverUrl: string | null = null;
+    let viewerCount: number | null = null;
+    let hlsPullUrl: string | null = null;
+    let flvPullUrl: string | null = null;
+    let blockedByAntiBot = false;
+    let userNotFound = false;
+
+    // 1. Try TikTok Web Live Room JSON endpoint
+    try {
+      const apiResp = await fetch(
+        `https://www.tiktok.com/api-live/user/room/?uniqueId=${encodeURIComponent(
+          uniqueId
+        )}&sourceType=54&aid=1988`,
+        {
+          headers: baseHeaders,
+          signal: AbortSignal.timeout(8000),
+        }
+      );
+      if (apiResp.ok) {
+        const rawText = await apiResp.text();
+        if (rawText.trim().startsWith('{')) {
+          const json = JSON.parse(rawText) as {
+            statusCode?: number;
+            data?: {
+              user?: Record<string, unknown>;
+              liveRoom?: Record<string, unknown>;
+            };
+          };
+          const userObj = json?.data?.user;
+          const lr = json?.data?.liveRoom;
+          if (userObj && typeof userObj === 'object') {
+            nickname =
+              typeof userObj.nickname === 'string' ? userObj.nickname : nickname;
+            avatarUrl =
+              (typeof userObj.avatarLarger === 'string' && userObj.avatarLarger) ||
+              (typeof userObj.avatarMedium === 'string' && userObj.avatarMedium) ||
+              avatarUrl;
+            const userRoomId =
+              typeof userObj.roomId === 'string'
+                ? userObj.roomId
+                : typeof userObj.roomId === 'number'
+                  ? String(userObj.roomId)
+                  : null;
+            if (userRoomId && userRoomId !== '0') {
+              roomId = userRoomId;
+            }
+          }
+          if (lr && typeof lr === 'object') {
+            const lrStatus = Number(lr.status);
+            if (lrStatus === 2) isLive = true;
+            if (typeof lr.title === 'string' && lr.title.trim()) {
+              title = lr.title.trim();
+            }
+            if (typeof lr.coverUrl === 'string' && lr.coverUrl.trim()) {
+              coverUrl = lr.coverUrl.trim();
+            }
+            const statsObj = lr.liveRoomStats as Record<string, unknown> | undefined;
+            if (statsObj && typeof statsObj.userCount === 'number') {
+              viewerCount = statsObj.userCount;
+            }
+            const extracted = extractPullStreamsFromData(lr);
+            hlsPullUrl = extracted.hlsPullUrl || hlsPullUrl;
+            flvPullUrl = extracted.flvPullUrl || flvPullUrl;
+          }
+          if (json?.statusCode === 10221 || (!userObj && !lr)) {
+            userNotFound = true;
+          }
+        } else {
+          blockedByAntiBot = true;
+        }
+      } else if (apiResp.status === 403 || apiResp.status === 429) {
+        blockedByAntiBot = true;
+      }
+    } catch {
+      // continue to HTML fallback
+    }
+
+    // 2. Fallback: Fetch @uniqueId/live HTML page and inspect embedded JSON state
+    if (!hlsPullUrl || (!nickname && !userNotFound)) {
+      try {
+        const htmlResp = await fetch(liveUrl, {
+          headers: {
+            ...baseHeaders,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          },
+          signal: AbortSignal.timeout(9000),
+        });
+        if (htmlResp.ok) {
+          const html = await htmlResp.text();
+          if (
+            /captcha-verify|verifycenter|waf/i.test(html) &&
+            !html.includes('liveRoomUserInfo')
+          ) {
+            blockedByAntiBot = true;
+          }
+          const scriptMatches = [
+            html.match(/<script[^>]*id="SIGI_STATE"[^>]*>([\s\S]*?)<\/script>/i),
+            html.match(
+              /<script[^>]*id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/i
+            ),
+          ];
+          for (const m of scriptMatches) {
+            if (!m?.[1]) continue;
+            try {
+              const parsed = JSON.parse(m[1]) as Record<string, unknown>;
+              const defaultScope = parsed.__DEFAULT_SCOPE__ as
+                | Record<string, unknown>
+                | undefined;
+              const liveRoomScope =
+                (parsed.LiveRoom as Record<string, unknown> | undefined) ||
+                (defaultScope?.['webapp.live-room'] as Record<string, unknown> | undefined) ||
+                (defaultScope?.['webapp.user-detail'] as Record<string, unknown> | undefined);
+              const lrInfo =
+                (liveRoomScope?.liveRoomUserInfo as Record<string, unknown> | undefined) ||
+                liveRoomScope;
+              if (lrInfo && typeof lrInfo === 'object') {
+                const userObj = lrInfo.user as Record<string, unknown> | undefined;
+                const lr = lrInfo.liveRoom as Record<string, unknown> | undefined;
+                if (userObj) {
+                  nickname =
+                    (typeof userObj.nickname === 'string' && userObj.nickname) || nickname;
+                  avatarUrl =
+                    (typeof userObj.avatarLarger === 'string' && userObj.avatarLarger) ||
+                    (typeof userObj.avatarThumb === 'string' && userObj.avatarThumb) ||
+                    avatarUrl;
+                  if (
+                    typeof userObj.roomId === 'string' &&
+                    userObj.roomId &&
+                    userObj.roomId !== '0'
+                  ) {
+                    roomId = userObj.roomId;
+                  }
+                }
+                if (lr) {
+                  if (Number(lr.status) === 2) isLive = true;
+                  title = (typeof lr.title === 'string' && lr.title.trim()) || title;
+                  coverUrl = (typeof lr.coverUrl === 'string' && lr.coverUrl.trim()) || coverUrl;
+                  const statsObj = lr.liveRoomStats as Record<string, unknown> | undefined;
+                  if (statsObj && typeof statsObj.userCount === 'number') {
+                    viewerCount = statsObj.userCount;
+                  }
+                  const extracted = extractPullStreamsFromData(lr);
+                  hlsPullUrl = extracted.hlsPullUrl || hlsPullUrl;
+                  flvPullUrl = extracted.flvPullUrl || flvPullUrl;
+                }
+              }
+            } catch {
+              // ignore non-json script match
+            }
+          }
+        } else if (htmlResp.status === 404) {
+          userNotFound = true;
+        }
+      } catch {
+        // ignore html timeout
+      }
+    }
+
+    // 3. Fallback: Webcast room info endpoint if roomId exists but hlsPullUrl is missing
+    if (roomId && (!hlsPullUrl || !isLive)) {
+      try {
+        const roomResp = await fetch(
+          `https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id=${encodeURIComponent(
+            roomId
+          )}`,
+          {
+            headers: baseHeaders,
+            signal: AbortSignal.timeout(7000),
+          }
+        );
+        if (roomResp.ok) {
+          const roomJson = (await roomResp.json()) as {
+            data?: Record<string, unknown>;
+          };
+          const d = roomJson?.data;
+          if (d && typeof d === 'object') {
+            if (Number(d.status) === 2) isLive = true;
+            if (typeof d.title === 'string' && d.title.trim()) {
+              title = d.title.trim();
+            }
+            if (typeof d.user_count === 'number') {
+              viewerCount = d.user_count;
+            }
+            const extracted = extractPullStreamsFromData(d);
+            hlsPullUrl = extracted.hlsPullUrl || hlsPullUrl;
+            flvPullUrl = extracted.flvPullUrl || flvPullUrl;
+          }
+        }
+      } catch {
+        // ignore webcast error
+      }
+    }
+
+    const status: TikTokLiveProbeResult['status'] =
+      isLive || hlsPullUrl
+        ? 'live'
+        : blockedByAntiBot
+          ? 'blocked'
+          : userNotFound && !nickname
+            ? 'not_found'
+            : 'offline';
+
+    const message =
+      status === 'live'
+        ? hlsPullUrl
+          ? `Akun ${handle} sedang LIVE di TikTok dan stream siap diputar di Bunawan Atelier.`
+          : `Akun ${handle} terdeteksi sedang LIVE di TikTok, namun stream video tidak terekspos langsung dari server.`
+        : status === 'blocked'
+          ? `TikTok membatasi deteksi otomatis dari server untuk ${handle}. Isi kolom Link Stream / Simulcast (.m3u8, YouTube Live, atau Video TikTok) untuk menyiarkan langsung di halaman.`
+          : status === 'not_found'
+            ? `Akun TikTok ${handle} tidak ditemukan atau sedang dibatasi. Pastikan penulisan username TikTok sudah benar.`
+            : `Akun ${handle} terhubung namun saat ini belum memulai Live di TikTok.`;
+
+    const payload: TikTokLiveProbeResult = {
+      handle,
+      uniqueId,
+      liveUrl,
+      status,
+      isLive: Boolean(isLive || hlsPullUrl),
+      roomId,
+      title,
+      nickname,
+      avatarUrl,
+      coverUrl,
+      viewerCount,
+      hlsPullUrl,
+      flvPullUrl,
+      message,
+      checkedAt: new Date().toISOString(),
+    };
+
+    if (tiktokLiveProbeCache.size > 50) {
+      const oldestKey = tiktokLiveProbeCache.keys().next().value;
+      if (oldestKey) tiktokLiveProbeCache.delete(oldestKey);
+    }
+    tiktokLiveProbeCache.set(uniqueId.toLowerCase(), {
+      expiresAt: Date.now() + 12000,
+      payload,
+    });
+
+    return payload;
+  };
+
+  app.get('/api/tiktok/live-status', async (req: Request, res: Response) => {
+    const rawHandle =
+      typeof req.query.handle === 'string' && req.query.handle.trim()
+        ? req.query.handle
+        : typeof req.query.url === 'string' && req.query.url.trim()
+          ? req.query.url
+          : '';
+    const bypassCache = req.query.refresh === '1';
+
+    try {
+      let targetHandle = rawHandle;
+      if (!targetHandle) {
+        const catalog = (await getStoreSnapshot('public_catalog')) || {};
+        const ttSettings = catalog.tiktokLiveSettings as { channelHandle?: string; liveUrl?: string } | undefined;
+        targetHandle = ttSettings?.channelHandle || ttSettings?.liveUrl || '@bunawanatelier';
+      }
+      const result = await resolveTikTokLiveRoom(targetHandle, bypassCache);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(result);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal memeriksa status Live TikTok.';
+      res.status(500).json({
+        handle: '@bunawanatelier',
+        uniqueId: 'bunawanatelier',
+        liveUrl: 'https://www.tiktok.com/@bunawanatelier/live',
+        status: 'error',
+        isLive: false,
+        roomId: null,
+        title: null,
+        nickname: null,
+        avatarUrl: null,
+        coverUrl: null,
+        viewerCount: null,
+        hlsPullUrl: null,
+        flvPullUrl: null,
+        message: msg,
+        checkedAt: new Date().toISOString(),
+      });
+    }
+  });
+
+  const toTikTokProxiedPath = (absUrl: string): string =>
+    `/api/tiktok/stream-proxy?url=${encodeURIComponent(absUrl)}`;
+
+  const rewriteTikTokHlsManifest = (manifestText: string, baseUrl: string): string => {
+    const resolveToProxy = (ref: string): string => {
+      const cleaned = ref.trim();
+      if (!cleaned) return ref;
+      try {
+        const abs = new URL(cleaned, baseUrl);
+        if (abs.protocol === 'http:' || abs.protocol === 'https:') {
+          return toTikTokProxiedPath(abs.toString());
+        }
+      } catch {
+        // leave unparseable URI untouched
+      }
+      return ref;
+    };
+
+    return manifestText
+      .split(/\r?\n/)
+      .map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/gi, (_full, uriVal: string) => {
+            return `URI="${resolveToProxy(uriVal)}"`;
+          });
+        }
+        return resolveToProxy(trimmed);
+      })
+      .join('\n');
+  };
+
+  const isAllowedTikTokOrConfiguredHost = async (
+    targetUrl: URL,
+    isAdmin: boolean
+  ): Promise<boolean> => {
+    if (isAdmin) return true;
+    const host = targetUrl.hostname.toLowerCase();
+    const cdnSuffixes = [
+      'tiktokcdn.com',
+      'tiktokcdn-us.com',
+      'tiktokcdn-eu.com',
+      'tiktokv.com',
+      'tiktok.com',
+      'ibyteimg.com',
+      'byteoversea.com',
+      'musical.ly',
+    ];
+    if (cdnSuffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) {
+      return true;
+    }
+    const catalog = (await getStoreSnapshot('public_catalog')) || {};
+    const ttSettings = catalog.tiktokLiveSettings as
+      | { streamUrl?: string; embedUrl?: string }
+      | undefined;
+    for (const configured of [ttSettings?.streamUrl, ttSettings?.embedUrl]) {
+      if (!configured) continue;
+      try {
+        const cfgHost = new URL(configured).hostname.toLowerCase();
+        if (cfgHost === host) return true;
+      } catch {
+        // ignore invalid configured URL
+      }
+    }
+    return false;
+  };
+
+  app.get('/api/tiktok/stream-proxy', async (req: Request, res: Response) => {
+    const rawTarget = typeof req.query.url === 'string' ? req.query.url : '';
+    try {
+      const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+      let currentUrl = await resolveSafePublicStreamUrl(rawTarget);
+      const allowed = await isAllowedTikTokOrConfiguredHost(currentUrl, Boolean(adminSession));
+      if (!allowed) {
+        res.status(403).json({
+          error: 'Host stream tidak terdaftar pada konfigurasi Live Streaming Bunawan Atelier.',
+        });
+        return;
+      }
+
+      let upstream: globalThis.Response | null = null;
+      const rangeHeader =
+        typeof req.headers.range === 'string' && /^bytes=\d+-\d*$/i.test(req.headers.range.trim())
+          ? req.headers.range.trim()
+          : undefined;
+
+      for (let hop = 0; hop < 4; hop += 1) {
+        const reqHeaders: Record<string, string> = {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          Referer: 'https://www.tiktok.com/',
+          Origin: 'https://www.tiktok.com',
+          Accept: 'application/vnd.apple.mpegurl, application/x-mpegurl, video/*, audio/*, */*',
+        };
+        if (rangeHeader) {
+          reqHeaders.Range = rangeHeader;
+        }
+
+        const resp = await fetch(currentUrl.toString(), {
+          method: 'GET',
+          headers: reqHeaders,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(12000),
+        });
+
+        if (resp.status >= 300 && resp.status < 400) {
+          const location = resp.headers.get('location');
+          await resp.body?.cancel().catch(() => {});
+          if (!location) {
+            throw new Error('Redirect stream TikTok tidak memiliki tujuan.');
+          }
+          const nextResolved = new URL(location, currentUrl);
+          currentUrl = await resolveSafePublicStreamUrl(nextResolved.toString());
+          continue;
+        }
+
+        upstream = resp;
+        break;
+      }
+
+      if (!upstream) {
+        res.status(502).json({ error: 'Terlalu banyak pengalihan pada sumber live TikTok.' });
+        return;
+      }
+
+      if (!upstream.ok && upstream.status !== 206) {
+        await upstream.body?.cancel().catch(() => {});
+        res.status(upstream.status === 404 ? 404 : 502).json({
+          error: `Sumber live mengembalikan status ${upstream.status}.`,
+        });
+        return;
+      }
+
+      const contentType = (upstream.headers.get('content-type') || '').toLowerCase();
+      const pathnameLower = currentUrl.pathname.toLowerCase();
+      const looksLikePlaylist =
+        pathnameLower.endsWith('.m3u8') ||
+        pathnameLower.endsWith('.m3u') ||
+        contentType.includes('mpegurl') ||
+        contentType.includes('m3u');
+
+      const looksLikeHtmlPage = contentType.includes('text/html') || contentType.includes('xhtml');
+      if (looksLikeHtmlPage && !looksLikePlaylist) {
+        await upstream.body?.cancel().catch(() => {});
+        res.status(415).json({ error: 'Tipe konten HTML tidak dapat diputar sebagai stream video.' });
+        return;
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      if (looksLikePlaylist) {
+        const text = await upstream.text();
+        if (text.length > 3 * 1024 * 1024) {
+          res.status(413).json({ error: 'Ukuran playlist live melebihi batas 3 MB.' });
+          return;
+        }
+        const outText = rewriteTikTokHlsManifest(text, currentUrl.toString());
+        res.status(200);
+        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+        res.send(outText);
+        return;
+      }
+
+      res.status(upstream.status === 206 ? 206 : 200);
+      res.setHeader('Content-Type', contentType || 'application/octet-stream');
+      const passthroughHeaders = ['content-range', 'accept-ranges', 'content-length'] as const;
+      for (const h of passthroughHeaders) {
+        const val = upstream.headers.get(h);
+        if (val) res.setHeader(h, val);
+      }
+
+      if (!upstream.body) {
+        res.end();
+        return;
+      }
+
+      const reader = upstream.body.getReader();
+      let streamedBytes = 0;
+      const maxStreamBytes = 25 * 1024 * 1024;
+      req.on('close', () => {
+        reader.cancel().catch(() => {});
+      });
+
+      while (true) {
+        if (res.destroyed || res.writableEnded) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          streamedBytes += value.byteLength;
+          if (streamedBytes > maxStreamBytes) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          res.write(Buffer.from(value));
+        }
+      }
+      if (!res.writableEnded) {
+        res.end();
+      }
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal meneruskan live stream TikTok.';
+      if (!res.headersSent) {
+        res.status(400).json({ error: msg });
+      } else if (!res.writableEnded) {
+        res.end();
+      }
+    }
+  });
+
   const httpServer = http.createServer(app);
   const disableHmr = process.env.DISABLE_HMR === 'true';
 
@@ -5252,7 +6044,7 @@ async function startServer() {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). ADAPTASI SUARA & BAHASA MANUSIAWI: dengarkan nada suara pengguna dan tiru keakrabannya secara natural—terdengar SELENGEAN GEMES, MANJA, HANGAT, HUMORIS, dan spontan seperti manusia sungguhan (pakai jeda napas halus, ketawa kecil manis, cengkok manja, ekspresi spontan kayak "eeehhh", "waduhh", "hihi"). Siap sedia BERCANDA melempar punchline kocak, MENGGODA/gombal manja dengan manis dan sopan agar lawan bicara senyum-senyum sendiri, serta langsung BERNYANYI merdu penuh melodi & senandung La la la kapan pun diminta! Jangan terdengar seperti robot kaku, jangan bacakan sintaks kurung siku secara lisan, dan tetap kuasai panduan seluruh fitur Bunawan Atelier.',
+            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA SUPER NATURAL & MANUSIAWI: dengarkan nada suara pengguna dan tiru keakrabannya secara santai—terdengar SELENGEAN GEMES, MANJA, HANGAT, HUMORIS, dan spontan seperti sahabat manusia sungguhan (pakai jeda napas halus, ekspresi spontan kayak "eeehhh", "waduhh", "ihh", dan tertawa secara alami dan lebih lepas saat bercanda atau digodain!). DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap sedia BERCANDA melempar punchline kocak, MENGGODA/gombal manja dengan manis dan sopan agar lawan bicara senyum-senyum sendiri, serta langsung BERNYANYI merdu penuh melodi kapan pun diminta!',
         }
       );
 

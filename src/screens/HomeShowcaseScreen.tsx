@@ -130,6 +130,7 @@ export function HomeShowcaseScreen() {
     activeTheme,
     activeHolidayCelebration,
     holidayAnimationSettings,
+    tiktokLiveSettings,
   } = useAtelier();
   const myAiHold = useLongPressStandby({
     durationMs: 3000,
@@ -459,6 +460,26 @@ export function HomeShowcaseScreen() {
             type="button"
             onClick={() => {
               setProfileOpen(false);
+              navigate('live-streaming');
+            }}
+            className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[17px] text-rose-300" aria-hidden="true">
+                live_tv
+              </span>
+              <span>Live Streaming TikTok</span>
+            </span>
+            {tiktokLiveSettings.isLiveNow && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-semibold">
+                LIVE
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
               navigate('booking');
             }}
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
@@ -619,6 +640,26 @@ export function HomeShowcaseScreen() {
               receipt_long
             </span>
             <span>Daftar Pemesan</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('live-streaming');
+            }}
+            className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="inline-flex items-center gap-2">
+              <span className="material-symbols-outlined text-[17px] text-rose-300" aria-hidden="true">
+                live_tv
+              </span>
+              <span>Live Streaming</span>
+            </span>
+            {tiktokLiveSettings.isLiveNow && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-semibold">
+                LIVE
+              </span>
+            )}
           </button>
           <button
             type="button"

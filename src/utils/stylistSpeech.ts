@@ -1,4 +1,31 @@
 import { primeScreenWakeLockMedia } from '../hooks/useScreenWakeLock';
+import {
+  cleanSpeechText,
+  DEFAULT_CASUAL_TTS_STYLE,
+  detectBalqisSpeechMood,
+  FLIRTING_OR_TEASING_REGEX,
+  FLIRTING_TTS_STYLE,
+  getTtsStyleForMood,
+  isSingingReply,
+  isSingingRequest,
+  JOKING_OR_HUMOR_REGEX,
+  JOKING_TTS_STYLE,
+  SINGING_TTS_STYLE,
+  type BalqisSpeechMood,
+} from './speechTextNormalizer';
+
+export {
+  cleanSpeechText,
+  DEFAULT_CASUAL_TTS_STYLE,
+  detectBalqisSpeechMood,
+  FLIRTING_TTS_STYLE,
+  getTtsStyleForMood,
+  isSingingReply,
+  isSingingRequest,
+  JOKING_TTS_STYLE,
+  SINGING_TTS_STYLE,
+  type BalqisSpeechMood,
+};
 
 export interface BrowserSpeechRecognitionAlternative {
   transcript: string;
@@ -269,23 +296,6 @@ function updateBalqisMediaSession(active: boolean, onStop?: () => void): void {
   }
 }
 
-export function cleanSpeechText(raw: string): string {
-  return raw
-    .replace(/\[\[BALQIS_ACTION:[\s\S]*?\]\]/gi, ' ')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/[*_`#>]/g, ' ')
-    .replace(/•/g, ', ')
-    .replace(/\s*—\s*/g, ', ')
-    .replace(/\s*-\s+/g, ', ')
-    .replace(/~+/g, '... ')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' ')
-    .replace(/\n+/g, '. ')
-    .replace(/\s+/g, ' ')
-    .replace(/\.\s*\./g, '.')
-    .replace(/,\s*,/g, ',')
-    .trim();
-}
-
 export interface DynamicSpeechSegment {
   text: string;
   rate: number;
@@ -293,13 +303,29 @@ export interface DynamicSpeechSegment {
   pauseAfterMs: number;
 }
 
+const LAUGH_BURST_SPLIT_REGEX = /(\b(?:ha|he|hi)(?:\s+(?:ha|he|hi)){1,3}\b[!,]?)/gi;
+const LAUGH_BURST_ONLY_REGEX = /^(?:ha|he|hi)(?:\s+(?:ha|he|hi)){1,3}[!,]?$/i;
+
 export function splitSpeechIntoChunks(cleanText: string, maxLen = 128): string[] {
   const normalized = cleanText.trim();
   if (!normalized) return [];
+
+  // Isolate laughter bursts so each laugh gets its own lively prosody contour
+  const laughSplit = normalized
+    .split(LAUGH_BURST_SPLIT_REGEX)
+    .map((part) => part.trim())
+    .filter((part) => /[a-zA-Z0-9\u00C0-\u024F]/.test(part));
+
+  if (laughSplit.length > 1) {
+    return laughSplit.flatMap((part) =>
+      LAUGH_BURST_ONLY_REGEX.test(part) ? [part] : splitSpeechIntoChunks(part, maxLen)
+    );
+  }
+
   if (normalized.length <= maxLen) return [normalized];
 
   const sentences = normalized
-    .split(/(?<=[.!?;\u2026])\s+|(?<=\.\.\.)\s+/)
+    .split(/(?<=[.!?;])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -363,52 +389,6 @@ function clampNumber(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
-export type BalqisSpeechMood = 'singing' | 'flirting' | 'joking' | 'casual';
-
-const SINGING_REQUEST_REGEX =
-  /\b(nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|buatkan\s+lagu|bikin\s+lagu|lagu\s+dong|sing\s+a?\s*song|sing\s+for\s+me)\b/i;
-
-const SINGING_REPLY_REGEX =
-  /[🎵🎶♪]|\[(?:reff|chorus|verse|nyanyi(?:\s+balqis)?|lirik)\]/i;
-
-const FLIRTING_OR_TEASING_REGEX =
-  /\b(gombal|gombalin|goda|godain|menggoda|salting|baper|kangen|sayang|manja|cie+|peluk|tatap|kepikiran|kepincut|gebet|gemes\s+banget|bisikin|jangan\s+cuek|ngambek)\b/i;
-
-const JOKING_OR_HUMOR_REGEX =
-  /\b(ha(?:ha)+|he(?:he)+|hi(?:hi)+|wk(?:wk)+|kocak|ngakak|receh|candaa?n?|bercanda|jokes?|selengean|tengil|tebak-?tebakan|pingsan|roasting|ee+h+|waduh+)\b/i;
-
-export function isSingingRequest(rawText: string): boolean {
-  const clean = rawText.trim();
-  if (!clean) return false;
-  if (/\b(youtube|playlist|my\s*channel)\b/i.test(clean) && !/\b(balqis\s+nyanyi|kamu\s+nyanyi)\b/i.test(clean)) {
-    return false;
-  }
-  return SINGING_REQUEST_REGEX.test(clean);
-}
-
-export function isSingingReply(rawText: string): boolean {
-  const clean = rawText.trim();
-  if (!clean) return false;
-  return SINGING_REPLY_REGEX.test(clean) || /\b(?:la\s+la\s+la|na\s+na\s+na|hu+\s*hu+)\b/i.test(clean);
-}
-
-export function detectBalqisSpeechMood(
-  rawText: string,
-  opts?: { singing?: boolean }
-): BalqisSpeechMood {
-  const clean = rawText.trim();
-  if (opts?.singing || isSingingReply(clean)) {
-    return 'singing';
-  }
-  if (FLIRTING_OR_TEASING_REGEX.test(clean)) {
-    return 'flirting';
-  }
-  if (JOKING_OR_HUMOR_REGEX.test(clean)) {
-    return 'joking';
-  }
-  return 'casual';
-}
-
 export function buildDynamicSpeechSegments(
   cleanText: string,
   baseRate = 0.99,
@@ -426,6 +406,20 @@ export function buildDynamicSpeechSegments(
   return chunks.map((chunk, idx) => {
     const lower = chunk.toLowerCase();
     const isEnding = idx === chunks.length - 1;
+    const isLaughBurst = LAUGH_BURST_ONLY_REGEX.test(chunk);
+
+    if (isLaughBurst && !isSinging) {
+      const laughPitch = clampNumber(1.22 + (idx % 2) * 0.04, 1.18, 1.29);
+      const laughRate = clampNumber(baseRate + 0.09, 1.04, 1.15);
+      prevRate = laughRate;
+      prevPitch = laughPitch;
+      return {
+        text: chunk,
+        rate: Number(laughRate.toFixed(3)),
+        pitch: Number(laughPitch.toFixed(3)),
+        pauseAfterMs: isEnding ? 0 : 90,
+      };
+    }
 
     if (isSinging) {
       const targetPitch = isEnding && idx > 0 ? 1.12 : melodicContour[idx % melodicContour.length];
@@ -451,7 +445,8 @@ export function buildDynamicSpeechSegments(
         lower
       );
     const isFlirtyLine = FLIRTING_OR_TEASING_REGEX.test(lower);
-    const isTeasingOrHumor = JOKING_OR_HUMOR_REGEX.test(lower) || /\.\.\.$/.test(chunk);
+    const isTeasingOrHumor = JOKING_OR_HUMOR_REGEX.test(lower);
+    const isSpontaneousReaction = /\b(ee+h+|waduh+|aduh+|ih+|cie+|yaampun|masa\s+sih)\b/i.test(lower);
     const isQuestion = /\?\s*$/.test(chunk);
     const isExcited = /!\s*$/.test(chunk) && !isGreetingOrWarm;
 
@@ -460,14 +455,17 @@ export function buildDynamicSpeechSegments(
 
     const melodicWave = Math.sin(idx * 1.15) * 0.025;
 
-    if (isFlirtyLine || mood === 'flirting') {
-      targetRate = baseRate - 0.055 + melodicWave * 0.4;
+    if (isSpontaneousReaction) {
+      targetRate = baseRate - 0.02;
+      targetPitch = 1.18 + Math.sin(idx) * 0.025;
+    } else if (isFlirtyLine || mood === 'flirting') {
+      targetRate = baseRate - 0.045 + melodicWave * 0.4;
       targetPitch = isQuestion ? 1.18 : 1.13 + Math.sin(idx * 1.3) * 0.03;
     } else if (isGreetingOrWarm && idx === 0) {
-      targetRate = baseRate - 0.04;
-      targetPitch = 1.15;
+      targetRate = baseRate - 0.03;
+      targetPitch = 1.16;
     } else if (isTeasingOrHumor || mood === 'joking') {
-      targetRate = baseRate + (isExcited ? 0.045 : -0.02) + melodicWave * 0.5;
+      targetRate = baseRate + (isExcited ? 0.045 : -0.015) + melodicWave * 0.5;
       targetPitch = 1.15 + Math.cos(idx * 1.2) * 0.03;
     } else if (isQuestion) {
       targetRate = baseRate - 0.015;
@@ -481,24 +479,22 @@ export function buildDynamicSpeechSegments(
     }
 
     if (isEnding && idx > 0) {
-      targetRate = Math.min(targetRate, baseRate - 0.035);
-      targetPitch = isQuestion ? 1.16 : isFlirtyLine ? 1.12 : 1.09;
+      targetRate = Math.min(targetRate, baseRate - 0.025);
+      targetPitch = isQuestion ? 1.16 : isFlirtyLine ? 1.12 : 1.10;
     }
 
-    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.86, 1.14);
-    const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.02, 1.24);
+    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.87, 1.14);
+    const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.03, 1.25);
     prevRate = blendedRate;
     prevPitch = blendedPitch;
 
-    let pauseAfterMs = 45;
-    if (/\.\.\.\s*$/.test(chunk)) {
-      pauseAfterMs = isFlirtyLine ? 165 : 140;
-    } else if (/[!?]\s*$/.test(chunk)) {
-      pauseAfterMs = 110;
+    let pauseAfterMs = 42;
+    if (/[!?]\s*$/.test(chunk)) {
+      pauseAfterMs = 100;
     } else if (/\.\s*$/.test(chunk)) {
-      pauseAfterMs = 85;
+      pauseAfterMs = 82;
     } else if (/,\s*$/.test(chunk)) {
-      pauseAfterMs = isFlirtyLine ? 80 : 55;
+      pauseAfterMs = isFlirtyLine ? 70 : 48;
     }
     if (isEnding) {
       pauseAfterMs = 0;
@@ -816,7 +812,7 @@ export function unlockBrowserSpeech(): void {
 }
 
 export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrowserHandle {
-  const clean = cleanSpeechText(options.text);
+  const clean = cleanSpeechText(options.text, { singing: options.singing });
   if (!clean || typeof window === 'undefined' || !('speechSynthesis' in window)) {
     options.onEnd?.();
     return { cancel: () => {}, supported: false };
@@ -1010,31 +1006,6 @@ export interface SpeakGeminiOptions extends SpeakBrowserOptions {
   onPlaybackBlocked?: () => void;
 }
 
-export const DEFAULT_CASUAL_TTS_STYLE =
-  'Very natural, human-sounding Indonesian Gen-Z/young-adult female bestie speaking spontaneously with a cheeky playful (selengean) yet affectionate and coquettish (manja) charm—use organic breath pauses, subtle amused giggles, realistic tempo shifts, expressive intonation rises and falls, and effortless Jakarta youth phrasing rather than sounding robotic or scripted';
-
-export const SINGING_TTS_STYLE =
-  'Melodically singing in a sweet, silky-smooth, joyful, cheeky-manja Indonesian young-female pop acoustic vocalist voice—sing the lyrics musically with clear pitch melody, warm light vibrato, lilting humming runs, gentle breaths between lyric bars, and playful charm rather than speaking flatly';
-
-export const FLIRTING_TTS_STYLE =
-  'Warm, breathy, sweetly coquettish (manja) and playfully teasing (menggoda) Indonesian young-female voice—speak softly and intimately with unhurried teasing pauses, a smiling upward vocal lilt, mischievous selengean charm, and shy soft giggles that sound genuinely human';
-
-export const JOKING_TTS_STYLE =
-  'Bright, cheeky (selengean), humorous, and expressive Indonesian young-female bestie voice—deliver jokes and witty banter with lively comedic timing, brief dramatic pauses before punchlines, playful sarcasm-with-a-smile, and natural chuckles';
-
-export function getTtsStyleForMood(mood: BalqisSpeechMood): string {
-  switch (mood) {
-    case 'singing':
-      return SINGING_TTS_STYLE;
-    case 'flirting':
-      return FLIRTING_TTS_STYLE;
-    case 'joking':
-      return JOKING_TTS_STYLE;
-    default:
-      return DEFAULT_CASUAL_TTS_STYLE;
-  }
-}
-
 async function fetchOrReuseTtsDataUri(params: {
   cacheKey: string;
   text: string;
@@ -1127,7 +1098,7 @@ export function prefetchBalqisTts(options: {
   const isSinging = mood === 'singing' || Boolean(options.singing || isSingingReply(options.text));
   const voiceName = options.voiceName || 'Zephyr';
   const ttsSnippet = clean.slice(0, 820);
-  const cacheKey = `${voiceName}:${mood}:v3:${ttsSnippet}`;
+  const cacheKey = `${voiceName}:${mood}:v4:${ttsSnippet}`;
   if (TTS_AUDIO_CACHE.has(cacheKey) || INFLIGHT_TTS_FETCHES.has(cacheKey)) return;
 
   void fetchOrReuseTtsDataUri({
@@ -1142,7 +1113,7 @@ export function prefetchBalqisTts(options: {
 }
 
 export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrowserHandle {
-  const clean = cleanSpeechText(options.text);
+  const clean = cleanSpeechText(options.text, { singing: options.singing });
   if (!clean) {
     options.onEnd?.();
     return { cancel: () => {}, supported: false };
@@ -1211,7 +1182,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
   const voiceName = options.voiceName || 'Zephyr';
   const ttsSnippet = clean.slice(0, 820);
-  const cacheKey = `${voiceName}:${mood}:v3:${ttsSnippet}`;
+  const cacheKey = `${voiceName}:${mood}:v4:${ttsSnippet}`;
 
   const playViaHtmlAudio = async (dataUri: string): Promise<boolean> => {
     if (cancelled || sessionId !== activeSpeechSession) return false;

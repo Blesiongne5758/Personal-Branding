@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
-import { IMAGES } from '../data/initialData';
+import { IMAGES, formatRp } from '../data/initialData';
 
 const SVC_INFO = {
   'Private Fitting': {
@@ -24,33 +24,75 @@ const SVC_INFO = {
 
 type ServiceType = keyof typeof SVC_INFO;
 
-const DATES = [
-  { day: 'Sen', date: '01 Des' },
-  { day: 'Sel', date: '02 Des' },
-  { day: 'Rab', date: '03 Des' },
-  { day: 'Kam', date: '04 Des' },
-];
-
-const TIMES = ['10:00 WIB', '13:30 WIB', '16:00 WIB'];
-
 export function HalamanBookingScreen() {
-  const { goBack, navigate, setCheckoutContext } = useAtelier();
+  const { goBack, navigate, setCheckoutContext, bookingSettings } = useAtelier();
+
+  const serviceEnabledMap: Record<ServiceType, boolean> = useMemo(
+    () => ({
+      'Private Fitting': bookingSettings.privateFittingEnabled,
+      'Custom Cake': bookingSettings.customCakeEnabled,
+      'Jastip Pony': bookingSettings.jastipPonyEnabled,
+    }),
+    [
+      bookingSettings.privateFittingEnabled,
+      bookingSettings.customCakeEnabled,
+      bookingSettings.jastipPonyEnabled,
+    ]
+  );
+
+  const enabledDates = useMemo(
+    () => bookingSettings.availableDates.filter((d) => d.enabled),
+    [bookingSettings.availableDates]
+  );
+
+  const availableTimes = bookingSettings.availableTimes;
+  const dpAmount = Math.max(0, Number(bookingSettings.dpAmount) || 0);
+
   const [service, setService] = useState<ServiceType>('Private Fitting');
-  const [selectedDate, setSelectedDate] = useState('01 Des');
-  const [selectedTime, setSelectedTime] = useState('10:00 WIB');
+  const [selectedDate, setSelectedDate] = useState(
+    () => enabledDates[0]?.date || ''
+  );
+  const [selectedTime, setSelectedTime] = useState(
+    () => availableTimes[0] || ''
+  );
   const [notes, setNotes] = useState('');
 
+  useEffect(() => {
+    if (enabledDates.length === 0) {
+      if (selectedDate !== '') setSelectedDate('');
+      return;
+    }
+    if (!enabledDates.some((d) => d.date === selectedDate)) {
+      setSelectedDate(enabledDates[0].date);
+    }
+  }, [enabledDates, selectedDate]);
+
+  useEffect(() => {
+    if (availableTimes.length === 0) {
+      if (selectedTime !== '') setSelectedTime('');
+      return;
+    }
+    if (!availableTimes.includes(selectedTime)) {
+      setSelectedTime(availableTimes[0]);
+    }
+  }, [availableTimes, selectedTime]);
+
   const info = SVC_INFO[service];
+  const isSelectedServiceEnabled = serviceEnabledMap[service];
+  const canProceed =
+    isSelectedServiceEnabled && Boolean(selectedDate) && Boolean(selectedTime);
 
   const handleContinue = () => {
+    if (!canProceed) return;
     setCheckoutContext({
       mode: 'booking',
       title: `Booking ${service}`,
       items: [
         `DP Booking: ${service} (${selectedDate}, ${selectedTime})`,
+        ...(bookingSettings.locationNote ? [`Lokasi: ${bookingSettings.locationNote}`] : []),
         ...(notes.trim() ? [`Catatan: ${notes.trim()}`] : []),
       ],
-      total: 150000,
+      total: dpAmount,
     });
     navigate('checkout');
   };
@@ -79,8 +121,14 @@ export function HalamanBookingScreen() {
             </div>
           </div>
 
-          <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0">
-            DP 30%
+          <span
+            className={`px-2.5 py-1 rounded-full font-body text-label-sm shrink-0 ${
+              isSelectedServiceEnabled
+                ? 'bg-champagne-cream text-on-champagne-cream'
+                : 'bg-light-error-container text-light-on-error-container'
+            }`}
+          >
+            {isSelectedServiceEnabled ? 'Jadwal Dibuka' : 'Ditutup Admin'}
           </span>
         </div>
       </header>
@@ -88,134 +136,188 @@ export function HalamanBookingScreen() {
       {/* Booking Form */}
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-52 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-start">
         <div className="md:col-span-6 flex flex-col gap-4">
-        {/* Booking Service Type */}
-        <section className="flex flex-col gap-2">
-          <h2 className="font-body text-title-md text-light-on-surface">Pilih Layanan Booking</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {(Object.keys(SVC_INFO) as ServiceType[]).map((svc) => {
-              const isAct = svc === service;
-              return (
-                <button
-                  key={svc}
-                  type="button"
-                  onClick={() => setService(svc)}
-                  className={`py-2 px-2 rounded-lg font-body text-label-sm text-center transition-colors ${
-                    isAct
-                      ? 'bg-light-primary text-light-on-primary shadow-sm'
-                      : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant'
-                  }`}
-                >
-                  {svc}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+          {/* Booking Service Type */}
+          <section className="flex flex-col gap-2">
+            <h2 className="font-body text-title-md text-light-on-surface">Pilih Layanan Booking</h2>
+            <div className="grid grid-cols-3 gap-2">
+              {(Object.keys(SVC_INFO) as ServiceType[]).map((svc) => {
+                const isAct = svc === service;
+                const enabled = serviceEnabledMap[svc];
+                return (
+                  <button
+                    key={svc}
+                    type="button"
+                    onClick={() => setService(svc)}
+                    className={`py-2 px-2 rounded-lg font-body text-label-sm text-center transition-colors flex flex-col items-center gap-0.5 ${
+                      isAct
+                        ? 'bg-light-primary text-light-on-primary shadow-sm'
+                        : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant'
+                    }`}
+                  >
+                    <span>{svc}</span>
+                    {!enabled && (
+                      <span
+                        className={`text-[10px] ${
+                          isAct ? 'text-light-on-primary/85' : 'text-light-error'
+                        }`}
+                      >
+                        Ditutup
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
 
-        {/* Selected Preview Card */}
-        <section className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center gap-3">
-          <AtelierImage
-            src={info.img}
-            alt="Preview Layanan"
-            className="w-16 h-16 rounded-md object-cover shrink-0"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="font-body text-title-md text-light-on-surface">{info.title}</p>
-            <p className="font-body text-body-md text-light-on-surface-variant">{info.desc}</p>
-          </div>
-        </section>
+          {/* Selected Preview Card */}
+          <section className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center gap-3">
+            <AtelierImage
+              src={info.img}
+              alt="Preview Layanan"
+              className="w-16 h-16 rounded-md object-cover shrink-0"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="font-body text-title-md text-light-on-surface">{info.title}</p>
+              <p className="font-body text-body-md text-light-on-surface-variant">{info.desc}</p>
+              {bookingSettings.locationNote && (
+                <p className="font-body text-[11px] text-light-primary mt-1 flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    location_on
+                  </span>
+                  <span className="truncate">{bookingSettings.locationNote}</span>
+                </p>
+              )}
+            </div>
+          </section>
+
+          {!isSelectedServiceEnabled && (
+            <div className="rounded-lg bg-light-error-container/70 border border-light-error/40 p-3.5 flex items-start gap-2.5 text-light-on-error-container">
+              <span className="material-symbols-outlined text-[19px] shrink-0 mt-0.5" aria-hidden="true">
+                event_busy
+              </span>
+              <div className="min-w-0">
+                <p className="font-body text-label-lg font-semibold">
+                  Booking {service} Sedang Dinonaktifkan
+                </p>
+                <p className="font-body text-label-sm mt-0.5 leading-relaxed">
+                  {service === 'Private Fitting'
+                    ? bookingSettings.closedMessage
+                    : `Layanan ${service} sedang ditutup sementara oleh Admin. Silakan pilih layanan lain atau cek kembali nanti.`}
+                </p>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="md:col-span-6 flex flex-col gap-4">
-        {/* Date Picker */}
-        <section className="flex flex-col gap-2">
-          <h2 className="font-body text-title-md text-light-on-surface">Pilih Tanggal</h2>
-          <div className="grid grid-cols-4 gap-2">
-            {DATES.map((d) => {
-              const isAct = d.date === selectedDate;
-              return (
-                <button
-                  key={d.date}
-                  type="button"
-                  onClick={() => setSelectedDate(d.date)}
-                  className={`p-2 rounded-lg flex flex-col items-center gap-0.5 transition-colors ${
-                    isAct
-                      ? 'bg-light-primary text-light-on-primary shadow-sm'
-                      : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface'
-                  }`}
-                >
-                  <span
-                    className={`font-body text-label-sm ${
-                      isAct ? 'text-light-on-primary' : 'text-light-on-surface-variant'
-                    }`}
-                  >
-                    {d.day}
-                  </span>
-                  <span className="font-body text-title-md tabular-nums">{d.date}</span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+          {/* Date Picker */}
+          <section className="flex flex-col gap-2">
+            <h2 className="font-body text-title-md text-light-on-surface">Pilih Tanggal</h2>
+            {enabledDates.length === 0 ? (
+              <p className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 font-body text-label-sm text-light-on-surface-variant">
+                Belum ada tanggal fitting aktif yang dibuka oleh Admin.
+              </p>
+            ) : (
+              <div className="grid grid-cols-4 gap-2">
+                {enabledDates.map((d) => {
+                  const isAct = d.date === selectedDate;
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      disabled={!isSelectedServiceEnabled}
+                      onClick={() => setSelectedDate(d.date)}
+                      className={`p-2 rounded-lg flex flex-col items-center gap-0.5 transition-colors disabled:opacity-50 ${
+                        isAct
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'bg-light-surface-container-lowest border border-light-outline-variant text-light-on-surface'
+                      }`}
+                    >
+                      <span
+                        className={`font-body text-label-sm ${
+                          isAct ? 'text-light-on-primary' : 'text-light-on-surface-variant'
+                        }`}
+                      >
+                        {d.day}
+                      </span>
+                      <span className="font-body text-title-md tabular-nums">{d.date}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
-        {/* Time Slots */}
-        <section className="flex flex-col gap-2">
-          <h2 className="font-body text-title-md text-light-on-surface">Pilih Jam Sesi</h2>
-          <div className="grid grid-cols-3 gap-2">
-            {TIMES.map((time) => {
-              const isAct = time === selectedTime;
-              return (
-                <button
-                  key={time}
-                  type="button"
-                  onClick={() => setSelectedTime(time)}
-                  className={`py-2 rounded-full font-body text-label-lg tabular-nums transition-colors ${
-                    isAct
-                      ? 'bg-light-primary text-light-on-primary'
-                      : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant'
-                  }`}
-                >
-                  {time}
-                </button>
-              );
-            })}
-          </div>
-        </section>
+          {/* Time Slots */}
+          <section className="flex flex-col gap-2">
+            <h2 className="font-body text-title-md text-light-on-surface">Pilih Jam Sesi</h2>
+            {availableTimes.length === 0 ? (
+              <p className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 font-body text-label-sm text-light-on-surface-variant">
+                Belum ada slot jam sesi yang dibuka oleh Admin.
+              </p>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {availableTimes.map((time) => {
+                  const isAct = time === selectedTime;
+                  return (
+                    <button
+                      key={time}
+                      type="button"
+                      disabled={!isSelectedServiceEnabled}
+                      onClick={() => setSelectedTime(time)}
+                      className={`py-2 px-2 rounded-full font-body text-label-lg tabular-nums transition-colors disabled:opacity-50 ${
+                        isAct
+                          ? 'bg-light-primary text-light-on-primary'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant'
+                      }`}
+                    >
+                      {time}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
 
-        {/* Notes */}
-        <section className="flex flex-col gap-1.5">
-          <label htmlFor="booking-notes" className="font-body text-title-md text-light-on-surface">
-            Catatan Tambahan
-          </label>
-          <textarea
-            id="booking-notes"
-            rows={3}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Contoh: Ingin mencoba topi floral lavender & gaun midi ukuran M..."
-            className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
-          />
-        </section>
+          {/* Notes */}
+          <section className="flex flex-col gap-1.5">
+            <label htmlFor="booking-notes" className="font-body text-title-md text-light-on-surface">
+              Catatan Tambahan
+            </label>
+            <textarea
+              id="booking-notes"
+              rows={3}
+              disabled={!isSelectedServiceEnabled}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Contoh: Ingin mencoba topi floral lavender & gaun midi ukuran M..."
+              className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none disabled:opacity-50"
+            />
+          </section>
 
-        {/* Desktop Summary & CTA */}
-        <div className="hidden md:flex items-center justify-between gap-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-4">
-          <div>
-            <p className="font-body text-label-sm text-light-on-surface-variant">
-              Uang Muka Booking
-            </p>
-            <p className="font-body text-headline-md text-light-primary tabular-nums">Rp 150.000</p>
+          {/* Desktop Summary & CTA */}
+          <div className="hidden md:flex items-center justify-between gap-3 rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-4">
+            <div>
+              <p className="font-body text-label-sm text-light-on-surface-variant">
+                Uang Muka Booking
+              </p>
+              <p className="font-body text-headline-md text-light-primary tabular-nums">
+                {formatRp(dpAmount)}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={!canProceed}
+              onClick={handleContinue}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              <span>{isSelectedServiceEnabled ? 'Lanjut Data Pemesan' : 'Booking Ditutup'}</span>
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                arrow_forward
+              </span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={handleContinue}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change"
-          >
-            <span>Lanjut Data Pemesan</span>
-            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-              arrow_forward
-            </span>
-          </button>
-        </div>
         </div>
       </main>
 
@@ -229,14 +331,17 @@ export function HalamanBookingScreen() {
           <p className="font-body text-label-sm text-light-on-surface-variant">
             Uang Muka Booking
           </p>
-          <p className="font-body text-headline-md text-light-primary tabular-nums">Rp 150.000</p>
+          <p className="font-body text-headline-md text-light-primary tabular-nums">
+            {formatRp(dpAmount)}
+          </p>
         </div>
         <button
           type="button"
+          disabled={!canProceed}
           onClick={handleContinue}
-          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change"
+          className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container transition-colors duration-state-change disabled:opacity-45 disabled:cursor-not-allowed"
         >
-          <span>Lanjut Data Pemesan</span>
+          <span>{isSelectedServiceEnabled ? 'Lanjut Data Pemesan' : 'Ditutup'}</span>
           <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
             arrow_forward
           </span>

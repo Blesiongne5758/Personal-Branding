@@ -576,7 +576,7 @@ export function MyAiAssistantScreen() {
             },
           ]);
           if (options?.fromVoice || autoSpeakVoice) {
-            void handlePlayTts(blockedId, cleanSpeechText(blockedText));
+            void handlePlayTts(blockedId, blockedText);
           }
           return;
         }
@@ -619,7 +619,7 @@ export function MyAiAssistantScreen() {
       }
 
       if (options?.fromVoice || autoSpeakVoice) {
-        void handlePlayTts(aiMsgId, cleanSpeechText(voiceCommand.replyText));
+        void handlePlayTts(aiMsgId, voiceCommand.replyText);
       }
 
       if (voiceCommand.kind === 'app-action') {
@@ -1084,7 +1084,7 @@ export function MyAiAssistantScreen() {
         headers: {
           'Content-Type': 'application/json',
         },
-        signal: AbortSignal.timeout(shouldSing ? 7500 : 3500),
+        signal: AbortSignal.timeout(shouldSing ? 12000 : 9500),
         body: JSON.stringify({
           text: clean,
           voiceName: voiceName || 'Zephyr',

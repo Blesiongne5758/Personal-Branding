@@ -17,6 +17,7 @@ import {
   ADMIN_JOB_DESK_PRESETS,
   ADMIN_PERMISSION_MODULES,
   CATEGORY_META,
+  classifyLiveStreamSource,
   DIARY_PHOTO_FILTERS,
   extractTripCountry,
   formatRp,
@@ -30,7 +31,9 @@ import {
   isSafeMediaUrl,
   MANCANEGARA_COUNTRY_OPTIONS,
   MAP_PROVIDER_PRESETS,
+  normalizeTikTokHandle,
   STREAMING_PROVIDER_PRESETS,
+  toTikTokLiveWebUrl,
   WEBAPP_THEMES,
 } from '../data/initialData';
 import {
@@ -44,6 +47,7 @@ import {
   AiAssistantTone,
   AiChatSource,
   AppRequestStatus,
+  BookingDateOption,
   CalendarActionTarget,
   CalendarEventCategory,
   CalendarEventItem,
@@ -65,7 +69,9 @@ import {
   ProductAvailability,
   StreamingProviderPreset,
   StreamProtocol,
+  TikTokLiveScheduleItem,
   TvCategory,
+  VoucherDiscountType,
   WebappThemeId,
 } from '../types/atelier';
 import { diaryAudioEngine, DiaryAudioState } from '../utils/diaryAudioPlayer';
@@ -264,6 +270,14 @@ export function DasborAdminScreen() {
     activeHolidayCelebration,
     updateHolidayAnimationSettings,
     customMapDestinations,
+    bookingSettings,
+    updateBookingSettings,
+    discountVouchers,
+    addDiscountVoucher,
+    toggleDiscountVoucher,
+    deleteDiscountVoucher,
+    tiktokLiveSettings,
+    updateTiktokLiveSettings,
     getAdminAuthHeaders,
     isAdminAuthed,
     executeBalqisAction,
@@ -405,8 +419,8 @@ export function DasborAdminScreen() {
   const [customDomesticCity, setCustomDomesticCity] = useState('');
   const [adminTripCountryPreview, setAdminTripCountryPreview] = useState<string>('all');
 
-  // My Channel (YouTube) & TV form state
-  const [mediaSubTab, setMediaSubTab] = useState<'movie' | 'tv'>('movie');
+  // My Channel (YouTube), Free TV & Live TikTok form state
+  const [mediaSubTab, setMediaSubTab] = useState<'movie' | 'tv' | 'tiktok'>('movie');
   const [editingMovieId, setEditingMovieId] = useState<number | null>(null);
   const [newMovieTitle, setNewMovieTitle] = useState('');
   const [newMovieGenre, setNewMovieGenre] = useState<string>('Vlog Atelier');
@@ -422,6 +436,75 @@ export function DasborAdminScreen() {
   const [newTvCountry, setNewTvCountry] = useState('Global');
   const [newTvStreamUrl, setNewTvStreamUrl] = useState('');
   const [newTvProtocol, setNewTvProtocol] = useState<StreamProtocol>('hls');
+
+  // Private Fitting Booking Settings state
+  const [bookPrivateFittingEnabled, setBookPrivateFittingEnabled] = useState(
+    bookingSettings.privateFittingEnabled
+  );
+  const [bookCustomCakeEnabled, setBookCustomCakeEnabled] = useState(
+    bookingSettings.customCakeEnabled
+  );
+  const [bookJastipPonyEnabled, setBookJastipPonyEnabled] = useState(
+    bookingSettings.jastipPonyEnabled
+  );
+  const [bookDpAmount, setBookDpAmount] = useState(String(bookingSettings.dpAmount));
+  const [bookLocationNote, setBookLocationNote] = useState(bookingSettings.locationNote);
+  const [bookClosedMessage, setBookClosedMessage] = useState(bookingSettings.closedMessage);
+  const [bookDates, setBookDates] = useState<BookingDateOption[]>(bookingSettings.availableDates);
+  const [bookNewDay, setBookNewDay] = useState('');
+  const [bookNewDate, setBookNewDate] = useState('');
+  const [bookTimes, setBookTimes] = useState<string[]>(bookingSettings.availableTimes);
+  const [bookNewTime, setBookNewTime] = useState('');
+  const [bookSaved, setBookSaved] = useState(false);
+
+  // Product Discount Voucher form state
+  const [newVoucherCode, setNewVoucherCode] = useState('');
+  const [newVoucherTitle, setNewVoucherTitle] = useState('');
+  const [newVoucherType, setNewVoucherType] = useState<VoucherDiscountType>('percent');
+  const [newVoucherValue, setNewVoucherValue] = useState('15');
+  const [newVoucherMinSubtotal, setNewVoucherMinSubtotal] = useState('0');
+  const [newVoucherMaxDiscount, setNewVoucherMaxDiscount] = useState('0');
+  const [newVoucherExpiresAt, setNewVoucherExpiresAt] = useState('');
+  const [newVoucherDesc, setNewVoucherDesc] = useState('');
+  const [voucherError, setVoucherError] = useState<string | null>(null);
+
+  // TikTok Live Streaming & Schedule state
+  const [ttHandle, setTtHandle] = useState(tiktokLiveSettings.channelHandle);
+  const [ttDisplayName, setTtDisplayName] = useState(tiktokLiveSettings.channelDisplayName);
+  const [ttLiveUrl, setTtLiveUrl] = useState(tiktokLiveSettings.liveUrl);
+  const [ttEmbedUrl, setTtEmbedUrl] = useState(tiktokLiveSettings.embedUrl || '');
+  const [ttStreamUrl, setTtStreamUrl] = useState(
+    tiktokLiveSettings.streamUrl || tiktokLiveSettings.embedUrl || ''
+  );
+  const [ttAutoDetectLive, setTtAutoDetectLive] = useState(
+    tiktokLiveSettings.autoDetectLive !== false
+  );
+  const [ttLastSyncedAt, setTtLastSyncedAt] = useState(tiktokLiveSettings.lastSyncedAt || '');
+  const [ttTitle, setTtTitle] = useState(tiktokLiveSettings.streamTitle);
+  const [ttDesc, setTtDesc] = useState(tiktokLiveSettings.streamDescription);
+  const [ttIsLiveNow, setTtIsLiveNow] = useState(tiktokLiveSettings.isLiveNow);
+  const [ttViewerLabel, setTtViewerLabel] = useState(tiktokLiveSettings.viewerCountLabel || '');
+  const [ttAnnouncement, setTtAnnouncement] = useState(tiktokLiveSettings.announcement || '');
+  const [ttSaved, setTtSaved] = useState(false);
+  const [ttCheckingLive, setTtCheckingLive] = useState(false);
+  const [ttCheckResult, setTtCheckResult] = useState<{
+    status: string;
+    isLive: boolean;
+    message: string;
+    nickname?: string | null;
+    title?: string | null;
+    viewerCount?: number | null;
+    hlsPullUrl?: string | null;
+    flvPullUrl?: string | null;
+    roomId?: string | null;
+  } | null>(null);
+  const [ttSchedTitle, setTtSchedTitle] = useState('');
+  const [ttSchedDayDate, setTtSchedDayDate] = useState('');
+  const [ttSchedTime, setTtSchedTime] = useState('');
+  const [ttSchedHost, setTtSchedHost] = useState('Bunawan & Tim Stylist');
+  const [ttSchedTopic, setTtSchedTopic] = useState('');
+  const [ttSchedTag, setTtSchedTag] = useState('');
+  const [ttSchedError, setTtSchedError] = useState<string | null>(null);
 
   // Payment settings form state
   const [bankName, setBankName] = useState(paymentSettings.bankName);
@@ -763,6 +846,125 @@ export function DasborAdminScreen() {
     setMovieQuality(movieApiSettings.defaultQuality);
     setMovieAutoPlay(movieApiSettings.autoPlay);
   }, [movieApiSettings]);
+
+  useEffect(() => {
+    setBookPrivateFittingEnabled(bookingSettings.privateFittingEnabled);
+    setBookCustomCakeEnabled(bookingSettings.customCakeEnabled);
+    setBookJastipPonyEnabled(bookingSettings.jastipPonyEnabled);
+    setBookDpAmount(String(bookingSettings.dpAmount));
+    setBookLocationNote(bookingSettings.locationNote);
+    setBookClosedMessage(bookingSettings.closedMessage);
+    setBookDates(bookingSettings.availableDates);
+    setBookTimes(bookingSettings.availableTimes);
+  }, [bookingSettings]);
+
+  useEffect(() => {
+    setTtHandle(tiktokLiveSettings.channelHandle);
+    setTtDisplayName(tiktokLiveSettings.channelDisplayName);
+    setTtLiveUrl(tiktokLiveSettings.liveUrl);
+    setTtEmbedUrl(tiktokLiveSettings.embedUrl || '');
+    setTtStreamUrl(tiktokLiveSettings.streamUrl || tiktokLiveSettings.embedUrl || '');
+    setTtAutoDetectLive(tiktokLiveSettings.autoDetectLive !== false);
+    setTtLastSyncedAt(tiktokLiveSettings.lastSyncedAt || '');
+    setTtTitle(tiktokLiveSettings.streamTitle);
+    setTtDesc(tiktokLiveSettings.streamDescription);
+    setTtIsLiveNow(tiktokLiveSettings.isLiveNow);
+    setTtViewerLabel(tiktokLiveSettings.viewerCountLabel || '');
+    setTtAnnouncement(tiktokLiveSettings.announcement || '');
+  }, [tiktokLiveSettings]);
+
+  const handleDetectTikTokAccountLive = async () => {
+    const cleanHandle = normalizeTikTokHandle(ttHandle);
+    const resolvedLiveWebUrl = toTikTokLiveWebUrl(cleanHandle);
+    setTtHandle(cleanHandle);
+    setTtLiveUrl(resolvedLiveWebUrl);
+    setTtCheckingLive(true);
+    setTtCheckResult(null);
+    try {
+      const resp = await fetch(
+        `/api/tiktok/live-status?handle=${encodeURIComponent(cleanHandle)}&refresh=1`
+      );
+      const data = (await resp.json()) as {
+        status?: string;
+        isLive?: boolean;
+        message?: string;
+        nickname?: string | null;
+        title?: string | null;
+        viewerCount?: number | null;
+        hlsPullUrl?: string | null;
+        flvPullUrl?: string | null;
+        roomId?: string | null;
+      };
+      setTtCheckResult({
+        status: data.status || 'offline',
+        isLive: Boolean(data.isLive),
+        message: data.message || 'Pemeriksaan selesai.',
+        nickname: data.nickname || null,
+        title: data.title || null,
+        viewerCount: typeof data.viewerCount === 'number' ? data.viewerCount : null,
+        hlsPullUrl: data.hlsPullUrl || null,
+        flvPullUrl: data.flvPullUrl || null,
+        roomId: data.roomId || null,
+      });
+
+      const nextSyncTime = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      setTtLastSyncedAt(nextSyncTime);
+
+      const nextDisplayName =
+        data.nickname &&
+        (!ttDisplayName.trim() || ttDisplayName.trim() === 'Bunawan Atelier Official')
+          ? data.nickname
+          : ttDisplayName.trim() || 'Bunawan Atelier Official';
+
+      const nextStreamUrl = data.hlsPullUrl ? data.hlsPullUrl : ttStreamUrl.trim();
+      const nextIsLive = Boolean(data.isLive);
+      const nextTitle =
+        data.isLive && data.title && ttTitle.trim() === tiktokLiveSettings.streamTitle
+          ? data.title
+          : ttTitle.trim() || 'Live Streaming Bunawan Atelier';
+
+      setTtDisplayName(nextDisplayName);
+      if (data.hlsPullUrl) setTtStreamUrl(data.hlsPullUrl);
+      if (nextIsLive) setTtIsLiveNow(true);
+      if (data.title && nextTitle === data.title) setTtTitle(data.title);
+
+      updateTiktokLiveSettings({
+        ...tiktokLiveSettings,
+        channelHandle: cleanHandle,
+        channelDisplayName: nextDisplayName,
+        liveUrl: resolvedLiveWebUrl,
+        embedUrl: ttEmbedUrl.trim(),
+        streamUrl: nextStreamUrl,
+        autoDetectLive: ttAutoDetectLive,
+        lastSyncedAt: nextSyncTime,
+        streamTitle: nextTitle,
+        streamDescription: ttDesc.trim(),
+        isLiveNow: nextIsLive || ttIsLiveNow,
+        viewerCountLabel:
+          typeof data.viewerCount === 'number' && data.viewerCount > 0
+            ? `${data.viewerCount.toLocaleString('id-ID')} penonton`
+            : ttViewerLabel.trim() || 'TikTok Live Studio',
+        announcement: ttAnnouncement.trim(),
+      });
+
+      showToast(
+        data.isLive && data.hlsPullUrl
+          ? `Live TikTok ${cleanHandle} terhubung & siap disiarkan`
+          : `Akun ${cleanHandle} tersimpan (${data.isLive ? 'Live terdeteksi' : 'Status dicek'})`
+      );
+    } catch {
+      setTtCheckResult({
+        status: 'error',
+        isLive: false,
+        message: 'Gagal menghubungi server deteksi TikTok. Coba lagi atau masukkan URL stream langsung.',
+      });
+    } finally {
+      setTtCheckingLive(false);
+    }
+  };
 
   useEffect(() => {
     setProfileName(adminProfile.displayName);
@@ -3536,9 +3738,269 @@ export function DasborAdminScreen() {
             );
           })()}
 
-          {/* TAB 1: Pesanan & Validasi Pembayaran */}
+          {/* TAB 1: Pesanan, Validasi & Pengaturan Booking Private Fitting */}
           {activeTab === 'orders' && (
             <section className="flex flex-col gap-3">
+              {/* Pengaturan Booking Private Fitting */}
+              <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3.5 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-body text-title-md text-light-on-surface">
+                      Pengaturan Booking Private Fitting &amp; Jadwal
+                    </h2>
+                    <p className="font-body text-[11px] text-light-on-surface-variant">
+                      Aktifkan/nonaktifkan booking Private Fitting, atur nominal DP, tanggal, dan jam sesi fitting.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {bookSaved && (
+                      <span className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">
+                        Tersimpan
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => navigate('booking')}
+                      className="px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-sm hover:border-light-primary"
+                    >
+                      Lihat Halaman Booking
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-label-sm text-light-on-surface cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bookPrivateFittingEnabled}
+                      onChange={(e) => setBookPrivateFittingEnabled(e.target.checked)}
+                      className="rounded text-light-primary focus:ring-light-primary"
+                    />
+                    <span className="font-semibold">
+                      Private Fitting: {bookPrivateFittingEnabled ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-label-sm text-light-on-surface cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bookCustomCakeEnabled}
+                      onChange={(e) => setBookCustomCakeEnabled(e.target.checked)}
+                      className="rounded text-light-primary focus:ring-light-primary"
+                    />
+                    <span>Custom Cake Aktif</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-label-sm text-light-on-surface cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={bookJastipPonyEnabled}
+                      onChange={(e) => setBookJastipPonyEnabled(e.target.checked)}
+                      className="rounded text-light-primary focus:ring-light-primary"
+                    />
+                    <span>Jastip Pony Aktif</span>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  <div className="flex flex-col gap-1">
+                    <label className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                      Nominal DP Booking (Rp)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={bookDpAmount}
+                      onChange={(e) => setBookDpAmount(e.target.value)}
+                      placeholder="150000"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                      Lokasi Private Fitting
+                    </label>
+                    <input
+                      type="text"
+                      value={bookLocationNote}
+                      onChange={(e) => setBookLocationNote(e.target.value)}
+                      placeholder="Lounge Private Fitting Bunawan Atelier, Jakarta"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                      Pesan Jika Ditutup Admin
+                    </label>
+                    <input
+                      type="text"
+                      value={bookClosedMessage}
+                      onChange={(e) => setBookClosedMessage(e.target.value)}
+                      placeholder="Pesan ketika booking sedang ditutup..."
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Dates Manager */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5 flex flex-col gap-2">
+                    <p className="font-body text-label-sm font-semibold text-light-on-surface">
+                      Tanggal Slot Fitting ({bookDates.filter((d) => d.enabled).length} Aktif)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {bookDates.map((d) => (
+                        <div
+                          key={d.id}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-body text-[11px] ${
+                            d.enabled
+                              ? 'bg-light-primary/10 border-light-primary text-light-on-surface'
+                              : 'bg-light-surface-container-high border-light-outline-variant text-light-on-surface-variant opacity-70'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBookDates((prev) =>
+                                prev.map((x) =>
+                                  x.id === d.id ? { ...x, enabled: !x.enabled } : x
+                                )
+                              )
+                            }
+                            className="font-medium"
+                            title="Klik untuk aktif/nonaktifkan tanggal"
+                          >
+                            {d.day}, {d.date} {d.enabled ? '' : '(Off)'}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Hapus tanggal ${d.date}`}
+                            onClick={() =>
+                              setBookDates((prev) => prev.filter((x) => x.id !== d.id))
+                            }
+                            className="text-light-error hover:opacity-80"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={bookNewDay}
+                        onChange={(e) => setBookNewDay(e.target.value)}
+                        placeholder="Hari (Jum)"
+                        className="w-24 rounded-md bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-label-sm focus:border-light-primary focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={bookNewDate}
+                        onChange={(e) => setBookNewDate(e.target.value)}
+                        placeholder="Tgl (20 Des)"
+                        className="flex-1 min-w-0 rounded-md bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-label-sm focus:border-light-primary focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const dayVal = bookNewDay.trim() || 'Hari';
+                          const dateVal = bookNewDate.trim();
+                          if (!dateVal) return;
+                          setBookDates((prev) => [
+                            ...prev,
+                            {
+                              id: `slot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                              day: dayVal,
+                              date: dateVal,
+                              enabled: true,
+                            },
+                          ]);
+                          setBookNewDay('');
+                          setBookNewDate('');
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0"
+                      >
+                        + Tanggal
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Times Manager */}
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5 flex flex-col gap-2">
+                    <p className="font-body text-label-sm font-semibold text-light-on-surface">
+                      Jam Sesi Tersedia ({bookTimes.length} Slot)
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {bookTimes.map((tm) => (
+                        <div
+                          key={tm}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-light-primary/10 border border-light-primary/50 font-body text-[11px] tabular-nums text-light-on-surface"
+                        >
+                          <span>{tm}</span>
+                          <button
+                            type="button"
+                            aria-label={`Hapus jam ${tm}`}
+                            onClick={() =>
+                              setBookTimes((prev) => prev.filter((item) => item !== tm))
+                            }
+                            className="text-light-error hover:opacity-80"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={bookNewTime}
+                        onChange={(e) => setBookNewTime(e.target.value)}
+                        placeholder="Jam sesi (mis. 19:00 WIB)"
+                        className="flex-1 min-w-0 rounded-md bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-label-sm focus:border-light-primary focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tVal = bookNewTime.trim();
+                          if (!tVal) return;
+                          if (!bookTimes.includes(tVal)) {
+                            setBookTimes((prev) => [...prev, tVal]);
+                          }
+                          setBookNewTime('');
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0"
+                      >
+                        + Jam
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateBookingSettings({
+                        privateFittingEnabled: bookPrivateFittingEnabled,
+                        customCakeEnabled: bookCustomCakeEnabled,
+                        jastipPonyEnabled: bookJastipPonyEnabled,
+                        dpAmount: Math.max(0, Number(bookDpAmount) || 0),
+                        availableDates: bookDates,
+                        availableTimes: bookTimes,
+                        locationNote: bookLocationNote.trim() || 'Lounge Private Fitting Bunawan Atelier, Jakarta',
+                        closedMessage:
+                          bookClosedMessage.trim() ||
+                          'Booking Private Fitting saat ini sedang ditutup sementara oleh Admin.',
+                      });
+                      setBookSaved(true);
+                      showToast('Pengaturan booking Private Fitting disimpan');
+                      window.setTimeout(() => setBookSaved(false), 2200);
+                    }}
+                    className="px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm hover:opacity-95"
+                  >
+                    Simpan Pengaturan Booking
+                  </button>
+                </div>
+              </div>
+
               <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
                 {(['Semua', 'Booking', 'Lunas'] as OrderFilter[]).map((f) => {
                   const isAct = f === orderFilter;
@@ -3759,6 +4221,215 @@ export function DasborAdminScreen() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Pembuatan Voucher Diskon Produk */}
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-body text-title-md text-light-on-surface">
+                    Voucher Diskon Produk
+                  </h2>
+                  <p className="font-body text-[11px] text-light-on-surface-variant">
+                    Buat kode voucher diskon persentase atau potongan Rp yang bisa langsung dipakai pelanggan di Keranjang.
+                  </p>
+                </div>
+                <span className="font-body text-label-sm text-light-primary tabular-nums">
+                  {discountVouchers.filter((v) => v.active).length} Aktif / {discountVouchers.length} Total
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                <input
+                  type="text"
+                  value={newVoucherCode}
+                  onChange={(e) => setNewVoucherCode(e.target.value.toUpperCase())}
+                  placeholder="Kode (mis. ATELIER20)"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-mono-sm text-light-on-surface uppercase focus:border-light-primary focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={newVoucherTitle}
+                  onChange={(e) => setNewVoucherTitle(e.target.value)}
+                  placeholder="Judul promo (mis. Diskon Spesial Live)"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+                <select
+                  value={newVoucherType}
+                  onChange={(e) => setNewVoucherType(e.target.value as VoucherDiscountType)}
+                  aria-label="Tipe diskon voucher"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                >
+                  <option value="percent">Persentase (%)</option>
+                  <option value="fixed">Nominal Tetap (Rp)</option>
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  value={newVoucherValue}
+                  onChange={(e) => setNewVoucherValue(e.target.value)}
+                  placeholder={newVoucherType === 'percent' ? 'Nilai (%)' : 'Nilai Potongan (Rp)'}
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  value={newVoucherMinSubtotal}
+                  onChange={(e) => setNewVoucherMinSubtotal(e.target.value)}
+                  placeholder="Min. belanja Rp (0 = bebas)"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={newVoucherMaxDiscount}
+                  onChange={(e) => setNewVoucherMaxDiscount(e.target.value)}
+                  placeholder="Maks. diskon Rp (0 = tanpa batas)"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
+                />
+                <input
+                  type="text"
+                  value={newVoucherExpiresAt}
+                  onChange={(e) => setNewVoucherExpiresAt(e.target.value)}
+                  placeholder="Masa berlaku (mis. s/d 31 Des)"
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={newVoucherDesc}
+                  onChange={(e) => setNewVoucherDesc(e.target.value)}
+                  placeholder="Catatan voucher (opsional)"
+                  className="flex-1 min-w-0 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleanCode = newVoucherCode.trim().toUpperCase().replace(/\s+/g, '');
+                    const numericVal = Number(newVoucherValue) || 0;
+                    if (!cleanCode) {
+                      setVoucherError('Masukkan kode voucher terlebih dahulu.');
+                      return;
+                    }
+                    if (numericVal <= 0) {
+                      setVoucherError('Nilai potongan harus lebih dari 0.');
+                      return;
+                    }
+                    if (newVoucherType === 'percent' && numericVal > 100) {
+                      setVoucherError('Diskon persentase maksimal 100%.');
+                      return;
+                    }
+                    setVoucherError(null);
+                    addDiscountVoucher({
+                      code: cleanCode,
+                      title: newVoucherTitle.trim() || `Promo ${cleanCode}`,
+                      discountType: newVoucherType,
+                      discountValue: numericVal,
+                      minSubtotal: Math.max(0, Number(newVoucherMinSubtotal) || 0),
+                      maxDiscount: Math.max(0, Number(newVoucherMaxDiscount) || 0),
+                      expiresAt: newVoucherExpiresAt.trim() || 'Berlaku Selama Promo',
+                      description: newVoucherDesc.trim() || undefined,
+                      active: true,
+                    });
+                    setNewVoucherCode('');
+                    setNewVoucherTitle('');
+                    setNewVoucherValue('15');
+                    setNewVoucherMinSubtotal('0');
+                    setNewVoucherMaxDiscount('0');
+                    setNewVoucherExpiresAt('');
+                    setNewVoucherDesc('');
+                    showToast(`Voucher ${cleanCode} berhasil dibuat`);
+                  }}
+                  className="px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm hover:opacity-95 shrink-0"
+                >
+                  + Buat Voucher Diskon
+                </button>
+              </div>
+
+              {voucherError && (
+                <p className="font-body text-label-sm text-light-error">{voucherError}</p>
+              )}
+
+              {discountVouchers.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+                  {discountVouchers.map((v) => (
+                    <div
+                      key={v.id}
+                      className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-mono-sm font-semibold text-light-primary">
+                            {v.code}
+                          </span>
+                          <span className="font-body text-label-sm font-semibold text-light-on-surface tabular-nums">
+                            {v.discountType === 'percent'
+                              ? `-${v.discountValue}%`
+                              : `-${formatRp(v.discountValue)}`}
+                          </span>
+                        </div>
+                        <p className="font-body text-[11px] text-light-on-surface truncate">
+                          {v.title}
+                        </p>
+                        <p className="font-body text-[10px] text-light-on-surface-variant truncate">
+                          {v.minSubtotal > 0 ? `Min. ${formatRp(v.minSubtotal)}` : 'Tanpa minimum'}
+                          {(v.maxDiscount ?? 0) > 0 && v.discountType === 'percent'
+                            ? ` · Maks. ${formatRp(v.maxDiscount ?? 0)}`
+                            : ''}
+                          {v.expiresAt ? ` · ${v.expiresAt}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => toggleDiscountVoucher(v.id)}
+                          className={`px-2 py-0.5 rounded-full font-body text-[11px] ${
+                            v.active
+                              ? 'bg-light-primary text-light-on-primary'
+                              : 'bg-light-surface-container-high text-light-on-surface-variant'
+                          }`}
+                        >
+                          {v.active ? 'Aktif' : 'Nonaktif'}
+                        </button>
+                        {confirmDeleteKey === `vch-${v.id}` ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteDiscountVoucher(v.id);
+                                setConfirmDeleteKey(null);
+                              }}
+                              className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-[11px]"
+                            >
+                              Ya
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(null)}
+                              className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-[11px]"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteKey(`vch-${v.id}`)}
+                            className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-[11px]"
+                          >
+                            Hapus
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
@@ -5591,12 +6262,12 @@ export function DasborAdminScreen() {
         {/* TAB 5: Manajemen My Channel (YouTube) & Open-Source Free TV Streaming */}
         {activeTab === 'movies' && (
           <section className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-high p-1">
+            <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <div className="inline-flex items-center gap-1 rounded-full bg-light-surface-container-high p-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setMediaSubTab('movie')}
-                  className={`px-3 py-1 rounded-full font-body text-label-sm ${
+                  className={`px-3 py-1 rounded-full font-body text-label-sm whitespace-nowrap ${
                     mediaSubTab === 'movie'
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
                       : 'text-light-on-surface-variant'
@@ -5607,13 +6278,24 @@ export function DasborAdminScreen() {
                 <button
                   type="button"
                   onClick={() => setMediaSubTab('tv')}
-                  className={`px-3 py-1 rounded-full font-body text-label-sm ${
+                  className={`px-3 py-1 rounded-full font-body text-label-sm whitespace-nowrap ${
                     mediaSubTab === 'tv'
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
                       : 'text-light-on-surface-variant'
                   }`}
                 >
                   Free TV Live ({tvChannels.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMediaSubTab('tiktok')}
+                  className={`px-3 py-1 rounded-full font-body text-label-sm whitespace-nowrap ${
+                    mediaSubTab === 'tiktok'
+                      ? 'bg-light-primary text-light-on-primary shadow-sm'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  Live TikTok ({tiktokLiveSettings.schedules.length})
                 </button>
               </div>
               <button
@@ -5888,7 +6570,7 @@ export function DasborAdminScreen() {
                   ))}
                 </div>
               </>
-            ) : (
+            ) : mediaSubTab === 'tv' ? (
               <>
                 {/* Impor Otomatis Playlist .m3u / .m3u8 IPTV */}
                 <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
@@ -6120,11 +6802,450 @@ export function DasborAdminScreen() {
                   ))}
                 </div>
               </>
+            ) : (
+              <>
+                {/* Pengaturan Channel & Siaran Live TikTok */}
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3.5 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="font-body text-title-md text-light-on-surface">
+                        Pengaturan Live Streaming Akun TikTok Bunawan
+                      </h2>
+                      <p className="font-body text-[11px] text-light-on-surface-variant">
+                        Hubungkan username akun TikTok Bunawan agar siaran Live atau simulcast tampil langsung di halaman Live Streaming Bunawan Atelier.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {ttSaved && (
+                        <span className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm">
+                          Tersimpan
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigate('live-streaming')}
+                        className="px-3 py-1.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant font-body text-label-sm hover:border-light-primary"
+                      >
+                        Buka Halaman Live
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Step 1: Akun TikTok & Deteksi Otomatis */}
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-body text-label-sm font-semibold text-light-primary">
+                        01. Sambungkan Akun TikTok Bunawan
+                      </span>
+                      {ttLastSyncedAt && (
+                        <span className="font-body text-[11px] text-light-on-surface-variant tabular-nums">
+                          Terakhir cek: {ttLastSyncedAt} WIB
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={ttHandle}
+                        onChange={(e) => {
+                          const rawVal = e.target.value;
+                          setTtHandle(rawVal);
+                          if (rawVal.trim()) {
+                            const normalized = normalizeTikTokHandle(rawVal);
+                            if (
+                              !ttLiveUrl.trim() ||
+                              /^https?:\/\/(www\.)?tiktok\.com\/@[^/]+\/live\/?$/i.test(
+                                ttLiveUrl.trim()
+                              )
+                            ) {
+                              setTtLiveUrl(toTikTokLiveWebUrl(normalized));
+                            }
+                          }
+                        }}
+                        placeholder="Username akun TikTok (mis. @bunawan atau link tiktok.com/@bunawan/live)"
+                        className="flex-1 min-w-0 rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={ttCheckingLive}
+                        onClick={handleDetectTikTokAccountLive}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold shadow-sm hover:opacity-95 disabled:opacity-55 shrink-0"
+                      >
+                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                          sensors
+                        </span>
+                        <span>
+                          {ttCheckingLive ? 'Menghubungkan...' : 'Cek & Tarik Live TikTok'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {ttCheckResult && (
+                      <div
+                        className={`rounded-md border px-3 py-2 flex flex-col gap-1 text-[11px] font-body ${
+                          ttCheckResult.isLive
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                            : 'bg-light-surface-container-low border-light-outline-variant/60 text-light-on-surface'
+                        }`}
+                      >
+                        <p className="font-semibold">{ttCheckResult.message}</p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-light-on-surface-variant">
+                          {ttCheckResult.nickname && <span>Nama Akun: {ttCheckResult.nickname}</span>}
+                          {ttCheckResult.roomId && (
+                            <span className="font-mono">Room ID: {ttCheckResult.roomId}</span>
+                          )}
+                          {typeof ttCheckResult.viewerCount === 'number' && (
+                            <span className="tabular-nums">
+                              Penonton: {ttCheckResult.viewerCount.toLocaleString('id-ID')}
+                            </span>
+                          )}
+                          {ttCheckResult.hlsPullUrl && (
+                            <span className="text-emerald-700 font-semibold">
+                              Stream HLS (.m3u8) berhasil ditarik
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                      <label className="inline-flex items-center gap-2 rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5 font-body text-label-sm text-light-on-surface cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ttAutoDetectLive}
+                          onChange={(e) => setTtAutoDetectLive(e.target.checked)}
+                          className="rounded text-light-primary focus:ring-light-primary"
+                        />
+                        <span>Auto-Deteksi Live Akun TikTok di Halaman Pengunjung</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5 font-body text-label-sm text-light-on-surface cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ttIsLiveNow}
+                          onChange={(e) => setTtIsLiveNow(e.target.checked)}
+                          className="rounded text-rose-600 focus:ring-rose-500"
+                        />
+                        <span className="font-semibold">
+                          Status: {ttIsLiveNow ? 'SEDANG LIVE SEKARANG' : 'Terjadwal / Offline'}
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Step 2: Sumber Stream Pemutar Dalam Halaman */}
+                  {(() => {
+                    const detectedSource = classifyLiveStreamSource(
+                      ttStreamUrl || ttEmbedUrl
+                    );
+                    const formatHint =
+                      detectedSource.kind === 'hls'
+                        ? 'Terdeteksi: Live HLS (.m3u8) · Diputar langsung di pemutar Bunawan Atelier'
+                        : detectedSource.kind === 'video'
+                          ? 'Terdeteksi: Video MP4/WebM · Diputar langsung di pemutar Bunawan Atelier'
+                          : detectedSource.kind === 'youtube'
+                            ? 'Terdeteksi: Siaran YouTube Live / Video · Diputar langsung di dalam halaman'
+                            : detectedSource.kind === 'tiktok-embed'
+                              ? 'Terdeteksi: Embed Video TikTok · Diputar langsung di dalam halaman'
+                              : detectedSource.kind === 'tiktok-live-page'
+                                ? 'Info: Link /live web TikTok tidak mengizinkan iframe langsung; halaman memakai Auto-Deteksi Akun TikTok atau link .m3u8 / YouTube Live'
+                                : detectedSource.kind === 'iframe'
+                                  ? 'Terdeteksi: Embed Player Eksternal'
+                                  : 'Kosongkan jika menggunakan Auto-Deteksi Live langsung dari Akun TikTok di atas';
+                    return (
+                      <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2">
+                        <span className="font-body text-label-sm font-semibold text-light-primary">
+                          02. Link Pemutar Siaran Dalam Halaman (Opsional / Simulcast)
+                        </span>
+                        <input
+                          type="url"
+                          value={ttStreamUrl}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTtStreamUrl(val);
+                            setTtEmbedUrl(val);
+                          }}
+                          placeholder="Tempel link .m3u8 (TikTok HLS / OBS / Restream), .mp4, YouTube Live, atau Video TikTok"
+                          className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                        />
+                        <p className="font-body text-[11px] text-light-on-surface-variant">
+                          {formatHint}
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <label className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Nama Channel
+                      </label>
+                      <input
+                        type="text"
+                        value={ttDisplayName}
+                        onChange={(e) => setTtDisplayName(e.target.value)}
+                        placeholder="Bunawan Atelier Official"
+                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Tautan Web TikTok Live
+                      </label>
+                      <input
+                        type="url"
+                        value={ttLiveUrl}
+                        onChange={(e) => setTtLiveUrl(e.target.value)}
+                        placeholder="https://www.tiktok.com/@bunawan/live"
+                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                        Label Studio / Pemirsa
+                      </label>
+                      <input
+                        type="text"
+                        value={ttViewerLabel}
+                        onChange={(e) => setTtViewerLabel(e.target.value)}
+                        placeholder="TikTok Live Studio"
+                        className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <input
+                    type="text"
+                    value={ttTitle}
+                    onChange={(e) => setTtTitle(e.target.value)}
+                    placeholder="Judul Siaran Live TikTok..."
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                  <textarea
+                    rows={2}
+                    value={ttDesc}
+                    onChange={(e) => setTtDesc(e.target.value)}
+                    placeholder="Deskripsi siaran langsung..."
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={ttAnnouncement}
+                    onChange={(e) => setTtAnnouncement(e.target.value)}
+                    placeholder="Pengumuman / catatan voucher penonton live..."
+                    className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                  />
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const normalizedHandle = normalizeTikTokHandle(ttHandle);
+                        const resolvedWebUrl =
+                          ttLiveUrl.trim() || toTikTokLiveWebUrl(normalizedHandle);
+                        setTtHandle(normalizedHandle);
+                        setTtLiveUrl(resolvedWebUrl);
+                        updateTiktokLiveSettings({
+                          ...tiktokLiveSettings,
+                          channelHandle: normalizedHandle,
+                          channelDisplayName: ttDisplayName.trim() || 'Bunawan Atelier Official',
+                          liveUrl: resolvedWebUrl,
+                          embedUrl: (ttEmbedUrl || ttStreamUrl || '').trim(),
+                          streamUrl: (ttStreamUrl || ttEmbedUrl || '').trim(),
+                          autoDetectLive: ttAutoDetectLive,
+                          lastSyncedAt: ttLastSyncedAt,
+                          streamTitle: ttTitle.trim() || 'Live Streaming Bunawan Atelier',
+                          streamDescription: ttDesc.trim(),
+                          isLiveNow: ttIsLiveNow,
+                          viewerCountLabel: (ttViewerLabel || '').trim() || 'TikTok Live Studio',
+                          announcement: (ttAnnouncement || '').trim(),
+                        });
+                        setTtSaved(true);
+                        showToast('Pengaturan Live Streaming TikTok disimpan');
+                        window.setTimeout(() => setTtSaved(false), 2200);
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm hover:opacity-95"
+                    >
+                      Simpan Pengaturan Live
+                    </button>
+                  </div>
+                </div>
+
+                {/* Tambah & Kelola Jadwal Live Streaming TikTok */}
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3.5 flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-body text-title-md text-light-on-surface">
+                      Jadwal Live Streaming TikTok ({tiktokLiveSettings.schedules.length})
+                    </h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={ttSchedTitle}
+                      onChange={(e) => setTtSchedTitle(e.target.value)}
+                      placeholder="Judul sesi live (mis. Flash Sale Kebaya)"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={ttSchedDayDate}
+                      onChange={(e) => setTtSchedDayDate(e.target.value)}
+                      placeholder="Hari / Tanggal (mis. Setiap Jumat)"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={ttSchedTime}
+                      onChange={(e) => setTtSchedTime(e.target.value)}
+                      placeholder="Jam tayang (mis. 19:30 – 21:00 WIB)"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={ttSchedHost}
+                      onChange={(e) => setTtSchedHost(e.target.value)}
+                      placeholder="Host siaran"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={ttSchedTopic}
+                      onChange={(e) => setTtSchedTopic(e.target.value)}
+                      placeholder="Topik & produk unggulan yang dibahas"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      value={ttSchedTag}
+                      onChange={(e) => setTtSchedTag(e.target.value)}
+                      placeholder="Label promo (mis. Voucher Live)"
+                      className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    />
+                  </div>
+
+                  {ttSchedError && (
+                    <p className="font-body text-label-sm text-light-error">{ttSchedError}</p>
+                  )}
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!ttSchedTitle.trim()) {
+                          setTtSchedError('Masukkan judul sesi live terlebih dahulu.');
+                          return;
+                        }
+                        setTtSchedError(null);
+                        const nextItem: TikTokLiveScheduleItem = {
+                          id: `tt-sched-${Date.now()}`,
+                          title: ttSchedTitle.trim(),
+                          dayDateLabel: ttSchedDayDate.trim() || 'Jadwal Terbaru',
+                          timeLabel: ttSchedTime.trim() || '19:30 WIB',
+                          hostName: ttSchedHost.trim() || 'Tim Bunawan Atelier',
+                          topic: ttSchedTopic.trim() || 'Siaran langsung etalase & tanya jawab styling',
+                          featuredTag: ttSchedTag.trim() || 'TikTok Live',
+                          published: true,
+                        };
+                        updateTiktokLiveSettings({
+                          ...tiktokLiveSettings,
+                          schedules: [nextItem, ...tiktokLiveSettings.schedules],
+                        });
+                        setTtSchedTitle('');
+                        setTtSchedDayDate('');
+                        setTtSchedTime('');
+                        setTtSchedTopic('');
+                        setTtSchedTag('');
+                        showToast('Jadwal Live TikTok ditambahkan');
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shadow-sm hover:opacity-90"
+                    >
+                      + Tambah Jadwal Live
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                    {tiktokLiveSettings.schedules.map((item) => (
+                      <article
+                        key={item.id}
+                        className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-body text-[11px] font-semibold text-light-primary">
+                            {item.dayDateLabel} · {item.timeLabel}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateTiktokLiveSettings({
+                                ...tiktokLiveSettings,
+                                schedules: tiktokLiveSettings.schedules.map((s) =>
+                                  s.id === item.id ? { ...s, published: !s.published } : s
+                                ),
+                              })
+                            }
+                            className={`px-2 py-0.5 rounded-full font-body text-[11px] ${
+                              item.published
+                                ? 'bg-light-primary text-light-on-primary'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant'
+                            }`}
+                          >
+                            {item.published ? 'Tayang' : 'Draft'}
+                          </button>
+                        </div>
+                        <h4 className="font-body text-title-md text-light-on-surface truncate">
+                          {item.title}
+                        </h4>
+                        <p className="font-body text-[11px] text-light-on-surface-variant line-clamp-2">
+                          {item.topic}
+                        </p>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <span className="font-body text-[11px] text-light-on-surface-variant">
+                            Host: {item.hostName}
+                          </span>
+                          {confirmDeleteKey === `ttsched-${item.id}` ? (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateTiktokLiveSettings({
+                                    ...tiktokLiveSettings,
+                                    schedules: tiktokLiveSettings.schedules.filter(
+                                      (s) => s.id !== item.id
+                                    ),
+                                  });
+                                  setConfirmDeleteKey(null);
+                                }}
+                                className="px-2 py-0.5 rounded-full bg-light-error text-light-on-error font-body text-label-sm"
+                              >
+                                Ya
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteKey(null)}
+                                className="px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-on-surface-variant font-body text-label-sm"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteKey(`ttsched-${item.id}`)}
+                              className="px-2 py-0.5 rounded-full bg-light-error-container text-light-on-error-container font-body text-label-sm shrink-0"
+                            >
+                              Hapus
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              </>
             )}
           </section>
         )}
-
-        {/* TAB 6: Pengaturan QRIS & No. Rekening */}
         {activeTab === 'payment' && (
           <section className="flex flex-col gap-3">
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-3">

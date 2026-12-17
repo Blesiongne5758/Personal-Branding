@@ -15,6 +15,7 @@ export function KeranjangScreen() {
     shippingFee,
     appHandlingFee,
     cartTotal,
+    discountVouchers,
     updateCartQty,
     removeFromCart,
     applyPromoCode,
@@ -23,7 +24,10 @@ export function KeranjangScreen() {
     goBack,
   } = useAtelier();
 
-  const [promoInput, setPromoInput] = useState(promoCode || 'BUNAWAN10');
+  const [promoInput, setPromoInput] = useState(
+    promoCode || discountVouchers.find((v) => v.active)?.code || 'BUNAWAN10'
+  );
+  const activeVouchers = discountVouchers.filter((v) => v.active);
 
   const handleCheckout = () => {
     setCheckoutContext(null);
@@ -166,28 +170,88 @@ export function KeranjangScreen() {
             </section>
 
             <div className="md:col-span-5 flex flex-col gap-3 md:sticky md:top-20">
-            {/* Promo Code */}
-            <section className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex items-center gap-2">
-              <span
-                className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
-                aria-hidden="true"
-              >
-                confirmation_number
-              </span>
-              <input
-                type="text"
-                value={promoInput}
-                onChange={(e) => setPromoInput(e.target.value)}
-                placeholder="Kode promo (coba BUNAWAN10)..."
-                className="flex-1 min-w-0 bg-transparent border-none p-0 font-mono text-mono-sm text-light-on-surface focus:outline-none focus:ring-0"
-              />
-              <button
-                type="button"
-                onClick={() => applyPromoCode(promoInput)}
-                className="px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90"
-              >
-                Pakai
-              </button>
+            {/* Promo Code & Active Discount Vouchers */}
+            <section className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex flex-col gap-2.5">
+              <div className="flex items-center gap-2">
+                <span
+                  className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
+                  aria-hidden="true"
+                >
+                  confirmation_number
+                </span>
+                <input
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value)}
+                  placeholder="Kode promo (coba BUNAWAN10)..."
+                  className="flex-1 min-w-0 bg-transparent border-none p-0 font-mono text-mono-sm text-light-on-surface focus:outline-none focus:ring-0"
+                />
+                <button
+                  type="button"
+                  onClick={() => applyPromoCode(promoInput)}
+                  className="px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90"
+                >
+                  Pakai
+                </button>
+              </div>
+
+              {activeVouchers.length > 0 && (
+                <div className="border-t border-light-outline-variant/40 pt-2 flex flex-col gap-1.5">
+                  <p className="font-body text-[11px] font-medium text-light-on-surface-variant">
+                    Voucher Diskon Tersedia ({activeVouchers.length})
+                  </p>
+                  <div className="flex flex-col gap-1.5 max-h-40 overflow-y-auto pr-0.5">
+                    {activeVouchers.map((voucher) => {
+                      const isApplied =
+                        promoCode.trim().toUpperCase() === voucher.code.trim().toUpperCase();
+                      const minReqUnmet =
+                        voucher.minSubtotal > 0 && cartSubtotal < voucher.minSubtotal;
+                      return (
+                        <button
+                          key={voucher.id}
+                          type="button"
+                          onClick={() => {
+                            setPromoInput(voucher.code);
+                            applyPromoCode(voucher.code);
+                          }}
+                          className={`w-full text-left rounded-md px-2.5 py-2 border transition-colors flex items-center justify-between gap-2 ${
+                            isApplied
+                              ? 'bg-light-primary/10 border-light-primary text-light-on-surface'
+                              : 'bg-light-surface-container-lowest border-light-outline-variant/60 hover:border-light-primary'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-[11px] font-semibold text-light-primary">
+                                {voucher.code}
+                              </span>
+                              <span className="font-body text-[11px] text-light-on-surface truncate">
+                                {voucher.title}
+                              </span>
+                            </div>
+                            <p className="font-body text-[10px] text-light-on-surface-variant truncate">
+                              {voucher.minSubtotal > 0
+                                ? `Min. belanja ${formatRp(voucher.minSubtotal)}`
+                                : 'Tanpa minimum belanja'}
+                              {(voucher.maxDiscount ?? 0) > 0 && voucher.discountType === 'percent'
+                                ? ` · Maks. ${formatRp(voucher.maxDiscount ?? 0)}`
+                                : ''}
+                              {minReqUnmet ? ' (Belum memenuhi min.)' : ''}
+                            </p>
+                          </div>
+                          <span className="font-body text-label-sm font-semibold text-light-primary tabular-nums shrink-0">
+                            {isApplied
+                              ? 'Dipakai'
+                              : voucher.discountType === 'percent'
+                                ? `-${voucher.discountValue}%`
+                                : `-${formatRp(voucher.discountValue)}`}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </section>
 
             {/* Order Summary */}

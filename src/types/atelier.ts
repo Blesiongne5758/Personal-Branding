@@ -18,6 +18,7 @@ export type ScreenId =
   | 'kalender'
   | 'post-trip'
   | 'map-nav'
+  | 'live-streaming'
   | 'login-admin'
   | 'admin';
 
@@ -723,4 +724,66 @@ export interface HolidayAnimationSettings {
   syncWebappTheme: boolean;
   intensity: HolidayAnimationIntensity;
 }
+
+export interface BookingDateOption {
+  id: string;
+  day: string;
+  date: string;
+  enabled: boolean;
+}
+
+export interface BookingSettings {
+  privateFittingEnabled: boolean;
+  customCakeEnabled: boolean;
+  jastipPonyEnabled: boolean;
+  dpAmount: number;
+  availableDates: BookingDateOption[];
+  availableTimes: string[];
+  locationNote: string;
+  closedMessage: string;
+}
+
+export type VoucherDiscountType = 'percent' | 'fixed';
+
+export interface DiscountVoucher {
+  id: string;
+  code: string;
+  title: string;
+  discountType: VoucherDiscountType;
+  discountValue: number;
+  minSubtotal: number;
+  maxDiscount?: number;
+  active: boolean;
+  expiresAt?: string;
+  description?: string;
+  createdAt: string;
+}
+
+export interface TikTokLiveScheduleItem {
+  id: string;
+  title: string;
+  dayDateLabel: string;
+  timeLabel: string;
+  hostName: string;
+  topic: string;
+  featuredTag?: string;
+  published: boolean;
+}
+
+export interface TikTokLiveSettings {
+  channelHandle: string;
+  channelDisplayName: string;
+  liveUrl: string;
+  embedUrl?: string;
+  streamUrl?: string;
+  autoDetectLive?: boolean;
+  lastSyncedAt?: string;
+  streamTitle: string;
+  streamDescription: string;
+  isLiveNow: boolean;
+  viewerCountLabel?: string;
+  announcement?: string;
+  schedules: TikTokLiveScheduleItem[];
+}
+
 

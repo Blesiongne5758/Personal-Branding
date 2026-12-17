@@ -144,6 +144,7 @@ const VALID_SCREENS = new Set<ScreenId>([
   'mytrip',
   'komentar',
   'hiburan',
+  'live-streaming',
   '3d-showroom',
   'ai-assistant',
   'download-apk',

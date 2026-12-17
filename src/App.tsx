@@ -46,6 +46,9 @@ const KeranjangScreen = lazy(() =>
 const KolomKomentarScreen = lazy(() =>
   import('./screens/KolomKomentarScreen').then((m) => ({ default: m.KolomKomentarScreen }))
 );
+const LiveStreamingScreen = lazy(() =>
+  import('./screens/LiveStreamingScreen').then((m) => ({ default: m.LiveStreamingScreen }))
+);
 const LoginAdminScreen = lazy(() =>
   import('./screens/LoginAdminScreen').then((m) => ({ default: m.LoginAdminScreen }))
 );
@@ -196,7 +199,8 @@ function AtelierStage() {
     aiStandbyActive ||
     aiStandbySpeaking ||
     screen === 'ai-assistant' ||
-    screen === 'hiburan';
+    screen === 'hiburan' ||
+    screen === 'live-streaming';
   useScreenWakeLock(shouldKeepScreenAwake);
 
   useEffect(() => {
@@ -328,6 +332,8 @@ function AtelierStage() {
         return <KolomKomentarScreen />;
       case 'hiburan':
         return <HiburanScreen />;
+      case 'live-streaming':
+        return <LiveStreamingScreen />;
       case '3d-showroom':
         return <Atelier3DScreen />;
       case 'ai-assistant':

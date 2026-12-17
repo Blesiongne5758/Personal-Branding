@@ -26,6 +26,7 @@ const SECONDARY_LINKS: DesktopNavLink[] = [
   { id: '3d-showroom', label: 'High Value' },
   { id: 'komentar', label: 'Komentar' },
   { id: 'hiburan', label: 'Hiburan' },
+  { id: 'live-streaming', label: 'Live TikTok' },
 ];
 
 export function DesktopTopNav() {
@@ -45,9 +46,11 @@ export function DesktopTopNav() {
     aiStandbyActive,
     aiStandbySpeaking,
     toggleAiStandby,
+    tiktokLiveSettings,
   } = useAtelier();
   const [notifOpen, setNotifOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
   const myAiHold = useLongPressStandby({
     durationMs: 3000,
@@ -73,10 +76,11 @@ export function DesktopTopNav() {
             ? 'w-1/4'
             : 'w-0';
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const brandMenuRef = useRef<HTMLDivElement | null>(null);
   const isHome = screen === 'home';
 
   useEffect(() => {
-    if (!notifOpen && !moreMenuOpen) return;
+    if (!notifOpen && !moreMenuOpen && !brandMenuOpen) return;
     const handleOutsideClick = (event: MouseEvent) => {
       const target = event.target as Node;
       if (notifOpen && notifContainerRef.current && !notifContainerRef.current.contains(target)) {
@@ -85,10 +89,13 @@ export function DesktopTopNav() {
       if (moreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(target)) {
         setMoreMenuOpen(false);
       }
+      if (brandMenuOpen && brandMenuRef.current && !brandMenuRef.current.contains(target)) {
+        setBrandMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [notifOpen, moreMenuOpen]);
+  }, [notifOpen, moreMenuOpen, brandMenuOpen]);
 
   const isSecondaryActive = SECONDARY_LINKS.some((l) => l.id === screen);
 
@@ -101,16 +108,168 @@ export function DesktopTopNav() {
       }`}
     >
       <div className="max-w-7xl mx-auto px-3 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-2 lg:gap-6">
-        {/* Zone 1: Brand Title */}
-        <button
-          type="button"
-          onClick={() => navigate('home')}
-          className={`font-display italic text-[16px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
-            isHome ? 'text-champagne-cream' : 'text-light-primary'
-          }`}
-        >
-          Bunawan Atelier
-        </button>
+        {/* Zone 1: Brand Title & Quick Menu */}
+        <div ref={brandMenuRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setBrandMenuOpen((prev) => !prev)}
+            aria-expanded={brandMenuOpen}
+            aria-haspopup="menu"
+            className={`inline-flex items-center gap-1 font-display italic text-[16px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
+              isHome ? 'text-champagne-cream' : 'text-light-primary'
+            }`}
+          >
+            <span>Bunawan Atelier</span>
+            {tiktokLiveSettings.isLiveNow && (
+              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" aria-hidden="true" />
+            )}
+            <span className="material-symbols-outlined text-[17px] opacity-80" aria-hidden="true">
+              {brandMenuOpen ? 'expand_less' : 'expand_more'}
+            </span>
+          </button>
+
+          {brandMenuOpen && (
+            <div
+              role="menu"
+              className={`absolute left-0 mt-2 w-64 rounded-xl shadow-2xl border p-2 z-50 flex flex-col gap-1 ${
+                isHome
+                  ? 'bg-glass-surface/95 backdrop-blur-md border-champagne-cream/55 text-on-glass-surface'
+                  : 'bg-light-surface border-light-outline-variant text-light-on-surface'
+              }`}
+            >
+              <div
+                className={`px-2.5 py-1.5 border-b mb-0.5 ${
+                  isHome ? 'border-on-glass-surface/15' : 'border-light-outline-variant/50'
+                }`}
+              >
+                <p
+                  className={`font-headline text-title-md ${
+                    isHome ? 'text-champagne-cream' : 'text-light-primary'
+                  }`}
+                >
+                  Bunawan Atelier
+                </p>
+                <p className="font-body text-[11px] opacity-75 truncate">
+                  {adminProfile.displayName}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
+                  navigate('home');
+                }}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  home
+                </span>
+                <span>Beranda Showcase</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
+                  navigate('live-streaming');
+                }}
+                className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  screen === 'live-streaming'
+                    ? isHome
+                      ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
+                      : 'bg-light-primary text-light-on-primary font-semibold'
+                    : isHome
+                      ? 'hover:bg-on-glass-surface/15'
+                      : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[17px] text-rose-400" aria-hidden="true">
+                    live_tv
+                  </span>
+                  <span>Live Streaming TikTok</span>
+                </span>
+                {tiktokLiveSettings.isLiveNow && (
+                  <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-semibold">
+                    LIVE
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
+                  navigate('booking');
+                }}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  calendar_month
+                </span>
+                <span>Booking Private Fitting</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
+                  navigate('map-nav');
+                }}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  map
+                </span>
+                <span>Map &amp; Filter Tujuan</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
+                  navigate('map-nav', { navAutoStart: true });
+                }}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px] text-emerald-500" aria-hidden="true">
+                  navigation
+                </span>
+                <span>Navigasi Layar Penuh</span>
+              </button>
+              <div
+                className={`my-0.5 border-t ${
+                  isHome ? 'border-on-glass-surface/15' : 'border-light-outline-variant/50'
+                }`}
+              />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
+                  navigate(isAdminAuthed ? 'admin' : 'login-admin');
+                }}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  admin_panel_settings
+                </span>
+                <span>Panel Admin</span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* Zone 2: Single-line Navigation Links (auto-collapses secondary links below xl so preview panes never overflow) */}
         <nav aria-label="Navigasi Desktop" className="flex items-center gap-2 lg:gap-3.5 xl:gap-4 min-w-0">

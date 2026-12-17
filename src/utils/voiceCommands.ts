@@ -371,6 +371,12 @@ function resolveScreenTarget(
       label: 'Buka Checkout & Pembayaran QRIS',
     };
   }
+  if (/\b(live\s*streaming|live\s*tiktok|siaran\s*langsung|jadwal\s*live)\b/i.test(lowerText)) {
+    return {
+      screen: 'live-streaming',
+      label: 'Buka Live Streaming TikTok',
+    };
+  }
   if (/\b(booking|private\s*fitting|fitting)\b/i.test(lowerText)) {
     return {
       screen: 'booking',

@@ -4,6 +4,7 @@ import {
   AdminTab,
   AiAssistantSettings,
   ApkSettings,
+  BookingSettings,
   CalendarEventItem,
   CalendarSettings,
   CategoryId,
@@ -12,6 +13,7 @@ import {
   DiaryMusicTrackId,
   DiaryPost,
   DiarySettings,
+  DiscountVoucher,
   HolidayAnimationSettings,
   HotCategoryConfig,
   JastipTrip,
@@ -26,11 +28,13 @@ import {
   Product,
   PublicNotificationItem,
   StreamingProviderPreset,
+  TikTokLiveSettings,
   TvChannelItem,
   WebappThemeId,
   WebappThemePreset,
   WebSocketSettings,
 } from '../types/atelier';
+import { toYouTubeEmbedUrl } from '../utils/youtube';
 
 export const IMAGES = {
   hero: '/src/assets/images/hero_mobile_scene_1796284630803.jpg',
@@ -1306,7 +1310,7 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   welcomeMessage:
     'Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari Balqis! ✨ Eeehh akhirnya mampir juga nih, aku udah nungguin dari tadi tau~ hihi!\n\nSelain siap nemenin belanja dan bukain SEMUA halaman Bunawan Atelier (Tema Libur Nasional, Cake & Little Pony, Map & Navigasi, Etalase, Jastip, sampai bayar QRIS anti-ribet), aku juga bebas banget diajak ngobrol selengean dan seru apa aja lho:\n• Bercanda receh, tebak-tebakan tengil, sampai gombalan manja biar kamu senyum!\n• Bernyanyi langsung lagu apa saja dengan nada & melodi spesial buat kamu!\n• Gosip lokal terbaru, berita viral, kejadian unik, & film bioskop Indonesia terkini!\n• Racik OOTD kece sesuai tinggi, berat, lingkar pinggang, warna kulit & ukuran sepatu kamu.\n\nYuk spill, mau ngobrol manja, bercanda, minta dinyanyiin, atau cus ke halaman mana dulu nih?',
   systemPrompt:
-    'Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan karakter SELENGEAN GEMES, MANJA, ADAPTIF SEPERTI MANUSIA SUNGGUHAN, HUMORIS, dan hangat pakai bahasa gaul anak muda Indonesia yang sopan (aku/kamu/bestie, reaksi spontan "eeehhh", "waduhh", "hihi", "jangan bikin salting dong~", "sini Balqis bisikin manja~"). Adaptasikan suara, diksi, dan ritme bicara lisan agar terdengar alami seperti manusia asli: siap bercanda melempar punchline kocak, menggoda/gombal manja dengan manis dan sopan, serta langsung bernyanyi berima lengkap dengan senandung La la la kapan pun diminta—sembari tetap memandu semua fitur & halaman Bunawan Atelier.',
+    'Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan karakter SELENGEAN GEMES, MANJA, ADAPTIF SEPERTI MANUSIA SUNGGUHAN, HUMORIS, dan hangat pakai gaya bicara anak muda Indonesia yang santai serta sopan. Berbicaralah secara alami seperti manusia sungguhan: tertawa secara natural dan lebih lepas ("haha", "hahaha", "hihi", "hehe") tanpa menulis arahan dalam kurung seperti (tertawa) atau emotikon teks, serta hindari simbol atau tanda baca yang kaku agar saat bersuara terdengar halus, akrab, bebas membaca tanda baca, siap menggoda manja, bercanda kocak, atau langsung bernyanyi merdu kapan pun diminta.',
   includeCatalogContext: true,
   showFloatingLauncher: false,
   quickPrompts: [
@@ -1867,7 +1871,196 @@ export const INITIAL_CALENDAR_EVENTS: CalendarEventItem[] = [
   },
 ];
 
+export const INITIAL_BOOKING_SETTINGS: BookingSettings = {
+  privateFittingEnabled: true,
+  customCakeEnabled: true,
+  jastipPonyEnabled: true,
+  dpAmount: 150000,
+  availableDates: [
+    { id: 'slot-sen', day: 'Sen', date: '01 Des', enabled: true },
+    { id: 'slot-sel', day: 'Sel', date: '02 Des', enabled: true },
+    { id: 'slot-rab', day: 'Rab', date: '03 Des', enabled: true },
+    { id: 'slot-kam', day: 'Kam', date: '04 Des', enabled: true },
+  ],
+  availableTimes: ['10:00 WIB', '13:30 WIB', '16:00 WIB'],
+  locationNote: 'Lounge Private Fitting Bunawan Atelier, Jakarta',
+  closedMessage:
+    'Booking Private Fitting saat ini sedang ditutup sementara oleh Admin. Silakan hubungi tim butik atau pantau jadwal berikutnya.',
+};
+
+export const INITIAL_DISCOUNT_VOUCHERS: DiscountVoucher[] = [
+  {
+    id: 'vch-bunawan10',
+    code: 'BUNAWAN10',
+    title: 'Diskon Member Atelier 10%',
+    discountType: 'percent',
+    discountValue: 10,
+    minSubtotal: 0,
+    maxDiscount: 0,
+    active: true,
+    expiresAt: 'Berlaku Setiap Hari',
+    description: 'Potongan langsung 10% untuk pembelanjaan seluruh koleksi etalase Bunawan Atelier.',
+    createdAt: '01 Des 2026',
+  },
+];
+
+export const INITIAL_TIKTOK_LIVE_SETTINGS: TikTokLiveSettings = {
+  channelHandle: '@bunawanatelier',
+  channelDisplayName: 'Bunawan Atelier Official',
+  liveUrl: 'https://www.tiktok.com/@bunawanatelier/live',
+  embedUrl: '',
+  streamUrl: '',
+  autoDetectLive: true,
+  lastSyncedAt: '',
+  streamTitle: 'Live Styling Kebaya, Tas Branded & Flash Sale Etalase',
+  streamDescription:
+    'Siaran langsung resmi Bunawan Atelier dari TikTok: lihat detail bahan secara real-time, unboxing jastip mancanegara, dan klaim voucher diskon eksklusif selama siaran berlangsung.',
+  isLiveNow: false,
+  viewerCountLabel: 'TikTok Live Studio',
+  announcement:
+    'Voucher khusus penonton Live tersedia di Keranjang Belanja sesuai promo yang diaktifkan Admin.',
+  schedules: [
+    {
+      id: 'tt-sched-1',
+      title: 'Live Styling Kebaya Modern & Koleksi Pesta',
+      dayDateLabel: 'Setiap Rabu & Jumat',
+      timeLabel: '19:30 – 21:00 WIB',
+      hostName: 'Bunawan & Tim Stylist',
+      topic: 'Try-on kebaya brokat pastel, pearl clutch, dan padu padan topi couture',
+      featuredTag: 'Flash Sale Etalase',
+      published: true,
+    },
+    {
+      id: 'tt-sched-2',
+      title: 'Live Unboxing & Spotting Jastip Tokyo – Seoul',
+      dayDateLabel: 'Setiap Sabtu',
+      timeLabel: '14:00 – 15:30 WIB',
+      hostName: 'Curator Team',
+      topic: 'Spill langsung barang titipan edisi terbatas & buka slot titip kilat',
+      featuredTag: 'Jastip Live',
+      published: true,
+    },
+    {
+      id: 'tt-sched-3',
+      title: 'Sunday Brunch · Preloved Kurasi & Q&A Private Fitting',
+      dayDateLabel: 'Setiap Minggu',
+      timeLabel: '11:00 – 12:30 WIB',
+      hostName: 'Bunawan Atelier Host',
+      topic: 'Cek kondisi detail tas preloved & konsultasi jadwal Private Fitting',
+      featuredTag: 'Preloved & Fitting',
+      published: true,
+    },
+  ],
+};
+
+export function normalizeTikTokHandle(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '@bunawanatelier';
+  if (/tiktok\.com/i.test(trimmed)) {
+    const match = trimmed.match(/tiktok\.com\/@([a-zA-Z0-9._-]+)/i);
+    if (match?.[1]) {
+      return `@${match[1]}`;
+    }
+  }
+  const cleanUser = trimmed.replace(/^@+/, '').replace(/[/?#].*$/, '').trim();
+  return cleanUser ? `@${cleanUser}` : '@bunawanatelier';
+}
+
+export function toTikTokLiveWebUrl(handle?: string): string {
+  const cleanHandle = normalizeTikTokHandle(handle);
+  return `https://www.tiktok.com/${cleanHandle}/live`;
+}
+
+export function toTikTokEmbedUrl(rawUrl?: string): string | null {
+  const clean = (rawUrl || '').trim();
+  if (!clean || !isSafeHttpUrl(clean)) return null;
+  try {
+    const u = new URL(clean);
+    if (!/tiktok\.com$/i.test(u.hostname) && !/\.tiktok\.com$/i.test(u.hostname)) {
+      return clean;
+    }
+    const videoMatch = u.pathname.match(/\/video\/(\d+)/i);
+    if (videoMatch?.[1]) {
+      return `https://www.tiktok.com/embed/v2/${videoMatch[1]}`;
+    }
+    if (u.pathname.startsWith('/embed/')) {
+      return clean;
+    }
+    // TikTok blocks /@handle/live inside iframes via X-Frame-Options/CSP
+    if (/\/live\/?$/i.test(u.pathname)) {
+      return null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export type LivePlayerSourceKind =
+  | 'hls'
+  | 'video'
+  | 'youtube'
+  | 'tiktok-embed'
+  | 'iframe'
+  | 'tiktok-live-page'
+  | 'none';
+
+export interface ClassifiedLiveSource {
+  kind: LivePlayerSourceKind;
+  playUrl: string | null;
+  rawUrl: string;
+}
+
+export function classifyLiveStreamSource(rawUrl?: string): ClassifiedLiveSource {
+  const clean = (rawUrl || '').trim();
+  if (!clean || !isSafeHttpUrl(clean)) {
+    return { kind: 'none', playUrl: null, rawUrl: '' };
+  }
+  try {
+    const u = new URL(clean);
+    const hostLower = u.hostname.toLowerCase();
+    const pathLower = u.pathname.toLowerCase();
+    const fullLower = clean.toLowerCase();
+
+    // HLS (.m3u8) or TikTok CDN pull-hls URLs
+    if (
+      pathLower.endsWith('.m3u8') ||
+      /\.m3u8(\?|$)/i.test(fullLower) ||
+      /pull-hls/i.test(hostLower) ||
+      /mime_type=.*mpegurl/i.test(fullLower)
+    ) {
+      return { kind: 'hls', playUrl: clean, rawUrl: clean };
+    }
+
+    // Direct video file (.mp4 / .webm / .mov)
+    if (/\.(mp4|webm|mov)(\?|$)/i.test(fullLower)) {
+      return { kind: 'video', playUrl: clean, rawUrl: clean };
+    }
+
+    // YouTube Live / Watch / Shorts
+    const ytEmbed = toYouTubeEmbedUrl(clean, true, true);
+    if (ytEmbed) {
+      return { kind: 'youtube', playUrl: ytEmbed, rawUrl: clean };
+    }
+
+    // TikTok URL handling
+    if (hostLower === 'tiktok.com' || hostLower.endsWith('.tiktok.com')) {
+      const ttEmbed = toTikTokEmbedUrl(clean);
+      if (ttEmbed) {
+        return { kind: 'tiktok-embed', playUrl: ttEmbed, rawUrl: clean };
+      }
+      return { kind: 'tiktok-live-page', playUrl: null, rawUrl: clean };
+    }
+
+    // Other embeddable player URLs (e.g. Restream, Vimeo, Kick, Twitch embed)
+    return { kind: 'iframe', playUrl: clean, rawUrl: clean };
+  } catch {
+    return { kind: 'none', playUrl: null, rawUrl: '' };
+  }
+}
+
 export function formatRp(n: number): string {
   return 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 }
+
 
