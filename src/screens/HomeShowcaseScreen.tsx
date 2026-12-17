@@ -8,6 +8,7 @@ import { formatRp, IMAGES } from '../data/initialData';
 import { CategoryId, Product } from '../types/atelier';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
+import { buildStandbyGreetingText, prefetchBalqisTts } from '../utils/stylistSpeech';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
 type PartKey = 'topi' | 'kecantikan' | 'pakaian' | 'tas' | 'sepatu' | 'cake' | 'pony';
@@ -133,6 +134,14 @@ export function HomeShowcaseScreen() {
   const myAiHold = useLongPressStandby({
     durationMs: 3000,
     disabled: !aiSettings.enabled,
+    onHoldWarmup: () => {
+      if (!aiStandbyActive) {
+        prefetchBalqisTts({
+          text: buildStandbyGreetingText(aiSettings.assistantName),
+          voiceName: 'Zephyr',
+        });
+      }
+    },
     onLongPress: toggleAiStandby,
   });
   const myAiHoldWidthClass =
@@ -1291,7 +1300,7 @@ export function HomeShowcaseScreen() {
                   {...myAiHold.bind}
                   onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
                   title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara"
-                  className="text-champagne-cream hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap select-none"
+                  className="text-champagne-cream hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap select-none touch-none"
                 >
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                     {aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}

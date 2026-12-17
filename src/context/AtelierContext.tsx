@@ -56,6 +56,7 @@ import {
   CategoryId,
   CheckoutContext,
   CommentItem,
+  CustomMapDestination,
   DiaryFilterId,
   DiaryMediaType,
   DiaryMusicTrackId,
@@ -88,6 +89,7 @@ import {
   WebSocketSettings,
 } from '../types/atelier';
 import { CommentModerationResult, moderateCommentByBalqis } from '../utils/commentModeration';
+import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
 import { BalqisUniversalAction, dispatchBalqisUiAction } from '../utils/balqisActions';
 
 const STORAGE_KEY = 'bunawan_atelier_state_v1';
@@ -183,6 +185,7 @@ interface PersistedState {
   demoDataEnabled: boolean;
   themeId: WebappThemeId;
   holidayAnimationSettings: HolidayAnimationSettings;
+  customMapDestinations?: CustomMapDestination[];
 }
 
 const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
@@ -593,6 +596,17 @@ function loadInitialState(): PersistedState {
         demoDataEnabled: typeof parsed.demoDataEnabled === 'boolean' ? parsed.demoDataEnabled : true,
         themeId: normalizeThemeId(parsed.themeId),
         holidayAnimationSettings: normalizeHolidayAnimationSettings(parsed.holidayAnimationSettings),
+        customMapDestinations: Array.isArray(parsed.customMapDestinations)
+          ? parsed.customMapDestinations.filter(
+              (d) =>
+                d &&
+                typeof d.name === 'string' &&
+                typeof d.lat === 'number' &&
+                Number.isFinite(d.lat) &&
+                typeof d.lng === 'number' &&
+                Number.isFinite(d.lng)
+            )
+          : [],
       };
     }
   } catch {
@@ -636,6 +650,7 @@ function loadInitialState(): PersistedState {
     demoDataEnabled: true,
     themeId: INITIAL_THEME_ID,
     holidayAnimationSettings: INITIAL_HOLIDAY_ANIMATION_SETTINGS,
+    customMapDestinations: [],
   };
 }
 
@@ -666,6 +681,17 @@ interface AtelierContextValue {
   trips: JastipTrip[];
   myTripSettings: MyTripCountrySettings;
   tripPosts: PublicTripPost[];
+  customMapDestinations: CustomMapDestination[];
+  addCustomMapDestination: (dest: {
+    name: string;
+    subtitle: string;
+    lat: number;
+    lng: number;
+    categoryLabel?: string;
+    addedBy?: 'user' | 'balqis';
+  }) => CustomMapDestination;
+  removeCustomMapDestination: (id: string) => void;
+  getAdminAuthHeaders: () => Record<string, string>;
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
   commentsByItem: Record<string, CommentItem[]>;
@@ -3167,6 +3193,57 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const addCustomMapDestination = (dest: {
+    name: string;
+    subtitle: string;
+    lat: number;
+    lng: number;
+    categoryLabel?: string;
+    addedBy?: 'user' | 'balqis';
+  }): CustomMapDestination => {
+    const newItem: CustomMapDestination = {
+      id: `custom-pin-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: dest.name.trim() || `Pin (${dest.lat.toFixed(4)}, ${dest.lng.toFixed(4)})`,
+      subtitle:
+        dest.subtitle.trim() ||
+        `Koordinat GPS ${dest.lat.toFixed(5)}, ${dest.lng.toFixed(5)}`,
+      lat: Number(dest.lat.toFixed(6)),
+      lng: Number(dest.lng.toFixed(6)),
+      categoryLabel: dest.categoryLabel || 'Pin Balqis & Pengguna',
+      addedBy: dest.addedBy || 'user',
+      createdAt: new Date().toISOString(),
+    };
+    setState((prev) => {
+      const existingList = Array.isArray(prev.customMapDestinations)
+        ? prev.customMapDestinations
+        : [];
+      const deduped = existingList.filter(
+        (d) =>
+          Math.abs(d.lat - newItem.lat) > 0.0002 ||
+          Math.abs(d.lng - newItem.lng) > 0.0002 ||
+          d.name.toLowerCase() !== newItem.name.toLowerCase()
+      );
+      return {
+        ...prev,
+        customMapDestinations: [newItem, ...deduped].slice(0, 30),
+      };
+    });
+    return newItem;
+  };
+
+  const removeCustomMapDestination = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      customMapDestinations: (prev.customMapDestinations || []).filter((d) => d.id !== id),
+    }));
+    showToast('Pin lokasi dihapus dari daftar peta');
+  };
+
+  const getAdminAuthHeaders = (): Record<string, string> => {
+    const token = adminTokenRef.current;
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  };
+
   const addMovie = (m: {
     title: string;
     genre: string;
@@ -4550,6 +4627,188 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         return { handled: false };
       }
 
+      case 'add-youtube-playlist': {
+        if (!isAdminAuthed) {
+          navigate('login-admin', { adminTab: 'movies' });
+          showToast('Silakan login Admin terlebih dahulu untuk menambah playlist YouTube');
+          return {
+            handled: true,
+            feedback: 'Menambah playlist YouTube hanya untuk Admin. Aku arahkan ke Login Admin ya.',
+          };
+        }
+        if (
+          activeAdminSession?.accountType === 'staff' &&
+          !activeAdminSession.allowedTabs.includes('movies')
+        ) {
+          showToast('Akun staf Anda tidak memiliki akses ke modul Hiburan & Playlist');
+          return { handled: false, feedback: 'Akses modul Hiburan & Playlist dibatasi untuk akun ini.' };
+        }
+
+        const directVid = action.streamUrl ? extractYouTubeVideoId(action.streamUrl) : null;
+        if (directVid) {
+          const watchUrl = `https://www.youtube.com/watch?v=${directVid}`;
+          const alreadyExists = snapshot.movies.some(
+            (m) => extractYouTubeVideoId(m.streamUrl || '') === directVid
+          );
+          if (!alreadyExists) {
+            addMovie({
+              title: action.title || action.query || `Video YouTube (${directVid})`,
+              genre: action.genre || 'Musik / Hiburan',
+              duration: action.duration || 'YouTube',
+              streamUrl: watchUrl,
+              poster: action.poster || `https://i.ytimg.com/vi/${directVid}/hqdefault.jpg`,
+              desc: action.desc,
+            });
+          } else {
+            showToast('Video YouTube ini sudah ada di playlist My Channel');
+          }
+          if (action.openHiburan !== false) {
+            navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
+          }
+          return {
+            handled: true,
+            feedback: `Video YouTube berhasil ditambahkan ke playlist My Channel.`,
+          };
+        }
+
+        const q = (action.query || action.title || '').trim();
+        if (!q) return { handled: false };
+
+        void (async () => {
+          try {
+            const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+            const data = (await res.json().catch(() => ({}))) as {
+              items?: Array<{
+                videoId: string;
+                title: string;
+                watchUrl: string;
+                thumbnail: string;
+                channel?: string;
+                duration?: string;
+              }>;
+            };
+            const first = data.items?.[0];
+            if (!first) {
+              showToast(`Video YouTube untuk "${q}" belum ditemukan`);
+              return;
+            }
+            const already = stateRef.current.movies.some(
+              (m) => extractYouTubeVideoId(m.streamUrl || '') === first.videoId
+            );
+            if (!already) {
+              addMovie({
+                title: action.title || first.title,
+                genre: action.genre || 'Musik / Hiburan',
+                duration: first.duration || 'YouTube',
+                streamUrl: first.watchUrl,
+                poster: first.thumbnail,
+                desc: `Ditambahkan oleh Balqis AI · Channel ${first.channel || 'YouTube'}`,
+              });
+            } else {
+              showToast(`"${first.title}" sudah ada di playlist My Channel`);
+            }
+            if (action.openHiburan !== false) {
+              navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
+            }
+          } catch {
+            showToast('Gagal mengambil data YouTube dari server');
+          }
+        })();
+
+        return {
+          handled: true,
+          feedback: `Sedang mencari "${q}" di YouTube dan menambahkan ke playlist My Channel.`,
+        };
+      }
+
+      case 'add-map-destination': {
+        const directCoords =
+          typeof action.lat === 'number' &&
+          Number.isFinite(action.lat) &&
+          typeof action.lng === 'number' &&
+          Number.isFinite(action.lng)
+            ? { lat: action.lat, lng: action.lng }
+            : action.query
+              ? parseDirectGpsCoordinates(action.query)
+              : null;
+
+        if (directCoords) {
+          const pin = addCustomMapDestination({
+            name:
+              action.name ||
+              (action.query && !parseDirectGpsCoordinates(action.query)
+                ? action.query
+                : `Pin Lokasi (${directCoords.lat.toFixed(4)}, ${directCoords.lng.toFixed(4)})`),
+            subtitle:
+              action.subtitle ||
+              `Koordinat GPS ${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)}`,
+            lat: directCoords.lat,
+            lng: directCoords.lng,
+            categoryLabel: 'Pin Balqis AI',
+            addedBy: 'balqis',
+          });
+          showToast(`"${pin.name}" ditambahkan ke Map & Navigasi`);
+          if (action.openMap !== false) {
+            navigate('map-nav', {
+              destLat: pin.lat,
+              destLng: pin.lng,
+              destName: pin.name,
+              navAutoStart: Boolean(action.startNav),
+            });
+          }
+          return {
+            handled: true,
+            feedback: `${pin.name} (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}) ditambahkan ke peta.`,
+          };
+        }
+
+        const q = (action.query || action.name || '').trim();
+        if (!q) return { handled: false };
+
+        void (async () => {
+          try {
+            const res = await fetch(`/api/map/geocode?q=${encodeURIComponent(q)}`);
+            const data = (await res.json().catch(() => ({}))) as {
+              items?: Array<{
+                name: string;
+                subtitle: string;
+                lat: number;
+                lng: number;
+              }>;
+            };
+            const top = data.items?.[0];
+            if (!top) {
+              showToast(`Alamat atau koordinat "${q}" tidak ditemukan`);
+              return;
+            }
+            const pin = addCustomMapDestination({
+              name: action.name || top.name,
+              subtitle: top.subtitle,
+              lat: top.lat,
+              lng: top.lng,
+              categoryLabel: 'Pin Balqis AI',
+              addedBy: 'balqis',
+            });
+            showToast(`"${pin.name}" (${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}) ditambahkan ke Peta`);
+            if (action.openMap !== false) {
+              navigate('map-nav', {
+                destLat: pin.lat,
+                destLng: pin.lng,
+                destName: pin.name,
+                navAutoStart: Boolean(action.startNav),
+              });
+            }
+          } catch {
+            showToast('Gagal mencari alamat & koordinat lokasi');
+          }
+        })();
+
+        return {
+          handled: true,
+          feedback: `Sedang mencari koordinat GPS untuk "${q}" dan menambahkan ke peta.`,
+        };
+      }
+
       case 'ui-event': {
         if (action.event.type === 'admin-control' && !isAdminAuthed) {
           navigate('login-admin', { adminTab: action.event.tab });
@@ -4598,6 +4857,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         myTripSettings: state.myTripSettings,
         updateMyTripSettings,
         tripPosts: state.tripPosts,
+        customMapDestinations: state.customMapDestinations || [],
+        addCustomMapDestination,
+        removeCustomMapDestination,
+        getAdminAuthHeaders,
         movies: state.movies,
         tvChannels: state.tvChannels,
         commentsByItem: state.commentsByItem,

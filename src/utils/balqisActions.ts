@@ -80,6 +80,27 @@ export type BalqisUniversalAction =
       active?: boolean | 'toggle';
     }
   | {
+      type: 'add-youtube-playlist';
+      query?: string;
+      title?: string;
+      streamUrl?: string;
+      genre?: string;
+      duration?: string;
+      poster?: string;
+      desc?: string;
+      openHiburan?: boolean;
+    }
+  | {
+      type: 'add-map-destination';
+      name?: string;
+      subtitle?: string;
+      query?: string;
+      lat?: number;
+      lng?: number;
+      openMap?: boolean;
+      startNav?: boolean;
+    }
+  | {
       type: 'ui-event';
       screen?: ScreenId;
       params?: ScreenParams;
@@ -340,6 +361,53 @@ function convertJsonToBalqisAction(
       type: 'ui-event',
       screen: 'map-nav',
       event: { type: 'map-control', action: 'stop-nav' },
+    };
+  }
+
+  if (kind === 'add_youtube_playlist' || kind === 'add_youtube_movie' || kind === 'add_playlist') {
+    const streamUrl =
+      typeof obj.streamUrl === 'string'
+        ? obj.streamUrl.trim()
+        : typeof obj.url === 'string'
+          ? obj.url.trim()
+          : undefined;
+    const title = typeof obj.title === 'string' ? obj.title.trim() : undefined;
+    const query = typeof obj.query === 'string' ? obj.query.trim() : title;
+    if (!streamUrl && !query) return null;
+    return {
+      type: 'add-youtube-playlist',
+      query,
+      title,
+      streamUrl,
+      genre: typeof obj.genre === 'string' ? obj.genre.trim() : 'Musik / Hiburan',
+      duration: typeof obj.duration === 'string' ? obj.duration.trim() : 'YouTube',
+      poster: typeof obj.poster === 'string' ? obj.poster.trim() : undefined,
+      desc: typeof obj.desc === 'string' ? obj.desc.trim() : undefined,
+      openHiburan: obj.openHiburan !== false,
+    };
+  }
+
+  if (kind === 'add_map_destination' || kind === 'add_map_pin' || kind === 'add_map_gps') {
+    const lat = typeof obj.lat === 'number' && Number.isFinite(obj.lat) ? obj.lat : undefined;
+    const lng = typeof obj.lng === 'number' && Number.isFinite(obj.lng) ? obj.lng : undefined;
+    const name = typeof obj.name === 'string' ? obj.name.trim() : undefined;
+    const subtitle = typeof obj.subtitle === 'string' ? obj.subtitle.trim() : undefined;
+    const query =
+      typeof obj.query === 'string'
+        ? obj.query.trim()
+        : typeof obj.address === 'string'
+          ? obj.address.trim()
+          : name;
+    if ((lat === undefined || lng === undefined) && !query) return null;
+    return {
+      type: 'add-map-destination',
+      name,
+      subtitle,
+      query,
+      lat,
+      lng,
+      openMap: obj.openMap !== false,
+      startNav: Boolean(obj.startNav),
     };
   }
 

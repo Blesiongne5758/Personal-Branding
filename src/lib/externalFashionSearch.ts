@@ -11,11 +11,34 @@ export interface ExternalFashionResearchResult {
   contextText: string;
 }
 
-const PURE_INTERNAL_APP_PATTERN =
-  /^(?:(?:tolong|coba|yuk|ayo|balqis|bantu)?\s*)?(?:buka(?:kan)?|pindah\s+ke|tampilkan|lihat\s+halaman|putar(?:kan)?|main(?:kan)?|cemplungkan|masukkan|masukin|masukkin|tambahkan|pakai|gunakan|klaim|unduh|download|ganti|ubah|mulai|berhenti|stop|matikan|nyalakan|bisukan|kembali|izinkan|tes|cek\s+izin|salin|kosongkan)\b/i;
+export interface YouTubeVideoCandidate {
+  videoId: string;
+  title: string;
+  watchUrl: string;
+  embedUrl: string;
+  thumbnail: string;
+  channel: string;
+  duration: string;
+}
+
+export interface GeocodedPlaceCandidate {
+  id: string;
+  name: string;
+  subtitle: string;
+  fullAddress: string;
+  lat: number;
+  lng: number;
+  source: 'gps' | 'nominatim' | 'open-meteo';
+}
+
+const SIMPLE_INTERNAL_NAV_ONLY_PATTERN =
+  /^(?:(?:tolong|coba|yuk|ayo|balqis|bantu)?\s*)?(?:kembali(?:\s+ke\s+halaman\s+sebelumnya)?|balik\s+dulu|pakai\s+(?:kode\s+)?promo|terapkan\s+promo|unduh\s+qris|download\s+qris|kosongkan\s+keranjang|tutup\s+menu|buka\s+menu|buka\s+(?:keranjang|checkout|booking|daftar\s+pemesan|etalase|preloved|home|beranda|my\s*diary|kalender|login\s*admin)|hentikan\s+navigasi|stop\s+navigasi|bisukan\s+suara|nyalakan\s+suara|main(?:kan)?\s+game\s+(?:onet|tetris|mario|pow|mahjong|othello)|putar\s+musik\s+diary)\b/i;
+
+const SHORT_SOCIAL_GREETING_PATTERN =
+  /^(?:hai+|halo+|hi+|hello+|pagi|siang|sore|malam|assalamualaikum|assalamu'alaikum|permisi|makasih|terima\s+kasih|thanks|oke+|ok+|siap|nyanyi+|nyanyiin.*|gombal.*|godain.*|canda.*|jokes?)[!.,?\s]*$/i;
 
 const EXTERNAL_RESEARCH_PATTERN =
-  /\b(fashion|stylist|style|mode|tren|trend|couture|haute|branded|brand|desainer|designer|luxury|mewah|maison|house\s+of|authentic|autentik|original|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|saint\s+laurent|ysl|bottega|balenciaga|fendi|valentino|burberry|coach|kate\s+spade|tory\s+burch|michael\s+kors|longchamp|charles\s*&\s*keith|pedro|aldo|zara|uniqlo|mango|versace|givenchy|miu\s+miu|chloe|cartier|tiffany|bvlgari|bulgari|rolex|omega|van\s+cleef|swarovski|pandora|jo\s+malone|diptyque|byredo|le\s+labo|creed|kurkdjian|baccarat|tom\s+ford|lancome|lancôme|jean\s+paul\s+gaultier|nike|adidas|new\s+balance|asics|onitsuka|converse|vans|martens|louboutin|jimmy\s+choo|manolo|roger\s+vivier|ferragamo|jacquemus|polene|polène|goyard|rimowa|accessories|acessories|accessory|aksesoris|aksesori|jewelry|jewellery|jewerly|perhiasan|parfume|parfumes|perfume|parfum|parfums|fragrance|cologne|eau\s+de\s+parfum|edp|edt|extrait|notes\s+parfum|bags|bag|tas|handbag|tote|sling\s+bag|clutch|crossbody|shoes|shoe|sepatu|heels|stiletto|loafers|sneakers|boots|sandal|mules|flats|outfit|ootd|busana|gaun|dress|blazer|hijab|sejarah|asal|perbandingan|bandingkan|beda|perbedaan|rekomendasi\s+merek|merk|merek|kulit\s+togo|saffiano|caviar|riset|cari\s+di\s+internet|pencarian\s+luar|gosip|rumor|artis|seleb|selebriti|infotainment|viral|trending|heboh|berita|kabar\s+terbaru|fyp|tiktok|threads|kejadian\s+unik|aneh\s+tapi\s+nyata|fakta\s+unik|film|bioskop|layar\s+lebar|xxi|cinema\s*21|cgv|cinepolis|sedang\s+tayang|tayang|box\s+office|sinopsis|trailer|tix\s*id)\b/i;
+  /\b(fashion|stylist|style|mode|tren|trend|couture|haute|branded|brand|desainer|designer|luxury|mewah|maison|house\s+of|authentic|autentik|original|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|saint\s+laurent|ysl|bottega|balenciaga|fendi|valentino|burberry|coach|kate\s+spade|tory\s+burch|michael\s+kors|longchamp|charles\s*&\s*keith|pedro|aldo|zara|uniqlo|mango|versace|givenchy|miu\s+miu|chloe|cartier|tiffany|bvlgari|bulgari|rolex|omega|van\s+cleef|swarovski|pandora|jo\s+malone|diptyque|byredo|le\s+labo|creed|kurkdjian|baccarat|tom\s+ford|lancome|lancôme|jean\s+paul\s+gaultier|nike|adidas|new\s+balance|asics|onitsuka|converse|vans|martens|louboutin|jimmy\s+choo|manolo|roger\s+vivier|ferragamo|jacquemus|polene|polène|goyard|rimowa|accessories|acessories|accessory|aksesoris|aksesori|jewelry|jewellery|jewerly|perhiasan|parfume|parfumes|perfume|parfum|parfums|fragrance|cologne|eau\s+de\s+parfum|edp|edt|extrait|notes\s+parfum|bags|bag|tas|handbag|tote|sling\s+bag|clutch|crossbody|shoes|shoe|sepatu|heels|stiletto|loafers|sneakers|boots|sandal|mules|flats|outfit|ootd|busana|gaun|dress|blazer|hijab|sejarah|asal|perbandingan|bandingkan|beda|perbedaan|rekomendasi|merk|merek|riset|cari(?:kan)?|internet|pencarian\s+luar|gosip|rumor|artis|seleb|selebriti|infotainment|viral|trending|heboh|berita|kabar\s+terbaru|fyp|tiktok|threads|kejadian\s+unik|aneh\s+tapi\s+nyata|fakta|film|bioskop|layar\s+lebar|xxi|cinema\s*21|cgv|cinepolis|sedang\s+tayang|tayang|box\s+office|sinopsis|trailer|tix\s*id|youtube|playlist|video|lagu|musik|cuaca|suhu|hujan|prakiraan|kurs|nilai\s+tukar|dollar|usd|yen|euro|won|wisata|kuliner|restoran|hotel|kafe|cafe|alamat|lokasi|koordinat|kordinat|gps|peta|map|siapa|kapan|dimana|di\s+mana|berapa\s+harga|info(?:rmasi)?|tarik\s+data|data\s+luar|terkini|terbaru|hari\s+ini|2025|2026)\b/i;
 
 const INDONESIAN_STOPWORDS = new Set([
   'tolong',
@@ -83,6 +106,15 @@ const INDONESIAN_STOPWORDS = new Set([
   'kerja',
   'pesta',
   'nya',
+  'tarik',
+  'data',
+  'tambahkan',
+  'tambah',
+  'masukkan',
+  'masukin',
+  'playlist',
+  'map',
+  'peta',
 ]);
 
 const KNOWN_BRAND_OR_ENTITY_PATTERNS: RegExp[] = [
@@ -124,15 +156,16 @@ const KNOWN_BRAND_OR_ENTITY_PATTERNS: RegExp[] = [
 export function shouldPerformExternalFashionSearch(rawQuery: string): boolean {
   const clean = rawQuery.trim();
   if (!clean || clean.length < 4) return false;
+  if (SHORT_SOCIAL_GREETING_PATTERN.test(clean)) return false;
   if (
-    PURE_INTERNAL_APP_PATTERN.test(clean) &&
-    !/(chanel|dior|hermes|gucci|prada|parfum|perfume|parfume|brand|film|bioskop|layar\s*lebar|viral|berita|gosip)/i.test(
+    SIMPLE_INTERNAL_NAV_ONLY_PATTERN.test(clean) &&
+    !/(chanel|dior|hermes|gucci|prada|parfum|perfume|parfume|brand|film|bioskop|layar\s*lebar|viral|berita|gosip|youtube|playlist|alamat|koordinat|kordinat|gps|cuaca|kurs)/i.test(
       clean
     )
   ) {
     return false;
   }
-  return EXTERNAL_RESEARCH_PATTERN.test(clean);
+  return EXTERNAL_RESEARCH_PATTERN.test(clean) || /\?/.test(clean) || clean.split(/\s+/).length >= 5;
 }
 
 function normalizeTokenForSearch(token: string): string {
@@ -156,7 +189,6 @@ function buildSearchQueries(rawQuery: string): string[] {
     }
   };
 
-  // 1. Extract explicit luxury/fashion brands & iconic items mentioned
   for (const rx of KNOWN_BRAND_OR_ENTITY_PATTERNS) {
     const m = rawQuery.match(rx);
     if (m && m[0]) {
@@ -174,7 +206,6 @@ function buildSearchQueries(rawQuery: string): string[] {
     addQ('kejadian unik fakta menarik viral Indonesia');
   }
 
-  // 2. Concise core keyword phrase (up to 4 meaningful words)
   const coreWords = rawQuery
     .replace(/[^\p{L}\p{N}\s&-]/gu, ' ')
     .split(/\s+/)
@@ -182,7 +213,7 @@ function buildSearchQueries(rawQuery: string): string[] {
     .map(normalizeTokenForSearch);
 
   if (coreWords.length > 0) {
-    addQ(coreWords.slice(0, 4).join(' '));
+    addQ(coreWords.slice(0, 5).join(' '));
   }
   if (coreWords.length > 4) {
     addQ(coreWords.slice(0, 2).join(' '));
@@ -330,10 +361,10 @@ async function searchDuckDuckGoHtml(query: string): Promise<ExternalResearchSour
     const res = await fetch(url, {
       headers: {
         'User-Agent':
-          'Mozilla/5.0 (compatible; BunawanAtelierBalqisResearch/1.0; +https://bunawanatelier.local)',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36',
         Accept: 'text/html',
       },
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(3800),
     });
     if (!res.ok) return [];
     const html = await res.text();
@@ -345,7 +376,7 @@ async function searchDuckDuckGoHtml(query: string): Promise<ExternalResearchSour
     const anchors = [...html.matchAll(anchorRx)];
     const snippets = [...html.matchAll(snippetRx)];
 
-    for (let i = 0; i < Math.min(anchors.length, 4); i++) {
+    for (let i = 0; i < Math.min(anchors.length, 5); i++) {
       const targetUrl = decodeDdgRedirect(anchors[i][1]);
       const title = stripHtml(anchors[i][2]);
       const snippet = snippets[i] ? stripHtml(snippets[i][1]) : '';
@@ -363,6 +394,485 @@ async function searchDuckDuckGoHtml(query: string): Promise<ExternalResearchSour
   }
 }
 
+async function searchExternalWeatherOrCurrency(rawQuery: string): Promise<ExternalResearchSource[]> {
+  const results: ExternalResearchSource[] = [];
+  const lower = rawQuery.toLowerCase();
+
+  if (/\b(kurs|nilai\s+tukar|dollar|usd|yen|jpy|euro|eur|won|krw|sgd|myr)\b/i.test(lower)) {
+    try {
+      const res = await fetch('https://api.frankfurter.app/latest?from=USD&to=IDR,JPY,EUR,SGD,KRW', {
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          date?: string;
+          rates?: Record<string, number>;
+        };
+        const r = data.rates || {};
+        if (r.IDR) {
+          const usdIdr = Math.round(r.IDR);
+          const sgdIdr = r.SGD ? Math.round(r.IDR / r.SGD) : null;
+          const jpyIdr = r.JPY ? Math.round(r.IDR / r.JPY) : null;
+          const eurIdr = r.EUR ? Math.round(r.IDR / r.EUR) : null;
+          const krwIdr = r.KRW ? (r.IDR / r.KRW).toFixed(1) : null;
+          results.push({
+            title: `Kurs Mata Uang Live (${data.date || 'Hari Ini'}) — Frankfurter`,
+            url: 'https://www.frankfurter.app',
+            snippet: [
+              `1 USD = Rp ${usdIdr.toLocaleString('id-ID')}`,
+              sgdIdr ? `1 SGD = Rp ${sgdIdr.toLocaleString('id-ID')}` : '',
+              eurIdr ? `1 EUR = Rp ${eurIdr.toLocaleString('id-ID')}` : '',
+              jpyIdr ? `1 JPY = Rp ${jpyIdr.toLocaleString('id-ID')}` : '',
+              krwIdr ? `1 KRW = Rp ${krwIdr}` : '',
+            ]
+              .filter(Boolean)
+              .join(' | '),
+          });
+        }
+      }
+    } catch {
+      // ignore live fx errors
+    }
+  }
+
+  if (/\b(cuaca|suhu|hujan|prakiraan\s+cuaca)\b/i.test(lower)) {
+    try {
+      const cityCandidate = rawQuery
+        .replace(/\b(bagaimana|gimana|cek|info|tolong|balqis|cuaca|suhu|hujan|prakiraan|di|kota|hari|ini|sekarang|besok)\b/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim() || 'Jakarta';
+      const geo = await searchExternalGeocode(cityCandidate);
+      const target = geo[0] || {
+        name: 'Jakarta',
+        lat: -6.1754,
+        lng: 106.8272,
+      };
+      const wRes = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${target.lat}&longitude=${target.lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m&timezone=auto`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (wRes.ok) {
+        const wJson = (await wRes.json()) as {
+          current?: {
+            temperature_2m?: number;
+            relative_humidity_2m?: number;
+            apparent_temperature?: number;
+            precipitation?: number;
+            wind_speed_10m?: number;
+          };
+        };
+        const cur = wJson.current;
+        if (cur && typeof cur.temperature_2m === 'number') {
+          results.push({
+            title: `Cuaca Real-Time ${target.name} — Open-Meteo`,
+            url: `https://open-meteo.com/`,
+            snippet: `Suhu ${cur.temperature_2m}°C (terasa ${cur.apparent_temperature ?? cur.temperature_2m}°C), kelembapan ${cur.relative_humidity_2m ?? '-'}%, curah hujan ${cur.precipitation ?? 0} mm, angin ${cur.wind_speed_10m ?? 0} km/jam.`,
+          });
+        }
+      }
+    } catch {
+      // ignore live weather errors
+    }
+  }
+
+  return results;
+}
+
+export function extractYouTubeVideoId(raw: string): string | null {
+  const clean = raw.trim();
+  if (!clean) return null;
+  if (/^[A-Za-z0-9_-]{11}$/.test(clean)) return clean;
+  try {
+    const u = new URL(clean);
+    const host = u.hostname.toLowerCase();
+    if (host.includes('youtu.be')) {
+      const id = u.pathname.replace(/^\/+/, '').split('/')[0];
+      return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : null;
+    }
+    if (host.includes('youtube.com')) {
+      const v = u.searchParams.get('v');
+      if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+      const parts = u.pathname.split('/').filter(Boolean);
+      if ((parts[0] === 'embed' || parts[0] === 'shorts' || parts[0] === 'live') && parts[1]) {
+        return /^[A-Za-z0-9_-]{11}$/.test(parts[1]) ? parts[1] : null;
+      }
+    }
+  } catch {
+    const m = clean.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/)([A-Za-z0-9_-]{11})/);
+    if (m?.[1]) return m[1];
+  }
+  return null;
+}
+
+function cleanYouTubeSearchPhrase(rawQuery: string): string {
+  return rawQuery
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(
+      /\b(tolong|coba|silakan|mohon|balqis|admin|cari(?:kan|in)?|temukan|berikan|kasih|tambahkan|tambah|masukkan|masukin|simpan|putar(?:kan)?|link|url|tautan|youtube|yt|ke\s+dalam|ke|di|dalam|playlist|my\s*channel|hiburan|dong|ya|sekarang|tolongin)\b/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function collectYouTubeVideoRenderers(node: unknown, out: YouTubeVideoCandidate[], seenIds: Set<string>): void {
+  if (!node || out.length >= 6) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectYouTubeVideoRenderers(item, out, seenIds);
+      if (out.length >= 6) break;
+    }
+    return;
+  }
+  if (typeof node !== 'object') return;
+  const obj = node as Record<string, unknown>;
+  const renderer = obj.videoRenderer as Record<string, unknown> | undefined;
+  if (renderer && typeof renderer.videoId === 'string' && /^[A-Za-z0-9_-]{11}$/.test(renderer.videoId)) {
+    const videoId = renderer.videoId;
+    if (!seenIds.has(videoId)) {
+      const titleObj = renderer.title as { runs?: Array<{ text?: string }>; simpleText?: string } | undefined;
+      const title =
+        titleObj?.runs?.map((r) => r.text || '').join('').trim() ||
+        titleObj?.simpleText?.trim() ||
+        `Video YouTube ${videoId}`;
+      const ownerObj = renderer.ownerText as { runs?: Array<{ text?: string }> } | undefined;
+      const channel = ownerObj?.runs?.map((r) => r.text || '').join('').trim() || 'YouTube';
+      const lenObj = renderer.lengthText as { simpleText?: string; runs?: Array<{ text?: string }> } | undefined;
+      const duration =
+        lenObj?.simpleText?.trim() ||
+        lenObj?.runs?.map((r) => r.text || '').join('').trim() ||
+        'Live / Video';
+      seenIds.add(videoId);
+      out.push({
+        videoId,
+        title,
+        watchUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        embedUrl: `https://www.youtube.com/embed/${videoId}`,
+        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        channel,
+        duration,
+      });
+    }
+  }
+  for (const val of Object.values(obj)) {
+    if (typeof val === 'object' && val !== null) {
+      collectYouTubeVideoRenderers(val, out, seenIds);
+      if (out.length >= 6) break;
+    }
+  }
+}
+
+export async function searchExternalYouTube(rawQuery: string): Promise<YouTubeVideoCandidate[]> {
+  const directVideoId = extractYouTubeVideoId(rawQuery);
+  if (directVideoId) {
+    try {
+      const oembedRes = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(
+          `https://www.youtube.com/watch?v=${directVideoId}`
+        )}&format=json`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (oembedRes.ok) {
+        const meta = (await oembedRes.json()) as {
+          title?: string;
+          author_name?: string;
+          thumbnail_url?: string;
+        };
+        return [
+          {
+            videoId: directVideoId,
+            title: meta.title?.trim() || `Video YouTube ${directVideoId}`,
+            watchUrl: `https://www.youtube.com/watch?v=${directVideoId}`,
+            embedUrl: `https://www.youtube.com/embed/${directVideoId}`,
+            thumbnail: meta.thumbnail_url || `https://i.ytimg.com/vi/${directVideoId}/hqdefault.jpg`,
+            channel: meta.author_name?.trim() || 'YouTube',
+            duration: 'YouTube',
+          },
+        ];
+      }
+    } catch {
+      // fall through
+    }
+    return [
+      {
+        videoId: directVideoId,
+        title: `Video YouTube ${directVideoId}`,
+        watchUrl: `https://www.youtube.com/watch?v=${directVideoId}`,
+        embedUrl: `https://www.youtube.com/embed/${directVideoId}`,
+        thumbnail: `https://i.ytimg.com/vi/${directVideoId}/hqdefault.jpg`,
+        channel: 'YouTube',
+        duration: 'YouTube',
+      },
+    ];
+  }
+
+  const query = cleanYouTubeSearchPhrase(rawQuery) || rawQuery.trim().slice(0, 80);
+  if (!query) return [];
+
+  const candidates: YouTubeVideoCandidate[] = [];
+  const seenIds = new Set<string>();
+
+  try {
+    const ytRes = await fetch(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=id&gl=ID`,
+      {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36',
+          'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+        },
+        signal: AbortSignal.timeout(4800),
+      }
+    );
+    if (ytRes.ok) {
+      const html = await ytRes.text();
+      const markerMatch = html.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]*?\});\s*(?:<\/script>|var\s)/);
+      if (markerMatch?.[1]) {
+        try {
+          const parsed = JSON.parse(markerMatch[1]) as unknown;
+          collectYouTubeVideoRenderers(parsed, candidates, seenIds);
+        } catch {
+          // fallback regex extraction below
+        }
+      }
+      if (candidates.length === 0) {
+        const idMatches = [...html.matchAll(/"videoId":"([A-Za-z0-9_-]{11})"/g)];
+        for (const m of idMatches) {
+          const id = m[1];
+          if (!seenIds.has(id)) {
+            seenIds.add(id);
+            candidates.push({
+              videoId: id,
+              title: `${query} · YouTube`,
+              watchUrl: `https://www.youtube.com/watch?v=${id}`,
+              embedUrl: `https://www.youtube.com/embed/${id}`,
+              thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+              channel: 'YouTube',
+              duration: 'YouTube',
+            });
+            if (candidates.length >= 4) break;
+          }
+        }
+      }
+    }
+  } catch {
+    // ignore YouTube scrape error and fall back to DuckDuckGo + oEmbed
+  }
+
+  if (candidates.length === 0) {
+    const ddgSources = await searchDuckDuckGoHtml(`${query} site:youtube.com/watch`);
+    for (const src of ddgSources) {
+      const vid = extractYouTubeVideoId(src.url);
+      if (vid && !seenIds.has(vid)) {
+        seenIds.add(vid);
+        candidates.push({
+          videoId: vid,
+          title: src.title.replace(/\s*-\s*YouTube$/i, '').trim() || query,
+          watchUrl: `https://www.youtube.com/watch?v=${vid}`,
+          embedUrl: `https://www.youtube.com/embed/${vid}`,
+          thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+          channel: 'YouTube',
+          duration: 'YouTube',
+        });
+        if (candidates.length >= 4) break;
+      }
+    }
+  }
+
+  if (candidates.length > 0) {
+    await Promise.all(
+      candidates.slice(0, 3).map(async (item) => {
+        if (!item.title || item.title.endsWith('· YouTube') || item.channel === 'YouTube') {
+          try {
+            const oe = await fetch(
+              `https://www.youtube.com/oembed?url=${encodeURIComponent(item.watchUrl)}&format=json`,
+              { signal: AbortSignal.timeout(2200) }
+            );
+            if (oe.ok) {
+              const meta = (await oe.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+              if (meta.title) item.title = meta.title.trim();
+              if (meta.author_name) item.channel = meta.author_name.trim();
+              if (meta.thumbnail_url) item.thumbnail = meta.thumbnail_url;
+            }
+          } catch {
+            // keep candidate metadata
+          }
+        }
+      })
+    );
+  }
+
+  return candidates;
+}
+
+export function parseDirectGpsCoordinates(raw: string): { lat: number; lng: number } | null {
+  const clean = raw.trim();
+  if (!clean) return null;
+
+  const patterns: RegExp[] = [
+    /@(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/,
+    /[?&](?:q|ll|query|center)=(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/i,
+    /(?:lat(?:itude)?|lintang)\s*[:=]?\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]+(?:lng|lon|long(?:itude)?|bujur)\s*[:=]?\s*(-?\d{1,3}(?:\.\d+)?)/i,
+    /(-?\d{1,2}\.\d{3,})\s*[,;\s]+\s*(-?\d{1,3}\.\d{3,})/,
+  ];
+
+  for (const rx of patterns) {
+    const m = clean.match(rx);
+    if (m?.[1] && m?.[2]) {
+      const lat = Number(m[1]);
+      const lng = Number(m[2]);
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180 &&
+        (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001)
+      ) {
+        return {
+          lat: Number(lat.toFixed(6)),
+          lng: Number(lng.toFixed(6)),
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function cleanGeocodeAddressPhrase(raw: string): string {
+  return raw
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(
+      /\b(tolong|coba|silakan|mohon|balqis|cari(?:kan|in)?|tambahkan|tambah|masukkan|masukin|pasang|simpan|pin|tandai|alamat|lokasi|tempat|tujuan|koordinat|kordinat|titik|gps|ke\s+dalam|ke|di|pada|map|peta|navigasi|dan|lalu|arahkan|dong|ya)\b/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedPlaceCandidate[]> {
+  const directCoords = parseDirectGpsCoordinates(rawQuery);
+  if (directCoords) {
+    let resolvedLabel = `Titik GPS (${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)})`;
+    let subtitle = `Koordinat GPS ${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)}`;
+    try {
+      const revRes = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${directCoords.lat}&lon=${directCoords.lng}&accept-language=id`,
+        {
+          headers: { 'User-Agent': 'BunawanAtelierMapNav/1.0' },
+          signal: AbortSignal.timeout(3000),
+        }
+      );
+      if (revRes.ok) {
+        const rev = (await revRes.json()) as { display_name?: string; name?: string };
+        if (rev.display_name) {
+          const parts = rev.display_name.split(',');
+          resolvedLabel = rev.name?.trim() || parts[0]?.trim() || resolvedLabel;
+          subtitle = `${parts.slice(0, 3).join(', ').trim()} (${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)})`;
+        }
+      }
+    } catch {
+      // keep coordinate label
+    }
+    return [
+      {
+        id: `gps-${directCoords.lat}-${directCoords.lng}`,
+        name: resolvedLabel,
+        subtitle,
+        fullAddress: subtitle,
+        lat: directCoords.lat,
+        lng: directCoords.lng,
+        source: 'gps',
+      },
+    ];
+  }
+
+  const query = cleanGeocodeAddressPhrase(rawQuery) || rawQuery.trim().slice(0, 100);
+  if (query.length < 2) return [];
+
+  try {
+    const nomRes = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=id&q=${encodeURIComponent(
+        query
+      )}`,
+      {
+        headers: { 'User-Agent': 'BunawanAtelierMapNav/1.0' },
+        signal: AbortSignal.timeout(4200),
+      }
+    );
+    if (nomRes.ok) {
+      const items = (await nomRes.json()) as Array<{
+        place_id: number;
+        display_name: string;
+        lat: string;
+        lon: string;
+      }>;
+      if (Array.isArray(items) && items.length > 0) {
+        return items
+          .map((item) => {
+            const lat = Number(Number(item.lat).toFixed(6));
+            const lng = Number(Number(item.lon).toFixed(6));
+            const parts = item.display_name.split(',');
+            const shortName = parts[0]?.trim() || query;
+            const subtitle = parts.slice(1, 4).join(', ').trim() || item.display_name;
+            return {
+              id: `nom-${item.place_id}`,
+              name: shortName,
+              subtitle,
+              fullAddress: item.display_name,
+              lat,
+              lng,
+              source: 'nominatim' as const,
+            };
+          })
+          .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
+      }
+    }
+  } catch {
+    // fallback to Open-Meteo Geocoding
+  }
+
+  try {
+    const omRes = await fetch(
+      `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+        query
+      )}&count=5&language=id&format=json`,
+      { signal: AbortSignal.timeout(3500) }
+    );
+    if (omRes.ok) {
+      const omJson = (await omRes.json()) as {
+        results?: Array<{
+          id?: number;
+          name: string;
+          admin1?: string;
+          country?: string;
+          latitude: number;
+          longitude: number;
+        }>;
+      };
+      if (Array.isArray(omJson.results) && omJson.results.length > 0) {
+        return omJson.results.map((r, idx) => {
+          const subtitle = [r.admin1, r.country].filter(Boolean).join(', ') || query;
+          return {
+            id: `om-${r.id ?? idx}-${Date.now()}`,
+            name: r.name,
+            subtitle,
+            fullAddress: `${r.name}, ${subtitle}`,
+            lat: Number(r.latitude.toFixed(6)),
+            lng: Number(r.longitude.toFixed(6)),
+            source: 'open-meteo' as const,
+          };
+        });
+      }
+    }
+  } catch {
+    // ignore geocoding fallback errors
+  }
+
+  return [];
+}
+
 export async function fetchExternalFashionResearch(
   rawQuery: string
 ): Promise<ExternalFashionResearchResult> {
@@ -373,16 +883,19 @@ export async function fetchExternalFashionResearch(
     return { triggered: false, query: primaryQuery, sources: [], contextText: '' };
   }
 
-  const tasks = queries.flatMap((q, idx) =>
-    idx === 0
-      ? [
-          searchDuckDuckGoHtml(q),
-          searchWikipedia('id', q),
-          searchWikipedia('en', q),
-          searchDuckDuckGoInstant(q),
-        ]
-      : [searchWikipedia('en', q), searchWikipedia('id', q)]
-  );
+  const tasks = [
+    searchExternalWeatherOrCurrency(rawQuery),
+    ...queries.flatMap((q, idx) =>
+      idx === 0
+        ? [
+            searchDuckDuckGoHtml(q),
+            searchWikipedia('id', q),
+            searchWikipedia('en', q),
+            searchDuckDuckGoInstant(q),
+          ]
+        : [searchWikipedia('en', q), searchWikipedia('id', q)]
+    ),
+  ];
 
   const settled = await Promise.all(tasks);
   const combined = settled.flat();
@@ -394,7 +907,7 @@ export async function fetchExternalFashionResearch(
     if (!normalizedUrl || seenUrls.has(normalizedUrl)) continue;
     seenUrls.add(normalizedUrl);
     uniqueSources.push(item);
-    if (uniqueSources.length >= 5) break;
+    if (uniqueSources.length >= 6) break;
   }
 
   if (uniqueSources.length === 0) {
@@ -406,8 +919,8 @@ export async function fetchExternalFashionResearch(
   );
 
   const contextText = [
-    `[HASIL PENCARIAN & RISET EKSTERNAL BALQIS — Kata Kunci: "${queries.join(' | ')}"]`,
-    'Gunakan fakta relevan dari hasil pencarian internet di bawah ini untuk memberikan jawaban yang akurat, up-to-date, seru, dan menghibur (baik seputar berita viral, gosip lokal terbaru, film bioskop Indonesia, kejadian unik, maupun fashion/lifestyle):',
+    `[HASIL PENCARIAN & PENARIKAN DATA EKSTERNAL LIVE — Kata Kunci: "${queries.join(' | ')}"]`,
+    'Gunakan data faktual eksternal terbaru di bawah ini untuk menjawab pertanyaan pengguna secara akurat, segar, adaptif, dan tetap selengean manja khas Balqis:',
     ...lines,
   ].join('\n');
 

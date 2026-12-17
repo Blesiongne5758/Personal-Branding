@@ -4,6 +4,7 @@ import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { ScreenId } from '../types/atelier';
 import { AtelierImage } from './AtelierImage';
 import { PWAInstallButton } from './PWAInstallButton';
+import { buildStandbyGreetingText, prefetchBalqisTts } from '../utils/stylistSpeech';
 
 interface DesktopNavLink {
   id: ScreenId;
@@ -51,6 +52,14 @@ export function DesktopTopNav() {
   const myAiHold = useLongPressStandby({
     durationMs: 3000,
     disabled: !aiSettings.enabled,
+    onHoldWarmup: () => {
+      if (!aiStandbyActive) {
+        prefetchBalqisTts({
+          text: buildStandbyGreetingText(aiSettings.assistantName),
+          voiceName: 'Zephyr',
+        });
+      }
+    },
     onLongPress: toggleAiStandby,
   });
   const holdStepWidthClass =

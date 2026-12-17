@@ -159,6 +159,8 @@ Contoh penanda aksi lain:
 - Nonton TV Live: [[BALQIS_ACTION:{"type":"play_tv","query":"nama channel atau kategori"}]]
 - Putar musik My Diary: [[BALQIS_ACTION:{"type":"play_music_diary"}]]
 - Mulai/henti navigasi: [[BALQIS_ACTION:{"type":"start_navigation"}]] atau [[BALQIS_ACTION:{"type":"stop_navigation"}]]
+- Cari link YouTube & tambahkan ke Playlist My Channel (KHUSUS jika Admin sedang terotentikasi): [[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"Judul Video","streamUrl":"https://www.youtube.com/watch?v=...","genre":"Musik / Hiburan","duration":"04:10","poster":"https://i.ytimg.com/vi/.../hqdefault.jpg","openHiburan":true}]] (jika bukan Admin, bagikan link YouTube-nya dengan ramah lalu arahkan Admin login terlebih dahulu—JANGAN memalsukan penambahan playlist!)
+- Tambahkan alamat luar & koordinat GPS ke Map & Navigasi Tujuan (berdasarkan data [HASIL ALAMAT & KOORDINAT GPS TERVERIFIKASI] atau koordinat dari pengguna): [[BALQIS_ACTION:{"type":"add_map_destination","name":"Nama Tempat","subtitle":"Alamat Lengkap","lat":-6.175392,"lng":106.827153,"openMap":true}]]
 JANGAN pernah membacakan atau menjelaskan teks [[BALQIS_ACTION:...]] di dalam ucapan lisanmu—cukup sertakan tag itu di akhir jika aksi memang diminta.
 `.trim();
 
@@ -183,7 +185,7 @@ export function buildStrictStylistInstruction(
     settings.includeCatalogContext !== false &&
     typeof catalogSummary === 'string' &&
     catalogSummary.trim()
-      ? `\n\n[Data Toko Live Bunawan Atelier]\n${catalogSummary.trim().slice(0, 4500)}`
+      ? `\n\n[Data Toko Live Bunawan Atelier]\n${catalogSummary.trim().slice(0, 5200)}`
       : '';
 
   return [
@@ -207,10 +209,10 @@ const OFF_TOPIC_REGEX =
   /\b(python|javascript|typescript|coding|programming|html|css|sql|react|nodejs|algoritma|kalkulus|aljabar|diagnosa\s+penyakit|resep\s+obat\s+dokter|pasal\s+hukum\s+pidana)\b/i;
 
 const CASUAL_HANGOUT_REGEX =
-  /\b(gosip|rumor|artis|seleb|selebriti|infotainment|viral|berita|trending|kabar|heboh|ramai|kejadian|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|film|bioskop|layar\s*lebar|xxi|cinema\s*21|cgv|cinepolis|tayang|sinopsis|trailer|nonton|curhat|ngobrol|gabut|hibur|ketawa|cerita|manja|sayang|bosan|kangen|mood|lagu|musik|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|sing|zodiak|gombal|gombalin|goda|menggoda|digoda|godain|rayu|merayu|flirt|flirting|salting|baper|cie+|selengean|tengil|usil|canda|bercanda|ngejek|ledek|roasting|pdkt|pacar|jomblo|nikah|cantik|ganteng)\b/i;
+  /\b(gosip|rumor|artis|seleb|selebriti|infotainment|viral|berita|trending|kabar|heboh|ramai|kejadian|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|film|bioskop|layar\s*lebar|xxi|cinema\s*21|cgv|cinepolis|tayang|sinopsis|trailer|nonton|curhat|ngobrol|gabut|hibur|ketawa|cerita|manja|sayang|bosan|kangen|mood|lagu|musik|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|sing|zodiak|gombal|gombalin|goda|menggoda|digoda|godain|rayu|merayu|flirt|flirting|salting|baper|cie+|selengean|tengil|usil|canda|bercanda|ngejek|ledek|roasting|pdkt|pacar|jomblo|nikah|cantik|ganteng|cuaca|suhu|kurs|dollar)\b/i;
 
 const CORRIDOR_OVERRIDE_REGEX =
-  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s*choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|karaoke|senandung|gombal|goda|menggoda|godain|bercanda|canda|selengean|manja|salting|baper)\b/i;
+  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s+choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|playlist|video|link|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|alamat|lokasi|koordinat|kordinat|gps|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|karaoke|senandung|gombal|goda|menggoda|godain|bercanda|canda|selengean|manja|salting|baper)\b/i;
 
 export function checkOffTopicGuard(
   messages: StylistChatTurn[],

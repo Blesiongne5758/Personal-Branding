@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp, MAP_PROVIDER_PRESETS } from '../data/initialData';
+import { buildAtelierCatalogSummary } from '../lib/buildCatalogSummary';
 import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
-import { Product } from '../types/atelier';
+import { AiChatSource, Product } from '../types/atelier';
 import { extractBalqisActionsFromReply } from '../utils/balqisActions';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import {
   AudioRouteState,
   BrowserSpeechRecognition,
+  buildStandbyGreetingText,
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
   getAudioRouteState,
@@ -20,6 +22,7 @@ import {
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
   subscribeAudioRouteChange,
+  unlockBrowserSpeech,
 } from '../utils/stylistSpeech';
 import {
   FeatureNavigationSuggestion,
@@ -49,7 +52,10 @@ export function StylistStandbyController() {
     mapSettings,
     apkSettings,
     paymentSettings,
+    customMapDestinations,
+    getAdminAuthHeaders,
     isAdminAuthed,
+    screen,
     navigate,
     executeBalqisAction,
     addComment,
@@ -63,9 +69,11 @@ export function StylistStandbyController() {
   const [interimText, setInterimText] = useState('');
   const [lastHeardText, setLastHeardText] = useState('');
   const [lastReplyText, setLastReplyText] = useState('');
+  const [lastSources, setLastSources] = useState<AiChatSource[]>([]);
   const [matchedProducts, setMatchedProducts] = useState<Product[]>([]);
   const [suggestedAction, setSuggestedAction] = useState<FeatureNavigationSuggestion | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [minimized, setMinimized] = useState(false);
   const [audioRoute, setAudioRoute] = useState<AudioRouteState>(() => getAudioRouteState());
 
@@ -86,93 +94,45 @@ export function StylistStandbyController() {
     activeRef.current = aiStandbyActive;
   }, [aiStandbyActive]);
 
-  const catalogSummary = useMemo(() => {
-    if (!aiSettings.includeCatalogContext) return '';
-
-    const activeProducts = products
-      .filter((p) => p.active)
-      .slice(0, 24)
-      .map(
-        (p) =>
-          `- ${p.name} (${p.catLabel} / ${p.sub}) | ${formatRp(p.price)} | ${
-            p.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'
-          } (Stok: ${p.stock})`
-      );
-
-    const activePreloved = preloved
-      .filter((p) => !p.sold)
-      .slice(0, 10)
-      .map((p) => `- ${p.name} (${p.cat}, ${p.cond}) | ${formatRp(p.price)}`);
-
-    const tripLines = trips.map(
-      (t) =>
-        `- ${t.dest} (${t.dates}, Tutup PO: ${t.closePo}, Tiba: ${t.eta}, Fee: ${formatRp(
-          t.fee
-        )}, Status: ${t.open ? 'Open PO' : 'Segera'})`
-    );
-
-    const pubDiaries = diaryPosts
-      .filter((d) => d.published)
-      .slice(0, 6)
-      .map((d) => `- ${d.title}${d.location ? ` (${d.location})` : ''}${d.mood ? ` · Mood: ${d.mood}` : ''}`);
-
-    const pubEvents = calendarEvents
-      .filter((e) => e.published)
-      .slice(0, 6)
-      .map((e) => `- ${e.startDate}: ${e.title}${e.highlightBadge ? ` [${e.highlightBadge}]` : ''}`);
-
-    const pubMovies = movies
-      .filter((m) => m.published)
-      .slice(0, 6)
-      .map((m) => `- ${m.title} (${m.genre})`);
-
-    const pubTvCount = tvChannels.filter((c) => c.published).length;
-    const adminMapLabel = MAP_PROVIDER_PRESETS[mapSettings.provider]?.label || mapSettings.provider;
-    const themeInfo = activeHolidayCelebration
-      ? `Tema Perayaan Libur Aktif: ${activeHolidayCelebration.holidayName} — ${activeHolidayCelebration.theme.fashionStyleName} | Cake: ${activeHolidayCelebration.theme.cakeTitle} | Little Pony: ${activeHolidayCelebration.theme.ponyTitle}`
-      : `Tema Webapp Aktif: ${activeTheme.name} (${activeTheme.subtitle}) | Cake: ${activeTheme.cakeTitle} | Little Pony: ${activeTheme.ponyTitle}`;
-
-    return [
-      'PRODUK ETALASE:',
-      ...activeProducts,
-      '',
-      'KOLEKSI PRELOVED TERSEDIA:',
-      ...activePreloved,
-      '',
-      'JADWAL JASTIP:',
-      ...tripLines,
-      '',
-      `TEMA FASHION, CAKE & LITTLE PONY SAAT INI: ${themeInfo}`,
-      `PETA NAVIGASI PILIHAN ADMIN: ${adminMapLabel} (Zoom default: ${mapSettings.defaultZoom}, Layar tetap menyala saat navigasi penuh).`,
-      ...(pubDiaries.length > 0 ? ['MY DIARY TERBIT:', ...pubDiaries] : []),
-      ...(pubEvents.length > 0 ? ['KALENDER & AGENDA TERBARU:', ...pubEvents] : []),
-      ...(pubMovies.length > 0 ? ['HIBURAN MY CHANNEL YOUTUBE:', ...pubMovies] : []),
-      `FREE TV LIVE & GAME 4 FUN: ${pubTvCount} saluran TV Live + 6 mini-game (Onet, Tetris, Mario, Pow Pet, Mahjong, Othello).`,
-      `DOWNLOAD APP: ${apkSettings.appName} v${apkSettings.version} (Android APK & iOS Web App + Izin Kamera/Mikrofon/GPS/Notifikasi).`,
-      '',
-      `PEMBAYARAN: Transfer Bank ${paymentSettings.bankName} atau QRIS (${paymentSettings.rekHolder}) dengan tombol Unduh QRIS aktif. Kode promo: BUNAWAN10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
-    ].join('\n');
-  }, [
-    activeHolidayCelebration,
-    activeTheme.cakeTitle,
-    activeTheme.name,
-    activeTheme.ponyTitle,
-    activeTheme.subtitle,
-    aiSettings.includeCatalogContext,
-    apkSettings.appName,
-    apkSettings.version,
-    calendarEvents,
-    diaryPosts,
-    mapSettings.defaultZoom,
-    mapSettings.provider,
-    movies,
-    paymentSettings.bankName,
-    paymentSettings.rekHolder,
-    preloved,
-    products,
-    trips,
-    tvChannels,
-  ]);
+  const catalogSummary = useMemo(
+    () =>
+      buildAtelierCatalogSummary({
+        includeCatalogContext: aiSettings.includeCatalogContext,
+        products,
+        preloved,
+        trips,
+        diaryPosts,
+        calendarEvents,
+        movies,
+        tvChannels,
+        customMapDestinations,
+        activeTheme,
+        activeHolidayCelebration,
+        mapSettings,
+        apkSettings,
+        paymentSettings,
+        mapProviderLabel: MAP_PROVIDER_PRESETS[mapSettings.provider]?.label,
+        isAdminAuthed,
+        formatRp,
+      }),
+    [
+      activeHolidayCelebration,
+      activeTheme,
+      aiSettings.includeCatalogContext,
+      apkSettings,
+      calendarEvents,
+      customMapDestinations,
+      diaryPosts,
+      isAdminAuthed,
+      mapSettings,
+      movies,
+      paymentSettings,
+      preloved,
+      products,
+      trips,
+      tvChannels,
+    ]
+  );
 
   const stopRecognitionOnly = useCallback(() => {
     if (restartTimerRef.current !== null) {
@@ -201,6 +161,7 @@ export function StylistStandbyController() {
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
       isSpeakingRef.current = true;
+      setPlaybackBlocked(false);
       setStandbyPhase('speaking');
       setAiStandbySpeaking(true);
       stopRecognitionOnly();
@@ -212,7 +173,13 @@ export function StylistStandbyController() {
         singing: opts?.singing,
         onStart: () => {
           if (activeRef.current) {
+            setPlaybackBlocked(false);
             setAiStandbySpeaking(true);
+          }
+        },
+        onPlaybackBlocked: () => {
+          if (activeRef.current) {
+            setPlaybackBlocked(true);
           }
         },
         onEnd: () => {
@@ -277,6 +244,7 @@ export function StylistStandbyController() {
           const farewell =
             'Oke siap bestie sayang, makasih udah ngobrol seru dan ketawa bareng Balqis ya! Aku off dulu nih, jangan kangen lama-lama yaa, dadah!';
           setLastReplyText(farewell);
+          setLastSources([]);
           setSuggestedAction(null);
           speakStandbyReply(farewell, () => {
             setAiStandbySpeaking(false);
@@ -335,6 +303,7 @@ export function StylistStandbyController() {
               navigate(voiceCmd.screen, voiceCmd.params);
             }
           }
+          setLastSources([]);
           setLastReplyText(voiceCmd.replyText);
           speakStandbyReply(voiceCmd.replyText);
           return;
@@ -348,7 +317,10 @@ export function StylistStandbyController() {
 
         const res = await fetch('/api/ai/chat', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAdminAuthHeaders(),
+          },
           body: JSON.stringify({
             messages: [...historyRef.current.slice(-6), { role: 'user', text: clean }],
             settings: {
@@ -365,6 +337,7 @@ export function StylistStandbyController() {
 
         const data = (await res.json().catch(() => ({}))) as {
           reply?: string;
+          sources?: AiChatSource[];
           error?: string;
         };
 
@@ -384,6 +357,10 @@ export function StylistStandbyController() {
         }
 
         const replyText = cleanText || rawReply;
+        const validSources = Array.isArray(data.sources)
+          ? data.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url))
+          : [];
+        setLastSources(validSources.slice(0, 4));
 
         const prodMatch = matchRecommendedProducts(clean, replyText, products, preloved, 2);
         setMatchedProducts(
@@ -405,6 +382,7 @@ export function StylistStandbyController() {
         });
       } catch {
         const fallback = 'Koneksi sedang sibuk. Silakan ucapkan pertanyaan Anda kembali.';
+        setLastSources([]);
         setLastReplyText(fallback);
         speakStandbyReply(fallback);
       } finally {
@@ -421,6 +399,7 @@ export function StylistStandbyController() {
       aiSettings.thinkingLevel,
       catalogSummary,
       executeBalqisAction,
+      getAdminAuthHeaders,
       isAdminAuthed,
       movies,
       navigate,
@@ -564,10 +543,11 @@ export function StylistStandbyController() {
 
     fatalErrorRef.current = false;
     consecutiveNetErrorsRef.current = 0;
+    setPlaybackBlocked(false);
     setMinimized(false);
     setErrorDetail(null);
     setSuggestedAction(null);
-    const greetingText = `Haiii bestie! Salam hangat manja dari ${aiSettings.assistantName} nih! Ih seneng banget deh kamu aktifin aku. Yuk ngobrol santai aja, mau kepoin gosip lokal, berita viral, bahan joke ngakak, film baru di bioskop, atau bukain halaman plus belanja QRIS di Bunawan Atelier? Balqis standby terus sampai kamu bilang off atau selesai!`;
+    const greetingText = buildStandbyGreetingText(aiSettings.assistantName);
     setLastReplyText(greetingText);
     speakStandbyReply(greetingText);
 
@@ -596,10 +576,18 @@ export function StylistStandbyController() {
               ? 'Balqis sedang berbicara · Neon Aktif'
               : 'Standby Aktif · Ucapkan perintah / "off" / "selesai"';
 
+  const hasNoBottomNavBar =
+    screen === 'admin' ||
+    screen === 'login-admin' ||
+    screen === '3d-showroom' ||
+    screen === 'map-nav';
+
   return (
     <aside
       aria-label="Status Mode Standby AI Stylist"
-      className="fixed bottom-[102px] md:bottom-5 right-3 left-3 md:left-auto md:w-[360px] z-[60] pointer-events-auto"
+      className={`fixed ${
+        hasNoBottomNavBar ? 'bottom-4' : 'bottom-[102px]'
+      } md:bottom-5 right-3 left-3 md:left-auto md:w-[360px] z-[60] pointer-events-auto`}
     >
       <div
         className={`rounded-2xl bg-glass-surface/95 text-on-glass-surface border backdrop-blur-lg shadow-2xl overflow-hidden transition-all duration-300 ${
@@ -720,7 +708,42 @@ export function StylistStandbyController() {
               </p>
             )}
 
+            {lastSources.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {lastSources.map((src, idx) => (
+                  <a
+                    key={`${src.url}-${idx}`}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 border border-champagne-cream/35 text-champagne-cream font-body text-[10px] max-w-full"
+                  >
+                    <span className="truncate max-w-[180px]">{src.title}</span>
+                    <span className="material-symbols-outlined text-[11px] shrink-0" aria-hidden="true">
+                      open_in_new
+                    </span>
+                  </a>
+                ))}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center gap-1.5">
+              {playbackBlocked && lastReplyText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockBrowserSpeech();
+                    setPlaybackBlocked(false);
+                    speakStandbyReply(lastReplyText);
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-500 hover:bg-pink-400 text-white font-body text-[11px] font-semibold animate-pulse"
+                >
+                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                    volume_up
+                  </span>
+                  <span>Putar Suara Balqis</span>
+                </button>
+              )}
               {standbyPhase === 'speaking' && (
                 <button
                   type="button"

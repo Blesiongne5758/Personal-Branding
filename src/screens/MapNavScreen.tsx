@@ -7,6 +7,7 @@ import {
   MAP_PROVIDER_PRESETS,
 } from '../data/initialData';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
+import { parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
 type DestinationCategoryFilter = 'all' | 'butik' | 'domestik' | 'mancanegara' | 'spot';
@@ -263,7 +264,18 @@ function translateManeuverId(type: string, modifier: string | undefined, roadNam
 }
 
 export function MapNavScreen() {
-  const { goBack, params, trips, tripPosts, mapSettings, showToast } = useAtelier();
+  const {
+    goBack,
+    params,
+    trips,
+    tripPosts,
+    mapSettings,
+    customMapDestinations,
+    addCustomMapDestination,
+    removeCustomMapDestination,
+    aiStandbySpeaking,
+    showToast,
+  } = useAtelier();
 
   const [categoryFilter, setCategoryFilter] = useState<DestinationCategoryFilter>('all');
   const [distanceFilter, setDistanceFilter] = useState<DistanceFilterMode>('all');
@@ -317,6 +329,7 @@ export function MapNavScreen() {
   }, [mapSettings.provider, mapSettings.tileUrl]);
 
   const lastSpokenStepRef = useRef<string>('');
+  const navSpeechActiveRef = useRef(false);
   const watchIdRef = useRef<number | null>(null);
   const autoStartedRef = useRef(false);
   const hasAbsoluteCompassRef = useRef(false);
@@ -359,6 +372,20 @@ export function MapNavScreen() {
       });
     });
 
+    customMapDestinations.forEach((cp) => {
+      if (!Number.isFinite(cp.lat) || !Number.isFinite(cp.lng)) return;
+      list.push({
+        id: cp.id,
+        name: cp.name,
+        subtitle: cp.subtitle,
+        category: 'custom',
+        categoryLabel: cp.categoryLabel || (cp.addedBy === 'balqis' ? 'Pin Balqis AI' : 'Pin Tersimpan'),
+        lat: cp.lat,
+        lng: cp.lng,
+        accentHex: '#981652',
+      });
+    });
+
     remoteResults.forEach((r) => {
       if (!list.some((existing) => existing.id === r.id)) {
         list.push(r);
@@ -366,7 +393,14 @@ export function MapNavScreen() {
     });
 
     if (customDestination) {
-      list.unshift(customDestination);
+      const alreadySaved = list.some(
+        (existing) =>
+          Math.abs(existing.lat - customDestination.lat) < 0.00025 &&
+          Math.abs(existing.lng - customDestination.lng) < 0.00025
+      );
+      if (!alreadySaved) {
+        list.unshift(customDestination);
+      }
     }
 
     if (
@@ -375,20 +409,36 @@ export function MapNavScreen() {
       Number.isFinite(params.destLat) &&
       Number.isFinite(params.destLng)
     ) {
-      list.unshift({
-        id: 'param-dest',
-        name: params.destName || 'Tujuan Terpilih',
-        subtitle: `Koordinat ${params.destLat.toFixed(4)}, ${params.destLng.toFixed(4)}`,
-        category: 'custom',
-        categoryLabel: 'Tujuan Pilihan',
-        lat: params.destLat,
-        lng: params.destLng,
-        accentHex: '#981652',
-      });
+      const hasMatchingCustom = customMapDestinations.some(
+        (cp) =>
+          Math.abs(cp.lat - (params.destLat as number)) < 0.0003 &&
+          Math.abs(cp.lng - (params.destLng as number)) < 0.0003
+      );
+      if (!hasMatchingCustom) {
+        list.unshift({
+          id: 'param-dest',
+          name: params.destName || 'Tujuan Terpilih',
+          subtitle: `Koordinat ${params.destLat.toFixed(4)}, ${params.destLng.toFixed(4)}`,
+          category: 'custom',
+          categoryLabel: 'Tujuan Pilihan',
+          lat: params.destLat,
+          lng: params.destLng,
+          accentHex: '#981652',
+        });
+      }
     }
 
     return list;
-  }, [trips, tripPosts, remoteResults, customDestination, params.destLat, params.destLng, params.destName]);
+  }, [
+    trips,
+    tripPosts,
+    customMapDestinations,
+    remoteResults,
+    customDestination,
+    params.destLat,
+    params.destLng,
+    params.destName,
+  ]);
 
   // Enrich with distance from userCoords
   const destinationsWithDistance = useMemo(() => {
@@ -628,26 +678,43 @@ export function MapNavScreen() {
       Number.isFinite(params.destLat) &&
       Number.isFinite(params.destLng)
     ) {
-      setSelectedDestId('param-dest');
+      const matchedSaved = customMapDestinations.find(
+        (cp) =>
+          Math.abs(cp.lat - (params.destLat as number)) < 0.0003 &&
+          Math.abs(cp.lng - (params.destLng as number)) < 0.0003
+      );
+      setSelectedDestId(matchedSaved ? matchedSaved.id : 'param-dest');
     }
-  }, [params.destLat, params.destLng]);
+  }, [params.destLat, params.destLng, customMapDestinations]);
 
   // Auto-launch full-screen navigation when opened via dropdown "Navigasi" button or Post Trip post
   useEffect(() => {
     if (params.navAutoStart && !autoStartedRef.current && selectedDestination) {
       autoStartedRef.current = true;
       if (params.destLat && params.destLng) {
-        setSelectedDestId('param-dest');
+        const matchedSaved = customMapDestinations.find(
+          (cp) =>
+            Math.abs(cp.lat - (params.destLat as number)) < 0.0003 &&
+            Math.abs(cp.lng - (params.destLng as number)) < 0.0003
+        );
+        setSelectedDestId(matchedSaved ? matchedSaved.id : 'param-dest');
       }
       setIsNavigating(true);
       setFollowUser(true);
     }
-  }, [params.navAutoStart, params.destLat, params.destLng, selectedDestination]);
+  }, [params.navAutoStart, params.destLat, params.destLng, selectedDestination, customMapDestinations]);
 
-  // Speak navigation guidance helper
+  // Speak navigation guidance helper (never interrupts active Balqis Standby speech)
   const speakInstructionId = useCallback(
     (text: string) => {
-      if (!voiceEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+      if (
+        !voiceEnabled ||
+        aiStandbySpeaking ||
+        typeof window === 'undefined' ||
+        !('speechSynthesis' in window)
+      ) {
+        return;
+      }
       if (!text || lastSpokenStepRef.current === text) return;
       lastSpokenStepRef.current = text;
       try {
@@ -655,12 +722,19 @@ export function MapNavScreen() {
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'id-ID';
         utter.rate = 1.02;
+        navSpeechActiveRef.current = true;
+        utter.onend = () => {
+          navSpeechActiveRef.current = false;
+        };
+        utter.onerror = () => {
+          navSpeechActiveRef.current = false;
+        };
         window.speechSynthesis.speak(utter);
       } catch {
-        // Ignore TTS blocked errors
+        navSpeechActiveRef.current = false;
       }
     },
-    [voiceEnabled]
+    [voiceEnabled, aiStandbySpeaking]
   );
 
   // Request iOS Safari compass permission when starting navigation or tapping compass
@@ -776,8 +850,14 @@ export function MapNavScreen() {
       gpsCourseDegRef.current = null;
       setSimulatingMove(false);
       setLiveSpeedKmh(0);
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      if (
+        navSpeechActiveRef.current &&
+        !aiStandbySpeaking &&
+        typeof window !== 'undefined' &&
+        'speechSynthesis' in window
+      ) {
         window.speechSynthesis.cancel();
+        navSpeechActiveRef.current = false;
       }
       return;
     }
@@ -928,12 +1008,73 @@ export function MapNavScreen() {
     e.preventDefault();
     const q = searchText.trim();
     if (q.length < 2) {
-      showToast('Masukkan minimal 2 huruf nama jalan, kota, atau tempat tujuan');
+      showToast('Masukkan minimal 2 huruf alamat, nama kota, atau koordinat GPS (contoh: -6.1754, 106.8272)');
       return;
     }
 
     setSearchingRemote(true);
     try {
+      const directCoords = parseDirectGpsCoordinates(q);
+      const serverRes = await fetch(`/api/map/geocode?q=${encodeURIComponent(q)}`).catch(() => null);
+      if (serverRes && serverRes.ok) {
+        const srvJson = (await serverRes.json().catch(() => ({}))) as {
+          results?: Array<{
+            id: string;
+            name: string;
+            subtitle: string;
+            lat: number;
+            lng: number;
+          }>;
+        };
+        const srvItems = Array.isArray(srvJson.results) ? srvJson.results : [];
+        if (srvItems.length > 0) {
+          if (directCoords) {
+            const saved = addCustomMapDestination({
+              name: srvItems[0].name,
+              subtitle: srvItems[0].subtitle,
+              lat: srvItems[0].lat,
+              lng: srvItems[0].lng,
+              categoryLabel: 'Koordinat GPS',
+              addedBy: 'user',
+            });
+            setSelectedDestId(saved.id);
+            setFitSignal((s) => s + 1);
+            showToast(`Koordinat GPS disimpan ke peta: ${saved.name}`);
+            return;
+          }
+          const mapped: NavDestination[] = srvItems.map((item) => ({
+            id: item.id,
+            name: item.name,
+            subtitle: item.subtitle,
+            category: 'custom',
+            categoryLabel: 'Hasil Pencarian',
+            lat: Number(item.lat),
+            lng: Number(item.lng),
+            accentHex: '#981652',
+          }));
+          setRemoteResults(mapped);
+          setSelectedDestId(mapped[0].id);
+          setFitSignal((s) => s + 1);
+          showToast(`Ditemukan ${mapped.length} lokasi untuk "${q}"`);
+          return;
+        }
+      }
+
+      if (directCoords) {
+        const saved = addCustomMapDestination({
+          name: `Titik GPS (${directCoords.lat.toFixed(4)}, ${directCoords.lng.toFixed(4)})`,
+          subtitle: `Koordinat GPS ${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)}`,
+          lat: directCoords.lat,
+          lng: directCoords.lng,
+          categoryLabel: 'Koordinat GPS',
+          addedBy: 'user',
+        });
+        setSelectedDestId(saved.id);
+        setFitSignal((s) => s + 1);
+        showToast(`Koordinat GPS dipasang di peta: ${saved.lat.toFixed(4)}, ${saved.lng.toFixed(4)}`);
+        return;
+      }
+
       const res = await fetch(
         `https://nominatim.openstreetmap.org/search?format=json&limit=5&accept-language=id&q=${encodeURIComponent(q)}`
       );
@@ -945,7 +1086,7 @@ export function MapNavScreen() {
         lon: string;
       }>;
       if (!items || items.length === 0) {
-        showToast('Lokasi tidak ditemukan. Coba kata kunci lebih umum atau ketuk peta langsung.');
+        showToast('Lokasi tidak ditemukan. Coba alamat lain, koordinat GPS, atau ketuk peta langsung.');
         return;
       }
 
@@ -970,26 +1111,34 @@ export function MapNavScreen() {
       setFitSignal((s) => s + 1);
       showToast(`Ditemukan ${mapped.length} lokasi untuk "${q}"`);
     } catch {
-      showToast('Pencarian alamat online sedang sibuk. Anda dapat mengetuk peta untuk pin manual.');
+      showToast('Pencarian alamat online sedang sibuk. Anda dapat mengetuk peta atau tempel koordinat GPS.');
     } finally {
       setSearchingRemote(false);
     }
   };
 
   const handlePickMapPoint = (lat: number, lng: number) => {
-    const custom: NavDestination = {
-      id: 'picked-map-point',
+    const saved = addCustomMapDestination({
       name: `Pin Tujuan (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
       subtitle: 'Titik tujuan kustom yang dipilih langsung di peta',
-      category: 'custom',
-      categoryLabel: 'Pin Peta',
       lat,
       lng,
+      categoryLabel: 'Pin Peta',
+      addedBy: 'user',
+    });
+    const custom: NavDestination = {
+      id: saved.id,
+      name: saved.name,
+      subtitle: saved.subtitle,
+      category: 'custom',
+      categoryLabel: saved.categoryLabel || 'Pin Peta',
+      lat: saved.lat,
+      lng: saved.lng,
       accentHex: '#981652',
     };
     setCustomDestination(custom);
-    setSelectedDestId(custom.id);
-    showToast('Titik tujuan dipilih! Ketuk "Mulai Navigasi" untuk layar penuh.');
+    setSelectedDestId(saved.id);
+    showToast('Titik tujuan disimpan! Ketuk "Mulai Navigasi" untuk layar penuh.');
   };
 
   const handleStartFullScreenNav = () => {
@@ -1014,8 +1163,14 @@ export function MapNavScreen() {
     if (document.fullscreenElement && document.exitFullscreen) {
       void document.exitFullscreen().catch(() => {});
     }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (
+      navSpeechActiveRef.current &&
+      !aiStandbySpeaking &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    ) {
       window.speechSynthesis.cancel();
+      navSpeechActiveRef.current = false;
     }
   };
 
@@ -1033,8 +1188,14 @@ export function MapNavScreen() {
         requestSingleGps(false);
       } else if (evt.action === 'mute-voice') {
         setVoiceEnabled(false);
-        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        if (
+          navSpeechActiveRef.current &&
+          !aiStandbySpeaking &&
+          typeof window !== 'undefined' &&
+          'speechSynthesis' in window
+        ) {
           window.speechSynthesis.cancel();
+          navSpeechActiveRef.current = false;
         }
         showToast('Suara pemandu navigasi dibisukan');
       } else if (evt.action === 'unmute-voice') {
@@ -1526,9 +1687,24 @@ export function MapNavScreen() {
                           {dest.subtitle}
                         </p>
                       </div>
-                      <span className="px-2 py-0.5 rounded-lg bg-light-surface-container-high font-mono text-[11px] font-semibold text-light-on-surface shrink-0 tabular-nums">
-                        {formatDistanceId(dest.distanceMeters)}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="px-2 py-0.5 rounded-lg bg-light-surface-container-high font-mono text-[11px] font-semibold text-light-on-surface tabular-nums">
+                          {formatDistanceId(dest.distanceMeters)}
+                        </span>
+                        {dest.id.startsWith('custom-pin-') && (
+                          <button
+                            type="button"
+                            onClick={() => removeCustomMapDestination(dest.id)}
+                            aria-label={`Hapus pin ${dest.name}`}
+                            title="Hapus pin tersimpan"
+                            className="w-7 h-7 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 flex items-center justify-center transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              delete
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2 pt-1">
@@ -1542,6 +1718,30 @@ export function MapNavScreen() {
                       >
                         Sorot di Peta
                       </button>
+                      {dest.category === 'custom' && !dest.id.startsWith('custom-pin-') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const saved = addCustomMapDestination({
+                              name: dest.name,
+                              subtitle: dest.subtitle,
+                              lat: dest.lat,
+                              lng: dest.lng,
+                              categoryLabel: 'Pin Tersimpan',
+                              addedBy: 'user',
+                            });
+                            setSelectedDestId(saved.id);
+                            showToast(`Lokasi "${saved.name}" disimpan ke peta`);
+                          }}
+                          title="Simpan permanen ke daftar pin peta"
+                          className="py-2 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1 whitespace-nowrap"
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            bookmark_add
+                          </span>
+                          <span>Simpan Pin</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1663,8 +1863,9 @@ export function MapNavScreen() {
                   onClick={() => {
                     const next = !voiceEnabled;
                     setVoiceEnabled(next);
-                    if (!next && 'speechSynthesis' in window) {
+                    if (!next && navSpeechActiveRef.current && !aiStandbySpeaking && 'speechSynthesis' in window) {
                       window.speechSynthesis.cancel();
+                      navSpeechActiveRef.current = false;
                     }
                     showToast(next ? 'Panduan suara aktif' : 'Panduan suara dibisukan');
                   }}

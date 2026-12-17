@@ -1,3 +1,5 @@
+import { primeScreenWakeLockMedia } from '../hooks/useScreenWakeLock';
+
 export interface BrowserSpeechRecognitionAlternative {
   transcript: string;
 }
@@ -543,6 +545,7 @@ export interface SpeakBrowserOptions {
   mood?: BalqisSpeechMood;
   onStart?: () => void;
   onEnd?: () => void;
+  onPlaybackBlocked?: () => void;
 }
 
 export interface SpeakBrowserHandle {
@@ -552,9 +555,65 @@ export interface SpeakBrowserHandle {
 
 let activeSpeechSession = 0;
 let activeGeminiAudio: HTMLAudioElement | null = null;
+let activeGeminiSource: AudioBufferSourceNode | null = null;
 let activeAccompanimentStop: (() => void) | null = null;
+let sharedUnlockedAudioEl: HTMLAudioElement | null = null;
+let speechVoicesHooked = false;
 const TTS_AUDIO_CACHE = new Map<string, string>();
+const INFLIGHT_TTS_FETCHES = new Map<string, Promise<string | null>>();
 let geminiTtsCooldownUntil = 0;
+
+// Tiny valid silent 8kHz mono PCM WAV (~74 bytes) used strictly to unlock HTMLAudioElement inside user gestures
+const SILENT_WAV_DATA_URI =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function ensureSpeechVoicesWarmed(): void {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.getVoices();
+    if (!speechVoicesHooked && typeof window.speechSynthesis.addEventListener === 'function') {
+      speechVoicesHooked = true;
+      window.speechSynthesis.addEventListener('voiceschanged', () => {
+        try {
+          window.speechSynthesis.getVoices();
+        } catch {
+          // ignore
+        }
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function getOrCreateUnlockedAudioEl(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+  if (!sharedUnlockedAudioEl) {
+    sharedUnlockedAudioEl = new Audio();
+    sharedUnlockedAudioEl.preload = 'auto';
+  }
+  return sharedUnlockedAudioEl;
+}
+
+export function buildStandbyGreetingText(assistantName = 'Balqis'): string {
+  const cleanName = (assistantName || 'Balqis').trim() || 'Balqis';
+  return `Haiii bestie! Salam manja dari ${cleanName} nih~ Ih seneng banget ditemenin kamu! Mau bercanda, nyanyi, atau belanja? Aku standby ya, bilang off kalau selesai!`;
+}
+
+function base64DataUriToArrayBuffer(dataUri: string): ArrayBuffer | null {
+  try {
+    const commaIdx = dataUri.indexOf(',');
+    const b64 = commaIdx >= 0 ? dataUri.slice(commaIdx + 1) : dataUri;
+    const bin = window.atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return bytes.buffer;
+  } catch {
+    return null;
+  }
+}
 
 function stopSingingAccompaniment(): void {
   if (activeAccompanimentStop) {
@@ -651,6 +710,16 @@ function startSingingAccompaniment(): () => void {
 }
 
 function stopActiveGeminiAudio(): void {
+  if (activeGeminiSource) {
+    try {
+      activeGeminiSource.onended = null;
+      activeGeminiSource.stop();
+      activeGeminiSource.disconnect();
+    } catch {
+      // ignore WebAudio stop errors
+    }
+    activeGeminiSource = null;
+  }
   if (activeGeminiAudio) {
     try {
       activeGeminiAudio.onplay = null;
@@ -671,7 +740,9 @@ export function cancelAllBrowserSpeech(): void {
   stopSingingAccompaniment();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
     } catch {
       // ignore cancel failures
     }
@@ -681,7 +752,10 @@ export function cancelAllBrowserSpeech(): void {
 
 export function unlockBrowserSpeech(): void {
   if (typeof window === 'undefined') return;
+  primeScreenWakeLockMedia();
   ensureAudioDeviceWatcher();
+  ensureSpeechVoicesWarmed();
+
   const ctx = getSharedAudioContext();
   if (ctx) {
     try {
@@ -694,20 +768,47 @@ export function unlockBrowserSpeech(): void {
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.06);
+      osc.stop(ctx.currentTime + 0.08);
     } catch {
       // ignore warm-up errors
     }
   }
+
+  // Unlock persistent HTMLAudioElement synchronously inside gesture so delayed async play() works on iOS/Android/Published apps
+  const unlockedEl = getOrCreateUnlockedAudioEl();
+  if (unlockedEl && !activeGeminiAudio) {
+    try {
+      unlockedEl.src = SILENT_WAV_DATA_URI;
+      unlockedEl.volume = 0.01;
+      const p = unlockedEl.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          if (unlockedEl.src === SILENT_WAV_DATA_URI) {
+            unlockedEl.pause();
+            unlockedEl.currentTime = 0;
+          }
+          unlockedEl.volume = 1;
+        }).catch(() => {
+          unlockedEl.volume = 1;
+        });
+      }
+    } catch {
+      // ignore audio element unlock errors
+    }
+  }
+
   if ('speechSynthesis' in window) {
     try {
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
       }
-      const utter = new SpeechSynthesisUtterance('');
-      utter.volume = 0;
-      utter.rate = 1;
-      window.speechSynthesis.speak(utter);
+      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+        const utter = new SpeechSynthesisUtterance(' ');
+        utter.volume = 0.01;
+        utter.rate = 10;
+        utter.lang = 'id-ID';
+        window.speechSynthesis.speak(utter);
+      }
     } catch {
       // ignore mobile speech unlock errors
     }
@@ -722,6 +823,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
   }
 
   ensureAudioDeviceWatcher();
+  ensureSpeechVoicesWarmed();
   const sessionId = ++activeSpeechSession;
   stopActiveGeminiAudio();
   stopSingingAccompaniment();
@@ -737,6 +839,8 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
   let watchdogTimer: number | null = null;
   let chromeKeepAliveTimer: number | null = null;
   let stopBacking: (() => void) | null = null;
+  let anySegmentStarted = false;
+  let blockedReported = false;
 
   const clearTimers = () => {
     if (startTimer !== null) {
@@ -776,15 +880,21 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     updateBalqisMediaSession(false);
     if (sessionId === activeSpeechSession && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        window.speechSynthesis.cancel();
+        if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+          window.speechSynthesis.cancel();
+        }
       } catch {
         // ignore
       }
     }
   };
 
+  let hadPriorSpeech = false;
   try {
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+      hadPriorSpeech = true;
+      window.speechSynthesis.cancel();
+    }
   } catch {
     // ignore
   }
@@ -825,8 +935,22 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       const voice = pickIndonesianSpeechVoice();
       if (voice) utter.voice = voice;
 
+      utter.onstart = () => {
+        anySegmentStarted = true;
+      };
       utter.onend = advance;
-      utter.onerror = advance;
+      utter.onerror = (evt) => {
+        const errCode = (evt as { error?: string })?.error;
+        if (
+          !anySegmentStarted &&
+          !blockedReported &&
+          (errCode === 'not-allowed' || errCode === 'interrupted')
+        ) {
+          blockedReported = true;
+          options.onPlaybackBlocked?.();
+        }
+        advance();
+      };
 
       const estimatedMs = Math.min(18000, Math.max(3800, segment.text.length * 105 + 1800));
       watchdogTimer = window.setTimeout(advance, estimatedMs);
@@ -840,15 +964,18 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     }
   };
 
-  // Bluetooth headsets need slightly more settling time (A2DP warm-up) so initial syllables aren't clipped
+  // Bluetooth headsets need slightly more settling time (A2DP warm-up); also give Chromium 80ms after .cancel()
   const recentlyMicActive = Date.now() - lastMicReleaseTimestamp < 1600;
-  const startDelayMs = cachedAudioRoute.isBluetooth
-    ? recentlyMicActive
-      ? 230
-      : 165
-    : recentlyMicActive
-      ? 110
-      : 45;
+  const startDelayMs = Math.max(
+    hadPriorSpeech ? 85 : 0,
+    cachedAudioRoute.isBluetooth
+      ? recentlyMicActive
+        ? 230
+        : 165
+      : recentlyMicActive
+        ? 110
+        : 35
+  );
 
   startTimer = window.setTimeout(() => {
     if (cancelled || sessionId !== activeSpeechSession) return;
@@ -869,7 +996,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       options.onStart?.();
       speakChunk(0);
     });
-  }, Math.min(90, startDelayMs));
+  }, Math.min(110, startDelayMs));
 
   return { cancel, supported: true };
 }
@@ -880,6 +1007,7 @@ export interface SpeakGeminiOptions extends SpeakBrowserOptions {
   preferGemini?: boolean;
   singing?: boolean;
   mood?: BalqisSpeechMood;
+  onPlaybackBlocked?: () => void;
 }
 
 export const DEFAULT_CASUAL_TTS_STYLE =
@@ -907,6 +1035,112 @@ export function getTtsStyleForMood(mood: BalqisSpeechMood): string {
   }
 }
 
+async function fetchOrReuseTtsDataUri(params: {
+  cacheKey: string;
+  text: string;
+  voiceName: string;
+  isSinging: boolean;
+  mood: BalqisSpeechMood;
+  style: string;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<{ dataUri: string | null; cooldownMs?: number }> {
+  const cached = TTS_AUDIO_CACHE.get(params.cacheKey);
+  if (cached) return { dataUri: cached };
+
+  const existingPromise = INFLIGHT_TTS_FETCHES.get(params.cacheKey);
+  if (existingPromise) {
+    const uri = await existingPromise;
+    return { dataUri: uri };
+  }
+
+  let cooldownMs: number | undefined;
+  const workPromise = (async (): Promise<string | null> => {
+    const ctrl = new AbortController();
+    const timerId = window.setTimeout(() => ctrl.abort(), params.timeoutMs);
+    const onExternalAbort = () => ctrl.abort();
+    params.signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+    try {
+      const res = await fetch('/api/ai/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          text: params.text,
+          voiceName: params.voiceName,
+          singing: params.isSinging,
+          mood: params.mood,
+          style: params.style,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        audioBase64?: string;
+        mimeType?: string;
+        code?: string;
+      };
+      if (res.status === 503 && data.code === 'AI_SERVER_UNCONFIGURED') {
+        cooldownMs = 45_000;
+        geminiTtsCooldownUntil = Date.now() + 45_000;
+        return null;
+      }
+      if (res.status === 429) {
+        cooldownMs = 15_000;
+        geminiTtsCooldownUntil = Date.now() + 15_000;
+        return null;
+      }
+      if (!res.ok || !data.audioBase64) {
+        return null;
+      }
+      geminiTtsCooldownUntil = 0;
+      const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
+      if (TTS_AUDIO_CACHE.size >= 24) {
+        const firstKey = TTS_AUDIO_CACHE.keys().next().value;
+        if (firstKey) TTS_AUDIO_CACHE.delete(firstKey);
+      }
+      TTS_AUDIO_CACHE.set(params.cacheKey, dataUri);
+      return dataUri;
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timerId);
+      params.signal?.removeEventListener('abort', onExternalAbort);
+      INFLIGHT_TTS_FETCHES.delete(params.cacheKey);
+    }
+  })();
+
+  INFLIGHT_TTS_FETCHES.set(params.cacheKey, workPromise);
+  const dataUri = await workPromise;
+  return { dataUri, cooldownMs };
+}
+
+export function prefetchBalqisTts(options: {
+  text: string;
+  voiceName?: string;
+  singing?: boolean;
+}): void {
+  if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
+  if (Date.now() < geminiTtsCooldownUntil) return;
+  const clean = cleanSpeechText(options.text);
+  if (!clean) return;
+  const mood = detectBalqisSpeechMood(options.text, { singing: options.singing });
+  const isSinging = mood === 'singing' || Boolean(options.singing || isSingingReply(options.text));
+  const voiceName = options.voiceName || 'Zephyr';
+  const ttsSnippet = clean.slice(0, 820);
+  const cacheKey = `${voiceName}:${mood}:v3:${ttsSnippet}`;
+  if (TTS_AUDIO_CACHE.has(cacheKey) || INFLIGHT_TTS_FETCHES.has(cacheKey)) return;
+
+  void fetchOrReuseTtsDataUri({
+    cacheKey,
+    text: ttsSnippet,
+    voiceName,
+    isSinging,
+    mood,
+    style: getTtsStyleForMood(mood),
+    timeoutMs: isSinging ? 11500 : 9500,
+  });
+}
+
 export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrowserHandle {
   const clean = cleanSpeechText(options.text);
   if (!clean) {
@@ -915,6 +1149,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
   }
 
   ensureAudioDeviceWatcher();
+  ensureSpeechVoicesWarmed();
   const mood = options.mood || detectBalqisSpeechMood(options.text, { singing: options.singing });
   const isSinging = mood === 'singing' || Boolean(options.singing || isSingingReply(options.text));
 
@@ -930,7 +1165,9 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
   stopActiveGeminiAudio();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
     try {
-      window.speechSynthesis.cancel();
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
     } catch {
       // ignore
     }
@@ -961,6 +1198,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       singing: isSinging,
       mood,
       onStart: options.onStart,
+      onPlaybackBlocked: options.onPlaybackBlocked,
       onEnd: () => {
         fallbackHandle = null;
         if (!cancelled) {
@@ -975,131 +1213,160 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
   const ttsSnippet = clean.slice(0, 820);
   const cacheKey = `${voiceName}:${mood}:v3:${ttsSnippet}`;
 
+  const playViaHtmlAudio = async (dataUri: string): Promise<boolean> => {
+    if (cancelled || sessionId !== activeSpeechSession) return false;
+    const audio = getOrCreateUnlockedAudioEl() || new Audio();
+    audio.onplay = null;
+    audio.onended = null;
+    audio.onerror = null;
+    audio.pause();
+    audio.preload = 'auto';
+    audio.volume = 1;
+    audio.src = dataUri;
+    await applyAudioSinkIfSupported(audio);
+    if (cancelled || sessionId !== activeSpeechSession) return false;
+
+    activeGeminiAudio = audio;
+    let ended = false;
+    const done = () => {
+      if (ended) return;
+      ended = true;
+      if (activeGeminiAudio === audio) {
+        activeGeminiAudio = null;
+      }
+      updateBalqisMediaSession(false);
+      if (!cancelled && sessionId === activeSpeechSession) {
+        cancelled = true;
+        options.onEnd?.();
+      }
+    };
+
+    audio.onplay = () => {
+      if (!cancelled && sessionId === activeSpeechSession) {
+        updateBalqisMediaSession(true, () => {
+          cancel();
+          options.onEnd?.();
+        });
+        options.onStart?.();
+      }
+    };
+    audio.onended = done;
+    audio.onerror = () => {
+      if (activeGeminiAudio === audio) {
+        activeGeminiAudio = null;
+      }
+      updateBalqisMediaSession(false);
+      triggerFallback();
+    };
+
+    try {
+      await audio.play();
+      if (!cancelled && sessionId === activeSpeechSession) {
+        updateBalqisMediaSession(true, () => {
+          cancel();
+          options.onEnd?.();
+        });
+        options.onStart?.();
+      }
+      return true;
+    } catch {
+      if (activeGeminiAudio === audio) {
+        activeGeminiAudio = null;
+      }
+      return false;
+    }
+  };
+
+  const playViaWebAudioCtx = async (dataUri: string): Promise<boolean> => {
+    if (cancelled || sessionId !== activeSpeechSession) return false;
+    const ctx = getSharedAudioContext();
+    if (!ctx) return false;
+    try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      const arrBuf = base64DataUriToArrayBuffer(dataUri);
+      if (!arrBuf) return false;
+      const decoded = await ctx.decodeAudioData(arrBuf);
+      if (cancelled || sessionId !== activeSpeechSession) return false;
+
+      const source = ctx.createBufferSource();
+      source.buffer = decoded;
+      source.connect(ctx.destination);
+      activeGeminiSource = source;
+
+      source.onended = () => {
+        if (activeGeminiSource === source) {
+          activeGeminiSource = null;
+        }
+        updateBalqisMediaSession(false);
+        if (!cancelled && sessionId === activeSpeechSession) {
+          cancelled = true;
+          options.onEnd?.();
+        }
+      };
+
+      updateBalqisMediaSession(true, () => {
+        cancel();
+        options.onEnd?.();
+      });
+      options.onStart?.();
+      source.start(0);
+      return true;
+    } catch {
+      if (activeGeminiSource) {
+        try {
+          activeGeminiSource.stop();
+        } catch {
+          // ignore
+        }
+        activeGeminiSource = null;
+      }
+      return false;
+    }
+  };
+
   const playDataUri = (dataUri: string) => {
     if (cancelled || sessionId !== activeSpeechSession) return;
     void primeBluetoothAudioBeforeSpeech().then(async () => {
       if (cancelled || sessionId !== activeSpeechSession) return;
-      try {
-        const audio = new Audio(dataUri);
-        audio.preload = 'auto';
-        await applyAudioSinkIfSupported(audio);
-        if (cancelled || sessionId !== activeSpeechSession) return;
 
-        activeGeminiAudio = audio;
-        let ended = false;
-        const done = () => {
-          if (ended) return;
-          ended = true;
-          if (activeGeminiAudio === audio) {
-            activeGeminiAudio = null;
-          }
-          updateBalqisMediaSession(false);
-          if (!cancelled && sessionId === activeSpeechSession) {
-            cancelled = true;
-            options.onEnd?.();
-          }
-        };
-
-        audio.onplay = () => {
-          if (!cancelled && sessionId === activeSpeechSession) {
-            updateBalqisMediaSession(true, () => {
-              cancel();
-              options.onEnd?.();
-            });
-            options.onStart?.();
-          }
-        };
-        audio.onended = done;
-        audio.onerror = () => {
-          if (activeGeminiAudio === audio) {
-            activeGeminiAudio = null;
-          }
-          updateBalqisMediaSession(false);
-          triggerFallback();
-        };
-
-        const playPromise = audio.play();
-        if (playPromise) {
-          playPromise
-            .then(() => {
-              if (!cancelled && sessionId === activeSpeechSession) {
-                updateBalqisMediaSession(true, () => {
-                  cancel();
-                  options.onEnd?.();
-                });
-                options.onStart?.();
-              }
-            })
-            .catch(() => {
-              if (activeGeminiAudio === audio) {
-                activeGeminiAudio = null;
-              }
-              triggerFallback();
-            });
-        }
-      } catch {
-        triggerFallback();
+      // Prefer WebAudio AudioContext playback when no custom sinkId is needed because unlocked AudioContext never fails delayed autoplay
+      const preferHtmlSink = Boolean(cachedAudioRoute.preferredSinkId);
+      if (preferHtmlSink) {
+        if (await playViaHtmlAudio(dataUri)) return;
+        if (await playViaWebAudioCtx(dataUri)) return;
+      } else {
+        if (await playViaWebAudioCtx(dataUri)) return;
+        if (await playViaHtmlAudio(dataUri)) return;
       }
+      triggerFallback();
     });
   };
 
   const cachedUri = TTS_AUDIO_CACHE.get(cacheKey);
   if (cachedUri) {
-    window.setTimeout(() => playDataUri(cachedUri), 15);
+    window.setTimeout(() => playDataUri(cachedUri), 10);
     return { cancel, supported: true };
   }
 
-  // Snappier timeout for responsive UX (falls back smoothly to browser voice if network is slow)
-  const timeoutMs = isSinging ? 6500 : 2800;
-  const timeoutId = window.setTimeout(() => abortController.abort(), timeoutMs);
-
-  void fetch('/api/ai/tts', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+  void fetchOrReuseTtsDataUri({
+    cacheKey,
+    text: ttsSnippet,
+    voiceName,
+    isSinging,
+    mood,
+    style: options.style || getTtsStyleForMood(mood),
+    timeoutMs: isSinging ? 11500 : 9500,
     signal: abortController.signal,
-    body: JSON.stringify({
-      text: ttsSnippet,
-      voiceName,
-      singing: isSinging,
-      mood,
-      style: options.style || getTtsStyleForMood(mood),
-    }),
-  })
-    .then(async (res) => {
-      window.clearTimeout(timeoutId);
-      if (cancelled || sessionId !== activeSpeechSession) return;
-      const data = (await res.json().catch(() => ({}))) as {
-        audioBase64?: string;
-        mimeType?: string;
-        code?: string;
-      };
-      if (res.status === 503 && data.code === 'AI_SERVER_UNCONFIGURED') {
-        geminiTtsCooldownUntil = Date.now() + 45_000;
-        triggerFallback();
-        return;
-      }
-      if (res.status === 429) {
-        geminiTtsCooldownUntil = Date.now() + 15_000;
-        triggerFallback();
-        return;
-      }
-      if (!res.ok || !data.audioBase64) {
-        triggerFallback();
-        return;
-      }
-      geminiTtsCooldownUntil = 0;
-      const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
-      if (TTS_AUDIO_CACHE.size >= 24) {
-        const firstKey = TTS_AUDIO_CACHE.keys().next().value;
-        if (firstKey) TTS_AUDIO_CACHE.delete(firstKey);
-      }
-      TTS_AUDIO_CACHE.set(cacheKey, dataUri);
-      playDataUri(dataUri);
-    })
-    .catch(() => {
-      window.clearTimeout(timeoutId);
+  }).then(({ dataUri }) => {
+    if (cancelled || sessionId !== activeSpeechSession) return;
+    if (!dataUri) {
       triggerFallback();
-    });
+      return;
+    }
+    playDataUri(dataUri);
+  });
 
   return { cancel, supported: true };
 }

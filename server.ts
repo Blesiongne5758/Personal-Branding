@@ -38,6 +38,9 @@ import {
 } from './src/lib/stylistChatEngine.ts';
 import {
   fetchExternalFashionResearch,
+  parseDirectGpsCoordinates,
+  searchExternalGeocode,
+  searchExternalYouTube,
   shouldPerformExternalFashionSearch,
 } from './src/lib/externalFashionSearch.ts';
 import { moderateCommentByBalqis } from './src/utils/commentModeration.ts';
@@ -295,6 +298,22 @@ interface ExternalProviderCallResult {
   engineProvider: string;
 }
 
+function extractOpenAiReplyText(choice?: {
+  message?: {
+    content?: string | Array<{ type?: string; text?: string }>;
+  };
+}): string {
+  const rawContent = choice?.message?.content;
+  if (typeof rawContent === 'string') return rawContent.trim();
+  if (Array.isArray(rawContent)) {
+    return rawContent
+      .map((part) => (typeof part?.text === 'string' ? part.text : ''))
+      .join(' ')
+      .trim();
+  }
+  return '';
+}
+
 async function callOpenAiCompatibleChatProvider(params: {
   providerLabel: string;
   engineTier: 'openrouter' | 'xai-grok' | 'groq';
@@ -315,11 +334,11 @@ async function callOpenAiCompatibleChatProvider(params: {
           Authorization: `Bearer ${params.apiKey}`,
           ...(params.extraHeaders || {}),
         },
-        signal: AbortSignal.timeout(9_000),
+        signal: AbortSignal.timeout(15_000),
         body: JSON.stringify({
           model,
           temperature: 0.84,
-          max_tokens: 1400,
+          max_tokens: 1500,
           messages: [
             { role: 'system', content: params.systemInstruction },
             ...params.messages.map((m) => ({
@@ -330,10 +349,12 @@ async function callOpenAiCompatibleChatProvider(params: {
         }),
       });
       const json = (await apiRes.json().catch(() => ({}))) as {
-        choices?: Array<{ message?: { content?: string } }>;
+        choices?: Array<{
+          message?: { content?: string | Array<{ type?: string; text?: string }> };
+        }>;
         error?: { message?: string };
       };
-      const reply = json?.choices?.[0]?.message?.content?.trim();
+      const reply = extractOpenAiReplyText(json?.choices?.[0]);
       if (apiRes.ok && reply) {
         return {
           reply,
@@ -369,7 +390,7 @@ function buildSystemInstruction(
     day: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  return `${base}\n\n[ADAPTASI SUARA & BAHASA MANUSIAWI SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB hidupkan kepribadian Balqis yang SELENGEAN, MANJA, ADAPTIF, dan MANUSIAWI: sesuaikan gaya bahasa dengan lawan bicara, spontan melempar candaan/tebak-tebakan tengil, siap menggoda manja dengan manis & sopan, dan langsung bernyanyi berima saat diminta.\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini.`;
+  return `${base}\n\n[ADAPTASI SUARA & BAHASA MANUSIAWI SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB hidupkan kepribadian Balqis yang SELENGEAN, MANJA, ADAPTIF, dan MANUSIAWI: sesuaikan gaya bahasa dengan lawan bicara, spontan melempar candaan/tebak-tebakan tengil, siap menggoda manja dengan manis & sopan, dan langsung bernyanyi berima saat diminta. Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
 }
 
 const ADMIN_TOKEN_SECRET =
@@ -1487,6 +1508,50 @@ async function startServer() {
     });
   });
 
+  app.get('/api/youtube/search', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan pencarian YouTube. Coba sebentar lagi.' });
+      return;
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 140) : '';
+    if (q.length < 2) {
+      res.status(400).json({ error: 'Kata kunci pencarian YouTube minimal 2 karakter.' });
+      return;
+    }
+    try {
+      const items = await searchExternalYouTube(q);
+      res.json({ items });
+    } catch {
+      res.status(502).json({ error: 'Gagal mencari video YouTube saat ini.', items: [] });
+    }
+  });
+
+  app.get('/api/map/geocode', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan pencarian alamat. Coba sebentar lagi.' });
+      return;
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 180) : '';
+    if (q.length < 2) {
+      res.status(400).json({ error: 'Alamat atau koordinat GPS minimal 2 karakter.' });
+      return;
+    }
+    try {
+      const items = await searchExternalGeocode(q);
+      res.json({ items });
+    } catch {
+      res.status(502).json({ error: 'Gagal mencari koordinat lokasi saat ini.', items: [] });
+    }
+  });
+
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
     const clientIp =
       (typeof req.headers['x-forwarded-for'] === 'string'
@@ -1528,24 +1593,104 @@ async function startServer() {
       return;
     }
 
+    const verifiedAdminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    const isVerifiedAdmin = Boolean(verifiedAdminSession);
+
     const systemInstruction = buildSystemInstruction(settings, body?.catalogSummary);
     const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
+    const needsYouTubeLookup =
+      /\b(youtube|yt|playlist|my\s*channel|video\s+youtube|link\s+video|link\s+lagu|youtu\.be)\b/i.test(
+        lastUserText
+      );
+    const needsMapGeocode =
+      Boolean(parseDirectGpsCoordinates(lastUserText)) ||
+      (/\b(tambah(?:kan)?|masukkan|masukin|simpan|pin|tandai|cari(?:kan)?|arahkan)\b/i.test(lastUserText) &&
+        /\b(alamat|lokasi|tempat|koordinat|kordinat|gps|peta|map|destinasi)\b/i.test(lastUserText));
+
     const gemini = getGeminiClient();
     const xaiGrokKey =
       cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY);
     const openrouterKey = cleanSecretKey(process.env.OPENROUTER_API_KEY);
     const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
 
-    let externalResearchPromise: Promise<Awaited<ReturnType<typeof fetchExternalFashionResearch>>> | null = null;
-    const getExternalResearch = () => {
-      if (!needsExternalSearch) {
-        return Promise.resolve({ triggered: false, query: '', sources: [], contextText: '' });
+    interface EnrichedExternalBundle {
+      contextText: string;
+      sources: Array<{ title: string; url: string }>;
+    }
+
+    let externalBundlePromise: Promise<EnrichedExternalBundle> | null = null;
+    const getExternalBundle = () => {
+      if (!externalBundlePromise) {
+        externalBundlePromise = (async () => {
+          const [extRes, ytResults, geoResults] = await Promise.all([
+            needsExternalSearch
+              ? fetchExternalFashionResearch(lastUserText)
+              : Promise.resolve({ triggered: false, query: '', sources: [], contextText: '' }),
+            needsYouTubeLookup ? searchExternalYouTube(lastUserText) : Promise.resolve([]),
+            needsMapGeocode ? searchExternalGeocode(lastUserText) : Promise.resolve([]),
+          ]);
+
+          const sections: string[] = [];
+          const sources: Array<{ title: string; url: string }> = [];
+          const seenUrls = new Set<string>();
+          const pushSource = (title: string, url: string) => {
+            if (url && /^https?:\/\//i.test(url) && !seenUrls.has(url)) {
+              seenUrls.add(url);
+              sources.push({ title, url });
+            }
+          };
+
+          if (extRes.contextText) {
+            sections.push(extRes.contextText);
+          }
+          extRes.sources.forEach((s) => pushSource(s.title, s.url));
+
+          if (ytResults.length > 0) {
+            const canAddPlaylist =
+              isVerifiedAdmin &&
+              (verifiedAdminSession?.accountType === 'owner' ||
+                verifiedAdminSession?.allowedTabs.includes('movies'));
+            sections.push(
+              [
+                `[HASIL PENCARIAN LINK YOUTUBE TERVERIFIKASI — Status Hak Tambah Playlist Admin: ${canAddPlaylist ? 'TERVERIFIKASI BOLEH TAMBAH KE MY CHANNEL' : 'BUKAN ADMIN / BELUM LOGIN ADMIN'}]`,
+                ...ytResults.slice(0, 4).map(
+                  (yt, i) =>
+                    `${i + 1}. Judul: "${yt.title}" | Channel: ${yt.channel} | Durasi: ${yt.duration}\n   Watch URL: ${yt.watchUrl} | Thumbnail: ${yt.thumbnail}`
+                ),
+                canAddPlaylist
+                  ? 'INSTRUKSI ADMIN: Jika Admin meminta menambahkan video ke playlist, pilih video paling sesuai di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"JUDUL","streamUrl":"WATCH_URL","duration":"DURASI","poster":"THUMBNAIL","genre":"Musik / Hiburan","openHiburan":true}]]'
+                  : 'INSTRUKSI PENGUNJUNG: Kamu boleh membagikan Watch URL YouTube di atas agar pengguna bisa menonton, namun jika mereka meminta menambah ke Playlist My Channel, tolak manja & jelaskan bahwa hanya Admin yang sudah login yang dapat menambahkan video ke playlist.',
+              ].join('\n')
+            );
+            ytResults.slice(0, 3).forEach((yt) => pushSource(`${yt.title} — YouTube`, yt.watchUrl));
+          }
+
+          if (geoResults.length > 0) {
+            sections.push(
+              [
+                '[HASIL ALAMAT & KOORDINAT GPS TERVERIFIKASI DARI LUAR]',
+                ...geoResults.slice(0, 3).map(
+                  (g, i) =>
+                    `${i + 1}. Nama: "${g.name}" | Alamat: ${g.subtitle} | Lat: ${g.lat}, Lng: ${g.lng} (Sumber: ${g.source})`
+                ),
+                'INSTRUKSI MAP: Jika pengguna meminta menambahkan alamat atau koordinat GPS tersebut ke Map / Peta, pilih lokasi paling akurat di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true}]]',
+              ].join('\n')
+            );
+            const topGeo = geoResults[0];
+            pushSource(
+              `Peta Lokasi: ${topGeo.name}`,
+              `https://www.openstreetmap.org/?mlat=${topGeo.lat}&mlon=${topGeo.lng}#map=16/${topGeo.lat}/${topGeo.lng}`
+            );
+          }
+
+          return {
+            contextText: sections.join('\n\n'),
+            sources: sources.slice(0, 6),
+          };
+        })();
       }
-      if (!externalResearchPromise) {
-        externalResearchPromise = fetchExternalFashionResearch(lastUserText);
-      }
-      return externalResearchPromise;
+      return externalBundlePromise;
     };
 
     let geminiQuotaError: string | null = null;
@@ -1553,7 +1698,7 @@ async function startServer() {
 
     const tryXaiGrok = async (isFallback = false) => {
       if (!xaiGrokKey) return null;
-      const ext = await getExternalResearch();
+      const ext = await getExternalBundle();
       const enrichedPrompt = ext.contextText
         ? `${systemInstruction}\n\n${ext.contextText}`
         : systemInstruction;
@@ -1567,6 +1712,7 @@ async function startServer() {
           'grok-3-mini-fast',
           'grok-3-mini',
           'grok-3-fast',
+          'grok-3-latest',
           'grok-2-latest',
         ],
         systemInstruction: enrichedPrompt,
@@ -1579,13 +1725,13 @@ async function startServer() {
         engineTier: xaiResult.engineTier,
         engineProvider: xaiResult.engineProvider,
         routedFromGeminiQuota: isFallback && Boolean(geminiQuotaError),
-        sources: ext.sources.map(({ title, url }) => ({ title, url })),
+        sources: ext.sources,
       };
     };
 
     const tryOpenRouter = async (isFallback = false) => {
       if (!openrouterKey) return null;
-      const ext = await getExternalResearch();
+      const ext = await getExternalBundle();
       const enrichedPrompt = ext.contextText
         ? `${systemInstruction}\n\n${ext.contextText}`
         : systemInstruction;
@@ -1597,9 +1743,11 @@ async function startServer() {
         models: [
           process.env.OPENROUTER_MODEL || '',
           'openrouter/free',
+          'google/gemini-2.0-flash-exp:free',
           'meta-llama/llama-3.3-70b-instruct:free',
-          'google/gemma-3-27b-it:free',
           'qwen/qwen-2.5-72b-instruct:free',
+          'google/gemma-3-27b-it:free',
+          'mistralai/mistral-small-3.1-24b-instruct:free',
         ],
         systemInstruction: enrichedPrompt,
         messages: cleanedMessages,
@@ -1615,7 +1763,7 @@ async function startServer() {
         engineTier: orResult.engineTier,
         engineProvider: orResult.engineProvider,
         routedFromGeminiQuota: isFallback && Boolean(geminiQuotaError),
-        sources: ext.sources.map(({ title, url }) => ({ title, url })),
+        sources: ext.sources,
       };
     };
 
@@ -1629,6 +1777,11 @@ async function startServer() {
       const primaryModel = resolveFreeGeminiModel(settings.model);
       const fallbackModel =
         primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
+
+      const ext = needsYouTubeLookup || needsMapGeocode ? await getExternalBundle() : { contextText: '', sources: [] };
+      const geminiInstruction = ext.contextText
+        ? `${systemInstruction}\n\n${ext.contextText}`
+        : systemInstruction;
 
       const contents = cleanedMessages.map((msg) => ({
         role: msg.role === 'assistant' ? 'model' : 'user',
@@ -1645,7 +1798,7 @@ async function startServer() {
           thinkingConfig?: { thinkingLevel: ThinkingLevel };
           tools?: Array<{ googleSearch: Record<string, never> }>;
         } = {
-          systemInstruction,
+          systemInstruction: geminiInstruction,
           temperature: 0.85,
         };
 
@@ -1726,8 +1879,8 @@ async function startServer() {
           }
         )?.candidates?.[0]?.groundingMetadata?.groundingChunks;
 
-        const sources: Array<{ title: string; url: string }> = [];
-        const seenUrls = new Set<string>();
+        const sources: Array<{ title: string; url: string }> = [...ext.sources];
+        const seenUrls = new Set<string>(sources.map((s) => s.url));
         if (Array.isArray(groundingChunks)) {
           for (const chunk of groundingChunks) {
             const url = chunk?.web?.uri?.trim();
@@ -1737,7 +1890,7 @@ async function startServer() {
                 title: chunk?.web?.title?.trim() || 'Referensi Info Terkini',
                 url,
               });
-              if (sources.length >= 5) break;
+              if (sources.length >= 6) break;
             }
           }
         }
@@ -1764,7 +1917,7 @@ async function startServer() {
 
     const tryGroq = async (isFallback = false) => {
       if (!groqKey) return null;
-      const ext = await getExternalResearch();
+      const ext = await getExternalBundle();
       const enrichedPrompt = ext.contextText
         ? `${systemInstruction}\n\n${ext.contextText}`
         : systemInstruction;
@@ -1784,7 +1937,7 @@ async function startServer() {
         engineTier: groqResult.engineTier,
         engineProvider: groqResult.engineProvider,
         routedFromGeminiQuota: isFallback && Boolean(geminiQuotaError),
-        sources: ext.sources.map(({ title, url }) => ({ title, url })),
+        sources: ext.sources,
       };
     };
 
@@ -1813,8 +1966,8 @@ async function startServer() {
       }
     }
 
-    const externalResearch = await getExternalResearch();
-    const responseSources = externalResearch.sources.map(({ title, url }) => ({ title, url }));
+    const extraBundle = await getExternalBundle();
+    const responseSources = extraBundle.sources;
     const routedFromGemini = Boolean(geminiQuotaError);
 
     try {
@@ -1824,7 +1977,7 @@ async function startServer() {
         catalogSnapshot: publicCatalog,
         catalogSummary: body?.catalogSummary,
         settings,
-        externalSources: externalResearch.sources,
+        externalSources: responseSources.map((s) => ({ ...s, snippet: s.title })),
       });
       res.json({
         reply,

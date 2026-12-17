@@ -5,12 +5,14 @@ interface UseLongPressStandbyOptions {
   durationMs?: number;
   disabled?: boolean;
   onLongPress: () => void;
+  onHoldWarmup?: () => void;
 }
 
 export function useLongPressStandby({
   durationMs = 3000,
   disabled = false,
   onLongPress,
+  onHoldWarmup,
 }: UseLongPressStandbyOptions) {
   const [isHolding, setIsHolding] = useState(false);
   const [holdProgress, setHoldProgress] = useState(0);
@@ -18,13 +20,19 @@ export function useLongPressStandby({
   const timerRef = useRef<number | null>(null);
   const intervalRef = useRef<number | null>(null);
   const revealTimerRef = useRef<number | null>(null);
+  const warmupTimerRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
   const suppressNextClickRef = useRef(false);
   const onLongPressRef = useRef(onLongPress);
+  const onHoldWarmupRef = useRef(onHoldWarmup);
 
   useEffect(() => {
     onLongPressRef.current = onLongPress;
   }, [onLongPress]);
+
+  useEffect(() => {
+    onHoldWarmupRef.current = onHoldWarmup;
+  }, [onHoldWarmup]);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -38,6 +46,10 @@ export function useLongPressStandby({
     if (revealTimerRef.current !== null) {
       window.clearTimeout(revealTimerRef.current);
       revealTimerRef.current = null;
+    }
+    if (warmupTimerRef.current !== null) {
+      window.clearTimeout(warmupTimerRef.current);
+      warmupTimerRef.current = null;
     }
     setIsHolding(false);
     setHoldProgress(0);
@@ -63,6 +75,14 @@ export function useLongPressStandby({
         setIsHolding(true);
       }, 100);
 
+      warmupTimerRef.current = window.setTimeout(() => {
+        try {
+          onHoldWarmupRef.current?.();
+        } catch {
+          // ignore warmup errors
+        }
+      }, 380);
+
       intervalRef.current = window.setInterval(() => {
         const elapsed = Date.now() - startTimeRef.current;
         const pct = Math.min(100, Math.round((elapsed / durationMs) * 100));
@@ -72,6 +92,7 @@ export function useLongPressStandby({
       timerRef.current = window.setTimeout(() => {
         suppressNextClickRef.current = true;
         clearTimers();
+        unlockBrowserSpeech();
         try {
           if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
             navigator.vibrate(60);
@@ -88,7 +109,21 @@ export function useLongPressStandby({
     [clearTimers, disabled, durationMs]
   );
 
-  const handlePointerEnd = useCallback(() => {
+  const handlePointerUp = useCallback(() => {
+    unlockBrowserSpeech();
+    clearTimers();
+  }, [clearTimers]);
+
+  const handlePointerLeave = useCallback(
+    (e: React.PointerEvent) => {
+      // On touchscreens a tiny 1px finger drift can fire pointerleave prematurely during a 3s hold
+      if (e.pointerType === 'touch') return;
+      clearTimers();
+    },
+    [clearTimers]
+  );
+
+  const handlePointerCancel = useCallback(() => {
     clearTimers();
   }, [clearTimers]);
 
@@ -103,6 +138,7 @@ export function useLongPressStandby({
 
   const wrapClick = useCallback(
     (normalAction: () => void) => () => {
+      unlockBrowserSpeech();
       if (suppressNextClickRef.current) {
         suppressNextClickRef.current = false;
         return;
@@ -118,9 +154,9 @@ export function useLongPressStandby({
     wrapClick,
     bind: {
       onPointerDown: handlePointerDown,
-      onPointerUp: handlePointerEnd,
-      onPointerLeave: handlePointerEnd,
-      onPointerCancel: handlePointerEnd,
+      onPointerUp: handlePointerUp,
+      onPointerLeave: handlePointerLeave,
+      onPointerCancel: handlePointerCancel,
       onContextMenu: handleContextMenu,
     },
   };

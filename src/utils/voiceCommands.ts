@@ -11,6 +11,7 @@ import {
   TvChannelItem,
   WebappThemeId,
 } from '../types/atelier';
+import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
 import { BalqisUniversalAction, HiburanGameId } from './balqisActions';
 
 export type StylistVoiceCommand =
@@ -994,6 +995,100 @@ export function parseStylistVoiceCommand(
       actionLabel: 'Cek & Aktifkan Izin Perangkat',
       replyText: 'Siap kapten! Aku bukain halaman **Install App & Akses Perangkat** buat mengaktifkan izin Kamera, Mikrofon, GPS, dan Notifikasi!',
     };
+  }
+
+  // N. Tambahkan Alamat & Koordinat GPS dari Luar ke Peta Tujuan
+  const addMapPinIntent =
+    /\b(?:tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai)\b.*\b(?:alamat|lokasi|tempat|koordinat|kordinat|titik|gps|destinasi|tujuan)\b/i.test(
+      normalizedLower
+    ) && /\b(?:map|peta|navigasi|tujuan|gps|koordinat|kordinat|alamat)\b/i.test(normalizedLower);
+
+  if (addMapPinIntent) {
+    const coords = parseDirectGpsCoordinates(clean);
+    const cleanedPlace = clean
+      .replace(
+        /\b(tolong|coba|silakan|mohon|balqis|cari(?:kan)?|tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|alamat|lokasi|tempat|koordinat|kordinat|titik|gps|ke\s+dalam|ke|di|pada|map|peta|navigasi|destinasi|tujuan|dong|ya)\b/gi,
+        ' '
+      )
+      .replace(/-?\d{1,2}\.\d{3,}\s*[,;\s]+\s*-?\d{1,3}\.\d{3,}/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (coords || cleanedPlace.length >= 2) {
+      return {
+        kind: 'app-action',
+        screen: 'map-nav',
+        params: coords
+          ? {
+              destLat: coords.lat,
+              destLng: coords.lng,
+              destName: cleanedPlace || `Titik GPS (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`,
+            }
+          : undefined,
+        appAction: {
+          type: 'add-map-destination',
+          name: cleanedPlace || undefined,
+          query: cleanedPlace || `${coords?.lat},${coords?.lng}`,
+          lat: coords?.lat,
+          lng: coords?.lng,
+          openMap: true,
+          startNav: /\bmulai\s+navigasi|langsung\s+arahkan\b/i.test(normalizedLower),
+        },
+        actionLabel: 'Lihat Pin Baru di Map',
+        replyText: coords
+          ? `Sat-set! Koordinat GPS **${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}**${
+              cleanedPlace ? ` (${cleanedPlace})` : ''
+            } langsung Balqis sematkan ke **Map & Navigasi Tujuan** ya bestie!`
+          : `Oke siap bestie! Balqis cari titik GPS untuk **${cleanedPlace}** terus langsung aku tambahin ke **Map & Navigasi Tujuan** ya!`,
+      };
+    }
+  }
+
+  // O. Admin: Cari link YouTube & Tambahkan ke Playlist My Channel
+  const addYoutubePlaylistIntent =
+    /\b(?:tambah(?:kan)?|masukkan|masukin|simpan)\b.*\b(?:youtube|yt|youtu\.be|playlist|my\s*channel)\b/i.test(
+      normalizedLower
+    ) && !/\b(?:komentar|keranjang|map|peta|alamat|gps)\b/i.test(normalizedLower);
+
+  if (addYoutubePlaylistIntent) {
+    const directVid = extractYouTubeVideoId(clean);
+    const ytQuery = clean
+      .replace(/https?:\/\/\S+/gi, ' ')
+      .replace(
+        /\b(tolong|coba|silakan|mohon|balqis|admin|cari(?:kan)?|dan|lalu|tambah(?:kan)?|masukkan|masukin|simpan|link|url|tautan|video|lagu|musik|youtube|yt|ke\s+dalam|ke|di|playlist|my\s*channel|hiburan|dong|ya)\b/gi,
+        ' '
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!ctx.isAdminAuthed) {
+      return {
+        kind: 'navigate',
+        screen: 'login-admin',
+        params: { adminTab: 'movies' },
+        actionLabel: 'Login Admin Dulu',
+        replyText:
+          'Eeehhh sabar dulu ya bestie, nambahin video ke **Playlist My Channel** itu hak khusus **Admin** lho! Aku bukain **Login Admin** dulu ya, nanti habis login langsung gas aku tambahin deh~',
+      };
+    }
+
+    if (directVid || ytQuery.length >= 2) {
+      return {
+        kind: 'app-action',
+        screen: 'hiburan',
+        params: { hiburanMode: 'movies', autoPlay: true },
+        appAction: {
+          type: 'add-youtube-playlist',
+          query: ytQuery || directVid || undefined,
+          streamUrl: directVid ? `https://www.youtube.com/watch?v=${directVid}` : undefined,
+          openHiburan: true,
+        },
+        actionLabel: 'Buka Playlist My Channel',
+        replyText: directVid
+          ? 'Siap kapten Admin! Link YouTube itu langsung Balqis simpan ke playlist **My Channel** sekarang!'
+          : `Siap kapten Admin! Lagi Balqis cari link YouTube terbaik buat **"${ytQuery}"** terus langsung masukin ke playlist **My Channel** nih!`,
+      };
+    }
   }
 
   // 1. Memutar Playlist YouTube pada Halaman Hiburan

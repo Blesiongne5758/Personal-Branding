@@ -177,6 +177,17 @@ export interface PublicTripPost {
   timestamp: number;
 }
 
+export interface CustomMapDestination {
+  id: string;
+  name: string;
+  subtitle: string;
+  lat: number;
+  lng: number;
+  categoryLabel?: string;
+  addedBy?: 'user' | 'balqis';
+  createdAt?: string;
+}
+
 export interface MovieItem {
   id: number;
   title: string;

@@ -5,6 +5,7 @@ import { HolidayBackdropLayer } from '../components/HolidayBackdropLayer';
 import { KasirQrPosModule } from '../components/KasirQrPosModule';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
+import { buildAtelierCatalogSummary } from '../lib/buildCatalogSummary';
 import {
   findNextIndonesianHoliday,
   HOLIDAY_ANIMATION_THEME_IDS,
@@ -41,6 +42,7 @@ import {
   AiAssistantModel,
   AiAssistantThinking,
   AiAssistantTone,
+  AiChatSource,
   AppRequestStatus,
   CalendarActionTarget,
   CalendarEventCategory,
@@ -78,7 +80,7 @@ import {
 } from '../utils/imageTransform';
 import { generateFallbackQrisDataUrl } from '../utils/qrisExport';
 import { extractYouTubeVideoId, toYouTubeThumbnailUrl } from '../utils/youtube';
-import { subscribeBalqisUiAction } from '../utils/balqisActions';
+import { extractBalqisActionsFromReply, subscribeBalqisUiAction } from '../utils/balqisActions';
 
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
 type NotifFilter = 'all' | AdminNotificationType;
@@ -261,6 +263,10 @@ export function DasborAdminScreen() {
     holidayAnimationSettings,
     activeHolidayCelebration,
     updateHolidayAnimationSettings,
+    customMapDestinations,
+    getAdminAuthHeaders,
+    isAdminAuthed,
+    executeBalqisAction,
     showToast,
   } = useAtelier();
 
@@ -527,6 +533,7 @@ export function DasborAdminScreen() {
   const [aiTestInput, setAiTestInput] = useState('Rekomendasikan tas dan gaun untuk pesta malam');
   const [aiTestReply, setAiTestReply] = useState<string | null>(null);
   const [aiTestMeta, setAiTestMeta] = useState<string | null>(null);
+  const [aiTestSources, setAiTestSources] = useState<AiChatSource[]>([]);
   const [aiTestError, setAiTestError] = useState<string | null>(null);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiEngineStatus, setAiEngineStatus] = useState<{
@@ -1448,11 +1455,35 @@ export function DasborAdminScreen() {
     setAiTestError(null);
     setAiTestReply(null);
     setAiTestMeta(null);
+    setAiTestSources([]);
     try {
       const cfg = buildAiPayload();
+      const summary = buildAtelierCatalogSummary({
+        includeCatalogContext: cfg.includeCatalogContext,
+        products,
+        preloved,
+        trips,
+        diaryPosts,
+        calendarEvents,
+        movies,
+        tvChannels,
+        customMapDestinations,
+        activeTheme,
+        activeHolidayCelebration,
+        mapSettings,
+        apkSettings,
+        paymentSettings,
+        mapProviderLabel: MAP_PROVIDER_PRESETS[mapSettings.provider]?.label,
+        isAdminAuthed,
+        formatRp,
+      });
+
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...getAdminAuthHeaders(),
+        },
         body: JSON.stringify({
           messages: [{ role: 'user', text: clean }],
           settings: {
@@ -1463,31 +1494,44 @@ export function DasborAdminScreen() {
             systemPrompt: cfg.systemPrompt,
             includeCatalogContext: cfg.includeCatalogContext,
           },
-          catalogSummary: cfg.includeCatalogContext
-            ? products
-                .filter((p) => p.active)
-                .slice(0, 12)
-                .map((p) => `- ${p.name} (${p.catLabel}) | ${formatRp(p.price)} | ${p.availability}`)
-                .join('\n')
-            : '',
+          catalogSummary: summary,
         }),
       });
       const data = (await res.json()) as {
         reply?: string;
         modelUsed?: string;
         engineProvider?: string;
+        sources?: AiChatSource[];
         error?: string;
       };
       if (!res.ok || !data.reply) {
         setAiTestError(data.error || 'Gagal mendapatkan respons uji coba AI.');
         return;
       }
+
+      const { cleanText, actions: aiActions } = extractBalqisActionsFromReply(data.reply, {
+        products,
+        preloved,
+        movies,
+        tvChannels,
+      });
+      const nonNavActions = aiActions.filter(
+        (act) => act.type !== 'navigate' && act.type !== 'go-back'
+      );
+      if (nonNavActions.length > 0) {
+        nonNavActions.forEach((act) => executeBalqisAction(act));
+      }
+
+      const validSources = Array.isArray(data.sources)
+        ? data.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url))
+        : [];
+      setAiTestSources(validSources.slice(0, 4));
       setAiTestMeta(
         data.engineProvider || data.modelUsed
           ? `Dijawab oleh: ${data.engineProvider || 'AI Engine'}${data.modelUsed ? ` (${data.modelUsed})` : ''}`
           : null
       );
-      setAiTestReply(data.reply);
+      setAiTestReply(cleanText || data.reply);
     } catch {
       setAiTestError('Tidak dapat terhubung ke endpoint server AI.');
     } finally {
@@ -7093,6 +7137,24 @@ export function DasborAdminScreen() {
                     <div className="font-body text-label-sm text-light-on-surface whitespace-pre-wrap max-h-40 overflow-y-auto">
                       {aiTestReply}
                     </div>
+                    {aiTestSources.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-light-outline-variant/40">
+                        {aiTestSources.map((src, sIdx) => (
+                          <a
+                            key={`${src.url}-${sIdx}`}
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-light-surface border border-light-outline-variant/70 hover:border-light-primary font-body text-[10px] text-light-primary"
+                          >
+                            <span className="truncate max-w-[190px]">{src.title}</span>
+                            <span className="material-symbols-outlined text-[11px] shrink-0" aria-hidden="true">
+                              open_in_new
+                            </span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

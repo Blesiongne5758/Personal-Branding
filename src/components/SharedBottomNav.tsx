@@ -2,6 +2,7 @@ import React, { useRef } from 'react';
 import { useAtelier } from '../context/AtelierContext';
 import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { ScreenId } from '../types/atelier';
+import { buildStandbyGreetingText, prefetchBalqisTts } from '../utils/stylistSpeech';
 
 interface NavItem {
   id: ScreenId;
@@ -34,6 +35,14 @@ export function SharedBottomNav({
   const myAiHold = useLongPressStandby({
     durationMs: 3000,
     disabled: !aiSettings.enabled,
+    onHoldWarmup: () => {
+      if (!aiStandbyActive) {
+        prefetchBalqisTts({
+          text: buildStandbyGreetingText(aiSettings.assistantName),
+          voiceName: 'Zephyr',
+        });
+      }
+    },
     onLongPress: toggleAiStandby,
   });
   const myAiHoldWidthClass =

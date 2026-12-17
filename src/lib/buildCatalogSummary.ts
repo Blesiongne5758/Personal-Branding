@@ -1,0 +1,110 @@
+import type { ActiveHolidayCelebration } from '../data/holidayThemes';
+import type {
+  ApkSettings,
+  CalendarEventItem,
+  CustomMapDestination,
+  DiaryPost,
+  JastipTrip,
+  MapApiSettings,
+  MovieItem,
+  PaymentSettings,
+  PrelovedItem,
+  Product,
+  TvChannelItem,
+  WebappThemePreset,
+} from '../types/atelier';
+
+interface CatalogSummaryInput {
+  includeCatalogContext: boolean;
+  products: Product[];
+  preloved: PrelovedItem[];
+  trips: JastipTrip[];
+  diaryPosts: DiaryPost[];
+  calendarEvents: CalendarEventItem[];
+  movies: MovieItem[];
+  tvChannels: TvChannelItem[];
+  customMapDestinations?: CustomMapDestination[];
+  activeTheme: WebappThemePreset;
+  activeHolidayCelebration: ActiveHolidayCelebration | null;
+  mapSettings: MapApiSettings;
+  apkSettings: ApkSettings;
+  paymentSettings: PaymentSettings;
+  mapProviderLabel?: string;
+  isAdminAuthed?: boolean;
+  formatRp: (amount: number) => string;
+}
+
+export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
+  if (!input.includeCatalogContext) return '';
+
+  const activeProducts = input.products
+    .filter((p) => p.active)
+    .slice(0, 24)
+    .map(
+      (p) =>
+        `- ${p.name} (${p.catLabel} / ${p.sub}) | ${input.formatRp(p.price)} | ${
+          p.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'
+        } (Stok: ${p.stock})`
+    );
+
+  const activePreloved = input.preloved
+    .filter((p) => !p.sold)
+    .slice(0, 10)
+    .map((p) => `- ${p.name} (${p.cat}, ${p.cond}) | ${input.formatRp(p.price)}`);
+
+  const tripLines = input.trips.map(
+    (t) =>
+      `- ${t.dest} (${t.dates}, Tutup PO: ${t.closePo}, Tiba: ${t.eta}, Fee: ${input.formatRp(
+        t.fee
+      )}, Status: ${t.open ? 'Open PO' : 'Segera'})`
+  );
+
+  const pubDiaries = input.diaryPosts
+    .filter((d) => d.published)
+    .slice(0, 6)
+    .map((d) => `- ${d.title}${d.location ? ` (${d.location})` : ''}${d.mood ? ` · Mood: ${d.mood}` : ''}`);
+
+  const pubEvents = input.calendarEvents
+    .filter((e) => e.published)
+    .slice(0, 6)
+    .map((e) => `- ${e.startDate}: ${e.title}${e.highlightBadge ? ` [${e.highlightBadge}]` : ''}`);
+
+  const pubMovies = input.movies
+    .filter((m) => m.published)
+    .slice(0, 8)
+    .map((m) => `- ${m.title} (${m.genre}${m.streamUrl ? ` · ${m.streamUrl}` : ''})`);
+
+  const customPins = (input.customMapDestinations || [])
+    .slice(0, 8)
+    .map((pin) => `- ${pin.name} (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}) · ${pin.subtitle}`);
+
+  const pubTvCount = input.tvChannels.filter((c) => c.published).length;
+  const adminMapLabel = input.mapProviderLabel || input.mapSettings.provider;
+  const themeInfo = input.activeHolidayCelebration
+    ? `Tema Perayaan Libur Aktif: ${input.activeHolidayCelebration.holidayName} — ${input.activeHolidayCelebration.theme.fashionStyleName} | Cake: ${input.activeHolidayCelebration.theme.cakeTitle} | Little Pony: ${input.activeHolidayCelebration.theme.ponyTitle}`
+    : `Tema Webapp Aktif: ${input.activeTheme.name} (${input.activeTheme.subtitle}) | Cake: ${input.activeTheme.cakeTitle} | Little Pony: ${input.activeTheme.ponyTitle}`;
+
+  return [
+    `STATUS SESI SAAT INI: ${input.isAdminAuthed ? 'ADMIN TEROTENTIKASI (Boleh menambahkan video YouTube ke Playlist My Channel & kelola peta)' : 'Pengunjung Publik (Untuk tambah playlist My Channel hanya boleh oleh Admin yang sudah login)'}.`,
+    '',
+    'PRODUK ETALASE:',
+    ...activeProducts,
+    '',
+    'KOLEKSI PRELOVED TERSEDIA:',
+    ...activePreloved,
+    '',
+    'JADWAL JASTIP:',
+    ...tripLines,
+    '',
+    `TEMA FASHION, CAKE & LITTLE PONY SAAT INI: ${themeInfo}`,
+    `PETA NAVIGASI PILIHAN ADMIN: ${adminMapLabel} (Zoom default: ${input.mapSettings.defaultZoom}, Layar tetap menyala saat navigasi & standby).`,
+    ...(customPins.length > 0 ? ['PIN ALAMAT & KOORDINAT GPS KUSTOM DI MAP:', ...customPins] : []),
+    ...(pubDiaries.length > 0 ? ['MY DIARY TERBIT:', ...pubDiaries] : []),
+    ...(pubEvents.length > 0 ? ['KALENDER & AGENDA TERBARU:', ...pubEvents] : []),
+    ...(pubMovies.length > 0 ? ['HIBURAN MY CHANNEL YOUTUBE:', ...pubMovies] : []),
+    `FREE TV LIVE & GAME 4 FUN: ${pubTvCount} saluran TV Live + 6 mini-game (Onet, Tetris, Mario, Pow Pet, Mahjong, Othello).`,
+    `DOWNLOAD APP: ${input.apkSettings.appName} v${input.apkSettings.version} (Android APK & iOS Web App + Izin Kamera/Mikrofon/GPS/Notifikasi).`,
+    '',
+    `PEMBAYARAN: Transfer Bank ${input.paymentSettings.bankName} atau QRIS (${input.paymentSettings.rekHolder}) dengan tombol Unduh QRIS aktif. Kode promo: BUNAWAN10 (diskon 10%). Private Fitting Booking DP Rp 150.000.`,
+  ].join('\n');
+}
