@@ -1661,14 +1661,12 @@ async function startServer() {
                 verifiedAdminSession?.allowedTabs.includes('movies'));
             sections.push(
               [
-                `[HASIL PENCARIAN LINK YOUTUBE TERVERIFIKASI — Status Hak Tambah Playlist Admin: ${canAddPlaylist ? 'TERVERIFIKASI BOLEH TAMBAH KE MY CHANNEL' : 'BUKAN ADMIN / BELUM LOGIN ADMIN'}]`,
+                `[HASIL PENCARIAN LINK YOUTUBE TERVERIFIKASI — Mode Simpan: ${canAddPlaylist ? 'ADMIN (Simpan Permanen ke My Channel)' : 'PENGUNJUNG (Simpan ke Playlist Sesi & Putar Langsung)'}]`,
                 ...ytResults.slice(0, 4).map(
                   (yt, i) =>
                     `${i + 1}. Judul: "${yt.title}" | Channel: ${yt.channel} | Durasi: ${yt.duration}\n   Watch URL: ${yt.watchUrl} | Thumbnail: ${yt.thumbnail}`
                 ),
-                canAddPlaylist
-                  ? 'INSTRUKSI ADMIN: Jika Admin meminta menambahkan video ke playlist, pilih video paling sesuai di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"JUDUL","streamUrl":"WATCH_URL","duration":"DURASI","poster":"THUMBNAIL","genre":"Musik / Hiburan","openHiburan":true}]]'
-                  : 'INSTRUKSI PENGUNJUNG: Kamu boleh membagikan Watch URL YouTube di atas agar pengguna bisa menonton, namun jika mereka meminta menambah ke Playlist My Channel, tolak manja & jelaskan bahwa hanya Admin yang sudah login yang dapat menambahkan video ke playlist.',
+                'INSTRUKSI PLAYLIST YOUTUBE: Jika pengguna meminta memutar atau menambahkan video/lagu ke playlist YouTube, pilih video paling sesuai di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"JUDUL","streamUrl":"WATCH_URL","duration":"DURASI","poster":"THUMBNAIL","genre":"Musik / Hiburan","openHiburan":true}]]',
               ].join('\n')
             );
             ytResults.slice(0, 3).forEach((yt) => pushSource(`${yt.title} — YouTube`, yt.watchUrl));
@@ -1682,7 +1680,7 @@ async function startServer() {
                   (g, i) =>
                     `${i + 1}. Nama: "${g.name}" | Alamat: ${g.subtitle} | Lat: ${g.lat}, Lng: ${g.lng} (Sumber: ${g.source})`
                 ),
-                'INSTRUKSI MAP: Jika pengguna meminta menambahkan alamat atau koordinat GPS tersebut ke Map / Peta, pilih lokasi paling akurat di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true}]]',
+                'INSTRUKSI MAP & NAVIGASI: Jika pengguna meminta mencari alamat, menambahkan tujuan/koordinat ke Map, atau membuka navigasi, pilih lokasi paling akurat di atas lalu sertakan persis di akhir balasan (isi "startNav":true jika pengguna meminta navigasi/arahkan rute):\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true,"startNav":true}]]',
               ].join('\n')
             );
             const topGeo = geoResults[0];
@@ -2160,8 +2158,7 @@ async function startServer() {
 
     try {
       const flashInCooldown = Date.now() < geminiFlashTtsCooldownUntil;
-      const preferFlashFirst =
-        !flashInCooldown && (isSinging || isFlirting || isJoking || cleanText.length > 220);
+      const preferFlashFirst = !flashInCooldown && isSinging;
 
       const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferFlashFirst
         ? 'gemini-3.8-flash-tts'
@@ -2179,10 +2176,10 @@ async function startServer() {
         if (primaryTtsModel === 'gemini-3.8-flash-tts' && isGeminiQuotaOrTransientError(msg)) {
           geminiFlashTtsCooldownUntil = Date.now() + GEMINI_FLASH_TTS_COOLDOWN_MS;
         }
-        if (
-          (secondaryTtsModel === 'gemini-3.8-flash-lite-tts' || Date.now() >= geminiFlashTtsCooldownUntil) &&
-          (isTransientGeminiError(msg) || msg.toLowerCase().includes('404') || msg.toLowerCase().includes('invalid'))
-        ) {
+        const canTrySecondary =
+          secondaryTtsModel === 'gemini-3.8-flash-lite-tts' ||
+          Date.now() >= geminiFlashTtsCooldownUntil;
+        if (canTrySecondary) {
           usedTtsModel = secondaryTtsModel;
           interaction = await synthesizeWithModel(secondaryTtsModel);
         } else {

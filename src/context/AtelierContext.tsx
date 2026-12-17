@@ -47,6 +47,7 @@ import {
   AdminProfileSettings,
   AdminStaffAccount,
   AdminTab,
+  AiAssistantModel,
   AiAssistantSettings,
   ApkSettings,
   AppPurchaseRequest,
@@ -98,6 +99,7 @@ import {
 import { CommentModerationResult, moderateCommentByBalqis } from '../utils/commentModeration';
 import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
 import { BalqisUniversalAction, dispatchBalqisUiAction } from '../utils/balqisActions';
+import { recoverBalqisSpeechAudio } from '../utils/stylistSpeech';
 
 const STORAGE_KEY = 'bunawan_atelier_state_v1';
 const PUBLIC_CLEAN_V1_KEY = 'bunawan_public_clean_v1';
@@ -4844,31 +4846,260 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         return { handled: false };
       }
 
-      case 'add-youtube-playlist': {
-        if (!isAdminAuthed) {
-          navigate('login-admin', { adminTab: 'movies' });
-          showToast('Silakan login Admin terlebih dahulu untuk menambah playlist YouTube');
+      case 'switch-ai-engine': {
+        const ENGINE_ORDER: Array<{
+          id: AiAssistantModel;
+          label: string;
+          checkConfigured: (s: {
+            grokConfigured?: boolean;
+            openrouterConfigured?: boolean;
+            geminiConfigured?: boolean;
+          }) => boolean;
+        }> = [
+          { id: 'xai-grok', label: 'xAI Grok AI', checkConfigured: (s) => Boolean(s.grokConfigured) },
+          { id: 'openrouter', label: 'OpenRouter AI', checkConfigured: (s) => Boolean(s.openrouterConfigured) },
+          { id: 'gemini-4-hydrogen', label: 'Gemini Flash', checkConfigured: (s) => Boolean(s.geminiConfigured) },
+          { id: 'gemini-3.5-flash-lite', label: 'Gemini Flash-Lite', checkConfigured: (s) => Boolean(s.geminiConfigured) },
+        ];
+
+        const curModel = snapshot.aiSettings.model;
+        const curIdx = ENGINE_ORDER.findIndex((e) => e.id === curModel);
+        const preferred =
+          action.preferredModel && action.preferredModel !== curModel
+            ? ENGINE_ORDER.find((e) => e.id === action.preferredModel)
+            : undefined;
+        const immediateNext =
+          preferred || ENGINE_ORDER[(curIdx >= 0 ? curIdx + 1 : 1) % ENGINE_ORDER.length];
+
+        recoverBalqisSpeechAudio();
+        if (isAdminAuthed) {
+          commitAdminState((prev) => ({
+            ...prev,
+            aiSettings: { ...prev.aiSettings, model: immediateNext.id },
+          }));
+        } else {
+          setState((prev) => ({
+            ...prev,
+            aiSettings: { ...prev.aiSettings, model: immediateNext.id },
+          }));
+        }
+        showToast(`Engine AI Balqis diganti ke ${immediateNext.label} & suara disegarkan`);
+
+        void fetch('/api/ai/status')
+          .then((r) => (r.ok ? r.json() : null))
+          .then(
+            (
+              status: {
+                grokConfigured?: boolean;
+                openrouterConfigured?: boolean;
+                geminiConfigured?: boolean;
+              } | null
+            ) => {
+              if (!status) return;
+              const configuredChoices = ENGINE_ORDER.filter(
+                (e) => e.id !== curModel && e.checkConfigured(status)
+              );
+              const bestConfigured = configuredChoices.find((e) => e.id === immediateNext.id) || configuredChoices[0];
+              if (bestConfigured && bestConfigured.id !== immediateNext.id) {
+                if (isAdminAuthed) {
+                  commitAdminState((prev) => ({
+                    ...prev,
+                    aiSettings: { ...prev.aiSettings, model: bestConfigured.id },
+                  }));
+                } else {
+                  setState((prev) => ({
+                    ...prev,
+                    aiSettings: { ...prev.aiSettings, model: bestConfigured.id },
+                  }));
+                }
+                showToast(`Engine AI aktif beralih ke ${bestConfigured.label}`);
+              }
+            }
+          )
+          .catch(() => {});
+
+        return {
+          handled: true,
+          feedback: `Engine AI diganti ke ${immediateNext.label} dan audio disegarkan.`,
+        };
+      }
+
+      case 'play-youtube': {
+        const published = snapshot.movies.filter((m) => m.published);
+        let chosen: MovieItem | undefined =
+          typeof action.movieId === 'number'
+            ? published.find((m) => m.id === action.movieId)
+            : undefined;
+
+        const q = (action.query || '').trim();
+        const qLower = q.toLowerCase();
+
+        if (!chosen && action.streamUrl) {
+          const directVid = extractYouTubeVideoId(action.streamUrl);
+          if (directVid) {
+            chosen = published.find((m) => extractYouTubeVideoId(m.streamUrl || '') === directVid);
+            if (!chosen) {
+              const tempVideo = {
+                title: q || `YouTube (${directVid})`,
+                streamUrl: `https://www.youtube.com/watch?v=${directVid}`,
+                poster: `https://i.ytimg.com/vi/${directVid}/hqdefault.jpg`,
+                duration: 'YouTube',
+                genre: 'Musik / Hiburan',
+              };
+              navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
+              window.setTimeout(() => {
+                dispatchBalqisUiAction({
+                  type: 'hiburan-control',
+                  mode: 'movies',
+                  movieAction: 'play',
+                  tempVideo,
+                });
+              }, 180);
+              return { handled: true, feedback: `Memutar video YouTube.` };
+            }
+          }
+        }
+
+        if (!chosen && qLower.length >= 2) {
+          chosen = published.find(
+            (m) => m.title.toLowerCase().includes(qLower) || m.genre.toLowerCase().includes(qLower)
+          );
+        }
+
+        if (chosen || qLower.length < 2) {
+          const fallbackMovie = chosen || published.find((m) => m.featured) || published[0];
+          navigate('hiburan', {
+            hiburanMode: 'movies',
+            movieId: fallbackMovie?.id,
+            autoPlay: true,
+          });
+          window.setTimeout(() => {
+            dispatchBalqisUiAction({
+              type: 'hiburan-control',
+              mode: 'movies',
+              movieId: fallbackMovie?.id,
+              movieAction: 'play',
+            });
+          }, 180);
           return {
             handled: true,
-            feedback: 'Menambah playlist YouTube hanya untuk Admin. Aku arahkan ke Login Admin ya.',
+            feedback: fallbackMovie
+              ? `Memutar ${fallbackMovie.title} di My Channel.`
+              : 'Membuka playlist My Channel YouTube.',
           };
         }
-        if (
-          activeAdminSession?.accountType === 'staff' &&
-          !activeAdminSession.allowedTabs.includes('movies')
-        ) {
-          showToast('Akun staf Anda tidak memiliki akses ke modul Hiburan & Playlist');
-          return { handled: false, feedback: 'Akses modul Hiburan & Playlist dibatasi untuk akun ini.' };
-        }
+
+        void (async () => {
+          try {
+            const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+            const data = (await res.json().catch(() => ({}))) as {
+              items?: Array<{
+                videoId: string;
+                title: string;
+                watchUrl: string;
+                thumbnail: string;
+                channel?: string;
+                duration?: string;
+              }>;
+            };
+            const first = data.items?.[0];
+            if (!first) {
+              showToast(`Lagu YouTube "${q}" belum ketemu`);
+              navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
+              return;
+            }
+            const tempVideo = {
+              title: first.title,
+              streamUrl: first.watchUrl,
+              poster: first.thumbnail,
+              duration: first.duration || 'YouTube',
+              genre: 'YouTube Search',
+              desc: `Diputar oleh Balqis AI · ${first.channel || 'YouTube'}`,
+            };
+            navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
+            window.setTimeout(() => {
+              dispatchBalqisUiAction({
+                type: 'hiburan-control',
+                mode: 'movies',
+                movieAction: 'play',
+                tempVideo,
+              });
+            }, 220);
+            showToast(`Memutar "${first.title}" di Hiburan`);
+          } catch {
+            showToast('Gagal mencari lagu di YouTube');
+            navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
+          }
+        })();
+
+        return {
+          handled: true,
+          feedback: `Sedang mencari "${q}" di YouTube dan memutarnya sekarang.`,
+        };
+      }
+
+      case 'add-youtube-playlist': {
+        const canPersistServer =
+          isAdminAuthed &&
+          !(
+            activeAdminSession?.accountType === 'staff' &&
+            !activeAdminSession.allowedTabs.includes('movies')
+          );
+
+        const appendPlaylistMovie = (m: {
+          title: string;
+          genre: string;
+          duration: string;
+          streamUrl: string;
+          poster?: string;
+          desc?: string;
+        }): MovieItem => {
+          const created: MovieItem = {
+            id: Date.now(),
+            title: m.title,
+            genre: m.genre,
+            year: '2026',
+            duration: m.duration,
+            totalTime: m.duration || '10:00',
+            rating: '4.9',
+            featured: false,
+            published: true,
+            poster: m.poster || INITIAL_MOVIES[0].poster,
+            streamUrl: m.streamUrl,
+            desc: m.desc?.trim() || `Video streaming YouTube di My Channel Bunawan Atelier: ${m.title}.`,
+          };
+          if (canPersistServer) {
+            commitAdminState((prev) => ({ ...prev, movies: [created, ...prev.movies] }));
+            showToast(`"${created.title}" disimpan ke playlist My Channel`);
+          } else {
+            setState((prev) => ({ ...prev, movies: [created, ...prev.movies] }));
+            showToast(`"${created.title}" ditambahkan ke playlist sesi Anda`);
+          }
+          return created;
+        };
+
+        const openAndPlayMovie = (movieId: number) => {
+          if (action.openHiburan === false) return;
+          navigate('hiburan', { hiburanMode: 'movies', movieId, autoPlay: true });
+          window.setTimeout(() => {
+            dispatchBalqisUiAction({
+              type: 'hiburan-control',
+              mode: 'movies',
+              movieId,
+              movieAction: 'play',
+            });
+          }, 200);
+        };
 
         const directVid = action.streamUrl ? extractYouTubeVideoId(action.streamUrl) : null;
         if (directVid) {
           const watchUrl = `https://www.youtube.com/watch?v=${directVid}`;
-          const alreadyExists = snapshot.movies.some(
+          const existingMovie = snapshot.movies.find(
             (m) => extractYouTubeVideoId(m.streamUrl || '') === directVid
           );
-          if (!alreadyExists) {
-            addMovie({
+          let targetId = existingMovie?.id;
+          if (!existingMovie) {
+            const added = appendPlaylistMovie({
               title: action.title || action.query || `Video YouTube (${directVid})`,
               genre: action.genre || 'Musik / Hiburan',
               duration: action.duration || 'YouTube',
@@ -4876,15 +5107,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
               poster: action.poster || `https://i.ytimg.com/vi/${directVid}/hqdefault.jpg`,
               desc: action.desc,
             });
+            targetId = added.id;
           } else {
             showToast('Video YouTube ini sudah ada di playlist My Channel');
           }
-          if (action.openHiburan !== false) {
-            navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
-          }
+          if (targetId) openAndPlayMovie(targetId);
           return {
             handled: true,
-            feedback: `Video YouTube berhasil ditambahkan ke playlist My Channel.`,
+            feedback: `Video YouTube berhasil ditambahkan dan diputar di playlist My Channel.`,
           };
         }
 
@@ -4909,11 +5139,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
               showToast(`Video YouTube untuk "${q}" belum ditemukan`);
               return;
             }
-            const already = stateRef.current.movies.some(
+            const existing = stateRef.current.movies.find(
               (m) => extractYouTubeVideoId(m.streamUrl || '') === first.videoId
             );
-            if (!already) {
-              addMovie({
+            let targetId = existing?.id;
+            if (!existing) {
+              const added = appendPlaylistMovie({
                 title: action.title || first.title,
                 genre: action.genre || 'Musik / Hiburan',
                 duration: first.duration || 'YouTube',
@@ -4921,12 +5152,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
                 poster: first.thumbnail,
                 desc: `Ditambahkan oleh Balqis AI · Channel ${first.channel || 'YouTube'}`,
               });
+              targetId = added.id;
             } else {
               showToast(`"${first.title}" sudah ada di playlist My Channel`);
             }
-            if (action.openHiburan !== false) {
-              navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
-            }
+            if (targetId) openAndPlayMovie(targetId);
           } catch {
             showToast('Gagal mengambil data YouTube dari server');
           }
@@ -4939,6 +5169,28 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
 
       case 'add-map-destination': {
+        const dispatchMapSelect = (pin: { id: string; lat: number; lng: number; name: string }) => {
+          if (action.openMap === false) return;
+          const wantsNav = Boolean(action.startNav);
+          navigate('map-nav', {
+            destLat: pin.lat,
+            destLng: pin.lng,
+            destName: pin.name,
+            navAutoStart: wantsNav,
+          });
+          window.setTimeout(() => {
+            dispatchBalqisUiAction({
+              type: 'map-control',
+              action: wantsNav ? 'start-nav' : 'select-dest',
+              destId: pin.id,
+              destLat: pin.lat,
+              destLng: pin.lng,
+              destName: pin.name,
+              startNav: wantsNav,
+            });
+          }, 220);
+        };
+
         const directCoords =
           typeof action.lat === 'number' &&
           Number.isFinite(action.lat) &&
@@ -4965,14 +5217,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             addedBy: 'balqis',
           });
           showToast(`"${pin.name}" ditambahkan ke Map & Navigasi`);
-          if (action.openMap !== false) {
-            navigate('map-nav', {
-              destLat: pin.lat,
-              destLng: pin.lng,
-              destName: pin.name,
-              navAutoStart: Boolean(action.startNav),
-            });
-          }
+          dispatchMapSelect(pin);
           return {
             handled: true,
             feedback: `${pin.name} (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}) ditambahkan ke peta.`,
@@ -5007,14 +5252,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
               addedBy: 'balqis',
             });
             showToast(`"${pin.name}" (${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}) ditambahkan ke Peta`);
-            if (action.openMap !== false) {
-              navigate('map-nav', {
-                destLat: pin.lat,
-                destLng: pin.lng,
-                destName: pin.name,
-                navAutoStart: Boolean(action.startNav),
-              });
-            }
+            dispatchMapSelect(pin);
           } catch {
             showToast('Gagal mencari alamat & koordinat lokasi');
           }
@@ -5022,7 +5260,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
         return {
           handled: true,
-          feedback: `Sedang mencari koordinat GPS untuk "${q}" dan menambahkan ke peta.`,
+          feedback: `Sedang mencari alamat & koordinat GPS untuk "${q}" di peta.`,
         };
       }
 

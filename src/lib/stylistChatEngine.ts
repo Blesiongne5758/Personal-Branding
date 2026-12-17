@@ -160,8 +160,10 @@ Contoh penanda aksi lain:
 - Nonton TV Live: [[BALQIS_ACTION:{"type":"play_tv","query":"nama channel atau kategori"}]]
 - Putar musik My Diary: [[BALQIS_ACTION:{"type":"play_music_diary"}]]
 - Mulai/henti navigasi: [[BALQIS_ACTION:{"type":"start_navigation"}]] atau [[BALQIS_ACTION:{"type":"stop_navigation"}]]
-- Cari link YouTube & tambahkan ke Playlist My Channel (KHUSUS jika Admin sedang terotentikasi): [[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"Judul Video","streamUrl":"https://www.youtube.com/watch?v=...","genre":"Musik / Hiburan","duration":"04:10","poster":"https://i.ytimg.com/vi/.../hqdefault.jpg","openHiburan":true}]] (jika bukan Admin, bagikan link YouTube-nya dengan ramah lalu arahkan Admin login terlebih dahulu—JANGAN memalsukan penambahan playlist!)
-- Tambahkan alamat luar & koordinat GPS ke Map & Navigasi Tujuan (berdasarkan data [HASIL ALAMAT & KOORDINAT GPS TERVERIFIKASI] atau koordinat dari pengguna): [[BALQIS_ACTION:{"type":"add_map_destination","name":"Nama Tempat","subtitle":"Alamat Lengkap","lat":-6.175392,"lng":106.827153,"openMap":true}]]
+- Putar lagu/playlist YouTube di Hiburan: [[BALQIS_ACTION:{"type":"play_youtube","query":"judul lagu atau channel"}]]
+- Cari link YouTube & tambahkan ke Playlist My Channel: [[BALQIS_ACTION:{"type":"add_youtube_playlist","query":"judul lagu atau link youtube","openHiburan":true}]]
+- Cari alamat/tempat tujuan, tambahkan pin GPS ke Map & mulai navigasi bila diminta: [[BALQIS_ACTION:{"type":"add_map_destination","query":"alamat atau nama tempat","openMap":true,"startNav":true}]]
+- Ganti engine AI Balqis bila pengguna bilang suara tidak terdengar / hilang / minta ganti engine: [[BALQIS_ACTION:{"type":"switch_ai_engine","reason":"voice-inaudible"}]]
 JANGAN pernah membacakan atau menjelaskan teks [[BALQIS_ACTION:...]] di dalam ucapan lisanmu—cukup sertakan tag itu di akhir jika aksi memang diminta.
 `.trim();
 

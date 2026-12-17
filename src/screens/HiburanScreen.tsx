@@ -11,6 +11,7 @@ import { TetrisGame } from '../components/games/TetrisGame';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { YouTubeChannelPlayer } from '../components/YouTubeChannelPlayer';
 import { useAtelier } from '../context/AtelierContext';
+import { MovieItem } from '../types/atelier';
 import { extractYouTubeVideoId, isYouTubeUrl, toYouTubeThumbnailUrl } from '../utils/youtube';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
@@ -92,10 +93,13 @@ export function HiburanScreen() {
     markFreeTvVpnNoticeSeen();
   };
 
-  const publishedMovies = useMemo(
-    () => movies.filter((m) => m.published),
-    [movies]
-  );
+  const [tempYouTubeVideo, setTempYouTubeVideo] = useState<MovieItem | null>(null);
+
+  const publishedMovies = useMemo(() => {
+    const base = movies.filter((m) => m.published);
+    if (!tempYouTubeVideo) return base;
+    return [tempYouTubeVideo, ...base.filter((m) => m.id !== tempYouTubeVideo.id)];
+  }, [movies, tempYouTubeVideo]);
 
   const publishedChannels = useMemo(
     () => tvChannels.filter((c) => c.published),
@@ -123,6 +127,8 @@ export function HiburanScreen() {
 
   useEffect(() => {
     if (typeof params.movieId === 'number' && params.movieId > 0) {
+      setTempYouTubeVideo(null);
+      setActiveGenre('Semua');
       setActiveMovieId(params.movieId);
     }
     if (typeof params.tvChannelId === 'number' && params.tvChannelId > 0) {
@@ -146,6 +152,35 @@ export function HiburanScreen() {
       if (evt.tvCategory) setActiveTvCat(evt.tvCategory);
       if (typeof evt.tvChannelId === 'number' && evt.tvChannelId > 0) {
         setActiveChannelId(evt.tvChannelId);
+        setUserStartedPlayback(true);
+      }
+      if (evt.tempVideo) {
+        const tempId = -Date.now();
+        const item: MovieItem = {
+          id: tempId,
+          title: evt.tempVideo.title,
+          genre: evt.tempVideo.genre || 'Musik / Hiburan',
+          year: '2026',
+          duration: evt.tempVideo.duration || 'YouTube',
+          totalTime: evt.tempVideo.duration || 'YouTube',
+          rating: '5.0',
+          featured: false,
+          published: true,
+          poster:
+            evt.tempVideo.poster ||
+            toYouTubeThumbnailUrl(evt.tempVideo.streamUrl) ||
+            '',
+          streamUrl: evt.tempVideo.streamUrl,
+          desc: evt.tempVideo.desc || `Video YouTube diputar oleh Balqis AI`,
+        };
+        setTempYouTubeVideo(item);
+        setActiveGenre('Semua');
+        setActiveMovieId(tempId);
+        setUserStartedPlayback(true);
+      } else if (typeof evt.movieId === 'number' && evt.movieId !== 0) {
+        setTempYouTubeVideo(null);
+        setActiveGenre('Semua');
+        setActiveMovieId(evt.movieId);
         setUserStartedPlayback(true);
       }
       if (evt.movieAction === 'play') setUserStartedPlayback(true);

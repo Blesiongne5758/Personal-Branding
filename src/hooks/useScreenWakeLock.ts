@@ -23,7 +23,6 @@ const statusSubscribers = new Set<(status: WakeLockStatus) => void>();
 let globalStatus: WakeLockStatus = 'inactive';
 let globalSentinel: WakeLockSentinelLike | null = null;
 let globalWatchdogTimer: number | null = null;
-let globalAudioCtx: AudioContext | null = null;
 let globalSilentVideoEl: HTMLVideoElement | null = null;
 let globalListenersAttached = false;
 
@@ -142,40 +141,11 @@ function stopFallbackKeepAlive() {
     globalWatchdogTimer = null;
   }
   stopSilentVideoFallback();
-  if (globalAudioCtx) {
-    try {
-      void globalAudioCtx.close();
-    } catch {
-      // ignore close errors
-    }
-    globalAudioCtx = null;
-  }
 }
 
 function startFallbackKeepAlive() {
   if (activeHolders.size === 0) return;
   ensureSilentVideoFallback(false);
-
-  if (!globalAudioCtx) {
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (AudioCtx) {
-        const ctx = new AudioCtx();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        gain.gain.value = 0.00001;
-        osc.frequency.value = 1;
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        globalAudioCtx = ctx;
-      }
-    } catch {
-      // Autoplay/audio context restricted; silent video + watchdog remain active
-    }
-  }
 
   if (!globalSentinel || globalSentinel.released) {
     notifyStatus('fallback');
@@ -224,9 +194,6 @@ function ensureGlobalWatchdogAndListeners() {
     globalWatchdogTimer = window.setInterval(() => {
       if (activeHolders.size === 0) return;
       if (document.visibilityState === 'visible') {
-        if (globalAudioCtx && globalAudioCtx.state === 'suspended') {
-          void globalAudioCtx.resume().catch(() => {});
-        }
         if (globalSilentVideoEl && globalSilentVideoEl.srcObject && globalSilentVideoEl.paused) {
           void globalSilentVideoEl.play().catch(() => {});
         }
@@ -248,9 +215,6 @@ function ensureGlobalWatchdogAndListeners() {
 
   const handleUserInteraction = () => {
     if (activeHolders.size === 0) return;
-    if (globalAudioCtx && globalAudioCtx.state === 'suspended') {
-      void globalAudioCtx.resume().catch(() => {});
-    }
     if (globalSilentVideoEl && globalSilentVideoEl.paused && globalSilentVideoEl.srcObject) {
       void globalSilentVideoEl.play().catch(() => {});
     }

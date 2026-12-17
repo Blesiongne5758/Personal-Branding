@@ -713,50 +713,6 @@ export function HomeShowcaseScreen() {
             </span>
             <span>High Value &amp; Branded</span>
           </button>
-          {aiSettings.enabled && (
-            <button
-              type="button"
-              {...myAiHold.bind}
-              onClick={myAiHold.wrapClick(() => {
-                setQuickMenuOpen(false);
-                navigate('ai-assistant');
-              })}
-              title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara (ucapkan off/selesai untuk berhenti)"
-              className={`relative overflow-hidden flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg font-body text-label-lg transition-all duration-state-change text-left select-none touch-none border ${
-                myAiHold.isHolding
-                  ? 'bg-pink-600/85 border-pink-300 text-white atelier-pink-neon-hold'
-                  : aiStandbyActive && aiStandbySpeaking
-                    ? 'bg-pink-600/90 border-pink-200 text-white atelier-pink-neon-speaking'
-                    : aiStandbyActive
-                      ? 'bg-pink-950/60 border-pink-400/75 text-pink-200 atelier-pink-neon-standby'
-                      : 'border-transparent text-champagne-cream hover:bg-light-primary-container/70'
-              }`}
-            >
-              <span className="inline-flex items-center gap-2">
-                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
-                </span>
-                <span>{aiSettings.assistantName}</span>
-              </span>
-              {myAiHold.isHolding ? (
-                <span className="px-1.5 py-0.5 rounded-full bg-white/25 text-white text-[10px]">
-                  {Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d
-                </span>
-              ) : (
-                aiStandbyActive && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] ${
-                      aiStandbySpeaking
-                        ? 'bg-pink-300 text-pink-950 font-semibold'
-                        : 'bg-pink-500/80 text-white'
-                    }`}
-                  >
-                    {aiStandbySpeaking ? 'Bicara' : 'Standby'}
-                  </span>
-                )
-              )}
-            </button>
-          )}
           <button
             type="button"
             onClick={() => {
@@ -1331,25 +1287,6 @@ export function HomeShowcaseScreen() {
               </span>
               <span>High Value &amp; Branded</span>
             </button>
-            {aiSettings.enabled && (
-              <>
-                <span aria-hidden="true" className="text-on-glass-surface/40">
-                  ·
-                </span>
-                <button
-                  type="button"
-                  {...myAiHold.bind}
-                  onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
-                  title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara"
-                  className="text-champagne-cream hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap select-none touch-none"
-                >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    {aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
-                  </span>
-                  <span>{aiStandbyActive ? `${aiSettings.assistantName} (Standby)` : aiSettings.assistantName}</span>
-                </button>
-              </>
-            )}
             <span aria-hidden="true" className="text-on-glass-surface/40">
               ·
             </span>

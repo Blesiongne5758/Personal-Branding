@@ -562,16 +562,25 @@ export function StylistStandbyController() {
     startRecognitionRef.current = startRecognition;
   }, [startRecognition]);
 
+  const assistantNameRef = useRef(aiSettings.assistantName);
+  assistantNameRef.current = aiSettings.assistantName;
+  const setAiStandbySpeakingRef = useRef(setAiStandbySpeaking);
+  setAiStandbySpeakingRef.current = setAiStandbySpeaking;
+  const speakStandbyReplyRef = useRef(speakStandbyReply);
+  speakStandbyReplyRef.current = speakStandbyReply;
+  const stopRecognitionOnlyRef = useRef(stopRecognitionOnly);
+  stopRecognitionOnlyRef.current = stopRecognitionOnly;
+
   useEffect(() => {
     if (!aiStandbyActive || !aiSettings.enabled) {
       fatalErrorRef.current = false;
       consecutiveNetErrorsRef.current = 0;
       isSpeakingRef.current = false;
       isProcessingRef.current = false;
-      setAiStandbySpeaking(false);
+      setAiStandbySpeakingRef.current(false);
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
-      stopRecognitionOnly();
+      stopRecognitionOnlyRef.current();
       cancelAllBrowserSpeech();
       setInterimText('');
       setErrorDetail(null);
@@ -584,18 +593,18 @@ export function StylistStandbyController() {
     setMinimized(false);
     setErrorDetail(null);
     setSuggestedAction(null);
-    const greetingText = buildStandbyGreetingText(aiSettings.assistantName);
+    const greetingText = buildStandbyGreetingText(assistantNameRef.current);
     setLastReplyText(greetingText);
-    speakStandbyReply(greetingText);
+    speakStandbyReplyRef.current(greetingText);
 
     return () => {
-      setAiStandbySpeaking(false);
+      setAiStandbySpeakingRef.current(false);
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
-      stopRecognitionOnly();
+      stopRecognitionOnlyRef.current();
       cancelAllBrowserSpeech();
     };
-  }, [aiSettings.assistantName, aiSettings.enabled, aiStandbyActive, setAiStandbySpeaking, speakStandbyReply, stopRecognitionOnly]);
+  }, [aiSettings.enabled, aiStandbyActive]);
 
   if (!aiStandbyActive || !aiSettings.enabled) return null;
 

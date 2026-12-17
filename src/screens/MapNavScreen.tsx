@@ -483,6 +483,9 @@ export function MapNavScreen() {
     );
   }, [destinationsWithDistance, filteredDestinations, selectedDestId]);
 
+  const selectedDestinationRef = useRef(selectedDestination);
+  selectedDestinationRef.current = selectedDestination;
+
   const requestSingleGps = useCallback((silent = false) => {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
       if (!silent) showToast('GPS tidak didukung di browser ini — menggunakan posisi default Jakarta.');
@@ -684,10 +687,19 @@ export function MapNavScreen() {
           Math.abs(cp.lng - (params.destLng as number)) < 0.0003
       );
       setSelectedDestId(matchedSaved ? matchedSaved.id : 'param-dest');
+      setFitSignal((s) => s + 1);
+      if (params.navAutoStart) {
+        setIsNavigating(true);
+        setFollowUser(true);
+      }
     }
-  }, [params.destLat, params.destLng, customMapDestinations]);
+  }, [params.destLat, params.destLng, params.navAutoStart, customMapDestinations]);
 
   // Auto-launch full-screen navigation when opened via dropdown "Navigasi" button or Post Trip post
+  useEffect(() => {
+    autoStartedRef.current = false;
+  }, [params.destLat, params.destLng, params.navAutoStart]);
+
   useEffect(() => {
     if (params.navAutoStart && !autoStartedRef.current && selectedDestination) {
       autoStartedRef.current = true;
@@ -1153,7 +1165,8 @@ export function MapNavScreen() {
   };
 
   const handleStartFullScreenNav = () => {
-    if (!selectedDestination) return;
+    const activeDest = selectedDestinationRef.current;
+    if (!activeDest) return;
     void requestDeviceCompassAccess();
     lastSpokenStepRef.current = '';
     setActiveStepIdx(0);
@@ -1163,7 +1176,7 @@ export function MapNavScreen() {
     setIsNavigating(true);
 
     const firstInstruction =
-      computedRoute?.steps[0]?.instruction || `Memulai navigasi menuju ${selectedDestination.name}`;
+      computedRoute?.steps[0]?.instruction || `Memulai navigasi menuju ${activeDest.name}`;
     speakInstructionId(firstInstruction);
   };
 
@@ -1190,8 +1203,46 @@ export function MapNavScreen() {
       if (evt.type !== 'map-control') return;
       if (evt.travelMode) setTravelMode(evt.travelMode);
       if (evt.category) setCategoryFilter(evt.category);
-      if (evt.action === 'start-nav') {
-        handleStartFullScreenNav();
+
+      const hasExplicitCoords =
+        typeof evt.destLat === 'number' &&
+        Number.isFinite(evt.destLat) &&
+        typeof evt.destLng === 'number' &&
+        Number.isFinite(evt.destLng);
+
+      if (evt.destId || hasExplicitCoords) {
+        const matchedCustom = evt.destId
+          ? customMapDestinations.find((d) => d.id === evt.destId)
+          : hasExplicitCoords
+            ? customMapDestinations.find(
+                (cp) =>
+                  Math.abs(cp.lat - (evt.destLat as number)) < 0.0003 &&
+                  Math.abs(cp.lng - (evt.destLng as number)) < 0.0003
+              )
+            : undefined;
+        if (matchedCustom) {
+          setSelectedDestId(matchedCustom.id);
+        } else if (hasExplicitCoords) {
+          const fallbackId = evt.destId || `balqis-nav-${Date.now()}`;
+          setCustomDestination({
+            id: fallbackId,
+            name: evt.destName || 'Tujuan Balqis AI',
+            subtitle: `Koordinat ${(evt.destLat as number).toFixed(4)}, ${(evt.destLng as number).toFixed(4)}`,
+            category: 'custom',
+            categoryLabel: 'Pin Balqis AI',
+            lat: evt.destLat as number,
+            lng: evt.destLng as number,
+            accentHex: '#981652',
+          });
+          setSelectedDestId(fallbackId);
+        }
+        setFitSignal((s) => s + 1);
+      }
+
+      if (evt.action === 'start-nav' || evt.startNav) {
+        window.setTimeout(() => {
+          handleStartFullScreenNav();
+        }, hasExplicitCoords || evt.destId ? 140 : 0);
       } else if (evt.action === 'stop-nav') {
         handleExitFullScreenNav();
       } else if (evt.action === 'center-gps') {

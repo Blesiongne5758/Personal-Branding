@@ -524,9 +524,36 @@ export function parseStylistVoiceCommand(
   const normalizedLead = stripLeadingPolitePrefix(clean);
   const normalizedLower = normalizedLead.toLowerCase();
 
+  // 0. Pergantian Engine AI Otomatis bila pengguna menyatakan suara Balqis tidak terdengar / hilang
+  const voiceInaudibleOrSwitchEngine =
+    /\b(?:suara(?:\s+(?:balqis|kamu|ai|nya))?|suaramu)\s+(?:tidak|nggak|enggak|ga|gak|tdk|belum|kurang|hilang|bisu|mati|kosong|error|putus|terdengar|kedengaran|keluar)\b/i.test(
+      normalizedLower
+    ) ||
+    /\b(?:tidak|nggak|enggak|ga|gak|tdk)\s+(?:ada\s+)?(?:terdengar|kedengaran|keluar)\s+suara\b/i.test(
+      normalizedLower
+    ) ||
+    /\b(?:tidak|nggak|enggak|ga|gak|tdk)\s+ada\s+suara(?:\s+(?:balqis|kamu|ai|nya))?\b/i.test(
+      normalizedLower
+    ) ||
+    /\b(?:ganti|tukar|pindah|ubah|switch)\s+(?:engine|mesin|model)\s*(?:ai|balqis)?\b/i.test(
+      normalizedLower
+    );
+
+  if (voiceInaudibleOrSwitchEngine) {
+    return {
+      kind: 'app-action',
+      screen: 'ai-assistant',
+      stayOnCurrentScreen: true,
+      appAction: { type: 'switch-ai-engine', reason: 'voice-inaudible' },
+      actionLabel: 'Ganti Engine AI & Segarkan Suara',
+      replyText:
+        'Waduh maaf ya bestie! Engine AI Balqis langsung aku ganti ke mesin cadangan dan saluran suaraku udah aku segarkan ulang sekarang. Gimana, suaraku udah terdengar jelas lagi kan?',
+    };
+  }
+
   // If the user is clearly asking "how to use / explain / what is", DO NOT hijack unless they gave an explicit action command
   const isExplicitActionOrOpen =
-    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|main(?:kan)?|nyalakan|tambahkan|masukkan|masukkin|cemplungkan|pakai|gunakan|klaim|unduh|download|simpan|ganti|ubah|set|kembali|balik|berhenti|stop|matikan|bisukan|izinkan|tes|cek\s+izin|salin|copy)\b/i.test(
+    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|main(?:kan)?|nyalakan|tambahkan|masukkan|masukkin|cemplungkan|pakai|gunakan|klaim|unduh|download|simpan|ganti|ubah|set|kembali|balik|berhenti|stop|matikan|bisukan|izinkan|tes|cek\s+izin|salin|copy|cari(?:kan)?)\b/i.test(
       normalizedLower
     );
   if (HOW_TO_QUESTION_PATTERN.test(lower) && !isExplicitActionOrOpen) {
@@ -939,8 +966,8 @@ export function parseStylistVoiceCommand(
     };
   }
 
-  // K. Kontrol My Diary Musik
-  if (/\b(?:putar|play|nyalakan|mainkan|dengar(?:kan)?)\s+(?:musik|lagu|backsound)\s*(?:my\s*diary|diary)?\b/i.test(normalizedLower)) {
+  // K. Kontrol My Diary Musik (wajib menyebut "diary" atau "backsound" agar tidak membajak playlist YouTube!)
+  if (/\b(?:putar|play|nyalakan|mainkan|dengar(?:kan)?)\s+(?:musik|lagu|backsound)\s+(?:my\s*diary|diary|halaman\s*diary)\b|\b(?:putar|play|nyalakan|mainkan)\s+backsound\b/i.test(normalizedLower)) {
     return {
       kind: 'app-action',
       screen: 'my-diary',
@@ -955,7 +982,7 @@ export function parseStylistVoiceCommand(
       replyText: 'Mood banget! Langsung Balqis bukain **My Diary** sekaligus puterin backsound musik santainya buat kamu!',
     };
   }
-  if (/\b(?:matikan|stop|hentikan)\s+(?:musik|lagu|backsound)\s*(?:my\s*diary|diary)?\b/i.test(normalizedLower)) {
+  if (/\b(?:matikan|stop|hentikan)\s+(?:musik|lagu|backsound)\s+(?:my\s*diary|diary)\b|\b(?:matikan|stop|hentikan)\s+backsound\b/i.test(normalizedLower)) {
     return {
       kind: 'app-action',
       screen: 'my-diary',
@@ -1003,17 +1030,66 @@ export function parseStylistVoiceCommand(
     };
   }
 
-  // N. Tambahkan Alamat & Koordinat GPS dari Luar ke Peta Tujuan
+  // N. Tambahkan Alamat, Cari Alamat Tujuan, & Buka Navigasi Peta ke Tujuan Mana Pun
   const addMapPinIntent =
     /\b(?:tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai)\b.*\b(?:alamat|lokasi|tempat|koordinat|kordinat|titik|gps|destinasi|tujuan)\b/i.test(
       normalizedLower
     ) && /\b(?:map|peta|navigasi|tujuan|gps|koordinat|kordinat|alamat)\b/i.test(normalizedLower);
 
-  if (addMapPinIntent) {
+  const searchAndNavAddressIntent =
+    (/\b(?:cari(?:kan|in)?|temukan|telusuri)\s+(?:alamat|lokasi|tempat|tujuan|koordinat|gps)\b/i.test(
+      normalizedLower
+    ) ||
+      /\b(?:buka\s+navigasi|mulai\s+navigasi|navigasi(?:\s+map|\s+peta)?|arahkan|antar(?:kan)?|tujuan\s+map|rute)\s+(?:ke|menuju)\s+.{2,}/i.test(
+        normalizedLower
+      ) ||
+      /\b(?:buka\s+map|buka\s+peta)\s+(?:cari|tujuan|alamat|ke)\s+.{2,}/i.test(normalizedLower)) &&
+    !/\b(?:produk|etalase|katalog|tas|sepatu|baju|gaun|cake|parfum)\b/i.test(normalizedLower);
+
+  if (addMapPinIntent || searchAndNavAddressIntent) {
+    const wantsNav = /\b(?:mulai\s+navigasi|buka\s+navigasi|navigasi\s+ke|arahkan|antar|rute|langsung\s+arahkan)\b/i.test(
+      normalizedLower
+    );
+    const localDest = matchNavigationDestination(clean, ctx.trips);
+    if (localDest && !addMapPinIntent) {
+      return {
+        kind: 'app-action',
+        screen: 'map-nav',
+        params: {
+          destLat: localDest.lat,
+          destLng: localDest.lng,
+          destName: localDest.name,
+          navAutoStart: wantsNav,
+        },
+        appAction: {
+          type: 'ui-event',
+          screen: 'map-nav',
+          params: {
+            destLat: localDest.lat,
+            destLng: localDest.lng,
+            destName: localDest.name,
+            navAutoStart: wantsNav,
+          },
+          event: {
+            type: 'map-control',
+            action: wantsNav ? 'start-nav' : 'select-dest',
+            destLat: localDest.lat,
+            destLng: localDest.lng,
+            destName: localDest.name,
+            startNav: wantsNav,
+          },
+        },
+        actionLabel: wantsNav ? `Navigasi ke ${localDest.name}` : `Lihat ${localDest.name} di Peta`,
+        replyText: wantsNav
+          ? `Siap kapten! Langsung Balqis bukain **Map & Navigasi** ke **${localDest.name}** sekarang ya!`
+          : `Meluncur ke **Map & Navigasi Tujuan** buat lihat posisi **${localDest.name}**!`,
+      };
+    }
+
     const coords = parseDirectGpsCoordinates(clean);
     const cleanedPlace = clean
       .replace(
-        /\b(tolong|coba|silakan|mohon|balqis|cari(?:kan)?|tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|alamat|lokasi|tempat|koordinat|kordinat|titik|gps|ke\s+dalam|ke|di|pada|map|peta|navigasi|destinasi|tujuan|dong|ya)\b/gi,
+        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|mulai|cari(?:kan|in)?|temukan|telusuri|tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|alamat|lokasi|tempat|koordinat|kordinat|titik|gps|ke\s+dalam|menuju|ke|di|pada|map|peta|navigasi|rute|arahkan|antar(?:kan)?|destinasi|tujuan|dong|ya)\b/gi,
         ' '
       )
       .replace(/-?\d{1,2}\.\d{3,}\s*[,;\s]+\s*-?\d{1,3}\.\d{3,}/g, ' ')
@@ -1029,8 +1105,9 @@ export function parseStylistVoiceCommand(
               destLat: coords.lat,
               destLng: coords.lng,
               destName: cleanedPlace || `Titik GPS (${coords.lat.toFixed(4)}, ${coords.lng.toFixed(4)})`,
+              navAutoStart: wantsNav,
             }
-          : undefined,
+          : { navAutoStart: wantsNav },
         appAction: {
           type: 'add-map-destination',
           name: cleanedPlace || undefined,
@@ -1038,19 +1115,21 @@ export function parseStylistVoiceCommand(
           lat: coords?.lat,
           lng: coords?.lng,
           openMap: true,
-          startNav: /\bmulai\s+navigasi|langsung\s+arahkan\b/i.test(normalizedLower),
+          startNav: wantsNav,
         },
-        actionLabel: 'Lihat Pin Baru di Map',
+        actionLabel: wantsNav ? `Navigasi ke ${cleanedPlace || 'Tujuan Baru'}` : 'Lihat Tujuan di Map',
         replyText: coords
           ? `Sat-set! Koordinat GPS **${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}**${
               cleanedPlace ? ` (${cleanedPlace})` : ''
-            } langsung Balqis sematkan ke **Map & Navigasi Tujuan** ya bestie!`
-          : `Oke siap bestie! Balqis cari titik GPS untuk **${cleanedPlace}** terus langsung aku tambahin ke **Map & Navigasi Tujuan** ya!`,
+            } langsung Balqis pasang di **Map & Navigasi** ya bestie!`
+          : wantsNav
+            ? `Oke siap bestie! Balqis cari alamat **${cleanedPlace}** dan langsung mulai navigasi ke sana sekarang!`
+            : `Oke siap bestie! Balqis cari alamat & koordinat GPS untuk **${cleanedPlace}** terus aku tampilkan di **Map & Navigasi Tujuan**!`,
       };
     }
   }
 
-  // O. Admin: Cari link YouTube & Tambahkan ke Playlist My Channel
+  // O. Cari link YouTube & Tambahkan ke Playlist My Channel (Admin tersimpan permanen, Pengunjung langsung main di sesi)
   const addYoutubePlaylistIntent =
     /\b(?:tambah(?:kan)?|masukkan|masukin|simpan)\b.*\b(?:youtube|yt|youtu\.be|playlist|my\s*channel)\b/i.test(
       normalizedLower
@@ -1067,17 +1146,6 @@ export function parseStylistVoiceCommand(
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (!ctx.isAdminAuthed) {
-      return {
-        kind: 'navigate',
-        screen: 'login-admin',
-        params: { adminTab: 'movies' },
-        actionLabel: 'Login Admin Dulu',
-        replyText:
-          'Eeehhh sabar dulu ya bestie, nambahin video ke **Playlist My Channel** itu hak khusus **Admin** lho! Aku bukain **Login Admin** dulu ya, nanti habis login langsung gas aku tambahin deh~',
-      };
-    }
-
     if (directVid || ytQuery.length >= 2) {
       return {
         kind: 'app-action',
@@ -1089,54 +1157,59 @@ export function parseStylistVoiceCommand(
           streamUrl: directVid ? `https://www.youtube.com/watch?v=${directVid}` : undefined,
           openHiburan: true,
         },
-        actionLabel: 'Buka Playlist My Channel',
+        actionLabel: 'Buka & Putar Playlist YouTube',
         replyText: directVid
-          ? 'Siap kapten Admin! Link YouTube itu langsung Balqis simpan ke playlist **My Channel** sekarang!'
-          : `Siap kapten Admin! Lagi Balqis cari link YouTube terbaik buat **"${ytQuery}"** terus langsung masukin ke playlist **My Channel** nih!`,
+          ? 'Asik! Link YouTube itu langsung Balqis tambahin ke playlist **My Channel** dan puter sekarang ya!'
+          : `Sat-set bestie! Lagi Balqis cari **"${ytQuery}"** di YouTube terus langsung aku tambahin ke playlist **My Channel** biar bisa diputer!`,
       };
     }
   }
 
-  // 1. Memutar Playlist YouTube pada Halaman Hiburan
+  // 1. Memutar Lagu / Playlist YouTube pada Halaman Hiburan
   const playYoutubeIntent =
-    /(?:^|\b)(putar|play|mainkan|nyalakan|tonton|buka|jalankan|lanjut(?:kan)?)\b.*\b(youtube|playlist|my\s*channel|video hiburan|musik youtube|channel)\b/i.test(
-      lower
-    ) || /^(putar|play|mainkan)\s+(playlist|video|youtube)/i.test(normalizedLower);
+    /\b(?:putar(?:kan)?|play|main(?:kan)?|nyalakan|tonton|buka(?:kan)?|jalankan|lanjut(?:kan)?|dengar(?:kan)?)\b.*\b(?:youtube|playlist|my\s*channel|video\s+hiburan|musik\s+youtube|lagu|musik)\b/i.test(
+      normalizedLower
+    ) || /^(?:putar(?:kan)?|play|main(?:kan)?)\s+(?:playlist|video|youtube|lagu|musik)/i.test(normalizedLower);
 
   if (playYoutubeIntent) {
     const publishedMovies = ctx.movies.filter((m) => m.published);
     const cleanedMovieQuery = clean
       .replace(
-        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|putar(?:kan)?|play|mainkan|nyalakan|tonton|jalankan|halaman|menu|fitur|hiburan|playlist|youtube|my\s*channel|video|di)\b/gi,
+        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|putar(?:kan)?|play|main(?:kan)?|nyalakan|tonton|jalankan|dengar(?:kan)?|halaman|menu|fitur|hiburan|playlist|youtube|my\s*channel|video|lagu|musik|di|dong|ya)\b/gi,
         ' '
       )
       .replace(/\s+/g, ' ')
-      .trim()
-      .toLowerCase();
+      .trim();
+    const qLower = cleanedMovieQuery.toLowerCase();
 
-    let chosen = publishedMovies.find((m) => m.featured) || publishedMovies[0];
-    if (cleanedMovieQuery.length >= 3) {
-      const match = publishedMovies.find(
-        (m) =>
-          m.title.toLowerCase().includes(cleanedMovieQuery) ||
-          m.genre.toLowerCase().includes(cleanedMovieQuery)
-      );
-      if (match) chosen = match;
-    }
+    const matchedMovie =
+      qLower.length >= 2
+        ? publishedMovies.find(
+            (m) => m.title.toLowerCase().includes(qLower) || m.genre.toLowerCase().includes(qLower)
+          )
+        : undefined;
+    const defaultMovie = publishedMovies.find((m) => m.featured) || publishedMovies[0];
+    const hasSpecificNewQuery = qLower.length >= 2 && !matchedMovie;
 
     return {
-      kind: 'play-youtube',
+      kind: 'app-action',
       screen: 'hiburan',
       params: {
         hiburanMode: 'movies',
-        movieId: chosen?.id,
+        movieId: hasSpecificNewQuery ? undefined : (matchedMovie || defaultMovie)?.id,
         autoPlay: true,
       },
-      movieTitle: chosen?.title,
+      appAction: {
+        type: 'play-youtube',
+        movieId: hasSpecificNewQuery ? undefined : (matchedMovie || defaultMovie)?.id,
+        query: hasSpecificNewQuery ? cleanedMovieQuery : (matchedMovie || defaultMovie)?.title,
+      },
       actionLabel: 'Buka & Putar Playlist YouTube',
-      replyText: chosen
-        ? `Gasss bestie! Langsung kita buka **Hiburan (My Channel)** buat puter playlist YouTube **"${chosen.title}"** biar makin santuy!`
-        : 'Siap bestie! Membuka halaman **Hiburan (My Channel)** buat chill bareng sekarang!',
+      replyText: hasSpecificNewQuery
+        ? `Siap bestie! Lagi Balqis cari lagu/video YouTube **"${cleanedMovieQuery}"** terus langsung kita puter bareng di **Hiburan** ya!`
+        : (matchedMovie || defaultMovie)
+          ? `Gasss bestie! Langsung kita buka **Hiburan (My Channel)** buat puter playlist YouTube **"${(matchedMovie || defaultMovie)!.title}"**!`
+          : 'Siap bestie! Membuka halaman **Hiburan (My Channel)** sekarang!',
     };
   }
 
@@ -1248,7 +1321,7 @@ export function parseStylistVoiceCommand(
   if (
     searchLeadMatch &&
     (explicitProductWord ||
-      !/\b(halaman|menu|fitur|map|peta|navigasi|rute|filter\s+tujuan|tv|youtube|diary|kalender|3d|showroom|komentar|booking|keranjang|checkout|qris|pemesan|apk|ios|admin|login|balqis|ai|voice|game|onet|tetris|mario|pow\s*pet|mahjong|othello|tema\s*libur|hari\s*libur|animasi\s*libur|wisata|travel|travelling|liburan|hotel|itinerary|restoran|resto|kafe|cafe|kuliner|makanan|resep|cara\s+membuat)\b/i.test(
+      !/\b(halaman|menu|fitur|map|peta|navigasi|rute|alamat|lokasi|koordinat|kordinat|gps|destinasi|tujuan|jalan|bandara|stasiun|mall|tempat|filter\s+tujuan|tv|youtube|playlist|lagu|musik|diary|kalender|3d|showroom|komentar|booking|keranjang|checkout|qris|pemesan|apk|ios|admin|login|balqis|ai|voice|game|onet|tetris|mario|pow\s*pet|mahjong|othello|tema\s*libur|hari\s*libur|animasi\s*libur|wisata|travel|travelling|liburan|hotel|itinerary|restoran|resto|kafe|cafe|kuliner|makanan|resep|cara\s+membuat)\b/i.test(
         searchLeadMatch[1]
       ))
   ) {

@@ -26,7 +26,6 @@ import {
 } from '../utils/balqisActions';
 import {
   AudioRouteState,
-  applyAudioSinkIfSupported,
   BrowserSpeechRecognition,
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
@@ -36,12 +35,10 @@ import {
   getAudioRouteState,
   getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
-  getTtsStyleForMood,
   isSingingReply,
   isSingingRequest,
   notifyMicReleasedForBluetooth,
   SpeakBrowserHandle,
-  speakWithBrowserSpeech,
   speakWithGeminiOrBrowser,
   subscribeAudioRouteChange,
   unlockBrowserSpeech,
@@ -239,7 +236,6 @@ export function MyAiAssistantScreen() {
   const [ttsPlayingId, setTtsPlayingId] = useState<string | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const browserSpeechHandleRef = useRef<SpeakBrowserHandle | null>(null);
-  const ttsCacheRef = useRef<Record<string, string>>({});
 
   // Real-time Live Voice (Gemini Live WebSocket OR Interactive 2-Way Browser Voice)
   const [voiceName, setVoiceName] = useState<LiveVoiceName>('Zephyr');
@@ -1015,37 +1011,6 @@ export function MyAiAssistantScreen() {
     }
   };
 
-  const speakWithBrowserFallback = (
-    msgId: string,
-    text: string,
-    opts?: { singing?: boolean }
-  ): boolean => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return false;
-    const clean = cleanSpeechText(text);
-    if (!clean) return false;
-
-    const mood = detectBalqisSpeechMood(text, { singing: opts?.singing });
-    const shouldSing = mood === 'singing' || Boolean(opts?.singing || isSingingReply(text));
-    browserSpeechHandleRef.current?.cancel();
-    setTtsPlayingId(msgId);
-    const handle = speakWithBrowserSpeech({
-      text: clean,
-      rate: 0.98,
-      singing: shouldSing,
-      mood,
-      onEnd: () => {
-        browserSpeechHandleRef.current = null;
-        setTtsPlayingId((curr) => (curr === msgId ? null : curr));
-      },
-    });
-    if (!handle.supported) {
-      setTtsPlayingId(null);
-      return false;
-    }
-    browserSpeechHandleRef.current = handle;
-    return true;
-  };
-
   const handlePlayTts = async (msgId: string, text: string, opts?: { singing?: boolean }) => {
     if (ttsPlayingId === msgId) {
       stopActiveTtsPlayback();
@@ -1059,74 +1024,36 @@ export function MyAiAssistantScreen() {
     const clean = cleanSpeechText(text);
     if (!clean) return;
 
-    const cached = ttsCacheRef.current[msgId];
-    if (cached) {
-      const audio = new Audio(cached);
-      await applyAudioSinkIfSupported(audio);
-      ttsAudioRef.current = audio;
-      setTtsPlayingId(msgId);
-      audio.onended = () => setTtsPlayingId(null);
-      audio.play().catch(() => setTtsPlayingId(null));
-      return;
-    }
-
-    if (aiStatus.checked && !aiStatus.ttsAvailable) {
-      if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
-        showToast('Fitur suara perangkat tidak tersedia di browser ini');
-      }
-      return;
-    }
-
-    setTtsLoadingId(msgId);
-    try {
-      const res = await fetch('/api/ai/tts', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        signal: AbortSignal.timeout(shouldSing ? 12000 : 9500),
-        body: JSON.stringify({
-          text: clean,
-          voiceName: voiceName || 'Zephyr',
-          singing: shouldSing,
-          mood,
-          style: getTtsStyleForMood(mood),
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        audioBase64?: string;
-        mimeType?: string;
-        code?: string;
-        error?: string;
-      };
-      if (res.status === 503 || data.code === 'AI_SERVER_UNCONFIGURED') {
-        setAiStatus((prev) => ({ ...prev, ttsAvailable: false }));
-        if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
-          showToast('Fitur suara perangkat tidak tersedia di browser ini');
-        }
-        return;
-      }
-      if (!res.ok || !data.audioBase64) {
-        if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
-          showToast(data.error || 'Audio suara belum tersedia');
-        }
-        return;
-      }
-      const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
-      ttsCacheRef.current[msgId] = dataUri;
-      const audio = new Audio(dataUri);
-      await applyAudioSinkIfSupported(audio);
-      ttsAudioRef.current = audio;
-      setTtsPlayingId(msgId);
-      audio.onended = () => setTtsPlayingId(null);
-      await audio.play();
-    } catch {
-      if (!speakWithBrowserFallback(msgId, text, { singing: shouldSing })) {
-        showToast('Gagal memutar suara asisten');
-      }
-    } finally {
+    const preferGeminiTts = !(aiStatus.checked && !aiStatus.ttsAvailable);
+    setTtsPlayingId(msgId);
+    const handle = speakWithGeminiOrBrowser({
+      text: clean,
+      voiceName: voiceName || 'Zephyr',
+      singing: shouldSing,
+      mood,
+      rate: 0.98,
+      preferGemini: preferGeminiTts,
+      onStart: () => {
+        setTtsLoadingId(null);
+        setTtsPlayingId(msgId);
+      },
+      onPlaybackBlocked: () => {
+        setTtsLoadingId(null);
+        showToast('Ketuk tombol dengarkan sekali lagi jika audio ditahan browser');
+      },
+      onEnd: () => {
+        setTtsLoadingId(null);
+        browserSpeechHandleRef.current = null;
+        setTtsPlayingId((curr) => (curr === msgId ? null : curr));
+      },
+    });
+    if (!handle.supported) {
       setTtsLoadingId(null);
+      setTtsPlayingId(null);
+      showToast('Fitur suara perangkat tidak tersedia di browser ini');
+      return;
     }
+    browserSpeechHandleRef.current = handle;
   };
 
   const appendLiveTranscript = (role: 'user' | 'assistant', chunkText: string) => {
@@ -1715,7 +1642,6 @@ export function MyAiAssistantScreen() {
     setLiveInterimText('');
     setCommandActions({});
     setDictationNotice(null);
-    ttsCacheRef.current = {};
     try {
       localStorage.removeItem(AI_HISTORY_STORAGE_KEY);
     } catch {

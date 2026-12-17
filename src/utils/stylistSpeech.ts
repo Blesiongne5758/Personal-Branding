@@ -554,6 +554,7 @@ let activeGeminiAudio: HTMLAudioElement | null = null;
 let activeGeminiSource: AudioBufferSourceNode | null = null;
 let activeAccompanimentStop: (() => void) | null = null;
 let sharedUnlockedAudioEl: HTMLAudioElement | null = null;
+let hasUnlockedHtmlAudio = false;
 let speechVoicesHooked = false;
 const TTS_AUDIO_CACHE = new Map<string, string>();
 const INFLIGHT_TTS_FETCHES = new Map<string, Promise<string | null>>();
@@ -779,6 +780,7 @@ export function unlockBrowserSpeech(): void {
       const p = unlockedEl.play();
       if (p && typeof p.then === 'function') {
         p.then(() => {
+          hasUnlockedHtmlAudio = true;
           if (unlockedEl.src === SILENT_WAV_DATA_URI) {
             unlockedEl.pause();
             unlockedEl.currentTime = 0;
@@ -787,6 +789,8 @@ export function unlockBrowserSpeech(): void {
         }).catch(() => {
           unlockedEl.volume = 1;
         });
+      } else {
+        hasUnlockedHtmlAudio = true;
       }
     } catch {
       // ignore audio element unlock errors
@@ -798,9 +802,10 @@ export function unlockBrowserSpeech(): void {
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
       }
-      if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
-        const utter = new SpeechSynthesisUtterance(' ');
-        utter.volume = 0.01;
+      const isIos = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/i.test(navigator.userAgent);
+      if (isIos && !window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+        const utter = new SpeechSynthesisUtterance('');
+        utter.volume = 0;
         utter.rate = 10;
         utter.lang = 'id-ID';
         window.speechSynthesis.speak(utter);
@@ -809,6 +814,20 @@ export function unlockBrowserSpeech(): void {
       // ignore mobile speech unlock errors
     }
   }
+}
+
+export function recoverBalqisSpeechAudio(): void {
+  geminiTtsCooldownUntil = 0;
+  cancelAllBrowserSpeech();
+  if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+    try {
+      void sharedAudioCtx.close().catch(() => {});
+    } catch {
+      // ignore
+    }
+    sharedAudioCtx = null;
+  }
+  unlockBrowserSpeech();
 }
 
 export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrowserHandle {
@@ -923,47 +942,103 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       }
     };
 
-    try {
-      const utter = new SpeechSynthesisUtterance(segment.text);
-      utter.lang = options.lang || 'id-ID';
-      utter.rate = segment.rate;
-      utter.pitch = segment.pitch;
-      const voice = pickIndonesianSpeechVoice();
-      if (voice) utter.voice = voice;
+    const speakAttempt = (allowExplicitVoice: boolean) => {
+      if (cancelled || sessionId !== activeSpeechSession || advanced) return;
+      let chunkStarted = false;
+      let startStallTimer: number | null = null;
 
-      utter.onstart = () => {
-        anySegmentStarted = true;
-      };
-      utter.onend = advance;
-      utter.onerror = (evt) => {
-        const errCode = (evt as { error?: string })?.error;
-        if (
-          !anySegmentStarted &&
-          !blockedReported &&
-          (errCode === 'not-allowed' || errCode === 'interrupted')
-        ) {
-          blockedReported = true;
-          options.onPlaybackBlocked?.();
+      const clearStartStall = () => {
+        if (startStallTimer !== null) {
+          window.clearTimeout(startStallTimer);
+          startStallTimer = null;
         }
+      };
+
+      const finishSegment = () => {
+        clearStartStall();
         advance();
       };
 
-      const estimatedMs = Math.min(18000, Math.max(3800, segment.text.length * 105 + 1800));
-      watchdogTimer = window.setTimeout(advance, estimatedMs);
+      try {
+        const utter = new SpeechSynthesisUtterance(segment.text);
+        utter.lang = options.lang || 'id-ID';
+        utter.rate = segment.rate;
+        utter.pitch = segment.pitch;
+        utter.volume = 1;
+        if (allowExplicitVoice) {
+          const voice = pickIndonesianSpeechVoice();
+          if (voice) utter.voice = voice;
+        }
 
-      if (window.speechSynthesis.paused) {
-        window.speechSynthesis.resume();
+        utter.onstart = () => {
+          chunkStarted = true;
+          anySegmentStarted = true;
+          clearStartStall();
+        };
+        utter.onend = finishSegment;
+        utter.onerror = (evt) => {
+          clearStartStall();
+          const errCode = (evt as { error?: string })?.error;
+          if (!chunkStarted && allowExplicitVoice && errCode !== 'canceled') {
+            try {
+              window.speechSynthesis.cancel();
+            } catch {
+              // ignore
+            }
+            window.setTimeout(() => speakAttempt(false), 95);
+            return;
+          }
+          if (
+            !anySegmentStarted &&
+            !blockedReported &&
+            (errCode === 'not-allowed' || errCode === 'interrupted')
+          ) {
+            blockedReported = true;
+            options.onPlaybackBlocked?.();
+          }
+          finishSegment();
+        };
+
+        startStallTimer = window.setTimeout(() => {
+          if (chunkStarted || cancelled || sessionId !== activeSpeechSession || advanced) return;
+          if (allowExplicitVoice) {
+            try {
+              window.speechSynthesis.cancel();
+            } catch {
+              // ignore
+            }
+            window.setTimeout(() => speakAttempt(false), 95);
+          } else {
+            if (!anySegmentStarted && !blockedReported) {
+              blockedReported = true;
+              options.onPlaybackBlocked?.();
+            }
+            finishSegment();
+          }
+        }, 1600);
+
+        if (watchdogTimer === null) {
+          const estimatedMs = Math.min(20000, Math.max(4200, segment.text.length * 110 + 2200));
+          watchdogTimer = window.setTimeout(finishSegment, estimatedMs);
+        }
+
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        window.speechSynthesis.speak(utter);
+      } catch {
+        clearStartStall();
+        advance();
       }
-      window.speechSynthesis.speak(utter);
-    } catch {
-      advance();
-    }
+    };
+
+    speakAttempt(true);
   };
 
-  // Bluetooth headsets need slightly more settling time (A2DP warm-up); also give Chromium 80ms after .cancel()
+  // Bluetooth headsets need slightly more settling time (A2DP warm-up); also give Chromium 95ms after .cancel()
   const recentlyMicActive = Date.now() - lastMicReleaseTimestamp < 1600;
   const startDelayMs = Math.max(
-    hadPriorSpeech ? 85 : 0,
+    hadPriorSpeech ? 95 : 0,
     cachedAudioRoute.isBluetooth
       ? recentlyMicActive
         ? 230
@@ -992,7 +1067,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       options.onStart?.();
       speakChunk(0);
     });
-  }, Math.min(110, startDelayMs));
+  }, Math.min(130, startDelayMs));
 
   return { cancel, supported: true };
 }
@@ -1190,6 +1265,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     audio.onplay = null;
     audio.onended = null;
     audio.onerror = null;
+    audio.onloadedmetadata = null;
     audio.pause();
     audio.preload = 'auto';
     audio.volume = 1;
@@ -1199,7 +1275,15 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
     activeGeminiAudio = audio;
     let ended = false;
+    let safetyTimer: number | null = null;
+    const clearSafety = () => {
+      if (safetyTimer !== null) {
+        window.clearTimeout(safetyTimer);
+        safetyTimer = null;
+      }
+    };
     const done = () => {
+      clearSafety();
       if (ended) return;
       ended = true;
       if (activeGeminiAudio === audio) {
@@ -1212,9 +1296,17 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       }
     };
 
+    audio.onloadedmetadata = () => {
+      if (ended || cancelled || sessionId !== activeSpeechSession) return;
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        clearSafety();
+        safetyTimer = window.setTimeout(done, Math.ceil(audio.duration * 1000) + 1500);
+      }
+    };
     audio.onplay = () => {
       if (!cancelled && sessionId === activeSpeechSession) {
         updateBalqisMediaSession(true, () => {
+          clearSafety();
           cancel();
           options.onEnd?.();
         });
@@ -1223,6 +1315,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     };
     audio.onended = done;
     audio.onerror = () => {
+      clearSafety();
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -1232,8 +1325,20 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
     try {
       await audio.play();
+      if (audio.paused) {
+        clearSafety();
+        if (activeGeminiAudio === audio) {
+          activeGeminiAudio = null;
+        }
+        return false;
+      }
+      if (safetyTimer === null) {
+        const estMs = Math.min(34000, Math.max(8000, clean.length * 105 + 3000));
+        safetyTimer = window.setTimeout(done, estMs);
+      }
       if (!cancelled && sessionId === activeSpeechSession) {
         updateBalqisMediaSession(true, () => {
+          clearSafety();
           cancel();
           options.onEnd?.();
         });
@@ -1241,6 +1346,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       }
       return true;
     } catch {
+      clearSafety();
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -1254,7 +1360,13 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     if (!ctx) return false;
     try {
       if (ctx.state === 'suspended') {
-        await ctx.resume();
+        await Promise.race([
+          ctx.resume().catch(() => {}),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 350)),
+        ]);
+      }
+      if (ctx.state !== 'running') {
+        return false;
       }
       const arrBuf = base64DataUriToArrayBuffer(dataUri);
       if (!arrBuf) return false;
@@ -1266,7 +1378,15 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       source.connect(ctx.destination);
       activeGeminiSource = source;
 
-      source.onended = () => {
+      let finished = false;
+      let ctxWatchdog: number | null = null;
+      const finishCtx = () => {
+        if (ctxWatchdog !== null) {
+          window.clearTimeout(ctxWatchdog);
+          ctxWatchdog = null;
+        }
+        if (finished) return;
+        finished = true;
         if (activeGeminiSource === source) {
           activeGeminiSource = null;
         }
@@ -1277,7 +1397,17 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         }
       };
 
+      source.onended = finishCtx;
+      ctxWatchdog = window.setTimeout(
+        finishCtx,
+        Math.max(2000, Math.ceil((decoded.duration || 8) * 1000) + 1200)
+      );
+
       updateBalqisMediaSession(true, () => {
+        if (ctxWatchdog !== null) {
+          window.clearTimeout(ctxWatchdog);
+          ctxWatchdog = null;
+        }
         cancel();
         options.onEnd?.();
       });
@@ -1302,9 +1432,14 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     void primeBluetoothAudioBeforeSpeech().then(async () => {
       if (cancelled || sessionId !== activeSpeechSession) return;
 
-      // Prefer WebAudio AudioContext playback when no custom sinkId is needed because unlocked AudioContext never fails delayed autoplay
-      const preferHtmlSink = Boolean(cachedAudioRoute.preferredSinkId);
-      if (preferHtmlSink) {
+      // Prefer unlocked HTMLAudioElement when already primed inside user gesture or external Bluetooth/sinkId route
+      // because Chromium/Safari frequently suspend WebAudio AudioContext once SpeechRecognition acquires the mic
+      const preferHtmlFirst =
+        hasUnlockedHtmlAudio ||
+        Boolean(cachedAudioRoute.preferredSinkId) ||
+        cachedAudioRoute.isBluetooth;
+
+      if (preferHtmlFirst) {
         if (await playViaHtmlAudio(dataUri)) return;
         if (await playViaWebAudioCtx(dataUri)) return;
       } else {

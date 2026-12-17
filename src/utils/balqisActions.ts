@@ -13,13 +13,22 @@ import type {
 
 export type HiburanGameId = 'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello';
 
+export interface BalqisTempYouTubeVideo {
+  title: string;
+  streamUrl: string;
+  poster?: string;
+  duration?: string;
+  genre?: string;
+  desc?: string;
+}
+
 export type BalqisUiEventType =
-  | { type: 'hiburan-control'; mode?: 'movies' | 'tv' | 'games'; gameId?: HiburanGameId; tvCategory?: string; tvChannelId?: number; movieAction?: 'play' | 'pause' | 'next' | 'prev' }
+  | { type: 'hiburan-control'; mode?: 'movies' | 'tv' | 'games'; gameId?: HiburanGameId; tvCategory?: string; tvChannelId?: number; movieId?: number; tempVideo?: BalqisTempYouTubeVideo; movieAction?: 'play' | 'pause' | 'next' | 'prev' }
   | { type: 'checkout-control'; payMode?: 'bank' | 'qris'; downloadQris?: boolean; copyRek?: boolean; captureGps?: boolean; submitOrder?: boolean }
   | { type: 'cart-control'; applyPromo?: string; openCheckout?: boolean }
   | { type: 'detail-control'; addToCart?: boolean; qty?: number; toggleFavorite?: boolean }
   | { type: 'preloved-control'; category?: string }
-  | { type: 'map-control'; action: 'start-nav' | 'stop-nav' | 'center-gps' | 'mute-voice' | 'unmute-voice' | 'toggle-voice'; travelMode?: 'driving' | 'motorcycle' | 'walking'; category?: 'all' | 'butik' | 'domestik' | 'mancanegara' | 'spot' }
+  | { type: 'map-control'; action: 'start-nav' | 'stop-nav' | 'center-gps' | 'mute-voice' | 'unmute-voice' | 'toggle-voice' | 'select-dest'; travelMode?: 'driving' | 'motorcycle' | 'walking'; category?: 'all' | 'butik' | 'domestik' | 'mancanegara' | 'spot'; destId?: string; destLat?: number; destLng?: number; destName?: string; startNav?: boolean }
   | { type: '3d-control'; autoSpin?: boolean; step?: 1 | -1; category?: 'all' | 'evening' | 'tailored' | 'modest' }
   | { type: 'diary-control'; action: 'toggle-music' | 'play-music' | 'stop-music' | 'set-filter'; mediaFilter?: 'all' | DiaryMediaType }
   | { type: 'kalender-control'; action: 'today' | 'set-filter' | 'next-month' | 'prev-month'; filter?: string }
@@ -79,6 +88,17 @@ export type BalqisUniversalAction =
   | {
       type: 'toggle-standby';
       active?: boolean | 'toggle';
+    }
+  | {
+      type: 'play-youtube';
+      movieId?: number;
+      query?: string;
+      streamUrl?: string;
+    }
+  | {
+      type: 'switch-ai-engine';
+      preferredModel?: 'xai-grok' | 'openrouter' | 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite';
+      reason?: 'voice-inaudible' | 'user-request';
     }
   | {
       type: 'add-youtube-playlist';
@@ -417,6 +437,31 @@ function convertJsonToBalqisAction(
     return {
       type: 'ui-event',
       event: { type: 'ai-control', action: 'clear-chat' },
+    };
+  }
+
+  if (kind === 'play_youtube' || kind === 'play_music_youtube' || kind === 'play_playlist') {
+    return {
+      type: 'play-youtube',
+      movieId: typeof obj.movieId === 'number' ? obj.movieId : undefined,
+      query: typeof obj.query === 'string' ? obj.query.trim() : typeof obj.title === 'string' ? obj.title.trim() : undefined,
+      streamUrl: typeof obj.streamUrl === 'string' ? obj.streamUrl.trim() : undefined,
+    };
+  }
+
+  if (kind === 'switch_ai_engine' || kind === 'switch_engine' || kind === 'ganti_engine') {
+    const rawModel = String(obj.model || obj.preferredModel || '').trim();
+    const preferredModel =
+      rawModel === 'xai-grok' ||
+      rawModel === 'openrouter' ||
+      rawModel === 'gemini-4-hydrogen' ||
+      rawModel === 'gemini-3.5-flash-lite'
+        ? rawModel
+        : undefined;
+    return {
+      type: 'switch-ai-engine',
+      preferredModel,
+      reason: obj.reason === 'user-request' ? 'user-request' : 'voice-inaudible',
     };
   }
 

@@ -5,10 +5,8 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { SilhouetteLoader } from './components/SilhouetteLoader';
 import { StylistStandbyController } from './components/StylistStandbyController';
 import { AtelierProvider, useAtelier } from './context/AtelierContext';
-import { useLongPressStandby } from './hooks/useLongPressStandby';
 import { useScreenWakeLock } from './hooks/useScreenWakeLock';
 import { HomeShowcaseScreen } from './screens/HomeShowcaseScreen';
-import { buildStandbyGreetingText, prefetchBalqisTts } from './utils/stylistSpeech';
 
 const Atelier3DScreen = lazy(() =>
   import('./screens/Atelier3DScreen').then((m) => ({ default: m.Atelier3DScreen }))
@@ -95,98 +93,6 @@ function readTermsAck(): boolean {
   } catch {
     return false;
   }
-}
-
-function GlobalBalqisStandbyLauncher() {
-  const {
-    screen,
-    navigate,
-    aiSettings,
-    aiStandbyActive,
-    toggleAiStandby,
-  } = useAtelier();
-
-  const hold = useLongPressStandby({
-    durationMs: 3000,
-    disabled: !aiSettings.enabled,
-    onHoldWarmup: () => {
-      if (!aiStandbyActive) {
-        prefetchBalqisTts({
-          text: buildStandbyGreetingText(aiSettings.assistantName),
-          voiceName: 'Zephyr',
-        });
-      }
-    },
-    onLongPress: toggleAiStandby,
-  });
-
-  if (!aiSettings.enabled || aiStandbyActive || screen === 'ai-assistant') {
-    return null;
-  }
-
-  const isAdminRoute = screen === 'admin' || screen === 'login-admin';
-  const isMobileNoNavRoute = screen === '3d-showroom' || screen === 'map-nav';
-  if (!isAdminRoute && !isMobileNoNavRoute) {
-    return null;
-  }
-
-  const holdStepWidthClass =
-    hold.holdProgress >= 85
-      ? 'w-full'
-      : hold.holdProgress >= 60
-        ? 'w-3/4'
-        : hold.holdProgress >= 35
-          ? 'w-1/2'
-          : hold.holdProgress > 0
-            ? 'w-1/4'
-            : 'w-0';
-
-  return (
-    <div
-      className={`fixed z-40 pointer-events-auto ${
-        isAdminRoute
-          ? 'bottom-4 right-4'
-          : screen === 'map-nav'
-            ? 'md:hidden bottom-4 left-3'
-            : 'md:hidden bottom-4 right-3'
-      }`}
-    >
-      <button
-        type="button"
-        {...hold.bind}
-        onClick={hold.wrapClick(() => navigate('ai-assistant'))}
-        aria-label={`Buka ${aiSettings.assistantName} atau tahan 3 detik untuk mode Standby Suara`}
-        title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara Balqis"
-        className={`relative overflow-visible select-none touch-none inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border backdrop-blur-lg shadow-2xl transition-all duration-300 active:scale-95 ${
-          hold.isHolding
-            ? 'bg-pink-600/95 border-pink-300 text-white atelier-pink-neon-hold'
-            : 'bg-glass-surface/92 border-pink-400/55 text-champagne-cream hover:border-pink-300'
-        }`}
-      >
-        <span
-          className={`material-symbols-outlined text-[16px] ${
-            hold.isHolding ? 'text-white' : 'text-pink-300'
-          }`}
-          aria-hidden="true"
-        >
-          auto_awesome
-        </span>
-        <span className="font-body text-label-sm font-semibold whitespace-nowrap">
-          {hold.isHolding
-            ? `Tahan (${Math.ceil((100 - hold.holdProgress) / 33)}s)`
-            : 'My AI · 3s'}
-        </span>
-        {hold.isHolding && (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-1.5 inset-x-2 h-1 rounded-full bg-white/30 overflow-hidden"
-          >
-            <span className={`block h-full bg-pink-300 transition-all duration-75 ${holdStepWidthClass}`} />
-          </span>
-        )}
-      </button>
-    </div>
-  );
 }
 
 function AtelierStage() {
@@ -394,7 +300,6 @@ function AtelierStage() {
         )}
 
         {aiStandbyActive && <StylistStandbyController />}
-        <GlobalBalqisStandbyLauncher />
         <HolidayAnimationOverlay />
         <OfflineIndicator />
         {showTermsModal && (
