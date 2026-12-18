@@ -32,6 +32,7 @@ import {
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
   subscribeAudioRouteChange,
+  toggleBluetoothAudioMode,
   unlockBrowserSpeech,
   VadTurnCaptureHandle,
 } from '../utils/stylistSpeech';
@@ -88,6 +89,7 @@ export function StylistStandbyController() {
   const [minimized, setMinimized] = useState(false);
   const [devicePanelOpen, setDevicePanelOpen] = useState(false);
   const [deviceCheckBusy, setDeviceCheckBusy] = useState(false);
+  const [bluetoothBusy, setBluetoothBusy] = useState(false);
   const [waitingUserFinish, setWaitingUserFinish] = useState(false);
   const [audioRoute, setAudioRoute] = useState<AudioRouteState>(() => getAudioRouteState());
   const platformCaps = useMemo(() => detectPlatformAudioCapabilities(), []);
@@ -801,6 +803,21 @@ export function StylistStandbyController() {
     }
   };
 
+  const handleToggleBluetooth = async () => {
+    if (bluetoothBusy) return;
+    setBluetoothBusy(true);
+    try {
+      const res = await toggleBluetoothAudioMode();
+      showToast(res.message);
+      if (activeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
+        stopRecognitionOnly();
+        window.setTimeout(() => startRecognitionRef.current(), 220);
+      }
+    } finally {
+      setBluetoothBusy(false);
+    }
+  };
+
   const hasNoBottomNavBar =
     screen === 'admin' ||
     screen === 'login-admin' ||
@@ -860,17 +877,32 @@ export function StylistStandbyController() {
                 <p className="font-body text-label-sm font-semibold text-pink-200 truncate">
                   {aiSettings.assistantName} Standby
                 </p>
-                {audioRoute.isBluetooth && (
-                  <span
-                    title={`Audio Bluetooth Aktif: ${audioRoute.outputLabel}`}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-300/45 text-sky-100 font-body text-[9px] font-semibold shrink-0"
-                  >
-                    <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
-                      bluetooth_audio
-                    </span>
-                    <span>BT</span>
+                <button
+                  type="button"
+                  disabled={bluetoothBusy}
+                  onClick={() => void handleToggleBluetooth()}
+                  aria-pressed={audioRoute.isBluetooth}
+                  aria-label={
+                    audioRoute.isBluetooth
+                      ? 'Nonaktifkan audio Bluetooth Balqis'
+                      : 'Aktifkan audio Bluetooth Balqis'
+                  }
+                  title={
+                    audioRoute.isBluetooth
+                      ? `Audio Bluetooth Aktif (${audioRoute.outputLabel}) — ketuk untuk menonaktifkan`
+                      : 'Ketuk untuk mengaktifkan audio Bluetooth'
+                  }
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full border font-body text-[9px] font-semibold shrink-0 transition-colors disabled:opacity-60 ${
+                    audioRoute.isBluetooth
+                      ? 'bg-sky-500/25 border-sky-300/55 text-sky-100 hover:bg-sky-500/35'
+                      : 'bg-on-glass-surface/10 border-on-glass-surface/25 text-on-glass-surface/75 hover:bg-on-glass-surface/20'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
+                    {audioRoute.isBluetooth ? 'bluetooth_audio' : 'bluetooth'}
                   </span>
-                )}
+                  <span>{audioRoute.isBluetooth ? 'BT On' : 'BT Off'}</span>
+                </button>
                 {isBalqisSpeaking && (
                   <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
                     <span className="w-[2.5px] h-full rounded-full bg-pink-300 atelier-pink-voice-bar" />
@@ -979,17 +1011,37 @@ export function StylistStandbyController() {
                     </label>
                   )}
                 </div>
-                <button
-                  type="button"
-                  disabled={deviceCheckBusy}
-                  onClick={() => void handleRunDevicePreflight()}
-                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold hover:opacity-95 disabled:opacity-60"
-                >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    verified_user
-                  </span>
-                  <span>{deviceCheckBusy ? 'Memeriksa Perangkat...' : 'Izinkan & Uji Mic + Speaker'}</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={bluetoothBusy}
+                    onClick={() => void handleToggleBluetooth()}
+                    aria-pressed={audioRoute.isBluetooth}
+                    className={`flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full border font-body text-[11px] font-semibold transition-colors disabled:opacity-60 ${
+                      audioRoute.isBluetooth
+                        ? 'bg-sky-500/25 border-sky-300/55 text-sky-100 hover:bg-sky-500/35'
+                        : 'bg-on-glass-surface/15 border-on-glass-surface/30 text-on-glass-surface hover:bg-on-glass-surface/25'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      {audioRoute.isBluetooth ? 'bluetooth_audio' : 'bluetooth'}
+                    </span>
+                    <span>
+                      {audioRoute.isBluetooth ? 'Bluetooth: Aktif' : 'Bluetooth: Nonaktif'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deviceCheckBusy}
+                    onClick={() => void handleRunDevicePreflight()}
+                    className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold hover:opacity-95 disabled:opacity-60"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      verified_user
+                    </span>
+                    <span>{deviceCheckBusy ? 'Memeriksa...' : 'Uji Mic'}</span>
+                  </button>
+                </div>
               </div>
             )}
 

@@ -68,8 +68,12 @@ export interface AudioDeviceOption {
   label: string;
 }
 
+export type BluetoothAudioPreference = 'auto' | 'on' | 'off';
+
 export interface AudioRouteState {
   isBluetooth: boolean;
+  hasBluetoothHardware: boolean;
+  bluetoothPreference: BluetoothAudioPreference;
   isExternalAudio: boolean;
   outputLabel: string;
   inputLabel: string;
@@ -100,6 +104,7 @@ const EXTERNAL_DEVICE_REGEX =
 
 const MIC_PREF_STORAGE_KEY = 'bunawan-balqis-mic-id';
 const SPEAKER_PREF_STORAGE_KEY = 'bunawan-balqis-spk-id';
+const BLUETOOTH_PREF_STORAGE_KEY = 'bunawan-balqis-bt-mode';
 
 function readStoredDevicePref(key: string): string | null {
   if (typeof window === 'undefined') return null;
@@ -109,6 +114,12 @@ function readStoredDevicePref(key: string): string | null {
   } catch {
     return null;
   }
+}
+
+function readStoredBluetoothPref(): BluetoothAudioPreference {
+  const raw = readStoredDevicePref(BLUETOOTH_PREF_STORAGE_KEY);
+  if (raw === 'on' || raw === 'off' || raw === 'auto') return raw;
+  return 'auto';
 }
 
 function writeStoredDevicePref(key: string, value: string | null): void {
@@ -124,11 +135,15 @@ function writeStoredDevicePref(key: string, value: string | null): void {
   }
 }
 
+const initialBtPref = readStoredBluetoothPref();
+
 let cachedAudioRoute: AudioRouteState = {
-  isBluetooth: false,
-  isExternalAudio: false,
-  outputLabel: 'Speaker Perangkat',
-  inputLabel: 'Mikrofon Perangkat',
+  isBluetooth: initialBtPref === 'on',
+  hasBluetoothHardware: false,
+  bluetoothPreference: initialBtPref,
+  isExternalAudio: initialBtPref === 'on',
+  outputLabel: initialBtPref === 'on' ? 'Audio Bluetooth' : 'Speaker Perangkat',
+  inputLabel: initialBtPref === 'on' ? 'Mic Bluetooth' : 'Mikrofon Perangkat',
   preferredSinkId: null,
   selectedInputDeviceId: readStoredDevicePref(MIC_PREF_STORAGE_KEY),
   selectedOutputDeviceId: readStoredDevicePref(SPEAKER_PREF_STORAGE_KEY),
@@ -249,8 +264,14 @@ export function setPreferredAudioInputDevice(deviceId: string | null): void {
   const normalized = deviceId && deviceId !== 'default' ? deviceId : null;
   writeStoredDevicePref(MIC_PREF_STORAGE_KEY, normalized);
   const matched = cachedAudioRoute.availableInputs.find((d) => d.deviceId === normalized);
+  const pickedBt = Boolean(matched && BLUETOOTH_DEVICE_REGEX.test(matched.label));
+  if (pickedBt && cachedAudioRoute.bluetoothPreference === 'off') {
+    writeStoredDevicePref(BLUETOOTH_PREF_STORAGE_KEY, 'auto');
+  }
   emitAudioRouteChange({
     ...cachedAudioRoute,
+    bluetoothPreference: pickedBt && cachedAudioRoute.bluetoothPreference === 'off' ? 'auto' : cachedAudioRoute.bluetoothPreference,
+    isBluetooth: pickedBt ? true : cachedAudioRoute.isBluetooth,
     selectedInputDeviceId: normalized,
     inputLabel: matched?.label || cachedAudioRoute.inputLabel,
     lastChangedAt: Date.now(),
@@ -261,8 +282,14 @@ export function setPreferredAudioOutputDevice(deviceId: string | null): void {
   const normalized = deviceId && deviceId !== 'default' ? deviceId : null;
   writeStoredDevicePref(SPEAKER_PREF_STORAGE_KEY, normalized);
   const matched = cachedAudioRoute.availableOutputs.find((d) => d.deviceId === normalized);
+  const pickedBt = Boolean(matched && BLUETOOTH_DEVICE_REGEX.test(matched.label));
+  if (pickedBt && cachedAudioRoute.bluetoothPreference === 'off') {
+    writeStoredDevicePref(BLUETOOTH_PREF_STORAGE_KEY, 'auto');
+  }
   emitAudioRouteChange({
     ...cachedAudioRoute,
+    bluetoothPreference: pickedBt && cachedAudioRoute.bluetoothPreference === 'off' ? 'auto' : cachedAudioRoute.bluetoothPreference,
+    isBluetooth: pickedBt ? true : cachedAudioRoute.isBluetooth,
     selectedOutputDeviceId: normalized,
     preferredSinkId: normalized || cachedAudioRoute.preferredSinkId,
     outputLabel: matched?.label || cachedAudioRoute.outputLabel,
@@ -319,37 +346,77 @@ export async function refreshAudioRouteState(): Promise<AudioRouteState> {
 
     const btOutput = outputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
     const btInput = inputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
+    const nonBtOutput = outputs.find((d) => !BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
+    const nonBtInput = inputs.find((d) => !BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
     const extOutput = outputs.find((d) => EXTERNAL_DEVICE_REGEX.test(d.label || ''));
     const extInput = inputs.find((d) => EXTERNAL_DEVICE_REGEX.test(d.label || ''));
 
+    const hasBluetoothHardware = Boolean(btOutput || btInput);
+    const btPref = cachedAudioRoute.bluetoothPreference;
+
     const chosenOut =
-      (validSelectedOut ? outputs.find((d) => d.deviceId === validSelectedOut) : undefined) ||
-      btOutput ||
-      extOutput ||
-      outputs[0];
+      btPref === 'off'
+        ? (validSelectedOut && !BLUETOOTH_DEVICE_REGEX.test(outputs.find((d) => d.deviceId === validSelectedOut)?.label || '')
+            ? outputs.find((d) => d.deviceId === validSelectedOut)
+            : undefined) ||
+          nonBtOutput ||
+          outputs[0]
+        : (validSelectedOut ? outputs.find((d) => d.deviceId === validSelectedOut) : undefined) ||
+          btOutput ||
+          extOutput ||
+          outputs[0];
+
     const chosenIn =
-      (validSelectedIn ? inputs.find((d) => d.deviceId === validSelectedIn) : undefined) ||
-      btInput ||
-      extInput ||
-      inputs[0];
-    const isBluetooth = Boolean(
-      (chosenOut && BLUETOOTH_DEVICE_REGEX.test(chosenOut.label || '')) ||
-        (chosenIn && BLUETOOTH_DEVICE_REGEX.test(chosenIn.label || '')) ||
-        btOutput ||
-        btInput
-    );
-    const isExternalAudio = Boolean(isBluetooth || extOutput || extInput);
+      btPref === 'off'
+        ? (validSelectedIn && !BLUETOOTH_DEVICE_REGEX.test(inputs.find((d) => d.deviceId === validSelectedIn)?.label || '')
+            ? inputs.find((d) => d.deviceId === validSelectedIn)
+            : undefined) ||
+          nonBtInput ||
+          inputs[0]
+        : (validSelectedIn ? inputs.find((d) => d.deviceId === validSelectedIn) : undefined) ||
+          btInput ||
+          extInput ||
+          inputs[0];
+
+    const isBluetooth =
+      btPref === 'off'
+        ? false
+        : btPref === 'on'
+          ? true
+          : Boolean(
+              (chosenOut && BLUETOOTH_DEVICE_REGEX.test(chosenOut.label || '')) ||
+                (chosenIn && BLUETOOTH_DEVICE_REGEX.test(chosenIn.label || '')) ||
+                hasBluetoothHardware
+            );
+
+    const isExternalAudio =
+      btPref === 'off'
+        ? Boolean(
+            (chosenOut && EXTERNAL_DEVICE_REGEX.test(chosenOut.label || '') && !BLUETOOTH_DEVICE_REGEX.test(chosenOut.label || '')) ||
+              (chosenIn && EXTERNAL_DEVICE_REGEX.test(chosenIn.label || '') && !BLUETOOTH_DEVICE_REGEX.test(chosenIn.label || ''))
+          )
+        : Boolean(isBluetooth || extOutput || extInput);
 
     const nextState: AudioRouteState = {
       isBluetooth,
+      hasBluetoothHardware,
+      bluetoothPreference: btPref,
       isExternalAudio,
       outputLabel: (chosenOut?.label || '').trim() || (isBluetooth ? 'Audio Bluetooth' : 'Speaker Perangkat'),
       inputLabel: (chosenIn?.label || '').trim() || (isBluetooth ? 'Mic Bluetooth' : 'Mikrofon Perangkat'),
       preferredSinkId:
-        validSelectedOut ||
-        (chosenOut?.deviceId && chosenOut.deviceId !== 'default' ? chosenOut.deviceId : null),
-      selectedInputDeviceId: validSelectedIn,
-      selectedOutputDeviceId: validSelectedOut,
+        btPref === 'off'
+          ? nonBtOutput?.deviceId && nonBtOutput.deviceId !== 'default'
+            ? nonBtOutput.deviceId
+            : null
+          : validSelectedOut ||
+            (chosenOut?.deviceId && chosenOut.deviceId !== 'default' ? chosenOut.deviceId : null),
+      selectedInputDeviceId: btPref === 'off' && validSelectedIn && BLUETOOTH_DEVICE_REGEX.test(inputs.find((d) => d.deviceId === validSelectedIn)?.label || '')
+        ? nonBtInput?.deviceId || null
+        : validSelectedIn,
+      selectedOutputDeviceId: btPref === 'off' && validSelectedOut && BLUETOOTH_DEVICE_REGEX.test(outputs.find((d) => d.deviceId === validSelectedOut)?.label || '')
+        ? nonBtOutput?.deviceId || null
+        : validSelectedOut,
       availableInputs,
       availableOutputs,
       micPermission: micPerm,
@@ -358,6 +425,8 @@ export async function refreshAudioRouteState(): Promise<AudioRouteState> {
 
     const changed =
       nextState.isBluetooth !== cachedAudioRoute.isBluetooth ||
+      nextState.hasBluetoothHardware !== cachedAudioRoute.hasBluetoothHardware ||
+      nextState.bluetoothPreference !== cachedAudioRoute.bluetoothPreference ||
       nextState.isExternalAudio !== cachedAudioRoute.isExternalAudio ||
       nextState.outputLabel !== cachedAudioRoute.outputLabel ||
       nextState.inputLabel !== cachedAudioRoute.inputLabel ||
@@ -375,6 +444,96 @@ export async function refreshAudioRouteState(): Promise<AudioRouteState> {
   } catch {
     return cachedAudioRoute;
   }
+}
+
+export async function setBluetoothAudioMode(
+  enabled: boolean
+): Promise<{
+  enabled: boolean;
+  hasBluetoothHardware: boolean;
+  route: AudioRouteState;
+  message: string;
+}> {
+  const nextPref: BluetoothAudioPreference = enabled ? 'on' : 'off';
+  writeStoredDevicePref(BLUETOOTH_PREF_STORAGE_KEY, nextPref);
+
+  if (enabled) {
+    unlockBrowserSpeech();
+    emitAudioRouteChange({
+      ...cachedAudioRoute,
+      bluetoothPreference: 'on',
+      isBluetooth: true,
+      isExternalAudio: true,
+      lastChangedAt: Date.now(),
+    });
+    if (cachedAudioRoute.micPermission !== 'granted') {
+      try {
+        const probeStream = await acquireResilientMicrophoneStream();
+        probeStream.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {
+            // ignore
+          }
+        });
+        notifyMicReleasedForBluetooth();
+      } catch {
+        // Proceed gracefully even if mic permission prompt is dismissed or offline
+      }
+    }
+    const route = await refreshAudioRouteState();
+    // Auto-select discovered BT input/output when available
+    const btIn = route.availableInputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label));
+    const btOut = route.availableOutputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label));
+    if (btIn) {
+      writeStoredDevicePref(MIC_PREF_STORAGE_KEY, btIn.deviceId);
+    }
+    if (btOut) {
+      writeStoredDevicePref(SPEAKER_PREF_STORAGE_KEY, btOut.deviceId);
+    }
+    const finalRoute = btIn || btOut ? await refreshAudioRouteState() : route;
+    void primeBluetoothAudioBeforeSpeech(140);
+    const message = finalRoute.hasBluetoothHardware
+      ? `Audio Bluetooth diaktifkan (${finalRoute.outputLabel})`
+      : 'Mode Audio Bluetooth diaktifkan. Sambungkan headset/speaker Bluetooth di perangkat bila belum terdeteksi.';
+    return {
+      enabled: true,
+      hasBluetoothHardware: finalRoute.hasBluetoothHardware,
+      route: finalRoute,
+      message,
+    };
+  }
+
+  // Turn OFF Bluetooth routing & prefer device speaker/microphone
+  const nonBtIn = cachedAudioRoute.availableInputs.find((d) => !BLUETOOTH_DEVICE_REGEX.test(d.label));
+  const nonBtOut = cachedAudioRoute.availableOutputs.find((d) => !BLUETOOTH_DEVICE_REGEX.test(d.label));
+  writeStoredDevicePref(MIC_PREF_STORAGE_KEY, nonBtIn?.deviceId || null);
+  writeStoredDevicePref(SPEAKER_PREF_STORAGE_KEY, nonBtOut?.deviceId || null);
+  emitAudioRouteChange({
+    ...cachedAudioRoute,
+    bluetoothPreference: 'off',
+    isBluetooth: false,
+    selectedInputDeviceId: nonBtIn?.deviceId || null,
+    selectedOutputDeviceId: nonBtOut?.deviceId || null,
+    preferredSinkId: nonBtOut?.deviceId && nonBtOut.deviceId !== 'default' ? nonBtOut.deviceId : null,
+    lastChangedAt: Date.now(),
+  });
+  const route = await refreshAudioRouteState();
+  return {
+    enabled: false,
+    hasBluetoothHardware: route.hasBluetoothHardware,
+    route,
+    message: `Audio Bluetooth dinonaktifkan (${route.outputLabel})`,
+  };
+}
+
+export async function toggleBluetoothAudioMode(): Promise<{
+  enabled: boolean;
+  hasBluetoothHardware: boolean;
+  route: AudioRouteState;
+  message: string;
+}> {
+  return setBluetoothAudioMode(!cachedAudioRoute.isBluetooth);
 }
 
 export async function acquireResilientMicrophoneStream(

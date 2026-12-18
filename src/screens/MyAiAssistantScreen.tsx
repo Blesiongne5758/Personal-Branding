@@ -49,6 +49,7 @@ import {
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
   subscribeAudioRouteChange,
+  toggleBluetoothAudioMode,
   unlockBrowserSpeech,
   VadTurnCaptureHandle,
 } from '../utils/stylistSpeech';
@@ -260,6 +261,7 @@ export function MyAiAssistantScreen() {
   const [liveWaitingFinish, setLiveWaitingFinish] = useState(false);
   const [devicePanelOpen, setDevicePanelOpen] = useState(false);
   const [deviceCheckBusy, setDeviceCheckBusy] = useState(false);
+  const [bluetoothBusy, setBluetoothBusy] = useState(false);
   const platformCaps = useMemo(() => detectPlatformAudioCapabilities(), []);
   const [liveTranscripts, setLiveTranscripts] = useState<LiveTranscriptItem[]>([]);
   const [liveMatchedProducts, setLiveMatchedProducts] = useState<Product[]>([]);
@@ -1854,6 +1856,27 @@ export function MyAiAssistantScreen() {
     }
   };
 
+  const handleToggleBluetooth = async () => {
+    if (bluetoothBusy) return;
+    setBluetoothBusy(true);
+    try {
+      const res = await toggleBluetoothAudioMode();
+      showToast(res.message);
+      if (
+        liveActiveRef.current &&
+        !liveSpeakingRef.current &&
+        !liveProcessingRef.current &&
+        !liveMutedRef.current &&
+        !liveWsRef.current
+      ) {
+        stopLiveSpeechOnly();
+        window.setTimeout(() => startInteractiveBrowserVoiceLoop(), 220);
+      }
+    } finally {
+      setBluetoothBusy(false);
+    }
+  };
+
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
       {/* Contextual Floating Header (Mobile) & Sub-Toolbar (Tablet/Desktop) */}
@@ -1975,17 +1998,38 @@ export function MyAiAssistantScreen() {
               <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
                 {aiSettings.enabled ? 'Aktif' : 'Nonaktif'}
               </span>
-              {audioRoute.isBluetooth && (
-                <span
-                  title={`Terhubung ke perangkat Bluetooth: ${audioRoute.outputLabel}`}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-500/25 border border-sky-300/45 text-sky-100 font-body text-label-sm"
-                >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    bluetooth_audio
-                  </span>
-                  <span>Bluetooth Aktif</span>
+              <button
+                type="button"
+                disabled={bluetoothBusy}
+                onClick={() => void handleToggleBluetooth()}
+                aria-pressed={audioRoute.isBluetooth}
+                aria-label={
+                  audioRoute.isBluetooth
+                    ? 'Nonaktifkan mode audio Bluetooth'
+                    : 'Aktifkan mode audio Bluetooth'
+                }
+                title={
+                  audioRoute.isBluetooth
+                    ? `Bluetooth Aktif (${audioRoute.outputLabel}) — ketuk untuk menonaktifkan`
+                    : 'Ketuk untuk mengaktifkan audio Bluetooth'
+                }
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-body text-label-sm transition-colors disabled:opacity-60 ${
+                  audioRoute.isBluetooth
+                    ? 'bg-sky-500/25 border-sky-300/60 text-sky-100 hover:bg-sky-500/35'
+                    : 'bg-on-glass-surface/15 border-on-glass-surface/30 text-on-glass-surface/85 hover:bg-on-glass-surface/25'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  {audioRoute.isBluetooth ? 'bluetooth_audio' : 'bluetooth'}
                 </span>
-              )}
+                <span>
+                  {bluetoothBusy
+                    ? 'Bluetooth...'
+                    : audioRoute.isBluetooth
+                      ? 'Bluetooth Aktif'
+                      : 'Bluetooth Off'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => setDevicePanelOpen((v) => !v)}
@@ -2553,6 +2597,27 @@ export function MyAiAssistantScreen() {
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    disabled={bluetoothBusy}
+                    onClick={() => void handleToggleBluetooth()}
+                    aria-pressed={audioRoute.isBluetooth}
+                    title={
+                      audioRoute.isBluetooth
+                        ? 'Bluetooth Aktif — ketuk untuk menonaktifkan'
+                        : 'Ketuk untuk mengaktifkan audio Bluetooth'
+                    }
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full border font-body text-label-sm transition-colors disabled:opacity-60 ${
+                      audioRoute.isBluetooth
+                        ? 'bg-sky-500/25 border-sky-300/60 text-sky-100 hover:bg-sky-500/35'
+                        : 'bg-on-glass-surface/15 border-champagne-cream/40 text-champagne-cream/85 hover:bg-on-glass-surface/25'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      {audioRoute.isBluetooth ? 'bluetooth_audio' : 'bluetooth'}
+                    </span>
+                    <span>{audioRoute.isBluetooth ? 'BT Aktif' : 'BT Off'}</span>
+                  </button>
                   <button
                     type="button"
                     disabled={deviceCheckBusy}

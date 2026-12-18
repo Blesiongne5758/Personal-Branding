@@ -123,40 +123,179 @@ function blendCircularAngleDeg(fromDeg: number, toDeg: number, weight: number): 
   return normalizeAngleDeg(fromDeg + diff * weight);
 }
 
-function computeRoadBearingNearUser(
+interface RouteProjectionMatch {
+  snappedLat: number;
+  snappedLng: number;
+  segmentIdx: number;
+  fraction: number;
+  lateralOffsetMeters: number;
+  bearingDeg: number;
+  traveledMeters: number;
+  remainingMeters: number;
+}
+
+function buildRouteCumulativeMeters(points: Array<[number, number]>): number[] {
+  if (points.length === 0) return [];
+  const cum = [0];
+  for (let i = 1; i < points.length; i += 1) {
+    const segLen = haversineMeters(
+      points[i - 1][0],
+      points[i - 1][1],
+      points[i][0],
+      points[i][1]
+    );
+    cum.push(cum[i - 1] + segLen);
+  }
+  return cum;
+}
+
+function interpolatePointAtRouteDistance(
+  points: Array<[number, number]>,
+  cumulativeMeters: number[],
+  distanceMeters: number
+): { lat: number; lng: number; segmentIdx: number; bearingDeg: number } {
+  if (points.length === 0) {
+    return { lat: DEFAULT_USER_ORIGIN.lat, lng: DEFAULT_USER_ORIGIN.lng, segmentIdx: 0, bearingDeg: 0 };
+  }
+  if (points.length === 1) {
+    return { lat: points[0][0], lng: points[0][1], segmentIdx: 0, bearingDeg: 0 };
+  }
+  const total = cumulativeMeters[cumulativeMeters.length - 1] || 0;
+  const clampedDist = Math.max(0, Math.min(total, distanceMeters));
+
+  let segIdx = 0;
+  while (segIdx < points.length - 2 && cumulativeMeters[segIdx + 1] < clampedDist) {
+    segIdx += 1;
+  }
+
+  const segStart = cumulativeMeters[segIdx] || 0;
+  const segEnd = cumulativeMeters[segIdx + 1] ?? segStart;
+  const segSpan = Math.max(0.01, segEnd - segStart);
+  const t = Math.max(0, Math.min(1, (clampedDist - segStart) / segSpan));
+
+  const p0 = points[segIdx];
+  const p1 = points[segIdx + 1] || p0;
+  const lat = p0[0] + (p1[0] - p0[0]) * t;
+  const lng = p0[1] + (p1[1] - p0[1]) * t;
+
+  let lookIdx = segIdx + 1;
+  while (lookIdx < points.length - 1 && (cumulativeMeters[lookIdx] || 0) - clampedDist < 22) {
+    lookIdx += 1;
+  }
+  const lookPt = points[lookIdx] || p1;
+  const bearingDeg =
+    lookPt[0] !== lat || lookPt[1] !== lng
+      ? computeBearingDeg(lat, lng, lookPt[0], lookPt[1])
+      : computeBearingDeg(p0[0], p0[1], p1[0], p1[1]);
+
+  return { lat, lng, segmentIdx: segIdx, bearingDeg };
+}
+
+function projectPointToRoutePolyline(
   user: { lat: number; lng: number },
-  points: Array<[number, number]>
-): { bearingDeg: number; distanceToRouteMeters: number } | null {
+  points: Array<[number, number]>,
+  cumulativeMeters: number[],
+  hintSegmentIdx = 0
+): RouteProjectionMatch | null {
   if (points.length < 2) return null;
-  let nearestIdx = 0;
-  let nearestDist = Infinity;
-  for (let i = 0; i < points.length; i += 1) {
-    const d = haversineMeters(user.lat, user.lng, points[i][0], points[i][1]);
-    if (d < nearestDist) {
-      nearestDist = d;
-      nearestIdx = i;
+
+  const latRad = (user.lat * Math.PI) / 180;
+  const mPerDegLat = 111132.92;
+  const mPerDegLng = Math.max(1000, 111412.84 * Math.cos(latRad));
+
+  const evaluateRange = (startIdx: number, endIdx: number) => {
+    let bestSegIdx = startIdx;
+    let bestT = 0;
+    let bestLat = points[startIdx][0];
+    let bestLng = points[startIdx][1];
+    let bestDistMeters = Infinity;
+
+    for (let i = startIdx; i <= endIdx; i += 1) {
+      const aLat = points[i][0];
+      const aLng = points[i][1];
+      const bLat = points[i + 1][0];
+      const bLng = points[i + 1][1];
+
+      const ax = (aLng - user.lng) * mPerDegLng;
+      const ay = (aLat - user.lat) * mPerDegLat;
+      const bx = (bLng - user.lng) * mPerDegLng;
+      const by = (bLat - user.lat) * mPerDegLat;
+
+      const abx = bx - ax;
+      const aby = by - ay;
+      const abLenSq = abx * abx + aby * aby;
+
+      let t = 0;
+      if (abLenSq > 1e-6) {
+        t = Math.max(0, Math.min(1, -(ax * abx + ay * aby) / abLenSq));
+      }
+
+      const qx = ax + abx * t;
+      const qy = ay + aby * t;
+      const dist = Math.hypot(qx, qy);
+
+      if (dist < bestDistMeters) {
+        bestDistMeters = dist;
+        bestSegIdx = i;
+        bestT = t;
+        bestLat = aLat + (bLat - aLat) * t;
+        bestLng = aLng + (bLng - aLng) * t;
+      }
+    }
+
+    return {
+      segIdx: bestSegIdx,
+      t: bestT,
+      lat: bestLat,
+      lng: bestLng,
+      distMeters: bestDistMeters,
+    };
+  };
+
+  const maxSegIdx = points.length - 2;
+  const globalBest = evaluateRange(0, maxSegIdx);
+  let chosen = globalBest;
+
+  if (hintSegmentIdx > 0 && hintSegmentIdx <= maxSegIdx) {
+    const winStart = Math.max(0, hintSegmentIdx - 1);
+    const winEnd = Math.min(maxSegIdx, hintSegmentIdx + 48);
+    const forwardBest = evaluateRange(winStart, winEnd);
+    if (forwardBest.distMeters <= globalBest.distMeters + 24) {
+      chosen = forwardBest;
     }
   }
-  const baseIdx = Math.min(nearestIdx, points.length - 2);
-  let aheadIdx = baseIdx + 1;
-  while (aheadIdx < points.length - 1) {
-    const segDist = haversineMeters(
-      points[baseIdx][0],
-      points[baseIdx][1],
-      points[aheadIdx][0],
-      points[aheadIdx][1]
-    );
-    if (segDist >= 25) break;
+
+  const segStartCum = cumulativeMeters[chosen.segIdx] ?? 0;
+  const segEndCum = cumulativeMeters[chosen.segIdx + 1] ?? segStartCum;
+  const traveledMeters = segStartCum + (segEndCum - segStartCum) * chosen.t;
+  const totalMeters = cumulativeMeters[cumulativeMeters.length - 1] ?? traveledMeters;
+  const remainingMeters = Math.max(0, totalMeters - traveledMeters);
+
+  // Look ~28m ahead on polyline for smooth curve-aligned heading
+  let aheadIdx = chosen.segIdx + 1;
+  while (
+    aheadIdx < points.length - 1 &&
+    (cumulativeMeters[aheadIdx] ?? segEndCum) - traveledMeters < 28
+  ) {
     aheadIdx += 1;
   }
+  const aheadPt = points[aheadIdx] || points[chosen.segIdx + 1];
+  const fallbackStart = points[chosen.segIdx];
+  const fallbackEnd = points[chosen.segIdx + 1];
+  const bearingDeg =
+    haversineMeters(chosen.lat, chosen.lng, aheadPt[0], aheadPt[1]) >= 2
+      ? computeBearingDeg(chosen.lat, chosen.lng, aheadPt[0], aheadPt[1])
+      : computeBearingDeg(fallbackStart[0], fallbackStart[1], fallbackEnd[0], fallbackEnd[1]);
+
   return {
-    bearingDeg: computeBearingDeg(
-      points[baseIdx][0],
-      points[baseIdx][1],
-      points[aheadIdx][0],
-      points[aheadIdx][1]
-    ),
-    distanceToRouteMeters: nearestDist,
+    snappedLat: Number(chosen.lat.toFixed(6)),
+    snappedLng: Number(chosen.lng.toFixed(6)),
+    segmentIdx: chosen.segIdx,
+    fraction: chosen.t,
+    lateralOffsetMeters: chosen.distMeters,
+    bearingDeg,
+    traveledMeters,
+    remainingMeters,
   };
 }
 
@@ -294,6 +433,7 @@ export function MapNavScreen() {
   );
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number }>(DEFAULT_USER_ORIGIN);
   const [hasRealGps, setHasRealGps] = useState(false);
+  const [gpsAccuracyMeters, setGpsAccuracyMeters] = useState<number | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [liveSpeedKmh, setLiveSpeedKmh] = useState<number>(0);
   const [liveHeadingDeg, setLiveHeadingDeg] = useState<number>(0);
@@ -304,6 +444,7 @@ export function MapNavScreen() {
   const [travelMode, setTravelMode] = useState<TravelMode>('driving');
   const [computedRoute, setComputedRoute] = useState<ComputedRoute | null>(null);
   const [loadingRoute, setLoadingRoute] = useState(false);
+  const [isRerouting, setIsRerouting] = useState(false);
 
   const [isNavigating, setIsNavigating] = useState(false);
   const [followUser, setFollowUser] = useState(true);
@@ -312,7 +453,6 @@ export function MapNavScreen() {
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [stepsDrawerOpen, setStepsDrawerOpen] = useState(false);
   const [simulatingMove, setSimulatingMove] = useState(false);
-  const [simIndex, setSimIndex] = useState(0);
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [zoomSignal, setZoomSignal] = useState(0);
   const [zoomDelta, setZoomDelta] = useState(0);
@@ -333,8 +473,20 @@ export function MapNavScreen() {
   const watchIdRef = useRef<number | null>(null);
   const autoStartedRef = useRef(false);
   const hasAbsoluteCompassRef = useRef(false);
-  const prevGpsSampleRef = useRef<{ lat: number; lng: number; ts: number } | null>(null);
+  const hasRealGpsRef = useRef(false);
+  const filteredGpsRef = useRef<{ lat: number; lng: number; ts: number; accuracy: number | null } | null>(null);
   const gpsCourseDegRef = useRef<number | null>(null);
+  const routeLockSegIdxRef = useRef(0);
+  const computedRouteRef = useRef<ComputedRoute | null>(null);
+  const travelModeRef = useRef<TravelMode>(travelMode);
+  const offRouteSamplesRef = useRef<{ count: number; firstTs: number }>({ count: 0, firstTs: 0 });
+  const lastRerouteAtRef = useRef<number>(0);
+  const hasSyncedInitialGpsRouteRef = useRef<boolean>(false);
+  const simProgressMetersRef = useRef<number>(0);
+
+  computedRouteRef.current = computedRoute;
+  travelModeRef.current = travelMode;
+  hasRealGpsRef.current = hasRealGps;
 
   // Keep device screen awake while full-screen navigation is active
   const { wakeLockStatus, isScreenAwake } = useScreenWakeLock(isNavigating);
@@ -486,37 +638,63 @@ export function MapNavScreen() {
   const selectedDestinationRef = useRef(selectedDestination);
   selectedDestinationRef.current = selectedDestination;
 
-  const requestSingleGps = useCallback((silent = false) => {
-    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-      if (!silent) showToast('GPS tidak didukung di browser ini — menggunakan posisi default Jakarta.');
-      return;
-    }
-    setGpsLoading(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setUserCoords({
-          lat: Number(pos.coords.latitude.toFixed(6)),
-          lng: Number(pos.coords.longitude.toFixed(6)),
-        });
-        if (typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)) {
-          setLiveHeadingDeg(pos.coords.heading);
-        }
-        if (typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)) {
-          setLiveSpeedKmh(Math.max(0, Math.round(pos.coords.speed * 3.6)));
-        }
-        setHasRealGps(true);
-        setGpsLoading(false);
-        if (!silent) showToast('Posisi GPS Anda diperbarui');
-      },
-      () => {
-        setGpsLoading(false);
-        if (!silent) {
-          showToast('Sinyal GPS belum aktif. Menampilkan posisi awal Jakarta.');
-        }
-      },
-      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
-    );
-  }, [showToast]);
+  const requestSingleGps = useCallback(
+    (silent = false) => {
+      if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+        if (!silent) showToast('GPS tidak didukung di browser ini — menggunakan posisi default Jakarta.');
+        return;
+      }
+      setGpsLoading(true);
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const nextCoords = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+          };
+          const acc =
+            typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+              ? Math.max(1, Math.round(pos.coords.accuracy))
+              : null;
+
+          filteredGpsRef.current = {
+            lat: nextCoords.lat,
+            lng: nextCoords.lng,
+            ts: Date.now(),
+            accuracy: acc,
+          };
+          routeLockSegIdxRef.current = 0;
+          setUserCoords(nextCoords);
+          setGpsAccuracyMeters(acc);
+          if (typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)) {
+            gpsCourseDegRef.current = normalizeAngleDeg(pos.coords.heading);
+            setLiveHeadingDeg(normalizeAngleDeg(pos.coords.heading));
+          }
+          if (typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)) {
+            setLiveSpeedKmh(Math.max(0, Math.round(pos.coords.speed * 3.6)));
+          }
+          setHasRealGps(true);
+          setGpsLoading(false);
+          if (!silent && selectedDestinationRef.current) {
+            void fetchRouteRef.current(
+              nextCoords,
+              selectedDestinationRef.current,
+              travelModeRef.current,
+              { silentReroute: true }
+            );
+          }
+          if (!silent) showToast('Posisi GPS Anda diperbarui');
+        },
+        () => {
+          setGpsLoading(false);
+          if (!silent) {
+            showToast('Sinyal GPS belum aktif. Menampilkan posisi awal Jakarta.');
+          }
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 5000 }
+      );
+    },
+    [showToast]
+  );
 
   // Initial quiet GPS check
   useEffect(() => {
@@ -525,8 +703,18 @@ export function MapNavScreen() {
 
   // Compute route between userCoords and selectedDestination
   const fetchRouteToDestination = useCallback(
-    async (origin: { lat: number; lng: number }, dest: NavDestination, mode: TravelMode) => {
-      setLoadingRoute(true);
+    async (
+      origin: { lat: number; lng: number },
+      dest: NavDestination,
+      mode: TravelMode,
+      options?: { silentReroute?: boolean }
+    ) => {
+      const silentReroute = Boolean(options?.silentReroute);
+      if (silentReroute) {
+        setIsRerouting(true);
+      } else {
+        setLoadingRoute(true);
+      }
       const profile = mode === 'walking' ? 'foot' : 'driving';
       const fallbackSpeedMps = mode === 'walking' ? 1.35 : mode === 'motorcycle' ? 11.5 : 10.0;
 
@@ -584,6 +772,10 @@ export function MapNavScreen() {
             const adjustedDuration =
               mode === 'motorcycle' ? Math.round(route.duration * 0.82) : Math.round(route.duration);
 
+            routeLockSegIdxRef.current = 0;
+            simProgressMetersRef.current = 0;
+            offRouteSamplesRef.current = { count: 0, firstTs: 0 };
+
             setComputedRoute({
               source: 'osrm',
               points,
@@ -612,8 +804,8 @@ export function MapNavScreen() {
                     ],
             });
             setActiveStepIdx(0);
-            setSimIndex(0);
             setLoadingRoute(false);
+            setIsRerouting(false);
             return;
           }
         }
@@ -625,8 +817,8 @@ export function MapNavScreen() {
       const bearing = computeBearingDeg(origin.lat, origin.lng, dest.lat, dest.lng);
       const estSeconds = Math.max(60, Math.round(directDist / fallbackSpeedMps));
 
-      // Create intermediate interpolated points so route simulation also works smoothly
-      const stepsCount = 12;
+      // Create intermediate interpolated points so route snapping and simulation stay dense
+      const stepsCount = 24;
       const points: Array<[number, number]> = [];
       for (let i = 0; i <= stepsCount; i += 1) {
         const t = i / stepsCount;
@@ -635,6 +827,10 @@ export function MapNavScreen() {
           origin.lng + (dest.lng - origin.lng) * t,
         ]);
       }
+
+      routeLockSegIdxRef.current = 0;
+      simProgressMetersRef.current = 0;
+      offRouteSamplesRef.current = { count: 0, firstTs: 0 };
 
       setComputedRoute({
         source: 'direct',
@@ -661,17 +857,29 @@ export function MapNavScreen() {
         ],
       });
       setActiveStepIdx(0);
-      setSimIndex(0);
       setLoadingRoute(false);
+      setIsRerouting(false);
     },
     []
   );
+
+  const fetchRouteRef = useRef(fetchRouteToDestination);
+  fetchRouteRef.current = fetchRouteToDestination;
 
   // Recompute route whenever destination or travel mode changes
   useEffect(() => {
     if (!selectedDestination) return;
     void fetchRouteToDestination(userCoords, selectedDestination, travelMode);
-  }, [selectedDestination?.id, selectedDestination?.lat, selectedDestination?.lng, travelMode]);
+  }, [selectedDestination?.id, selectedDestination?.lat, selectedDestination?.lng, travelMode, fetchRouteToDestination]);
+
+  // Recompute initial route as soon as first real GPS fix lands away from default Jakarta coordinate
+  useEffect(() => {
+    if (!hasRealGps || hasSyncedInitialGpsRouteRef.current || !selectedDestination) return;
+    hasSyncedInitialGpsRouteRef.current = true;
+    void fetchRouteToDestination(userCoords, selectedDestination, travelMode, {
+      silentReroute: isNavigating,
+    });
+  }, [hasRealGps, selectedDestination, travelMode, isNavigating, userCoords, fetchRouteToDestination]);
 
   // Sync destination when explicit coordinates are passed in navigation params
   useEffect(() => {
@@ -794,11 +1002,73 @@ export function MapNavScreen() {
     };
   }, []);
 
-  // Compute road-aligned navigation heading & vehicle moving status consistently
-  const roadSnap = useMemo(() => {
+  // Precompute cumulative distance markers along the active route polyline
+  const routeCumulativeMeters = useMemo(
+    () => buildRouteCumulativeMeters(computedRoute?.points || []),
+    [computedRoute?.points]
+  );
+
+  // Exact perpendicular projection of vehicle onto animated route line + monotonic segment lock
+  const routeProjection = useMemo<RouteProjectionMatch | null>(() => {
     if (!computedRoute?.points || computedRoute.points.length < 2) return null;
-    return computeRoadBearingNearUser(userCoords, computedRoute.points);
-  }, [userCoords.lat, userCoords.lng, computedRoute?.points]);
+    return projectPointToRoutePolyline(
+      userCoords,
+      computedRoute.points,
+      routeCumulativeMeters,
+      routeLockSegIdxRef.current
+    );
+  }, [userCoords.lat, userCoords.lng, computedRoute?.points, routeCumulativeMeters]);
+
+  const routeLockToleranceMeters = simulatingMove
+    ? Number.POSITIVE_INFINITY
+    : Math.min(92, Math.max(48, (gpsAccuracyMeters ?? 24) * 1.75));
+
+  const isRouteLocked = Boolean(
+    routeProjection &&
+      (simulatingMove || routeProjection.lateralOffsetMeters <= routeLockToleranceMeters)
+  );
+
+  useEffect(() => {
+    if (isRouteLocked && routeProjection) {
+      routeLockSegIdxRef.current = routeProjection.segmentIdx;
+    }
+  }, [isRouteLocked, routeProjection?.segmentIdx]);
+
+  // Display vehicle coordinates stay strictly locked onto the route guide line while driving on-route
+  const lockedUserCoords = useMemo(() => {
+    if (isRouteLocked && routeProjection) {
+      return {
+        lat: routeProjection.snappedLat,
+        lng: routeProjection.snappedLng,
+      };
+    }
+    return userCoords;
+  }, [isRouteLocked, routeProjection?.snappedLat, routeProjection?.snappedLng, userCoords]);
+
+  // Split route into passed trail behind vehicle + animated guide line ahead to destination
+  const { passedRoutePoints, remainingRoutePoints } = useMemo(() => {
+    const pts = computedRoute?.points || [];
+    if (pts.length < 2 || !isRouteLocked || !routeProjection) {
+      return {
+        passedRoutePoints: [] as Array<[number, number]>,
+        remainingRoutePoints: pts,
+      };
+    }
+
+    const snapPt: [number, number] = [routeProjection.snappedLat, routeProjection.snappedLng];
+    const passed = pts.slice(0, routeProjection.segmentIdx + 1);
+    passed.push(snapPt);
+
+    const remaining: Array<[number, number]> = [
+      snapPt,
+      ...pts.slice(routeProjection.segmentIdx + 1),
+    ];
+
+    return {
+      passedRoutePoints: passed.length >= 2 ? passed : [],
+      remainingRoutePoints: remaining.length >= 2 ? remaining : pts,
+    };
+  }, [computedRoute?.points, isRouteLocked, routeProjection]);
 
   const isVehicleMoving = simulatingMove || liveSpeedKmh >= 3;
 
@@ -807,33 +1077,50 @@ export function MapNavScreen() {
       return normalizeAngleDeg(liveHeadingDeg);
     }
 
-    const roadBearing =
-      roadSnap && roadSnap.distanceToRouteMeters <= 140 ? roadSnap.bearingDeg : null;
+    if (isRouteLocked && routeProjection) {
+      if (isVehicleMoving) {
+        if (
+          gpsCourseDegRef.current !== null &&
+          Math.abs(shortestAngleDiffDeg(gpsCourseDegRef.current, routeProjection.bearingDeg)) <= 70
+        ) {
+          return blendCircularAngleDeg(
+            gpsCourseDegRef.current,
+            routeProjection.bearingDeg,
+            0.88
+          );
+        }
+        return routeProjection.bearingDeg;
+      }
+
+      if (
+        isNavigating &&
+        deviceCompassDeg !== null &&
+        Math.abs(shortestAngleDiffDeg(deviceCompassDeg, routeProjection.bearingDeg)) <= 36
+      ) {
+        return blendCircularAngleDeg(deviceCompassDeg, routeProjection.bearingDeg, 0.72);
+      }
+
+      if (isNavigating) {
+        return routeProjection.bearingDeg;
+      }
+    }
 
     if (isVehicleMoving && gpsCourseDegRef.current !== null) {
-      const course = gpsCourseDegRef.current;
-      if (roadBearing !== null && Math.abs(shortestAngleDiffDeg(course, roadBearing)) <= 50) {
-        return blendCircularAngleDeg(course, roadBearing, 0.72);
-      }
-      return course;
+      return gpsCourseDegRef.current;
     }
 
     if (deviceCompassDeg !== null) {
-      if (
-        isNavigating &&
-        roadBearing !== null &&
-        Math.abs(shortestAngleDiffDeg(deviceCompassDeg, roadBearing)) <= 24
-      ) {
-        return blendCircularAngleDeg(deviceCompassDeg, roadBearing, 0.45);
-      }
       return deviceCompassDeg;
     }
 
-    if (roadBearing !== null) return roadBearing;
+    if (routeProjection && routeProjection.lateralOffsetMeters <= 140) {
+      return routeProjection.bearingDeg;
+    }
+
     if (selectedDestination) {
       return computeBearingDeg(
-        userCoords.lat,
-        userCoords.lng,
+        lockedUserCoords.lat,
+        lockedUserCoords.lng,
         selectedDestination.lat,
         selectedDestination.lng
       );
@@ -842,24 +1129,26 @@ export function MapNavScreen() {
   }, [
     simulatingMove,
     liveHeadingDeg,
-    roadSnap,
+    isRouteLocked,
+    routeProjection,
     isVehicleMoving,
     deviceCompassDeg,
     isNavigating,
     selectedDestination,
-    userCoords.lat,
-    userCoords.lng,
+    lockedUserCoords.lat,
+    lockedUserCoords.lng,
   ]);
 
-  // Live GPS watchPosition while full-screen navigation is active
+  // Continuous stable GPS watchPosition while driving (never torn down on roadSnap recalculation)
   useEffect(() => {
     if (!isNavigating) {
-      if (watchIdRef.current !== null && 'geolocation' in navigator) {
+      if (watchIdRef.current !== null && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
       }
-      prevGpsSampleRef.current = null;
+      filteredGpsRef.current = null;
       gpsCourseDegRef.current = null;
+      offRouteSamplesRef.current = { count: 0, firstTs: 0 };
       setSimulatingMove(false);
       setLiveSpeedKmh(0);
       if (
@@ -878,71 +1167,142 @@ export function MapNavScreen() {
       watchIdRef.current = navigator.geolocation.watchPosition(
         (pos) => {
           const nowTs = Date.now();
-          const nextCoords = {
-            lat: Number(pos.coords.latitude.toFixed(6)),
-            lng: Number(pos.coords.longitude.toFixed(6)),
-          };
+          const rawLat = pos.coords.latitude;
+          const rawLng = pos.coords.longitude;
+          if (!Number.isFinite(rawLat) || !Number.isFinite(rawLng)) return;
 
+          const acc =
+            typeof pos.coords.accuracy === 'number' && Number.isFinite(pos.coords.accuracy)
+              ? Math.max(1, Math.round(pos.coords.accuracy))
+              : null;
+
+          const prev = filteredGpsRef.current;
+          // Drop poor cell-tower fallback readings when a recent accurate GPS lock already exists
+          if (
+            prev &&
+            acc !== null &&
+            acc > 135 &&
+            (prev.accuracy ?? 40) <= 65 &&
+            nowTs - prev.ts < 25000
+          ) {
+            return;
+          }
+
+          let smoothedLat = rawLat;
+          let smoothedLng = rawLng;
           let computedSpeedKmh: number | null =
             typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed)
               ? Math.max(0, Math.round(pos.coords.speed * 3.6))
               : null;
-
           let computedCourseDeg: number | null =
             typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)
               ? normalizeAngleDeg(pos.coords.heading)
               : null;
 
-          const prevSample = prevGpsSampleRef.current;
-          if (prevSample) {
-            const dtSec = (nowTs - prevSample.ts) / 1000;
-            const movedMeters = haversineMeters(
-              prevSample.lat,
-              prevSample.lng,
-              nextCoords.lat,
-              nextCoords.lng
-            );
-            if (dtSec >= 0.4) {
+          if (prev && hasRealGpsRef.current) {
+            const dtSec = Math.max(0.05, (nowTs - prev.ts) / 1000);
+            const movedMeters = haversineMeters(prev.lat, prev.lng, rawLat, rawLng);
+            const speedMps = movedMeters / dtSec;
+
+            // Reject impossible GPS glitch teleports while driving
+            if (dtSec < 10 && movedMeters > Math.max(95, (acc ?? 25) * 2.4) && speedMps > 70) {
+              return;
+            }
+
+            if (dtSec >= 0.35) {
               if (computedSpeedKmh === null) {
-                computedSpeedKmh =
-                  movedMeters >= 1.5 ? Math.round((movedMeters / dtSec) * 3.6) : 0;
+                computedSpeedKmh = movedMeters >= 1.4 ? Math.round(speedMps * 3.6) : 0;
               }
               if (computedCourseDeg === null && movedMeters >= 2.2) {
-                computedCourseDeg = computeBearingDeg(
-                  prevSample.lat,
-                  prevSample.lng,
-                  nextCoords.lat,
-                  nextCoords.lng
-                );
+                computedCourseDeg = computeBearingDeg(prev.lat, prev.lng, rawLat, rawLng);
               }
             }
+
+            // Accuracy & speed-aware adaptive smoothing (snappy at speed, stable when idle)
+            let alpha = acc === null ? 0.65 : acc <= 12 ? 0.86 : acc <= 25 ? 0.72 : acc <= 50 ? 0.54 : 0.38;
+            if ((computedSpeedKmh ?? 0) < 3 && movedMeters < 3) {
+              alpha *= 0.45;
+            }
+            smoothedLat = prev.lat + (rawLat - prev.lat) * alpha;
+            smoothedLng = prev.lng + (rawLng - prev.lng) * alpha;
           }
 
-          prevGpsSampleRef.current = { ...nextCoords, ts: nowTs };
+          const nextCoords = {
+            lat: Number(smoothedLat.toFixed(6)),
+            lng: Number(smoothedLng.toFixed(6)),
+          };
+
+          filteredGpsRef.current = {
+            lat: nextCoords.lat,
+            lng: nextCoords.lng,
+            ts: nowTs,
+            accuracy: acc,
+          };
+
+          setGpsAccuracyMeters(acc);
           setUserCoords(nextCoords);
           setHasRealGps(true);
 
           if (computedSpeedKmh !== null) {
             setLiveSpeedKmh(computedSpeedKmh);
           }
+
+          const activeRoute = computedRouteRef.current;
+          const activeDest = selectedDestinationRef.current;
+          let matchedRoadBearing: number | null = null;
+
+          if (activeRoute && activeRoute.points.length >= 2) {
+            const cum = buildRouteCumulativeMeters(activeRoute.points);
+            const proj = projectPointToRoutePolyline(
+              nextCoords,
+              activeRoute.points,
+              cum,
+              routeLockSegIdxRef.current
+            );
+            if (proj) {
+              matchedRoadBearing = proj.bearingDeg;
+              const offRouteLimit = Math.max(85, (acc ?? 22) * 1.85);
+
+              if (proj.lateralOffsetMeters <= 60) {
+                routeLockSegIdxRef.current = proj.segmentIdx;
+                offRouteSamplesRef.current = { count: 0, firstTs: 0 };
+              } else if ((acc ?? 25) <= 45 && proj.lateralOffsetMeters > offRouteLimit) {
+                const curOff = offRouteSamplesRef.current;
+                const nextCount = curOff.count + 1;
+                const firstTs = curOff.firstTs || nowTs;
+                offRouteSamplesRef.current = { count: nextCount, firstTs };
+
+                if (
+                  nextCount >= 2 &&
+                  nowTs - firstTs >= 3000 &&
+                  nowTs - lastRerouteAtRef.current >= 9000 &&
+                  activeDest
+                ) {
+                  lastRerouteAtRef.current = nowTs;
+                  offRouteSamplesRef.current = { count: 0, firstTs: 0 };
+                  routeLockSegIdxRef.current = 0;
+                  showToast('Menyesuaikan garis rute ke posisi kendaraan...');
+                  void fetchRouteRef.current(nextCoords, activeDest, travelModeRef.current, {
+                    silentReroute: true,
+                  });
+                }
+              }
+            }
+          }
+
           if (computedCourseDeg !== null) {
             gpsCourseDegRef.current = computedCourseDeg;
             setLiveHeadingDeg(computedCourseDeg);
-          } else if (roadSnap && roadSnap.distanceToRouteMeters <= 140) {
-            setLiveHeadingDeg(roadSnap.bearingDeg);
-          } else if (selectedDestination) {
+          } else if (matchedRoadBearing !== null) {
+            setLiveHeadingDeg(matchedRoadBearing);
+          } else if (activeDest) {
             setLiveHeadingDeg(
-              computeBearingDeg(
-                nextCoords.lat,
-                nextCoords.lng,
-                selectedDestination.lat,
-                selectedDestination.lng
-              )
+              computeBearingDeg(nextCoords.lat, nextCoords.lng, activeDest.lat, activeDest.lng)
             );
           }
         },
         () => {},
-        { enableHighAccuracy: true, maximumAge: 1500, timeout: 10000 }
+        { enableHighAccuracy: true, maximumAge: 500, timeout: 10000 }
       );
     }
 
@@ -952,44 +1312,48 @@ export function MapNavScreen() {
         watchIdRef.current = null;
       }
     };
-  }, [isNavigating, simulatingMove, selectedDestination?.lat, selectedDestination?.lng, roadSnap]);
+  }, [isNavigating, simulatingMove, aiStandbySpeaking, showToast]);
 
-  // Optional route simulation mode so users can test turn-by-turn steps indoors
+  // Continuous smooth interpolated simulation locked right onto the animated route polyline
   useEffect(() => {
     if (!isNavigating || !simulatingMove || !computedRoute || computedRoute.points.length < 2) {
       return;
     }
 
     const pts = computedRoute.points;
-    const stepStride = Math.max(1, Math.floor(pts.length / 40));
+    const cum = buildRouteCumulativeMeters(pts);
+    const totalMeters = cum[cum.length - 1] || 0;
+    if (totalMeters <= 0) return;
+
+    const tickMs = 280;
+    const speedMps = travelMode === 'walking' ? 2.2 : travelMode === 'motorcycle' ? 12.5 : 14.2;
+    const stepMeters = Math.max(1.2, speedMps * (tickMs / 1000));
+
     const timer = window.setInterval(() => {
-      setSimIndex((prev) => {
-        const nextIdx = Math.min(pts.length - 1, prev + stepStride);
-        const curPt = pts[nextIdx];
-        const lookPt = pts[Math.min(pts.length - 1, nextIdx + stepStride)];
-        const prevPt = pts[Math.max(0, nextIdx - stepStride)];
-        if (curPt) {
-          setUserCoords({ lat: curPt[0], lng: curPt[1] });
-          if (lookPt && (lookPt[0] !== curPt[0] || lookPt[1] !== curPt[1])) {
-            setLiveHeadingDeg(computeBearingDeg(curPt[0], curPt[1], lookPt[0], lookPt[1]));
-          } else if (prevPt && (prevPt[0] !== curPt[0] || prevPt[1] !== curPt[1])) {
-            setLiveHeadingDeg(computeBearingDeg(prevPt[0], prevPt[1], curPt[0], curPt[1]));
-          }
-          setLiveSpeedKmh(travelMode === 'walking' ? 5 : travelMode === 'motorcycle' ? 42 : 48);
-        }
-        if (nextIdx >= pts.length - 1) {
-          setSimulatingMove(false);
-          setLiveSpeedKmh(0);
-          showToast(`Simulasi tiba di ${selectedDestination?.name || 'tujuan'}`);
-        }
-        return nextIdx;
+      const nextDist = Math.min(totalMeters, simProgressMetersRef.current + stepMeters);
+      simProgressMetersRef.current = nextDist;
+
+      const sample = interpolatePointAtRouteDistance(pts, cum, nextDist);
+      routeLockSegIdxRef.current = sample.segmentIdx;
+      setUserCoords({
+        lat: Number(sample.lat.toFixed(6)),
+        lng: Number(sample.lng.toFixed(6)),
       });
-    }, 900);
+      setLiveHeadingDeg(sample.bearingDeg);
+      setLiveSpeedKmh(travelMode === 'walking' ? 6 : travelMode === 'motorcycle' ? 45 : 51);
+
+      if (nextDist >= totalMeters) {
+        setSimulatingMove(false);
+        setLiveSpeedKmh(0);
+        simProgressMetersRef.current = 0;
+        showToast(`Simulasi tiba di ${selectedDestination?.name || 'tujuan'}`);
+      }
+    }, tickMs);
 
     return () => window.clearInterval(timer);
   }, [isNavigating, simulatingMove, computedRoute, travelMode, selectedDestination?.name, showToast]);
 
-  // Update active turn step & speak instruction as position moves
+  // Update active turn step & speak instruction as locked route position moves
   useEffect(() => {
     if (!isNavigating || !computedRoute || computedRoute.steps.length === 0) return;
 
@@ -997,8 +1361,8 @@ export function MapNavScreen() {
     let bestIdx = activeStepIdx;
     for (let i = activeStepIdx; i < steps.length; i += 1) {
       const d = haversineMeters(
-        userCoords.lat,
-        userCoords.lng,
+        lockedUserCoords.lat,
+        lockedUserCoords.lng,
         steps[i].location[0],
         steps[i].location[1]
       );
@@ -1014,7 +1378,14 @@ export function MapNavScreen() {
     if (step) {
       speakInstructionId(step.instruction);
     }
-  }, [isNavigating, userCoords.lat, userCoords.lng, computedRoute, activeStepIdx, speakInstructionId]);
+  }, [
+    isNavigating,
+    lockedUserCoords.lat,
+    lockedUserCoords.lng,
+    computedRoute,
+    activeStepIdx,
+    speakInstructionId,
+  ]);
 
   const handleRemoteSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1169,8 +1540,10 @@ export function MapNavScreen() {
     if (!activeDest) return;
     void requestDeviceCompassAccess();
     lastSpokenStepRef.current = '';
+    routeLockSegIdxRef.current = 0;
+    simProgressMetersRef.current = 0;
+    offRouteSamplesRef.current = { count: 0, firstTs: 0 };
     setActiveStepIdx(0);
-    setSimIndex(0);
     setFollowUser(true);
     setHeadingUp(true);
     setIsNavigating(true);
@@ -1311,30 +1684,38 @@ export function MapNavScreen() {
   const remainingDistanceMeters = useMemo(() => {
     if (!selectedDestination) return 0;
     const directDist = haversineMeters(
-      userCoords.lat,
-      userCoords.lng,
+      lockedUserCoords.lat,
+      lockedUserCoords.lng,
       selectedDestination.lat,
       selectedDestination.lng
     );
     if (!computedRoute) return directDist;
-    if (simulatingMove && computedRoute.points.length > 1) {
-      const ratio = 1 - simIndex / (computedRoute.points.length - 1);
-      return Math.max(0, Math.round(computedRoute.distanceMeters * ratio));
+    if (isRouteLocked && routeProjection) {
+      return Math.max(0, Math.round(routeProjection.remainingMeters));
     }
     return Math.max(directDist, computedRoute.distanceMeters);
-  }, [selectedDestination, userCoords.lat, userCoords.lng, computedRoute, simulatingMove, simIndex]);
+  }, [
+    selectedDestination,
+    lockedUserCoords.lat,
+    lockedUserCoords.lng,
+    computedRoute,
+    isRouteLocked,
+    routeProjection,
+  ]);
 
   const remainingSeconds = useMemo(() => {
     if (!computedRoute) {
       const speed = travelMode === 'walking' ? 1.35 : travelMode === 'motorcycle' ? 11.5 : 10;
       return Math.round(remainingDistanceMeters / speed);
     }
-    if (simulatingMove && computedRoute.points.length > 1) {
-      const ratio = 1 - simIndex / (computedRoute.points.length - 1);
+    if (isRouteLocked && routeProjection) {
+      const totalMeters =
+        routeCumulativeMeters[routeCumulativeMeters.length - 1] || computedRoute.distanceMeters || 1;
+      const ratio = Math.max(0, Math.min(1, routeProjection.remainingMeters / totalMeters));
       return Math.max(0, Math.round(computedRoute.durationSeconds * ratio));
     }
     return computedRoute.durationSeconds;
-  }, [computedRoute, remainingDistanceMeters, travelMode, simulatingMove, simIndex]);
+  }, [computedRoute, remainingDistanceMeters, travelMode, isRouteLocked, routeProjection, routeCumulativeMeters]);
 
   const currentStep = computedRoute?.steps[activeStepIdx] || computedRoute?.steps[0] || null;
   const upcomingStep =
@@ -1541,9 +1922,12 @@ export function MapNavScreen() {
               setSelectedDestId(id);
               setFitSignal((s) => s + 1);
             }}
-            userCoords={userCoords}
+            userCoords={lockedUserCoords}
             userHeadingDeg={navHeadingDeg}
-            routePoints={computedRoute?.points || []}
+            routePoints={remainingRoutePoints}
+            passedRoutePoints={passedRoutePoints}
+            isRouteLocked={isRouteLocked}
+            gpsAccuracyMeters={gpsAccuracyMeters}
             customPinCoords={
               customDestination && customDestination.id === selectedDestination?.id
                 ? { lat: customDestination.lat, lng: customDestination.lng }
@@ -1842,12 +2226,15 @@ export function MapNavScreen() {
             <NavigationLeafletMap
               destinations={[selectedDestination]}
               selectedDestinationId={selectedDestination.id}
-              userCoords={userCoords}
+              userCoords={lockedUserCoords}
               userHeadingDeg={navHeadingDeg}
               headingUp={headingUp}
               vehicleSpeedKmh={liveSpeedKmh}
               isMoving={isVehicleMoving}
-              routePoints={computedRoute?.points || []}
+              routePoints={remainingRoutePoints}
+              passedRoutePoints={passedRoutePoints}
+              isRouteLocked={isRouteLocked}
+              gpsAccuracyMeters={gpsAccuracyMeters}
               isNavigating
               followUser={followUser}
               onUserPanMap={() => setFollowUser(false)}
@@ -1858,7 +2245,7 @@ export function MapNavScreen() {
             />
           </div>
 
-          {/* TOP HUD: Turn-by-Turn Banner + Wake Lock Indicator + Exit */}
+          {/* TOP HUD: Turn-by-Turn Banner + Wake Lock & GPS Lock Indicator + Exit */}
           <div className="relative z-20 px-3 pt-[calc(env(safe-area-inset-top,0px)+10px)] flex flex-col gap-2 pointer-events-none">
             {/* Primary Maneuver Banner */}
             <div className="pointer-events-auto rounded-2xl bg-emerald-950/92 backdrop-blur-md border border-emerald-400/50 shadow-2xl p-3 sm:p-4 flex items-center gap-3">
@@ -1898,28 +2285,56 @@ export function MapNavScreen() {
               </button>
             </div>
 
-            {/* Secondary Supporting Status Strip: Always-On Screen Lock + Voice + Mode */}
+            {/* Secondary Supporting Status Strip: Always-On Screen Lock + GPS Route Lock + Voice */}
             <div className="flex items-center justify-between gap-2 px-1">
-              <div
-                className="pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-950/85 backdrop-blur-md border border-emerald-400/45 shadow-lg"
-                title={
-                  wakeLockStatus === 'native'
-                    ? 'Screen Wake Lock API aktif menjaga layar tetap menyala'
-                    : 'Mode jaga layar aktif berjalan'
-                }
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    isScreenAwake ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+              <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
+                <div
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-950/85 backdrop-blur-md border border-emerald-400/45 shadow-lg"
+                  title={
+                    wakeLockStatus === 'native'
+                      ? 'Screen Wake Lock API aktif menjaga layar tetap menyala'
+                      : 'Mode jaga layar aktif berjalan'
+                  }
+                >
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      isScreenAwake ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="font-body text-[10.5px] font-semibold text-emerald-200 whitespace-nowrap">
+                    Layar Menyala
+                  </span>
+                </div>
+
+                <div
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-950/85 backdrop-blur-md border shadow-lg ${
+                    isRerouting
+                      ? 'border-amber-400/60 text-amber-200'
+                      : isRouteLocked
+                        ? 'border-emerald-400/55 text-emerald-200'
+                        : 'border-amber-300/45 text-amber-100'
                   }`}
-                  aria-hidden="true"
-                />
-                <span className="font-body text-[11px] font-semibold text-emerald-200 whitespace-nowrap">
-                  Layar Tetap Menyala
-                </span>
+                >
+                  <span
+                    className={`material-symbols-outlined text-[13px] ${isRerouting ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
+                  >
+                    {isRerouting ? 'sync' : isRouteLocked ? 'lock' : 'gps_fixed'}
+                  </span>
+                  <span className="font-body text-[10.5px] font-semibold whitespace-nowrap">
+                    {isRerouting
+                      ? 'Hitung Ulang Rute'
+                      : isRouteLocked
+                        ? `Terkunci di Rute${gpsAccuracyMeters && !simulatingMove ? ` (±${gpsAccuracyMeters} m)` : ''}`
+                        : hasRealGps
+                          ? 'Menyesuaikan Rute'
+                          : 'Mencari GPS'}
+                  </span>
+                </div>
               </div>
 
-              <div className="pointer-events-auto flex items-center gap-1.5">
+              <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => {

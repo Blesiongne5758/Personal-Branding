@@ -24,6 +24,9 @@ interface NavigationLeafletMapProps {
   vehicleSpeedKmh?: number;
   isMoving?: boolean;
   routePoints?: Array<[number, number]>;
+  passedRoutePoints?: Array<[number, number]>;
+  isRouteLocked?: boolean;
+  gpsAccuracyMeters?: number | null;
   customPinCoords?: { lat: number; lng: number } | null;
   onPickMapPoint?: (lat: number, lng: number) => void;
   isNavigating?: boolean;
@@ -83,6 +86,9 @@ export function NavigationLeafletMap({
   vehicleSpeedKmh = 0,
   isMoving = false,
   routePoints = [],
+  passedRoutePoints = [],
+  isRouteLocked = false,
+  gpsAccuracyMeters = null,
   customPinCoords = null,
   onPickMapPoint,
   isNavigating = false,
@@ -97,8 +103,13 @@ export function NavigationLeafletMap({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileRef = useRef<L.TileLayer | null>(null);
+  const routeLayerRef = useRef<L.LayerGroup | null>(null);
   const layersRef = useRef<L.LayerGroup | null>(null);
   const userLayerRef = useRef<L.LayerGroup | null>(null);
+  const userMarkerRef = useRef<L.Marker | null>(null);
+  const renderedCoordsRef = useRef<{ lat: number; lng: number } | null>(null);
+  const markerAnimRafRef = useRef<number | null>(null);
+  const continuousPuckHeadingRef = useRef<number>(0);
 
   const continuousRotationRef = useRef<number>(0);
   const manualZoomHoldUntilRef = useRef<number>(0);
@@ -147,9 +158,11 @@ export function NavigationLeafletMap({
       scrollWheelZoom: true,
     });
 
+    const routeLayer = L.layerGroup().addTo(map);
     const layers = L.layerGroup().addTo(map);
     const userLayer = L.layerGroup().addTo(map);
     mapRef.current = map;
+    routeLayerRef.current = routeLayer;
     layersRef.current = layers;
     userLayerRef.current = userLayer;
 
@@ -177,13 +190,20 @@ export function NavigationLeafletMap({
     }
 
     return () => {
+      if (markerAnimRafRef.current !== null) {
+        window.cancelAnimationFrame(markerAnimRafRef.current);
+        markerAnimRafRef.current = null;
+      }
       window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       map.remove();
       mapRef.current = null;
       tileRef.current = null;
+      routeLayerRef.current = null;
       layersRef.current = null;
       userLayerRef.current = null;
+      userMarkerRef.current = null;
+      renderedCoordsRef.current = null;
     };
   }, []);
 
@@ -227,29 +247,58 @@ export function NavigationLeafletMap({
     tileRef.current = layer;
   }, [mapStyle, mapSettings.provider, mapSettings.tileUrl, mapSettings.apiKey, mapSettings.attribution]);
 
-  // Destinations, custom picked pin, and route line rendering
+  // Animated route polyline + traversed trail behind vehicle (kept separate from pin markers)
+  useEffect(() => {
+    const routeGroup = routeLayerRef.current;
+    if (!routeGroup) return;
+    routeGroup.clearLayers();
+
+    if (passedRoutePoints.length >= 2) {
+      L.polyline(passedRoutePoints, {
+        color: isNavigating ? '#334155' : '#9D6B80',
+        weight: isNavigating ? 7 : 4,
+        opacity: 0.42,
+        lineJoin: 'round',
+        lineCap: 'round',
+      }).addTo(routeGroup);
+    }
+
+    if (routePoints.length >= 2) {
+      // High-contrast casing
+      L.polyline(routePoints, {
+        color: isNavigating ? '#064E3B' : '#5A1134',
+        weight: isNavigating ? 12 : 7,
+        opacity: 0.52,
+        lineJoin: 'round',
+        lineCap: 'round',
+      }).addTo(routeGroup);
+
+      // Core route path
+      L.polyline(routePoints, {
+        color: isNavigating ? '#10B981' : '#981652',
+        weight: isNavigating ? 7 : 4,
+        opacity: 0.96,
+        lineJoin: 'round',
+        lineCap: 'round',
+      }).addTo(routeGroup);
+
+      // Animated directional flow dashes pointing toward destination
+      L.polyline(routePoints, {
+        color: isNavigating ? '#A7F3D0' : '#FCE7F3',
+        weight: isNavigating ? 3.5 : 2.5,
+        opacity: isNavigating ? 0.95 : 0.85,
+        lineJoin: 'round',
+        lineCap: 'round',
+        className: isNavigating ? 'atelier-nav-route-flow' : 'atelier-nav-route-preview-flow',
+      }).addTo(routeGroup);
+    }
+  }, [routePoints, passedRoutePoints, isNavigating]);
+
+  // Destination & custom pin rendering
   useEffect(() => {
     const group = layersRef.current;
     if (!group) return;
     group.clearLayers();
-
-    if (routePoints.length >= 2) {
-      L.polyline(routePoints, {
-        color: isNavigating ? '#0F172A' : '#5A1134',
-        weight: isNavigating ? 10 : 6,
-        opacity: 0.45,
-        lineJoin: 'round',
-        lineCap: 'round',
-      }).addTo(group);
-
-      L.polyline(routePoints, {
-        color: isNavigating ? '#10B981' : '#981652',
-        weight: isNavigating ? 6 : 3.5,
-        opacity: 0.96,
-        lineJoin: 'round',
-        lineCap: 'round',
-      }).addTo(group);
-    }
 
     destinations.forEach((dest) => {
       const isSelected = dest.id === selectedDestinationId;
@@ -293,40 +342,114 @@ export function NavigationLeafletMap({
         zIndexOffset: 900,
       }).addTo(group);
     }
-  }, [destinations, selectedDestinationId, routePoints, customPinCoords, isNavigating]);
+  }, [destinations, selectedDestinationId, customPinCoords, isNavigating]);
 
-  // Live user GPS puck + road-aligned directional cone
+  // Persistent route-locked GPS puck + rAF glide + smooth heading rotation (zero marker flicker)
   useEffect(() => {
     const userGroup = userLayerRef.current;
     if (!userGroup) return;
-    userGroup.clearLayers();
-    if (!userCoords) return;
 
-    const heading = Number.isFinite(userHeadingDeg) ? Number(userHeadingDeg) : 0;
-    const puckIcon = L.divIcon({
-      className: 'atelier-live-user-puck',
-      html: `<div style="position:relative;width:54px;height:54px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center">
-        <div style="position:absolute;inset:0;transform:rotate(${heading}deg);transition:transform 0.22s linear;display:flex;align-items:flex-start;justify-content:center;pointer-events:none">
-          <div style="width:30px;height:28px;background:linear-gradient(180deg, rgba(16,185,129,0.48) 0%, rgba(16,185,129,0.02) 100%);clip-path:polygon(15% 0%, 85% 0%, 58% 100%, 42% 100%)"></div>
-        </div>
-        <div style="position:absolute;inset:6px;border-radius:9999px;background:rgba(16,185,129,0.22);border:1.5px solid rgba(16,185,129,0.55)"></div>
-        <div style="position:relative;width:30px;height:30px;border-radius:9999px;background:#0F172A;border:2.5px solid #34D399;display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,0.5);transform:rotate(${heading}deg);transition:transform 0.22s linear">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="#34D399" xmlns="http://www.w3.org/2000/svg">
-            <path d="M12 2L19 20L12 16.5L5 20L12 2Z" />
-          </svg>
-        </div>
-      </div>`,
-      iconSize: [54, 54],
-    });
+    if (!userCoords) {
+      userGroup.clearLayers();
+      userMarkerRef.current = null;
+      renderedCoordsRef.current = null;
+      return;
+    }
 
-    L.marker([userCoords.lat, userCoords.lng], {
-      icon: puckIcon,
-      zIndexOffset: 1200,
-      interactive: false,
-    }).addTo(userGroup);
-  }, [userCoords?.lat, userCoords?.lng, userHeadingDeg]);
+    const rawHeading = Number.isFinite(userHeadingDeg) ? Number(userHeadingDeg) : 0;
+    continuousPuckHeadingRef.current += shortestAngleDelta(
+      continuousPuckHeadingRef.current,
+      ((rawHeading % 360) + 360) % 360
+    );
+    const heading = continuousPuckHeadingRef.current;
 
-  // Auto-follow user & dynamically zoom in when vehicle is moving during active navigation
+    const ringBorder = isRouteLocked
+      ? 'rgba(52, 211, 153, 0.78)'
+      : gpsAccuracyMeters && gpsAccuracyMeters > 55
+        ? 'rgba(251, 191, 36, 0.75)'
+        : 'rgba(16, 185, 129, 0.55)';
+    const ringFill = isRouteLocked ? 'rgba(16, 185, 129, 0.24)' : 'rgba(251, 191, 36, 0.16)';
+    const arrowColor = isRouteLocked ? '#34D399' : '#FBBF24';
+
+    if (!userMarkerRef.current) {
+      const puckIcon = L.divIcon({
+        className: 'atelier-live-user-puck',
+        html: `<div style="position:relative;width:54px;height:54px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center">
+          <div class="atelier-puck-cone" style="position:absolute;inset:0;transform:rotate(${heading}deg);transition:transform 0.22s linear;display:flex;align-items:flex-start;justify-content:center;pointer-events:none">
+            <div style="width:30px;height:28px;background:linear-gradient(180deg, rgba(16,185,129,0.52) 0%, rgba(16,185,129,0.02) 100%);clip-path:polygon(15% 0%, 85% 0%, 58% 100%, 42% 100%)"></div>
+          </div>
+          <div class="atelier-puck-halo" style="position:absolute;inset:6px;border-radius:9999px;background:${ringFill};border:1.5px solid ${ringBorder}"></div>
+          <div class="atelier-puck-arrow" style="position:relative;width:30px;height:30px;border-radius:9999px;background:#0F172A;border:2.5px solid ${arrowColor};display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,0.5);transform:rotate(${heading}deg);transition:transform 0.22s linear">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="${arrowColor}" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2L19 20L12 16.5L5 20L12 2Z" />
+            </svg>
+          </div>
+        </div>`,
+        iconSize: [54, 54],
+      });
+
+      const marker = L.marker([userCoords.lat, userCoords.lng], {
+        icon: puckIcon,
+        zIndexOffset: 1200,
+        interactive: false,
+      }).addTo(userGroup);
+      userMarkerRef.current = marker;
+      renderedCoordsRef.current = { lat: userCoords.lat, lng: userCoords.lng };
+      return;
+    }
+
+    // Update heading rotation & lock halo in-place without recreating marker
+    const el = userMarkerRef.current.getElement();
+    if (el) {
+      const coneEl = el.querySelector<HTMLElement>('.atelier-puck-cone');
+      const arrowEl = el.querySelector<HTMLElement>('.atelier-puck-arrow');
+      const haloEl = el.querySelector<HTMLElement>('.atelier-puck-halo');
+      if (coneEl) coneEl.style.transform = `rotate(${heading}deg)`;
+      if (arrowEl) {
+        arrowEl.style.transform = `rotate(${heading}deg)`;
+        arrowEl.style.borderColor = arrowColor;
+        const svgPath = arrowEl.querySelector('path');
+        if (svgPath) svgPath.setAttribute('fill', arrowColor);
+      }
+      if (haloEl) {
+        haloEl.style.background = ringFill;
+        haloEl.style.borderColor = ringBorder;
+      }
+    }
+
+    const from = renderedCoordsRef.current || userCoords;
+    const to = userCoords;
+    const jumpMeters = L.latLng(from.lat, from.lng).distanceTo(L.latLng(to.lat, to.lng));
+
+    if (markerAnimRafRef.current !== null) {
+      window.cancelAnimationFrame(markerAnimRafRef.current);
+      markerAnimRafRef.current = null;
+    }
+
+    if (jumpMeters < 0.35 || jumpMeters > 350) {
+      userMarkerRef.current.setLatLng([to.lat, to.lng]);
+      renderedCoordsRef.current = { lat: to.lat, lng: to.lng };
+      return;
+    }
+
+    const startTime = performance.now();
+    const durationMs = 240;
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - startTime) / durationMs);
+      const lat = from.lat + (to.lat - from.lat) * progress;
+      const lng = from.lng + (to.lng - from.lng) * progress;
+      userMarkerRef.current?.setLatLng([lat, lng]);
+      renderedCoordsRef.current = { lat, lng };
+      if (progress < 1) {
+        markerAnimRafRef.current = window.requestAnimationFrame(tick);
+      } else {
+        markerAnimRafRef.current = null;
+      }
+    };
+    markerAnimRafRef.current = window.requestAnimationFrame(tick);
+  }, [userCoords?.lat, userCoords?.lng, userHeadingDeg, isRouteLocked, gpsAccuracyMeters]);
+
+  // Auto-follow user linearly & dynamically zoom in when vehicle is moving during active navigation
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -343,7 +466,8 @@ export function NavigationLeafletMap({
 
       map.setView([userCoords.lat, userCoords.lng], nextZoom, {
         animate: true,
-        duration: 0.42,
+        duration: 0.32,
+        easeLinearity: 0.92,
       });
     }
   }, [isNavigating, followUser, userCoords?.lat, userCoords?.lng, vehicleSpeedKmh, isMoving]);

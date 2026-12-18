@@ -1367,6 +1367,27 @@
   animation: atelier-pink-voice-wave 0.65s ease-in-out infinite;
 }
 
+@keyframes atelier-nav-route-dash {
+  0% {
+    stroke-dashoffset: 60;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.atelier-nav-route-flow {
+  stroke-dasharray: 12 18;
+  stroke-dashoffset: 60;
+  animation: atelier-nav-route-dash 1.05s linear infinite;
+}
+
+.atelier-nav-route-preview-flow {
+  stroke-dasharray: 10 18;
+  stroke-dashoffset: 56;
+  animation: atelier-nav-route-dash 1.35s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -1375,7 +1396,9 @@
   }
 
   .atelier-neon-trace,
-  .atelier-neon-trace-sub {
+  .atelier-neon-trace-sub,
+  .atelier-nav-route-flow,
+  .atelier-nav-route-preview-flow {
     stroke-dasharray: none;
     stroke-dashoffset: 0;
   }
