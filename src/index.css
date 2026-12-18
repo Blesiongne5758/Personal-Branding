@@ -1388,6 +1388,21 @@
   animation: atelier-nav-route-dash 1.35s linear infinite;
 }
 
+@keyframes atelier-balqis-aura-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.99);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.03);
+  }
+}
+
+.atelier-balqis-aura {
+  animation: atelier-balqis-aura-pulse 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -1398,7 +1413,8 @@
   .atelier-neon-trace,
   .atelier-neon-trace-sub,
   .atelier-nav-route-flow,
-  .atelier-nav-route-preview-flow {
+  .atelier-nav-route-preview-flow,
+  .atelier-balqis-aura {
     stroke-dasharray: none;
     stroke-dashoffset: 0;
   }

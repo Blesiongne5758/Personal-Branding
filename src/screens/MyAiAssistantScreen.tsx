@@ -44,6 +44,8 @@ import {
   isSingingRequest,
   notifyMicReleasedForBluetooth,
   pickSupportedRecorderMimeType,
+  setExternalBalqisAudioAnalyser,
+  setExternalBalqisSpeechState,
   setPreferredAudioInputDevice,
   setPreferredAudioOutputDevice,
   SpeakBrowserHandle,
@@ -288,14 +290,36 @@ export function MyAiAssistantScreen() {
   const inputAudioCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
   const playbackCtxRef = useRef<AudioContext | null>(null);
+  const liveAnalyserRef = useRef<AnalyserNode | null>(null);
   const nextPlayTimeRef = useRef<number>(0);
   const activeSourcesRef = useRef<Set<AudioBufferSourceNode>>(new Set());
 
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
+  const prevLiveSpeakingStateRef = useRef(false);
   liveMutedRef.current = liveMuted;
   liveTranscriptsRef.current = liveTranscripts;
   const isBalqisSpeaking =
     aiStandbySpeaking || ttsPlayingId !== null || livePhase === 'speaking';
+
+  useEffect(() => {
+    const isLiveWsSpeaking = livePhase === 'speaking' && liveSpeechHandleRef.current === null;
+    if (isLiveWsSpeaking && !prevLiveSpeakingStateRef.current) {
+      prevLiveSpeakingStateRef.current = true;
+      setExternalBalqisSpeechState(true, liveWsOutputBufRef.current || 'Sedang berbicara...');
+    } else if (!isLiveWsSpeaking && prevLiveSpeakingStateRef.current) {
+      prevLiveSpeakingStateRef.current = false;
+      setExternalBalqisSpeechState(false);
+    }
+  }, [livePhase]);
+
+  useEffect(() => {
+    return () => {
+      if (prevLiveSpeakingStateRef.current) {
+        prevLiveSpeakingStateRef.current = false;
+        setExternalBalqisSpeechState(false);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (params.aiMode === 'live' || params.aiMode === 'text') {
@@ -444,6 +468,18 @@ export function MyAiAssistantScreen() {
       }
     });
     activeSourcesRef.current.clear();
+    if (liveAnalyserRef.current) {
+      try {
+        liveAnalyserRef.current.disconnect();
+      } catch {
+        // ignore
+      }
+      liveAnalyserRef.current = null;
+    }
+    setExternalBalqisAudioAnalyser(null);
+    if (!preserveActiveSpeech) {
+      setExternalBalqisSpeechState(false);
+    }
     if (playbackCtxRef.current) {
       playbackCtxRef.current.close().catch(() => {});
       playbackCtxRef.current = null;
@@ -1137,9 +1173,18 @@ export function MyAiAssistantScreen() {
     const audioBuffer = ctx.createBuffer(1, float32.length, 24000);
     audioBuffer.copyToChannel(float32, 0);
 
+    if (!liveAnalyserRef.current || liveAnalyserRef.current.context !== ctx) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.45;
+      analyser.connect(ctx.destination);
+      liveAnalyserRef.current = analyser;
+      setExternalBalqisAudioAnalyser(analyser);
+    }
+
     const source = ctx.createBufferSource();
     source.buffer = audioBuffer;
-    source.connect(ctx.destination);
+    source.connect(liveAnalyserRef.current);
 
     const now = ctx.currentTime;
     const startAt = Math.max(now, nextPlayTimeRef.current);
@@ -1147,8 +1192,16 @@ export function MyAiAssistantScreen() {
     nextPlayTimeRef.current = startAt + audioBuffer.duration;
 
     activeSourcesRef.current.add(source);
+    setExternalBalqisSpeechState(true, liveWsOutputBufRef.current || 'Sedang berbicara...');
     source.onended = () => {
       activeSourcesRef.current.delete(source);
+      if (activeSourcesRef.current.size === 0) {
+        window.setTimeout(() => {
+          if (activeSourcesRef.current.size === 0 && !liveSpeakingRef.current) {
+            setExternalBalqisSpeechState(false);
+          }
+        }, 160);
+      }
     };
   };
 
@@ -1756,6 +1809,7 @@ export function MyAiAssistantScreen() {
               }
             });
             activeSourcesRef.current.clear();
+            setExternalBalqisSpeechState(false);
             if (playbackCtxRef.current) {
               nextPlayTimeRef.current = playbackCtxRef.current.currentTime;
             }

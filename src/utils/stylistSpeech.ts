@@ -153,6 +153,256 @@ let cachedAudioRoute: AudioRouteState = {
   lastChangedAt: 0,
 };
 
+export interface BalqisSpeechUiState {
+  speaking: boolean;
+  mood: BalqisSpeechMood;
+  text: string;
+  updatedAt: number;
+}
+
+export interface BalqisSpeechTelemetry {
+  speaking: boolean;
+  paused: boolean;
+  mood: BalqisSpeechMood;
+  level: number;
+  syllablePulse: number;
+  vowelBias: number;
+}
+
+interface AudioAmplitudeEnvelope {
+  fps: number;
+  peaks: Float32Array;
+  durationSec: number;
+}
+
+let activeAudioAnalyser: AnalyserNode | null = null;
+let activeAnalyserBuf: Float32Array<ArrayBuffer> | null = null;
+let activeHtmlEnvelope: AudioAmplitudeEnvelope | null = null;
+let activeHtmlText = '';
+let activeBrowserSpeechActive = false;
+let activeBrowserSpeechPaused = false;
+let activeBrowserSegmentText = '';
+let activeBrowserSegmentRate = 0.99;
+let activeBrowserSegmentStartMs = 0;
+let activeBrowserBoundaryMs = 0;
+let activeBrowserCharIdx = 0;
+let smoothedTelemetryLevel = 0;
+let externalAnalyserNode: AnalyserNode | null = null;
+
+function clearVocalTelemetry(): void {
+  activeAudioAnalyser = null;
+  activeHtmlEnvelope = null;
+  activeHtmlText = '';
+  activeBrowserSpeechActive = false;
+  activeBrowserSpeechPaused = false;
+  activeBrowserSegmentText = '';
+  activeBrowserCharIdx = 0;
+  smoothedTelemetryLevel = 0;
+}
+
+export function setExternalBalqisAudioAnalyser(analyser: AnalyserNode | null): void {
+  externalAnalyserNode = analyser;
+}
+
+function getVowelOpenBiasFromChar(ch: string): number {
+  const c = ch.toLowerCase();
+  if (c === 'a' || c === 'o') return 0.96;
+  if (c === 'e' || c === 'é' || c === 'è') return 0.72;
+  if (c === 'i' || c === 'u') return 0.56;
+  if (c === 'm' || c === 'b' || c === 'p' || c === 'f' || c === 'v') return 0.14;
+  if (c === ' ' || c === ',' || c === '.' || c === '!' || c === '?') return 0.08;
+  return 0.48;
+}
+
+function sampleWordBiasAround(text: string, approxIndex: number): number {
+  if (!text) return 0.65;
+  const idx = Math.max(0, Math.min(text.length - 1, Math.floor(approxIndex)));
+  const ch = text[idx] || '';
+  if (/[,.!?;:\n]/.test(ch)) return 0.08;
+  // Blend center char and next vowel for natural coarticulation
+  const b0 = getVowelOpenBiasFromChar(ch);
+  const b1 = getVowelOpenBiasFromChar(text[Math.min(text.length - 1, idx + 1)] || ch);
+  return b0 * 0.62 + b1 * 0.38;
+}
+
+function readAnalyserRms(analyser: AnalyserNode): number {
+  try {
+    const needed = analyser.fftSize;
+    if (!activeAnalyserBuf || activeAnalyserBuf.length !== needed) {
+      activeAnalyserBuf = new Float32Array(new ArrayBuffer(needed * 4));
+    }
+    analyser.getFloatTimeDomainData(activeAnalyserBuf);
+    let sumSq = 0;
+    for (let i = 0; i < needed; i++) {
+      const s = activeAnalyserBuf[i];
+      sumSq += s * s;
+    }
+    const rms = Math.sqrt(sumSq / needed);
+    // Speech signals typically land around 0.02..0.24 RMS; noise floor ~0.008
+    return clampNumber((rms - 0.011) * 6.8, 0, 1);
+  } catch {
+    return 0;
+  }
+}
+
+export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
+  const speaking = cachedSpeechUiState.speaking;
+  const mood = cachedSpeechUiState.mood;
+
+  if (!speaking) {
+    smoothedTelemetryLevel *= 0.65;
+    return {
+      speaking: false,
+      paused: true,
+      mood,
+      level: smoothedTelemetryLevel > 0.01 ? smoothedTelemetryLevel : 0,
+      syllablePulse: 0,
+      vowelBias: 0.45,
+    };
+  }
+
+  let rawLevel = 0;
+  let paused = false;
+  let syllablePulse = 0;
+  let vowelBias = 0.66;
+
+  const analyser = activeAudioAnalyser || externalAnalyserNode;
+  if (analyser) {
+    rawLevel = readAnalyserRms(analyser);
+    paused = rawLevel < 0.035;
+    syllablePulse = clampNumber((rawLevel - smoothedTelemetryLevel) * 2.2, 0, 1);
+    vowelBias = clampNumber(0.42 + rawLevel * 0.56, 0.3, 1);
+  } else if (activeGeminiAudio && !activeGeminiAudio.paused && !activeGeminiAudio.ended) {
+    const t = activeGeminiAudio.currentTime || 0;
+    const dur = Number.isFinite(activeGeminiAudio.duration) && activeGeminiAudio.duration > 0
+      ? activeGeminiAudio.duration
+      : activeHtmlEnvelope?.durationSec || 0;
+    if (activeHtmlEnvelope && activeHtmlEnvelope.peaks.length > 0) {
+      const pos = t * activeHtmlEnvelope.fps;
+      const i0 = Math.max(0, Math.min(activeHtmlEnvelope.peaks.length - 1, Math.floor(pos)));
+      const i1 = Math.min(activeHtmlEnvelope.peaks.length - 1, i0 + 1);
+      const frac = pos - i0;
+      rawLevel = activeHtmlEnvelope.peaks[i0] * (1 - frac) + activeHtmlEnvelope.peaks[i1] * frac;
+      paused = rawLevel < 0.04;
+      syllablePulse = clampNumber((rawLevel - smoothedTelemetryLevel) * 2.1, 0, 1);
+    } else if (t > 0.02) {
+      // Smooth fallback cadence gated cleanly to real playback progress
+      const cad = 0.42 + 0.32 * Math.sin(t * 17.5) + 0.16 * Math.sin(t * 9.2);
+      rawLevel = clampNumber(cad, 0.08, 0.88);
+    }
+    if (activeHtmlText && dur > 0) {
+      const approxIdx = (t / dur) * activeHtmlText.length;
+      vowelBias = sampleWordBiasAround(activeHtmlText, approxIdx);
+    }
+  } else if (activeBrowserSpeechActive) {
+    if (activeBrowserSpeechPaused) {
+      rawLevel = 0;
+      paused = true;
+      vowelBias = 0.12;
+    } else {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const sinceBoundary = Math.max(0, now - activeBrowserBoundaryMs);
+      const sinceStart = Math.max(0, now - activeBrowserSegmentStartMs);
+      const rate = activeBrowserSegmentRate || 1;
+      const textLen = Math.max(1, activeBrowserSegmentText.length);
+      const estCharPos =
+        activeBrowserCharIdx > 0
+          ? activeBrowserCharIdx + Math.min(8, (sinceBoundary / 1000) * 12 * rate)
+          : (sinceStart / 1000) * 12.5 * rate;
+      vowelBias = sampleWordBiasAround(activeBrowserSegmentText, estCharPos);
+
+      // Syllable rhythm envelope synchronized to word boundary impulses
+      const beatSec = sinceBoundary / 1000;
+      const syllableWave =
+        0.52 +
+        0.34 * Math.sin(beatSec * 19.5 * rate) +
+        0.16 * Math.cos(beatSec * 11.2 * rate);
+      const boundaryBoost = sinceBoundary < 140 ? Math.sin((sinceBoundary / 140) * Math.PI) * 0.25 : 0;
+      // Gently settle if browser keeps speaking event stale after estimated text duration
+      const estTotalMs = Math.max(1200, (textLen / (11.5 * rate)) * 1000 + 600);
+      const tailFade = sinceStart > estTotalMs ? Math.max(0.18, 1 - (sinceStart - estTotalMs) / 1400) : 1;
+
+      rawLevel = clampNumber((syllableWave * 0.68 + boundaryBoost) * (0.45 + vowelBias * 0.65) * tailFade, 0.04, 0.92);
+      syllablePulse = clampNumber(boundaryBoost * 2.4, 0, 1);
+      paused = rawLevel < 0.08;
+    }
+  } else {
+    // External live speaking without registered analyser yet
+    const sec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+    rawLevel = clampNumber(0.38 + 0.24 * Math.sin(sec * 13.5) + 0.12 * Math.sin(sec * 6.8), 0.1, 0.78);
+  }
+
+  // Asymmetric smoothing: snappy jaw attack (~0.55), organic softer close (~0.32)
+  const alpha = rawLevel > smoothedTelemetryLevel ? 0.56 : 0.34;
+  smoothedTelemetryLevel = smoothedTelemetryLevel + (rawLevel - smoothedTelemetryLevel) * alpha;
+
+  return {
+    speaking: true,
+    paused,
+    mood,
+    level: clampNumber(smoothedTelemetryLevel, 0, 1),
+    syllablePulse,
+    vowelBias,
+  };
+}
+
+let cachedSpeechUiState: BalqisSpeechUiState = {
+  speaking: false,
+  mood: 'casual',
+  text: '',
+  updatedAt: 0,
+};
+
+const speechStateListeners = new Set<(state: BalqisSpeechUiState) => void>();
+
+function emitBalqisSpeechUiState(nextState: BalqisSpeechUiState): void {
+  if (
+    cachedSpeechUiState.speaking === nextState.speaking &&
+    cachedSpeechUiState.mood === nextState.mood &&
+    cachedSpeechUiState.text === nextState.text
+  ) {
+    return;
+  }
+  cachedSpeechUiState = nextState;
+  speechStateListeners.forEach((cb) => {
+    try {
+      cb(nextState);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
+export function getBalqisSpeechUiState(): BalqisSpeechUiState {
+  return cachedSpeechUiState;
+}
+
+export function subscribeBalqisSpeechState(
+  listener: (state: BalqisSpeechUiState) => void
+): () => void {
+  speechStateListeners.add(listener);
+  listener(cachedSpeechUiState);
+  return () => {
+    speechStateListeners.delete(listener);
+  };
+}
+
+export function setExternalBalqisSpeechState(
+  speaking: boolean,
+  text = '',
+  mood: BalqisSpeechMood = 'casual'
+): void {
+  if (!speaking) {
+    clearVocalTelemetry();
+  }
+  emitBalqisSpeechUiState({
+    speaking,
+    mood: speaking ? mood : 'casual',
+    text: speaking ? text.trim().slice(0, 180) : '',
+    updatedAt: Date.now(),
+  });
+}
+
 const routeChangeListeners = new Set<(route: AudioRouteState) => void>();
 let deviceChangeAttached = false;
 let passiveUnlockAttached = false;
@@ -744,7 +994,17 @@ export function primeBluetoothAudioBeforeSpeech(durationMs?: number): Promise<vo
   });
 }
 
-function updateBalqisMediaSession(active: boolean, onStop?: () => void): void {
+function updateBalqisMediaSession(
+  active: boolean,
+  onStop?: () => void,
+  context?: { text?: string; mood?: BalqisSpeechMood }
+): void {
+  emitBalqisSpeechUiState({
+    speaking: active,
+    mood: active ? context?.mood || 'casual' : 'casual',
+    text: active ? (context?.text || '').trim().slice(0, 180) : '',
+    updatedAt: Date.now(),
+  });
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   try {
     const ms = navigator.mediaSession;
@@ -1085,6 +1345,75 @@ function base64DataUriToArrayBuffer(dataUri: string): ArrayBuffer | null {
   }
 }
 
+function extractWavAmplitudeEnvelope(dataUri: string): AudioAmplitudeEnvelope | null {
+  const buf = base64DataUriToArrayBuffer(dataUri);
+  if (!buf || buf.byteLength < 44) return null;
+  try {
+    const view = new DataView(buf);
+    // Check 'RIFF' and 'WAVE'
+    if (view.getUint32(0, false) !== 0x52494646 || view.getUint32(8, false) !== 0x57415645) {
+      return null;
+    }
+    let offset = 12;
+    let channels = 1;
+    let sampleRate = 24000;
+    let bitsPerSample = 16;
+    let dataOffset = -1;
+    let dataLength = 0;
+
+    while (offset + 8 <= buf.byteLength) {
+      const chunkId = view.getUint32(offset, false);
+      const chunkSize = view.getUint32(offset + 4, true);
+      if (chunkId === 0x666d7420 && offset + 24 <= buf.byteLength) {
+        channels = Math.max(1, view.getUint16(offset + 10, true));
+        sampleRate = Math.max(8000, view.getUint32(offset + 12, true));
+        bitsPerSample = view.getUint16(offset + 22, true) || 16;
+      } else if (chunkId === 0x64617461) {
+        dataOffset = offset + 8;
+        dataLength = Math.min(chunkSize, buf.byteLength - dataOffset);
+        break;
+      }
+      offset += 8 + chunkSize + (chunkSize % 2);
+    }
+
+    if (dataOffset < 0 || dataLength <= 0 || bitsPerSample !== 16) {
+      return null;
+    }
+
+    const totalFrames = Math.floor(dataLength / (2 * channels));
+    if (totalFrames <= 0) return null;
+    const fps = 50;
+    const samplesPerBin = Math.max(1, Math.floor(sampleRate / fps));
+    const numBins = Math.max(1, Math.ceil(totalFrames / samplesPerBin));
+    const peaks = new Float32Array(numBins);
+
+    for (let b = 0; b < numBins; b++) {
+      const startFrame = b * samplesPerBin;
+      const endFrame = Math.min(totalFrames, startFrame + samplesPerBin);
+      let sumSq = 0;
+      let count = 0;
+      // Step by 4 samples for ultra-fast envelope computation (<0.25ms)
+      for (let f = startFrame; f < endFrame; f += 4) {
+        const byteIdx = dataOffset + f * channels * 2;
+        if (byteIdx + 1 >= buf.byteLength) break;
+        const s = view.getInt16(byteIdx, true) / 32768;
+        sumSq += s * s;
+        count += 1;
+      }
+      const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+      peaks[b] = clampNumber((rms - 0.012) * 5.8, 0, 1);
+    }
+
+    return {
+      fps,
+      peaks,
+      durationSec: totalFrames / sampleRate,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function stopSingingAccompaniment(): void {
   if (activeAccompanimentStop) {
     try {
@@ -1180,6 +1509,9 @@ function startSingingAccompaniment(): () => void {
 }
 
 function stopActiveGeminiAudio(): void {
+  activeAudioAnalyser = null;
+  activeHtmlEnvelope = null;
+  activeHtmlText = '';
   if (activeGeminiSource) {
     try {
       activeGeminiSource.onended = null;
@@ -1206,6 +1538,7 @@ function stopActiveGeminiAudio(): void {
 
 export function cancelAllBrowserSpeech(): void {
   activeSpeechSession += 1;
+  clearVocalTelemetry();
   stopActiveGeminiAudio();
   stopSingingAccompaniment();
   if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
@@ -1368,6 +1701,9 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
 
   const finishSession = () => {
     clearTimers();
+    activeBrowserSpeechActive = false;
+    activeBrowserSpeechPaused = false;
+    activeBrowserSegmentText = '';
     stopBacking?.();
     stopBacking = null;
     updateBalqisMediaSession(false);
@@ -1380,6 +1716,9 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     if (cancelled) return;
     cancelled = true;
     clearTimers();
+    activeBrowserSpeechActive = false;
+    activeBrowserSpeechPaused = false;
+    activeBrowserSegmentText = '';
     stopBacking?.();
     stopBacking = null;
     updateBalqisMediaSession(false);
@@ -1422,6 +1761,7 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
         watchdogTimer = null;
       }
       if (cancelled || sessionId !== activeSpeechSession) return;
+      activeBrowserSpeechPaused = true;
       if (segment.pauseAfterMs > 0 && idx + 1 < segments.length) {
         pauseTimer = window.setTimeout(() => {
           pauseTimer = null;
@@ -1462,8 +1802,35 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
 
         utter.onstart = () => {
           chunkStarted = true;
-          anySegmentStarted = true;
           clearStartStall();
+          const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          activeBrowserSpeechActive = true;
+          activeBrowserSpeechPaused = false;
+          activeBrowserSegmentText = segment.text;
+          activeBrowserSegmentRate = segment.rate;
+          activeBrowserSegmentStartMs = nowMs;
+          activeBrowserBoundaryMs = nowMs;
+          activeBrowserCharIdx = 0;
+
+          if (!anySegmentStarted) {
+            anySegmentStarted = true;
+            updateBalqisMediaSession(
+              true,
+              () => {
+                cancel();
+                options.onEnd?.();
+              },
+              { text: clean, mood }
+            );
+            options.onStart?.();
+          }
+        };
+        utter.onboundary = (evt) => {
+          if (cancelled || sessionId !== activeSpeechSession) return;
+          activeBrowserBoundaryMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          if (typeof evt.charIndex === 'number') {
+            activeBrowserCharIdx = evt.charIndex;
+          }
         };
         utter.onend = finishSegment;
         utter.onerror = (evt) => {
@@ -1545,16 +1912,11 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
       if (isSinging) {
         stopBacking = startSingingAccompaniment();
       }
-      updateBalqisMediaSession(true, () => {
-        cancel();
-        options.onEnd?.();
-      });
       chromeKeepAliveTimer = window.setInterval(() => {
         if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
           window.speechSynthesis.resume();
         }
       }, 4500);
-      options.onStart?.();
       speakChunk(0);
     });
   }, Math.min(130, startDelayMs));
@@ -1764,17 +2126,23 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     if (cancelled || sessionId !== activeSpeechSession) return false;
 
     activeGeminiAudio = audio;
+    activeHtmlEnvelope = extractWavAmplitudeEnvelope(dataUri);
+    activeHtmlText = clean;
     let ended = false;
     let startFired = false;
     let safetyTimer: number | null = null;
     const emitStartOnce = () => {
       if (startFired || ended || cancelled || sessionId !== activeSpeechSession) return;
       startFired = true;
-      updateBalqisMediaSession(true, () => {
-        clearSafety();
-        cancel();
-        options.onEnd?.();
-      });
+      updateBalqisMediaSession(
+        true,
+        () => {
+          clearSafety();
+          cancel();
+          options.onEnd?.();
+        },
+        { text: clean, mood }
+      );
       options.onStart?.();
     };
     const clearSafety = () => {
@@ -1787,6 +2155,8 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       clearSafety();
       if (ended) return;
       ended = true;
+      activeHtmlEnvelope = null;
+      activeHtmlText = '';
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -1809,6 +2179,8 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     audio.onerror = () => {
       clearSafety();
       if (ended || cancelled || sessionId !== activeSpeechSession) return;
+      activeHtmlEnvelope = null;
+      activeHtmlText = '';
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -1820,6 +2192,8 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       await audio.play();
       if (audio.paused) {
         clearSafety();
+        activeHtmlEnvelope = null;
+        activeHtmlText = '';
         if (activeGeminiAudio === audio) {
           activeGeminiAudio = null;
         }
@@ -1833,6 +2207,8 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       return true;
     } catch {
       clearSafety();
+      activeHtmlEnvelope = null;
+      activeHtmlText = '';
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -1861,7 +2237,12 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
       const source = ctx.createBufferSource();
       source.buffer = decoded;
-      source.connect(ctx.destination);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      analyser.smoothingTimeConstant = 0.45;
+      source.connect(analyser);
+      analyser.connect(ctx.destination);
+      activeAudioAnalyser = analyser;
       activeGeminiSource = source;
 
       let finished = false;
@@ -1873,6 +2254,9 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         }
         if (finished) return;
         finished = true;
+        if (activeAudioAnalyser === analyser) {
+          activeAudioAnalyser = null;
+        }
         if (activeGeminiSource === source) {
           activeGeminiSource = null;
         }
@@ -1889,14 +2273,18 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         Math.max(2000, Math.ceil((decoded.duration || 8) * 1000) + 1200)
       );
 
-      updateBalqisMediaSession(true, () => {
-        if (ctxWatchdog !== null) {
-          window.clearTimeout(ctxWatchdog);
-          ctxWatchdog = null;
-        }
-        cancel();
-        options.onEnd?.();
-      });
+      updateBalqisMediaSession(
+        true,
+        () => {
+          if (ctxWatchdog !== null) {
+            window.clearTimeout(ctxWatchdog);
+            ctxWatchdog = null;
+          }
+          cancel();
+          options.onEnd?.();
+        },
+        { text: clean, mood }
+      );
       options.onStart?.();
       source.start(0);
       return true;

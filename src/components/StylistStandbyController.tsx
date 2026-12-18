@@ -235,7 +235,6 @@ export function StylistStandbyController() {
       isSpeakingRef.current = true;
       setPlaybackBlocked(false);
       setStandbyPhase('speaking');
-      setAiStandbySpeaking(true);
       stopRecognitionOnly();
 
       const handle = speakWithGeminiOrBrowser({

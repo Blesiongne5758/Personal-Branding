@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { BalqisSpeakingAvatar } from './components/BalqisSpeakingAvatar';
 import { DesktopTopNav } from './components/DesktopTopNav';
 import { HolidayAnimationOverlay } from './components/HolidayAnimationOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -300,6 +301,7 @@ function AtelierStage() {
         )}
 
         {aiStandbyActive && <StylistStandbyController />}
+        <BalqisSpeakingAvatar />
         <HolidayAnimationOverlay />
         <OfflineIndicator />
         {showTermsModal && (
