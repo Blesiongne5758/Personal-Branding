@@ -48,12 +48,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={() => void handleTrigger()}
-          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap ${className}`}
+          aria-label={isIOS ? 'Install iOS' : 'Install App'}
+          title={isIOS ? 'Install di iPhone / iPad (iOS)' : 'Install Aplikasi'}
+          className={`inline-flex items-center gap-1.5 px-2 lg:px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap ${className}`}
         >
           <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
             install_mobile
           </span>
-          <span>{isIOS ? 'Install iOS' : 'Install App'}</span>
+          <span className="hidden lg:inline">{isIOS ? 'Install iOS' : 'Install App'}</span>
         </button>
 
         {showGuideModal && (

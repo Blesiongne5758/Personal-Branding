@@ -2017,8 +2017,18 @@ async function startServer() {
     };
 
     const audioBase64 = typeof body?.audioBase64 === 'string' ? body.audioBase64.trim() : '';
-    const rawMime = typeof body?.mimeType === 'string' ? body.mimeType.trim() : 'audio/webm';
-    const mimeType = rawMime.split(';')[0] || 'audio/webm';
+    const rawMime = typeof body?.mimeType === 'string' ? body.mimeType.trim().toLowerCase() : 'audio/webm';
+    const baseMime = (rawMime.split(';')[0] || 'audio/webm').trim();
+    const mimeType =
+      baseMime === 'audio/x-m4a' || baseMime === 'audio/m4a' || baseMime === 'video/mp4'
+        ? 'audio/mp4'
+        : baseMime === 'audio/oga'
+          ? 'audio/ogg'
+          : baseMime === 'audio/x-wav'
+            ? 'audio/wav'
+            : baseMime.startsWith('audio/')
+              ? baseMime
+              : 'audio/webm';
 
     if (!audioBase64 || audioBase64.length > 18_000_000) {
       res.status(400).json({ error: 'Data audio tidak valid atau melebihi batas ukuran.' });

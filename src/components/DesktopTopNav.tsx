@@ -10,6 +10,7 @@ interface DesktopNavLink {
   id: ScreenId;
   label: string;
   params?: { cat?: string };
+  collapseOnTablet?: boolean;
 }
 
 const PRIMARY_LINKS: DesktopNavLink[] = [
@@ -17,8 +18,8 @@ const PRIMARY_LINKS: DesktopNavLink[] = [
   { id: 'etalase', label: 'Shop', params: { cat: 'all' } },
   { id: 'preloved', label: 'Preloved' },
   { id: 'jastip', label: 'Jastip' },
-  { id: 'my-diary', label: 'My Diary' },
-  { id: 'kalender', label: 'Kalender' },
+  { id: 'my-diary', label: 'My Diary', collapseOnTablet: true },
+  { id: 'kalender', label: 'Kalender', collapseOnTablet: true },
 ];
 
 const SECONDARY_LINKS: DesktopNavLink[] = [
@@ -97,7 +98,9 @@ export function DesktopTopNav() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, [notifOpen, moreMenuOpen, brandMenuOpen]);
 
-  const isSecondaryActive = SECONDARY_LINKS.some((l) => l.id === screen);
+  const isSecondaryActive =
+    SECONDARY_LINKS.some((l) => l.id === screen) ||
+    PRIMARY_LINKS.some((l) => l.collapseOnTablet && l.id === screen);
 
   return (
     <header
@@ -280,7 +283,9 @@ export function DesktopTopNav() {
                 key={link.id}
                 type="button"
                 onClick={() => navigate(link.id, link.params)}
-                className={`font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
+                className={`${
+                  link.collapseOnTablet ? 'hidden lg:inline-flex' : 'inline-flex'
+                } font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
                   active
                     ? isHome
                       ? 'text-champagne-cream border-champagne-cream'
@@ -340,12 +345,36 @@ export function DesktopTopNav() {
 
             {moreMenuOpen && (
               <div
-                className={`absolute left-0 mt-2 w-44 rounded-xl shadow-2xl border p-1.5 z-50 flex flex-col gap-0.5 ${
+                className={`absolute left-0 mt-2 w-48 rounded-xl shadow-2xl border p-1.5 z-50 flex flex-col gap-0.5 ${
                   isHome
                     ? 'bg-glass-surface/95 backdrop-blur-md border-champagne-cream/50 text-on-glass-surface'
                     : 'bg-light-surface border-light-outline-variant text-light-on-surface'
                 }`}
               >
+                {PRIMARY_LINKS.filter((l) => l.collapseOnTablet).map((link) => {
+                  const active = screen === link.id;
+                  return (
+                    <button
+                      key={link.id}
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        navigate(link.id, link.params);
+                      }}
+                      className={`lg:hidden w-full text-left px-3 py-1.5 rounded-lg font-body text-label-sm transition-colors whitespace-nowrap ${
+                        active
+                          ? isHome
+                            ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
+                            : 'bg-light-primary text-light-on-primary font-semibold'
+                          : isHome
+                            ? 'hover:bg-on-glass-surface/15'
+                            : 'hover:bg-light-surface-container-high'
+                      }`}
+                    >
+                      {link.label}
+                    </button>
+                  );
+                })}
                 {SECONDARY_LINKS.map((link) => {
                   const active = screen === link.id;
                   return (
@@ -384,7 +413,7 @@ export function DesktopTopNav() {
               onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
               aria-label={`${aiSettings.assistantName} — ketuk untuk buka atau tahan 3 detik untuk Standby Suara`}
               title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara Balqis (ucapkan off/selesai untuk berhenti)"
-              className={`relative overflow-hidden select-none inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 border transition-colors ${
+              className={`relative overflow-visible select-none touch-none inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 border transition-colors ${
                 myAiHold.isHolding
                   ? 'bg-pink-600/90 text-white border-pink-300 atelier-pink-neon-hold'
                   : aiStandbyActive && aiStandbySpeaking
@@ -398,13 +427,21 @@ export function DesktopTopNav() {
                           : 'bg-light-surface-container-high text-light-primary border-light-outline-variant/70 hover:border-light-primary'
               }`}
             >
-              {myAiHold.isHolding && (
+              {(myAiHold.isHolding || (aiStandbyActive && aiStandbySpeaking)) && (
                 <span
                   aria-hidden="true"
-                  className={`absolute inset-y-0 left-0 bg-gradient-to-r from-pink-400/60 to-fuchsia-200/60 transition-all duration-75 ${holdStepWidthClass}`}
+                  className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pink-400/75 atelier-pink-neon-ring"
                 />
               )}
-              <span className="relative z-10 inline-flex items-center gap-1">
+              {myAiHold.isHolding && (
+                <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
+                  <span
+                    aria-hidden="true"
+                    className={`block h-full bg-gradient-to-r from-pink-400/55 to-fuchsia-200/55 transition-all duration-75 ${holdStepWidthClass}`}
+                  />
+                </span>
+              )}
+              <span className="relative z-10 inline-flex items-center gap-1.5">
                 {aiStandbyActive && (
                   <span
                     className={`w-2 h-2 rounded-full ${
@@ -413,9 +450,17 @@ export function DesktopTopNav() {
                     aria-hidden="true"
                   />
                 )}
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
-                </span>
+                {aiStandbyActive && aiStandbySpeaking ? (
+                  <span className="inline-flex items-end gap-0.5 h-3.5" aria-hidden="true">
+                    <span className="w-0.5 h-2 rounded-full bg-white atelier-pink-voice-bar" />
+                    <span className="w-0.5 h-3.5 rounded-full bg-pink-100 atelier-pink-voice-bar [animation-delay:0.16s]" />
+                    <span className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar [animation-delay:0.32s]" />
+                  </span>
+                ) : (
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
+                  </span>
+                )}
                 <span>
                   {myAiHold.isHolding
                     ? `Standby ${Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d...`

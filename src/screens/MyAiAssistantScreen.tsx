@@ -25,23 +25,32 @@ import {
   subscribeBalqisUiAction,
 } from '../utils/balqisActions';
 import {
+  acquireResilientMicrophoneStream,
   AudioRouteState,
   BrowserSpeechRecognition,
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
   cleanSpeechText,
   createResilientAudioContext,
+  createVadVoiceTurnCapture,
   detectBalqisSpeechMood,
+  detectPlatformAudioCapabilities,
+  ensureDeviceAccessPreflight,
   getAudioRouteState,
+  getPatientTurnWaitMs,
   getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
   isSingingReply,
   isSingingRequest,
   notifyMicReleasedForBluetooth,
+  pickSupportedRecorderMimeType,
+  setPreferredAudioInputDevice,
+  setPreferredAudioOutputDevice,
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
   subscribeAudioRouteChange,
   unlockBrowserSpeech,
+  VadTurnCaptureHandle,
 } from '../utils/stylistSpeech';
 import {
   FeatureNavigationSuggestion,
@@ -190,7 +199,11 @@ export function MyAiAssistantScreen() {
   });
   const [input, setInput] = useState('');
   const [fitProfile, setFitProfile] = useState<StyleFitProfile>(() => loadSavedStyleProfile());
-  const [fitPanelOpen, setFitPanelOpen] = useState<boolean>(true);
+  const [fitPanelOpen, setFitPanelOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+  const [shortcutsPanelOpen, setShortcutsPanelOpen] = useState<boolean>(true);
+  const chatStageRef = useRef<HTMLElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [voiceAutoSend, setVoiceAutoSend] = useState<boolean>(true);
@@ -244,6 +257,10 @@ export function MyAiAssistantScreen() {
   const [liveMuted, setLiveMuted] = useState(false);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveInterimText, setLiveInterimText] = useState('');
+  const [liveWaitingFinish, setLiveWaitingFinish] = useState(false);
+  const [devicePanelOpen, setDevicePanelOpen] = useState(false);
+  const [deviceCheckBusy, setDeviceCheckBusy] = useState(false);
+  const platformCaps = useMemo(() => detectPlatformAudioCapabilities(), []);
   const [liveTranscripts, setLiveTranscripts] = useState<LiveTranscriptItem[]>([]);
   const [liveMatchedProducts, setLiveMatchedProducts] = useState<Product[]>([]);
   const [liveSuggestedAction, setLiveSuggestedAction] = useState<FeatureNavigationSuggestion | null>(null);
@@ -251,6 +268,10 @@ export function MyAiAssistantScreen() {
 
   const liveWsRef = useRef<WebSocket | null>(null);
   const liveSpeechRecRef = useRef<BrowserSpeechRecognition | null>(null);
+  const liveVadHandleRef = useRef<VadTurnCaptureHandle | null>(null);
+  const liveUseVadFallbackRef = useRef(false);
+  const livePendingUtteranceRef = useRef('');
+  const liveCommitTimerRef = useRef<number | null>(null);
   const liveSpeechRestartRef = useRef<number | null>(null);
   const liveSpeechHandleRef = useRef<SpeakBrowserHandle | null>(null);
   const liveSpeakingRef = useRef(false);
@@ -354,6 +375,20 @@ export function MyAiAssistantScreen() {
     if (liveSpeechRestartRef.current !== null) {
       window.clearTimeout(liveSpeechRestartRef.current);
       liveSpeechRestartRef.current = null;
+    }
+    if (liveCommitTimerRef.current !== null) {
+      window.clearTimeout(liveCommitTimerRef.current);
+      liveCommitTimerRef.current = null;
+    }
+    livePendingUtteranceRef.current = '';
+    setLiveWaitingFinish(false);
+    if (liveVadHandleRef.current) {
+      try {
+        liveVadHandleRef.current.stop();
+      } catch {
+        // ignore
+      }
+      liveVadHandleRef.current = null;
     }
     if (liveSpeechRecRef.current) {
       const rec = liveSpeechRecRef.current;
@@ -936,10 +971,13 @@ export function MyAiAssistantScreen() {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await acquireResilientMicrophoneStream(audioRoute.selectedInputDeviceId);
       recordStreamRef.current = stream;
       audioChunksRef.current = [];
-      const recorder = new MediaRecorder(stream);
+      const chosenMime = pickSupportedRecorderMimeType();
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = recorder;
 
       recorder.ondataavailable = (e) => {
@@ -952,7 +990,7 @@ export function MyAiAssistantScreen() {
         stream.getTracks().forEach((t) => t.stop());
         recordStreamRef.current = null;
         notifyMicReleasedForBluetooth();
-        const mimeType = recorder.mimeType || 'audio/webm';
+        const mimeType = recorder.mimeType || chosenMime || 'audio/webm';
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
         if (blob.size < 200) return;
 
@@ -1302,6 +1340,89 @@ export function MyAiAssistantScreen() {
     }
   };
 
+  const flushLivePendingUtteranceNow = () => {
+    if (liveCommitTimerRef.current !== null) {
+      window.clearTimeout(liveCommitTimerRef.current);
+      liveCommitTimerRef.current = null;
+    }
+    const ready = livePendingUtteranceRef.current.trim();
+    livePendingUtteranceRef.current = '';
+    setLiveWaitingFinish(false);
+    if (!ready || !liveActiveRef.current || liveProcessingRef.current) return;
+    void processLiveUtterance(ready);
+  };
+
+  const startVadLiveVoiceLoop = () => {
+    if (
+      !liveActiveRef.current ||
+      liveSpeakingRef.current ||
+      liveProcessingRef.current ||
+      liveMutedRef.current
+    ) {
+      return;
+    }
+
+    stopLiveSpeechOnly();
+    setLivePhase('listening');
+    setLiveInterimText('');
+
+    liveVadHandleRef.current = createVadVoiceTurnCapture({
+      preferredDeviceId: audioRoute.selectedInputDeviceId,
+      silenceStopMs: 1250,
+      maxTurnMs: 18000,
+      onSpeechDetected: () => {
+        if (!liveActiveRef.current || liveSpeakingRef.current) return;
+        setLiveInterimText('Mendengarkan suara Anda...');
+      },
+      onTranscript: (transcript) => {
+        liveVadHandleRef.current = null;
+        setLiveInterimText('');
+        if (
+          !liveActiveRef.current ||
+          liveSpeakingRef.current ||
+          liveProcessingRef.current ||
+          liveMutedRef.current
+        ) {
+          return;
+        }
+        void processLiveUtterance(transcript);
+      },
+      onEmpty: () => {
+        liveVadHandleRef.current = null;
+        setLiveInterimText('');
+        if (
+          liveActiveRef.current &&
+          !liveSpeakingRef.current &&
+          !liveProcessingRef.current &&
+          !liveMutedRef.current
+        ) {
+          liveSpeechRestartRef.current = window.setTimeout(() => {
+            startInteractiveBrowserVoiceLoop();
+          }, 160);
+        }
+      },
+      onError: (reason, fatal) => {
+        liveVadHandleRef.current = null;
+        setLiveInterimText('');
+        if (fatal) {
+          setLiveError(reason);
+          setLivePhase('idle');
+          return;
+        }
+        if (
+          liveActiveRef.current &&
+          !liveSpeakingRef.current &&
+          !liveProcessingRef.current &&
+          !liveMutedRef.current
+        ) {
+          liveSpeechRestartRef.current = window.setTimeout(() => {
+            startInteractiveBrowserVoiceLoop();
+          }, 600);
+        }
+      },
+    });
+  };
+
   const startInteractiveBrowserVoiceLoop = () => {
     if (
       !liveActiveRef.current ||
@@ -1313,7 +1434,11 @@ export function MyAiAssistantScreen() {
     }
 
     const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
+    if (!Ctor || liveUseVadFallbackRef.current) {
+      if (typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices)) {
+        startVadLiveVoiceLoop();
+        return;
+      }
       setLiveError(
         'Mikrofon browser tidak didukung. Anda tetap dapat mengetik pesan di bawah untuk mendengar jawaban suara Balqis.'
       );
@@ -1353,12 +1478,36 @@ export function MyAiAssistantScreen() {
             interim += ` ${t}`;
           }
         }
-        setLiveInterimText(interim.trim());
 
-        const cleanUtterance = finalText.trim();
-        if (!cleanUtterance) return;
+        if (liveCommitTimerRef.current !== null) {
+          window.clearTimeout(liveCommitTimerRef.current);
+          liveCommitTimerRef.current = null;
+        }
 
-        void processLiveUtterance(cleanUtterance);
+        const cleanFinal = finalText.trim();
+        if (cleanFinal) {
+          livePendingUtteranceRef.current = `${livePendingUtteranceRef.current} ${cleanFinal}`
+            .replace(/\s+/g, ' ')
+            .trim();
+        }
+
+        const preview = `${livePendingUtteranceRef.current} ${interim}`.replace(/\s+/g, ' ').trim();
+        setLiveInterimText(preview);
+
+        if (interim.trim()) {
+          // User is still mid-sentence; wait patiently until they finish pausing
+          setLiveWaitingFinish(false);
+          return;
+        }
+
+        if (livePendingUtteranceRef.current) {
+          setLiveWaitingFinish(true);
+          const waitMs = getPatientTurnWaitMs(livePendingUtteranceRef.current);
+          liveCommitTimerRef.current = window.setTimeout(() => {
+            liveCommitTimerRef.current = null;
+            flushLivePendingUtteranceNow();
+          }, waitMs);
+        }
       };
 
       recognition.onerror = (evt) => {
@@ -1372,6 +1521,16 @@ export function MyAiAssistantScreen() {
           }
           return;
         }
+        if (
+          evt.error === 'service-not-allowed' &&
+          typeof MediaRecorder !== 'undefined' &&
+          Boolean(navigator.mediaDevices)
+        ) {
+          liveUseVadFallbackRef.current = true;
+          stopLiveSpeechOnly();
+          startVadLiveVoiceLoop();
+          return;
+        }
         const errInfo = classifySpeechRecognitionError(evt.error);
         if (errInfo.fatal) {
           setLiveError(errInfo.userMessage);
@@ -1381,6 +1540,12 @@ export function MyAiAssistantScreen() {
         if (evt.error === 'network') {
           liveConsecutiveNetErrRef.current += 1;
           if (liveConsecutiveNetErrRef.current >= 3) {
+            if (typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices)) {
+              liveUseVadFallbackRef.current = true;
+              stopLiveSpeechOnly();
+              startVadLiveVoiceLoop();
+              return;
+            }
             setLiveError(errInfo.userMessage);
             setLivePhase('idle');
           }
@@ -1389,6 +1554,14 @@ export function MyAiAssistantScreen() {
 
       recognition.onend = () => {
         liveSpeechRecRef.current = null;
+        if (livePendingUtteranceRef.current.trim() && liveCommitTimerRef.current === null) {
+          setLiveWaitingFinish(true);
+          const waitMs = getPatientTurnWaitMs(livePendingUtteranceRef.current);
+          liveCommitTimerRef.current = window.setTimeout(() => {
+            liveCommitTimerRef.current = null;
+            flushLivePendingUtteranceNow();
+          }, waitMs);
+        }
         if (
           liveActiveRef.current &&
           !liveSpeakingRef.current &&
@@ -1414,15 +1587,18 @@ export function MyAiAssistantScreen() {
   };
 
   const startBrowserInteractiveCallSession = () => {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
+    const canCaptureVoice =
+      Boolean(getSpeechRecognitionCtor()) ||
+      (typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia));
+    if (!canCaptureVoice) {
       setLiveError(
-        'Browser ini belum mendukung mikrofon suara langsung. Gunakan Chrome/Edge atau ketik pertanyaan di bawah.'
+        'Browser ini belum mendukung mikrofon suara langsung. Anda dapat mengetik pesan di bawah agar Balqis menjawab lewat suara.'
       );
       setLiveStatus('error');
       return;
     }
 
+    liveUseVadFallbackRef.current = false;
     liveActiveRef.current = true;
     liveConsecutiveNetErrRef.current = 0;
     setLiveStatus('connected');
@@ -1475,13 +1651,7 @@ export function MyAiAssistantScreen() {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          echoCancellation: true,
-          noiseSuppression: true,
-        },
-      });
+      const stream = await acquireResilientMicrophoneStream(audioRoute.selectedInputDeviceId);
       micStreamRef.current = stream;
 
       const playbackCtx = createResilientAudioContext(24000);
@@ -1515,7 +1685,10 @@ export function MyAiAssistantScreen() {
           };
 
           if (msg.error) {
-            if (!liveActiveRef.current && getSpeechRecognitionCtor()) {
+            if (
+              !liveActiveRef.current &&
+              (getSpeechRecognitionCtor() || typeof MediaRecorder !== 'undefined')
+            ) {
               stopLiveVoice(true);
               startBrowserInteractiveCallSession();
               return;
@@ -1594,7 +1767,10 @@ export function MyAiAssistantScreen() {
       };
 
       ws.onerror = () => {
-        if (!liveActiveRef.current && getSpeechRecognitionCtor()) {
+        if (
+          !liveActiveRef.current &&
+          (getSpeechRecognitionCtor() || typeof MediaRecorder !== 'undefined')
+        ) {
           stopLiveVoice(true);
           startBrowserInteractiveCallSession();
           return;
@@ -1610,7 +1786,7 @@ export function MyAiAssistantScreen() {
         }
       };
     } catch {
-      if (getSpeechRecognitionCtor()) {
+      if (getSpeechRecognitionCtor() || typeof MediaRecorder !== 'undefined') {
         stopLiveVoice(true);
         startBrowserInteractiveCallSession();
         return;
@@ -1680,9 +1856,9 @@ export function MyAiAssistantScreen() {
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Floating Header (Mobile) */}
-      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
-        <div className="max-w-7xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
+      {/* Contextual Floating Header (Mobile) & Sub-Toolbar (Tablet/Desktop) */}
+      <header className="sticky md:static top-2 md:top-0 z-40 mx-2.5 md:mx-0 mt-2 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/92 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+        <div className="max-w-7xl mx-auto px-2.5 sm:px-3 md:px-6 py-2 md:py-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1695,10 +1871,10 @@ export function MyAiAssistantScreen() {
               </span>
             </button>
             <div className="min-w-0">
-              <p className="font-body text-label-sm text-light-primary truncate">
+              <p className="hidden sm:block font-body text-label-sm text-light-primary truncate">
                 {aiSettings.tagline}
               </p>
-              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+              <h1 className="font-headline text-title-lg sm:text-headline-md md:text-headline-lg text-light-on-surface truncate">
                 {aiSettings.assistantName}
               </h1>
             </div>
@@ -1711,7 +1887,7 @@ export function MyAiAssistantScreen() {
                 {...standbyHold.bind}
                 onClick={standbyHold.wrapClick(toggleAiStandby)}
                 title="Ketuk atau tahan 3 detik: Standby Suara Balqis (ucapkan off/selesai untuk berhenti)"
-                className={`relative overflow-visible select-none touch-none inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-body text-label-sm border transition-all ${
+                className={`relative overflow-visible select-none touch-none whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full font-body text-label-sm border transition-all ${
                   standbyHold.isHolding
                     ? 'bg-pink-600/90 text-white border-pink-300 atelier-pink-neon-hold'
                     : aiStandbyActive && isBalqisSpeaking
@@ -1732,14 +1908,8 @@ export function MyAiAssistantScreen() {
                 {isBalqisSpeaking ? (
                   <span className="inline-flex items-end gap-0.5 h-3.5" aria-hidden="true">
                     <span className="w-0.5 h-2 rounded-full bg-white atelier-pink-voice-bar" />
-                    <span
-                      className="w-0.5 h-3.5 rounded-full bg-pink-100 atelier-pink-voice-bar"
-                      style={{ animationDelay: '0.16s' }}
-                    />
-                    <span
-                      className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar"
-                      style={{ animationDelay: '0.32s' }}
-                    />
+                    <span className="w-0.5 h-3.5 rounded-full bg-pink-100 atelier-pink-voice-bar [animation-delay:0.16s]" />
+                    <span className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar [animation-delay:0.32s]" />
                   </span>
                 ) : (
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -1750,10 +1920,10 @@ export function MyAiAssistantScreen() {
                   {standbyHold.isHolding
                     ? `Tahan ${Math.max(1, Math.ceil((3000 * (100 - standbyHold.holdProgress)) / 100000))}d`
                     : isBalqisSpeaking
-                      ? 'Balqis Bicara'
+                      ? 'Bicara'
                       : aiStandbyActive
-                        ? 'Standby · Off/Selesai'
-                        : 'Mode Standby'}
+                        ? 'Standby'
+                        : 'Standby'}
                 </span>
               </button>
             )}
@@ -1762,22 +1932,23 @@ export function MyAiAssistantScreen() {
               onClick={handleClearChat}
               aria-label="Hapus semua riwayat chat dengan Balqis"
               title="Hapus semua riwayat chat & live transcript dengan Balqis"
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90 transition-opacity"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity"
             >
               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 delete_sweep
               </span>
-              <span>Clear Chat</span>
+              <span className="hidden min-[380px]:inline">Clear</span>
+              <span className="hidden sm:inline">Chat</span>
             </button>
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-48 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
-        {/* Left Sidebar: Assistant Identity & Quick Prompts */}
-        <aside className="md:col-span-5 lg:col-span-4 flex flex-col gap-3.5">
-          <section className="rounded-xl bg-glass-surface text-on-glass-surface p-4 shadow-md flex flex-col gap-3">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-2.5 sm:px-4 md:px-6 pt-2 md:pt-5 pb-36 md:pb-6 grid grid-cols-1 md:grid-cols-12 gap-3.5 md:gap-5 lg:gap-7 items-stretch">
+        {/* Left Sidebar on Tablet/Desktop, Below Chat Frame on Mobile */}
+        <aside className="order-2 md:order-1 md:col-span-5 lg:col-span-4 flex flex-col gap-3.5 min-w-0 md:max-h-[clamp(500px,calc(100dvh-176px),780px)] md:overflow-y-auto md:pr-1">
+          <section className="shrink-0 rounded-xl bg-glass-surface text-on-glass-surface p-4 shadow-md flex flex-col gap-3">
             <div className="flex items-center gap-3">
               <div className="w-11 h-11 rounded-full bg-champagne-cream text-on-champagne-cream flex items-center justify-center shrink-0 shadow-md">
                 <span
@@ -1815,14 +1986,104 @@ export function MyAiAssistantScreen() {
                   <span>Bluetooth Aktif</span>
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setDevicePanelOpen((v) => !v)}
+                aria-expanded={devicePanelOpen}
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 border border-champagne-cream/40 text-champagne-cream font-body text-label-sm transition-colors"
+              >
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                  settings_voice
+                </span>
+                <span>Perangkat ({platformCaps.osLabel})</span>
+              </button>
             </div>
+
+            {devicePanelOpen && (
+              <div className="mt-1 rounded-xl bg-on-glass-surface/10 border border-champagne-cream/30 p-3 flex flex-col gap-2 text-on-glass-surface">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-body text-champagne-cream/90">
+                  <span>
+                    {platformCaps.osLabel} · {platformCaps.browserLabel}
+                  </span>
+                  <span className="font-semibold">
+                    {audioRoute.micPermission === 'granted'
+                      ? 'Mic Siap'
+                      : audioRoute.micPermission === 'denied'
+                        ? 'Mic Diblokir'
+                        : 'Mic Publik'}
+                  </span>
+                </div>
+                {audioRoute.availableInputs.length > 0 && (
+                  <label className="flex flex-col gap-0.5">
+                    <span className="font-body text-[10px] text-champagne-cream/85">
+                      Mikrofon Input
+                    </span>
+                    <select
+                      aria-label="Pilih mikrofon input Balqis"
+                      value={audioRoute.selectedInputDeviceId || ''}
+                      onChange={(e) => setPreferredAudioInputDevice(e.target.value || null)}
+                      className="w-full rounded-lg bg-light-surface text-light-on-surface px-2 py-1 font-body text-[11px]"
+                    >
+                      <option value="">Otomatis ({audioRoute.inputLabel})</option>
+                      {audioRoute.availableInputs.map((d) => (
+                        <option key={d.deviceId} value={d.deviceId}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {audioRoute.availableOutputs.length > 0 && platformCaps.supportsOutputSelection && (
+                  <label className="flex flex-col gap-0.5">
+                    <span className="font-body text-[10px] text-champagne-cream/85">
+                      Speaker Output
+                    </span>
+                    <select
+                      aria-label="Pilih speaker output Balqis"
+                      value={audioRoute.selectedOutputDeviceId || ''}
+                      onChange={(e) => setPreferredAudioOutputDevice(e.target.value || null)}
+                      className="w-full rounded-lg bg-light-surface text-light-on-surface px-2 py-1 font-body text-[11px]"
+                    >
+                      <option value="">Otomatis ({audioRoute.outputLabel})</option>
+                      {audioRoute.availableOutputs.map((d) => (
+                        <option key={d.deviceId} value={d.deviceId}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <button
+                  type="button"
+                  disabled={deviceCheckBusy}
+                  onClick={async () => {
+                    setDeviceCheckBusy(true);
+                    const res = await ensureDeviceAccessPreflight();
+                    setDeviceCheckBusy(false);
+                    if (res.ok) {
+                      showToast(`Mic & speaker siap (${res.route.inputLabel})`);
+                    } else if (res.reason) {
+                      showToast(res.reason);
+                    }
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    mic_external_on
+                  </span>
+                  <span>
+                    {deviceCheckBusy ? 'Memeriksa Perangkat...' : 'Izinkan & Uji Mic + Speaker'}
+                  </span>
+                </button>
+              </div>
+            )}
           </section>
 
           {/* Personal Body Fit & Activity Profile */}
           {aiSettings.enabled && (
             <section
               aria-label="Profil Ukuran Tubuh dan Aktivitas"
-              className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-4 flex flex-col gap-3"
+              className="shrink-0 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-4 flex flex-col gap-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <button
@@ -1868,7 +2129,7 @@ export function MyAiAssistantScreen() {
 
               {fitPanelOpen && (
                 <div className="flex flex-col gap-2.5 pt-1 border-t border-light-outline-variant/50">
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-3 md:grid-cols-2 lg:grid-cols-3 gap-2">
                     <label className="flex flex-col gap-1">
                       <span className="font-body text-[11px] font-medium text-light-on-surface-variant">
                         Tinggi (cm)
@@ -2013,6 +2274,9 @@ export function MyAiAssistantScreen() {
                     disabled={loading}
                     onClick={() => {
                       if (mode !== 'text') setMode('text');
+                      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                        chatStageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }
                       void sendMessage(buildOutfitConsultationPrompt(fitProfile));
                     }}
                     className="w-full mt-0.5 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-55 whitespace-nowrap"
@@ -2031,7 +2295,7 @@ export function MyAiAssistantScreen() {
           {aiSettings.enabled && aiSettings.quickPrompts.length > 0 && mode === 'text' && (
             <section
               aria-label="Pertanyaan Cepat"
-              className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3.5 flex flex-col gap-2.5"
+              className="shrink-0 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3.5 flex flex-col gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-body text-title-md text-light-on-surface">
@@ -2045,7 +2309,12 @@ export function MyAiAssistantScreen() {
                     key={`${idx}-${prompt}`}
                     type="button"
                     disabled={loading}
-                    onClick={() => void sendMessage(prompt)}
+                    onClick={() => {
+                      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                        chatStageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }
+                      void sendMessage(prompt);
+                    }}
                     className="text-left px-3 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-label-sm text-light-on-surface transition-colors flex items-center justify-between gap-2 disabled:opacity-60"
                   >
                     <span className="leading-snug">{prompt}</span>
@@ -2061,76 +2330,121 @@ export function MyAiAssistantScreen() {
             </section>
           )}
 
-          {/* Direct Store & All Features Shortcuts */}
-          <section className="flex flex-col gap-2 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3.5">
+          {/* Direct Store & All Features Shortcuts (Roll Open / Roll Close Frame) */}
+          <section
+            aria-label="Pintasan Buka Semua Halaman dan Fitur"
+            className="shrink-0 flex flex-col gap-2.5 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3.5"
+          >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-body text-label-lg text-light-on-surface">
-                Buka Semua Halaman &amp; Fitur
-              </h2>
-              <span className="font-body text-[10px] text-light-primary font-semibold">
-                Ketuk langsung
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 max-h-[210px] overflow-y-auto pr-0.5">
-              {(
-                [
-                  { label: 'Beranda & Tema', screen: 'home' },
-                  { label: 'Map & Filter Tujuan', screen: 'map-nav' },
-                  { label: 'Navigasi Penuh', screen: 'map-nav', params: { navAutoStart: true } },
-                  { label: 'Etalase Produk', screen: 'etalase', params: { cat: 'all' } },
-                  { label: 'Koleksi Preloved', screen: 'preloved' },
-                  { label: 'High Value 3D', screen: '3d-showroom' },
-                  { label: 'Pemesanan Jastip', screen: 'jastip' },
-                  { label: 'My Trip & Jadwal', screen: 'mytrip' },
-                  { label: 'Post Trip Map', screen: 'post-trip' },
-                  { label: 'Private Fitting', screen: 'booking' },
-                  { label: 'Keranjang & Promo', screen: 'cart' },
-                  { label: 'Checkout & QRIS', screen: 'checkout' },
-                  { label: 'Daftar Pemesan', screen: 'pemesan' },
-                  { label: 'My Diary', screen: 'my-diary' },
-                  { label: 'Kalender & Libur', screen: 'kalender' },
-                  { label: 'Kolom Komentar', screen: 'komentar' },
-                  { label: 'My Channel YouTube', screen: 'hiburan', params: { hiburanMode: 'movies' } },
-                  { label: 'Free TV Live', screen: 'hiburan', params: { hiburanMode: 'tv' } },
-                  { label: 'Game 4 Fun', screen: 'hiburan', params: { hiburanMode: 'games' } },
-                  { label: 'Download APK & iOS', screen: 'download-apk' },
-                ] as Array<{ label: string; screen: ScreenId; params?: ScreenParams }>
-              ).map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => navigate(item.screen, item.params)}
-                  className="px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 hover:border-light-primary font-body text-[11px] font-medium text-light-on-surface text-left truncate transition-colors"
+              <button
+                type="button"
+                onClick={() => setShortcutsPanelOpen((v) => !v)}
+                aria-expanded={shortcutsPanelOpen}
+                className="flex items-center gap-2 text-left min-w-0 flex-1 min-h-[40px]"
+              >
+                <span
+                  className="material-symbols-outlined text-[18px] text-light-primary shrink-0"
+                  aria-hidden="true"
                 >
-                  {item.label}
-                </button>
-              ))}
+                  apps
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-body text-title-md text-light-on-surface leading-tight">
+                    Buka Halaman &amp; Fitur
+                  </h2>
+                  <p className="font-body text-[11px] text-light-on-surface-variant leading-tight mt-0.5">
+                    {shortcutsPanelOpen
+                      ? 'Ketuk shortcut untuk langsung membuka halaman'
+                      : '20 pintasan halaman · Ketuk untuk buka'}
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShortcutsPanelOpen((v) => !v)}
+                aria-expanded={shortcutsPanelOpen}
+                aria-label={
+                  shortcutsPanelOpen
+                    ? 'Tutup daftar shortcut halaman & fitur'
+                    : 'Buka daftar shortcut halaman & fitur'
+                }
+                className="w-9 h-9 rounded-lg bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:text-light-primary shrink-0"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  {shortcutsPanelOpen ? 'expand_less' : 'expand_more'}
+                </span>
+              </button>
             </div>
+
+            {shortcutsPanelOpen && (
+              <div className="pt-2 border-t border-light-outline-variant/50 grid grid-cols-1 min-[360px]:grid-cols-2 md:grid-cols-1 lg:grid-cols-2 gap-2 md:max-h-[260px] md:overflow-y-auto md:pr-0.5">
+                {(
+                  [
+                    { label: 'Beranda & Tema', icon: 'home', screen: 'home' },
+                    { label: 'Map & Filter Tujuan', icon: 'map', screen: 'map-nav' },
+                    { label: 'Navigasi Penuh', icon: 'navigation', screen: 'map-nav', params: { navAutoStart: true } },
+                    { label: 'Etalase Produk', icon: 'storefront', screen: 'etalase', params: { cat: 'all' } },
+                    { label: 'Koleksi Preloved', icon: 'shopping_bag', screen: 'preloved' },
+                    { label: 'High Value 3D', icon: 'view_in_ar', screen: '3d-showroom' },
+                    { label: 'Pemesanan Jastip', icon: 'flight_takeoff', screen: 'jastip' },
+                    { label: 'My Trip & Jadwal', icon: 'luggage', screen: 'mytrip' },
+                    { label: 'Post Trip Map', icon: 'share_location', screen: 'post-trip' },
+                    { label: 'Private Fitting', icon: 'checkroom', screen: 'booking' },
+                    { label: 'Keranjang & Promo', icon: 'shopping_cart', screen: 'cart' },
+                    { label: 'Checkout & QRIS', icon: 'qr_code_2', screen: 'checkout' },
+                    { label: 'Daftar Pemesan', icon: 'receipt_long', screen: 'pemesan' },
+                    { label: 'My Diary', icon: 'auto_stories', screen: 'my-diary' },
+                    { label: 'Kalender & Libur', icon: 'calendar_month', screen: 'kalender' },
+                    { label: 'Kolom Komentar', icon: 'forum', screen: 'komentar' },
+                    { label: 'My Channel YouTube', icon: 'smart_display', screen: 'hiburan', params: { hiburanMode: 'movies' } },
+                    { label: 'Free TV Live', icon: 'live_tv', screen: 'hiburan', params: { hiburanMode: 'tv' } },
+                    { label: 'Game 4 Fun', icon: 'sports_esports', screen: 'hiburan', params: { hiburanMode: 'games' } },
+                    { label: 'Download APK & iOS', icon: 'install_mobile', screen: 'download-apk' },
+                  ] as Array<{ label: string; icon: string; screen: ScreenId; params?: ScreenParams }>
+                ).map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => navigate(item.screen, item.params)}
+                    className="min-h-[42px] px-2.5 py-2 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary active:bg-light-primary-container/30 font-body text-[12px] font-medium text-light-on-surface text-left leading-snug flex items-center gap-2 transition-colors"
+                  >
+                    <span
+                      className="material-symbols-outlined text-[16px] text-light-primary shrink-0"
+                      aria-hidden="true"
+                    >
+                      {item.icon}
+                    </span>
+                    <span className="min-w-0 break-words">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </section>
         </aside>
 
-        {/* Right Chat Stage */}
+        {/* Right Chat Stage (First Above-the-Fold on Mobile) */}
         <section
+          ref={chatStageRef}
           aria-label="Ruang Percakapan My AI Assistant"
-          className="md:col-span-7 lg:col-span-8 rounded-xl bg-light-surface-container-low border border-light-outline-variant/70 shadow-sm flex flex-col min-h-[460px] md:h-[calc(100vh-180px)] overflow-hidden"
+          className="order-1 md:order-2 md:col-span-7 lg:col-span-8 rounded-2xl md:rounded-xl bg-light-surface-container-low border border-light-outline-variant/70 shadow-sm flex flex-col min-h-0 h-[clamp(420px,calc(100dvh-204px),680px)] md:h-[clamp(500px,calc(100dvh-176px),780px)] overflow-hidden scroll-mt-20"
         >
           {/* Mode Bar: Text + Dictate/TTS vs Real-Time Voice Call */}
           {aiSettings.enabled && (
-            <div className="border-b border-light-outline-variant/60 bg-light-surface-container-lowest px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 p-1 rounded-full bg-light-surface-container-high">
+            <div className="border-b border-light-outline-variant/60 bg-light-surface-container-lowest px-2.5 sm:px-3.5 py-2 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-2 shrink-0 min-w-0">
+              <div className="inline-flex items-center gap-0.5 sm:gap-1 p-0.5 sm:p-1 rounded-full bg-light-surface-container-high min-w-0">
                 <button
                   type="button"
                   onClick={() => {
                     if (liveStatus === 'connected') stopLiveVoice();
                     setMode('text');
                   }}
-                  className={`px-3 py-1 rounded-full font-body text-label-sm inline-flex items-center gap-1.5 transition-colors ${
+                  className={`px-2.5 lg:px-3 py-1 rounded-full font-body text-[11.5px] sm:text-label-sm whitespace-nowrap inline-flex items-center gap-1 sm:gap-1.5 transition-colors ${
                     mode === 'text'
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[14px] sm:text-[15px]" aria-hidden="true">
                     chat
                   </span>
                   <span>Chat &amp; Dikte</span>
@@ -2138,16 +2452,17 @@ export function MyAiAssistantScreen() {
                 <button
                   type="button"
                   onClick={() => setMode('live')}
-                  className={`px-3 py-1 rounded-full font-body text-label-sm inline-flex items-center gap-1.5 transition-colors ${
+                  className={`px-2.5 lg:px-3 py-1 rounded-full font-body text-[11.5px] sm:text-label-sm whitespace-nowrap inline-flex items-center gap-1 sm:gap-1.5 transition-colors ${
                     mode === 'live'
                       ? 'bg-glass-surface text-champagne-cream shadow-sm'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[14px] sm:text-[15px]" aria-hidden="true">
                     graphic_eq
                   </span>
-                  <span>Live Voice Call</span>
+                  <span>Live Voice</span>
+                  <span className="hidden sm:inline">Call</span>
                 </button>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -2159,12 +2474,12 @@ export function MyAiAssistantScreen() {
                   onClick={handleClearChat}
                   aria-label="Clear chat history dengan Balqis"
                   title="Hapus riwayat chat & transkrip percakapan Balqis"
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-high hover:bg-rose-500/15 border border-light-outline-variant/70 hover:border-rose-400/60 text-light-on-surface hover:text-rose-700 font-body text-[11px] font-medium transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-light-surface-container-high hover:bg-rose-500/15 border border-light-outline-variant/70 hover:border-rose-400/60 text-light-on-surface hover:text-rose-700 font-body text-[11px] font-medium transition-colors whitespace-nowrap"
                 >
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                     delete_sweep
                   </span>
-                  <span>Clear Chat</span>
+                  <span className="hidden sm:inline">Clear Chat</span>
                 </button>
               </div>
             </div>
@@ -2190,25 +2505,25 @@ export function MyAiAssistantScreen() {
               </button>
             </div>
           ) : mode === 'live' ? (
-            <div className="flex-1 flex flex-col justify-between p-4 md:p-5 gap-4 overflow-y-auto">
-              <div className="rounded-xl bg-glass-surface text-on-glass-surface p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+            <div className="flex-1 min-h-0 flex flex-col justify-between p-2.5 sm:p-4 md:p-5 gap-2.5 sm:gap-4 overflow-y-auto overscroll-contain">
+              <div className="rounded-xl bg-glass-surface text-on-glass-surface p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <div
-                    className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 border-2 ${
+                    className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full flex items-center justify-center shrink-0 border-2 ${
                       liveStatus === 'connected'
                         ? 'bg-champagne-cream text-on-champagne-cream border-white'
                         : 'bg-on-glass-surface/15 text-champagne-cream border-champagne-cream/50'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[24px]" aria-hidden="true">
+                    <span className="material-symbols-outlined text-[20px] sm:text-[24px]" aria-hidden="true">
                       {liveStatus === 'connected' ? 'record_voice_over' : 'mic'}
                     </span>
                   </div>
-                  <div>
-                    <h3 className="font-headline text-title-md text-champagne-cream">
+                  <div className="min-w-0">
+                    <h3 className="font-headline text-title-sm sm:text-title-md text-champagne-cream truncate">
                       Stylist Suara Interaktif 2 Arah
                     </h3>
-                    <p className="font-body text-label-sm text-on-glass-surface/85">
+                    <p className="font-body text-[11.5px] sm:text-label-sm text-on-glass-surface/85 leading-snug">
                       {liveStatus === 'connected'
                         ? livePhase === 'speaking'
                           ? 'AI Stylist sedang menjawab lewat suara...'
@@ -2224,13 +2539,13 @@ export function MyAiAssistantScreen() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
                   <select
                     aria-label="Pilih Suara Stylist"
                     value={voiceName}
                     disabled={liveStatus === 'connected' || liveStatus === 'connecting'}
                     onChange={(e) => setVoiceName(e.target.value as LiveVoiceName)}
-                    className="rounded-full bg-on-glass-surface/15 border border-champagne-cream/50 px-3 py-1.5 font-body text-label-sm text-on-glass-surface focus:outline-none disabled:opacity-60"
+                    className="flex-1 sm:flex-initial min-w-0 max-w-full truncate rounded-full bg-on-glass-surface/15 border border-champagne-cream/50 px-3 py-1.5 font-body text-label-sm text-on-glass-surface focus:outline-none disabled:opacity-60"
                   >
                     {VOICE_OPTIONS.map((v) => (
                       <option key={v.id} value={v.id} className="text-light-on-surface bg-light-surface">
@@ -2238,33 +2553,80 @@ export function MyAiAssistantScreen() {
                       </option>
                     ))}
                   </select>
+                  <button
+                    type="button"
+                    disabled={deviceCheckBusy}
+                    onClick={async () => {
+                      setDeviceCheckBusy(true);
+                      const res = await ensureDeviceAccessPreflight();
+                      setDeviceCheckBusy(false);
+                      if (res.ok) {
+                        setLiveError(null);
+                        showToast(`Mic & speaker siap (${res.route.inputLabel})`);
+                      } else if (res.reason) {
+                        setLiveError(res.reason);
+                        showToast(res.reason);
+                      }
+                    }}
+                    title="Izinkan & uji mikrofon/speaker lintas perangkat & OS"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 border border-champagne-cream/40 text-champagne-cream font-body text-label-sm transition-colors disabled:opacity-60"
+                  >
+                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                      settings_voice
+                    </span>
+                    <span>{deviceCheckBusy ? 'Uji...' : 'Uji Mic'}</span>
+                  </button>
                 </div>
               </div>
 
               {liveError && (
                 <div className="rounded-lg bg-light-error-container text-light-on-error-container px-3.5 py-2 font-body text-label-sm flex flex-wrap items-center justify-between gap-2">
                   <span>{liveError}</span>
-                  {liveStatus === 'connected' && (
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => {
-                        setLiveError(null);
-                        liveConsecutiveNetErrRef.current = 0;
-                        startInteractiveBrowserVoiceLoop();
+                      disabled={deviceCheckBusy}
+                      onClick={async () => {
+                        setDeviceCheckBusy(true);
+                        const res = await ensureDeviceAccessPreflight();
+                        setDeviceCheckBusy(false);
+                        if (res.ok) {
+                          setLiveError(null);
+                          liveConsecutiveNetErrRef.current = 0;
+                          if (liveActiveRef.current) {
+                            startInteractiveBrowserVoiceLoop();
+                          }
+                          showToast(`Perangkat siap (${res.route.inputLabel})`);
+                        } else if (res.reason) {
+                          showToast(res.reason);
+                        }
                       }}
-                      className="px-3 py-1 rounded-full bg-light-error text-light-on-error font-body text-[11px] font-semibold shrink-0"
+                      className="px-3 py-1 rounded-full bg-light-surface text-light-on-surface border border-light-outline-variant font-body text-[11px] font-semibold"
                     >
-                      Hubungkan Mic Ulang
+                      Izinkan &amp; Uji Mic
                     </button>
-                  )}
+                    {liveStatus === 'connected' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLiveError(null);
+                          liveConsecutiveNetErrRef.current = 0;
+                          startInteractiveBrowserVoiceLoop();
+                        }}
+                        className="px-3 py-1 rounded-full bg-light-error text-light-on-error font-body text-[11px] font-semibold"
+                      >
+                        Hubungkan Mic Ulang
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
               {/* Live Transcriptions Feed */}
-              <div className="flex-1 min-h-[180px] rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 overflow-y-auto flex flex-col gap-2.5">
+              <div className="flex-1 min-h-[150px] rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 sm:p-3.5 overflow-y-auto overscroll-contain flex flex-col gap-2.5">
                 {liveTranscripts.length === 0 ? (
-                  <div className="flex-1 flex flex-col items-center justify-center text-center gap-1.5 text-light-on-surface-variant py-8">
-                    <span className="material-symbols-outlined text-[30px] text-light-primary" aria-hidden="true">
+                  <div className="flex-1 flex flex-col items-center justify-center text-center gap-1.5 text-light-on-surface-variant py-6 sm:py-8">
+                    <span className="material-symbols-outlined text-[28px] sm:text-[30px] text-light-primary" aria-hidden="true">
                       hearing
                     </span>
                     <p className="font-body text-label-lg text-light-on-surface">
@@ -2278,7 +2640,7 @@ export function MyAiAssistantScreen() {
                   liveTranscripts.map((item) => (
                     <div
                       key={item.id}
-                      className={`max-w-[85%] rounded-2xl px-3.5 py-2 font-body text-body-md ${
+                      className={`max-w-[90%] sm:max-w-[85%] rounded-2xl px-3 sm:px-3.5 py-2 font-body text-[14px] sm:text-body-md break-words [overflow-wrap:anywhere] ${
                         item.role === 'user'
                           ? 'self-end bg-light-primary text-light-on-primary rounded-br-sm'
                           : 'self-start bg-light-surface-container-low border border-light-outline-variant/60 text-light-on-surface rounded-bl-sm'
@@ -2293,8 +2655,17 @@ export function MyAiAssistantScreen() {
                 )}
 
                 {liveInterimText && (
-                  <div className="self-end max-w-[85%] rounded-2xl rounded-br-sm bg-light-primary/20 text-light-on-surface px-3.5 py-2 font-body text-label-sm">
-                    “{liveInterimText}”
+                  <div className="self-end max-w-[85%] rounded-2xl rounded-br-sm bg-light-primary/20 text-light-on-surface px-3.5 py-2 font-body text-label-sm flex flex-wrap items-center gap-2">
+                    <span>“{liveInterimText}”</span>
+                    {liveWaitingFinish && (
+                      <button
+                        type="button"
+                        onClick={flushLivePendingUtteranceNow}
+                        className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary font-body text-[10px] font-semibold"
+                      >
+                        Kirim Sekarang
+                      </button>
+                    )}
                   </div>
                 )}
 
@@ -2388,14 +2759,14 @@ export function MyAiAssistantScreen() {
                     type="text"
                     value={liveTextInput}
                     onChange={(e) => setLiveTextInput(e.target.value)}
-                    placeholder={`Atau ketik pesan ke ${aiSettings.assistantName} agar dijawab dengan suara...`}
+                    placeholder={`Ketik ke ${aiSettings.assistantName}...`}
                     aria-label="Kirim pesan suara alternatif di mode panggilan suara"
-                    className="flex-1 min-w-0 rounded-full bg-light-surface-container-lowest border border-light-outline-variant px-3.5 py-1.5 font-body text-label-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                    className="flex-1 min-w-0 rounded-full bg-light-surface-container-lowest border border-light-outline-variant px-3.5 py-2 font-body text-[16px] md:text-label-md text-light-on-surface focus:border-light-primary focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!liveTextInput.trim()}
-                    className="px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm disabled:opacity-50"
+                    className="px-3.5 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm disabled:opacity-50 shrink-0"
                   >
                     Kirim
                   </button>
@@ -2481,16 +2852,16 @@ export function MyAiAssistantScreen() {
             </div>
           ) : (
             <>
-              <div className="border-b border-light-outline-variant/50 bg-light-surface-container-lowest/90 px-3.5 py-2 flex items-center gap-2">
+              <div className="hidden sm:flex border-b border-light-outline-variant/50 bg-light-surface-container-lowest/90 px-3.5 py-2 items-center gap-2 shrink-0">
                 <span className="material-symbols-outlined text-[16px] text-light-primary shrink-0" aria-hidden="true">
                   auto_awesome
                 </span>
-                <p className="font-body text-label-sm text-light-on-surface-variant">
+                <p className="font-body text-label-sm text-light-on-surface-variant truncate">
                   Ngobrol &amp; riset terkini: <strong className="text-light-on-surface">Gosip Lokal &amp; Viral</strong> · <strong className="text-light-on-surface">Kejadian Unik &amp; Jokes</strong> · <strong className="text-light-on-surface">Film Bioskop Indonesia</strong> · <strong className="text-light-on-surface">Fashion, Culinary &amp; Fitur Atelier</strong>
                 </p>
               </div>
               {/* Messages Feed */}
-              <div className="flex-1 overflow-y-auto p-3.5 md:p-5 flex flex-col gap-3">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 sm:p-3.5 md:p-5 flex flex-col gap-2.5 sm:gap-3">
                 {messages.map((msg) => {
                   const isUser = msg.role === 'user';
                   const isSpeaking = ttsPlayingId === msg.id;
@@ -2498,12 +2869,12 @@ export function MyAiAssistantScreen() {
                   return (
                     <article
                       key={msg.id}
-                      className={`flex flex-col max-w-[88%] md:max-w-[80%] ${
+                      className={`flex flex-col min-w-0 max-w-[90%] sm:max-w-[85%] md:max-w-[80%] ${
                         isUser ? 'self-end items-end' : 'self-start items-start'
                       }`}
                     >
                       <div
-                        className={`rounded-2xl px-3.5 py-2.5 shadow-sm whitespace-pre-wrap font-body text-body-md leading-relaxed ${
+                        className={`rounded-2xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-w-full font-body text-[14px] sm:text-body-md leading-relaxed ${
                           isUser
                             ? 'bg-light-primary text-light-on-primary rounded-br-sm'
                             : msg.error
@@ -2737,12 +3108,46 @@ export function MyAiAssistantScreen() {
                 </div>
               )}
 
-              {/* Voice Command Quick Strip & Auto-Execute / Auto-Speak Toggles */}
-              <div className="border-t border-light-outline-variant/40 bg-light-surface-container-low/80 px-3 py-2 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="font-body text-[11px] font-semibold text-light-primary whitespace-nowrap">
+              {/* Voice Command Quick Strip & Always-Visible Voice Toggles */}
+              <div className="border-t border-light-outline-variant/40 bg-light-surface-container-low/80 px-2.5 sm:px-3 py-1.5 sm:py-2 flex flex-col gap-1.5 shrink-0">
+                <div className="flex items-center justify-between gap-1.5 overflow-x-auto">
+                  <span className="hidden sm:inline font-body text-[11px] font-semibold text-light-primary whitespace-nowrap shrink-0">
                     Perintah Cepat:
                   </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setAutoSpeakVoice((v) => !v)}
+                      aria-pressed={autoSpeakVoice}
+                      className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full font-body text-[10.5px] sm:text-[11px] font-medium border whitespace-nowrap transition-colors ${
+                        autoSpeakVoice
+                          ? 'bg-emerald-600/15 text-emerald-700 border-emerald-500/40'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
+                      }`}
+                    >
+                      <span className="sm:hidden">{autoSpeakVoice ? 'Suara: Aktif' : 'Suara: Manual'}</span>
+                      <span className="hidden sm:inline">
+                        {autoSpeakVoice ? 'Suara Balasan: Aktif' : 'Suara Balasan: Manual'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceAutoSend((v) => !v)}
+                      aria-pressed={voiceAutoSend}
+                      className={`px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full font-body text-[10.5px] sm:text-[11px] font-medium border whitespace-nowrap transition-colors ${
+                        voiceAutoSend
+                          ? 'bg-light-primary/15 text-light-primary border-light-primary/40'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
+                      }`}
+                    >
+                      <span className="sm:hidden">{voiceAutoSend ? 'Auto-Kirim: Aktif' : 'Auto-Kirim: Manual'}</span>
+                      <span className="hidden sm:inline">
+                        {voiceAutoSend ? 'Auto-Kirim Suara: Aktif' : 'Auto-Kirim Suara: Manual'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                   {[
                     'Cara memilih produk, pesan & bayar',
                     'Petunjuk semua fitur',
@@ -2760,37 +3165,11 @@ export function MyAiAssistantScreen() {
                       type="button"
                       disabled={loading}
                       onClick={() => void sendMessage(cmd, { fromVoice: true })}
-                      className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[11px] text-light-on-surface whitespace-nowrap transition-colors"
+                      className="px-2.5 py-1 rounded-full bg-light-surface-container-lowest border border-light-outline-variant/70 hover:border-light-primary font-body text-[11px] text-light-on-surface whitespace-nowrap shrink-0 transition-colors"
                     >
                       {cmd}
                     </button>
                   ))}
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setAutoSpeakVoice((v) => !v)}
-                    aria-pressed={autoSpeakVoice}
-                    className={`px-2.5 py-1 rounded-full font-body text-[11px] font-medium border whitespace-nowrap transition-colors ${
-                      autoSpeakVoice
-                        ? 'bg-emerald-600/15 text-emerald-700 border-emerald-500/40'
-                        : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
-                    }`}
-                  >
-                    {autoSpeakVoice ? 'Suara Balasan: Aktif' : 'Suara Balasan: Manual'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVoiceAutoSend((v) => !v)}
-                    aria-pressed={voiceAutoSend}
-                    className={`px-2.5 py-1 rounded-full font-body text-[11px] font-medium border whitespace-nowrap transition-colors ${
-                      voiceAutoSend
-                        ? 'bg-light-primary/15 text-light-primary border-light-primary/40'
-                        : 'bg-light-surface-container-high text-light-on-surface-variant border-light-outline-variant'
-                    }`}
-                  >
-                    {voiceAutoSend ? 'Auto-Kirim Suara: Aktif' : 'Auto-Kirim Suara: Manual'}
-                  </button>
                 </div>
               </div>
 
@@ -2800,7 +3179,7 @@ export function MyAiAssistantScreen() {
                   e.preventDefault();
                   void sendMessage();
                 }}
-                className="border-t border-light-outline-variant/60 bg-light-surface-container-lowest p-3 flex items-center gap-2"
+                className="border-t border-light-outline-variant/60 bg-light-surface-container-lowest px-2.5 sm:px-3 py-2 sm:py-2.5 flex items-center gap-1.5 sm:gap-2 shrink-0"
               >
                 <button
                   type="button"
@@ -2815,7 +3194,7 @@ export function MyAiAssistantScreen() {
                         : 'Ucapkan perintah suara atau tahan 3 detik untuk Standby'
                   }
                   title="Ketuk: Dikte Suara · Tahan 3 detik: Standby Terus-Menerus Balqis"
-                  className={`relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all select-none touch-none border ${
+                  className={`relative w-10 h-10 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 transition-all select-none touch-none border ${
                     standbyHold.isHolding
                       ? 'bg-pink-600/95 text-white border-pink-300 scale-105 atelier-pink-neon-hold'
                       : isBalqisSpeaking
@@ -2865,25 +3244,27 @@ export function MyAiAssistantScreen() {
 
                 <input
                   type="text"
+                  enterKeyHint="send"
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   disabled={loading}
                   placeholder={
                     isRecording
-                      ? 'Mendengarkan perintah suara... ucapkan misal: Putar playlist YouTube'
+                      ? 'Mendengarkan suara...'
                       : isTranscribing
-                        ? 'Mengubah suara menjadi teks...'
-                        : `Tanya stylist atau beri perintah ke ${aiSettings.assistantName}...`
+                        ? 'Mengubah suara ke teks...'
+                        : `Tanya ${aiSettings.assistantName}...`
                   }
                   aria-label="Tulis pesan atau perintah untuk My AI Assistant"
-                  className="flex-1 min-w-0 rounded-full bg-light-surface-container-low border border-light-outline-variant px-4 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none disabled:opacity-60"
+                  className="flex-1 min-w-0 rounded-full bg-light-surface-container-low border border-light-outline-variant px-3.5 sm:px-4 py-2 font-body text-[16px] md:text-body-md text-light-on-surface focus:border-light-primary focus:outline-none disabled:opacity-60"
                 />
                 <button
                   type="submit"
                   disabled={loading || !input.trim()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-50 shrink-0"
+                  aria-label="Kirim pesan ke Balqis"
+                  className="inline-flex items-center justify-center gap-1.5 w-10 h-10 sm:w-auto sm:px-4 sm:py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-50 shrink-0"
                 >
-                  <span>Kirim</span>
+                  <span className="hidden sm:inline">Kirim</span>
                   <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                     send
                   </span>

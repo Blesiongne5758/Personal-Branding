@@ -17,16 +17,23 @@ import {
   buildStandbyGreetingText,
   cancelAllBrowserSpeech,
   classifySpeechRecognitionError,
+  createVadVoiceTurnCapture,
+  detectPlatformAudioCapabilities,
+  ensureDeviceAccessPreflight,
   getAudioRouteState,
+  getPatientTurnWaitMs,
   getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
   isSingingReply,
   isSingingRequest,
   notifyMicReleasedForBluetooth,
+  setPreferredAudioInputDevice,
+  setPreferredAudioOutputDevice,
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
   subscribeAudioRouteChange,
   unlockBrowserSpeech,
+  VadTurnCaptureHandle,
 } from '../utils/stylistSpeech';
 import {
   FeatureNavigationSuggestion,
@@ -79,13 +86,21 @@ export function StylistStandbyController() {
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  const [devicePanelOpen, setDevicePanelOpen] = useState(false);
+  const [deviceCheckBusy, setDeviceCheckBusy] = useState(false);
+  const [waitingUserFinish, setWaitingUserFinish] = useState(false);
   const [audioRoute, setAudioRoute] = useState<AudioRouteState>(() => getAudioRouteState());
+  const platformCaps = useMemo(() => detectPlatformAudioCapabilities(), []);
 
   useEffect(() => subscribeAudioRouteChange(setAudioRoute), []);
 
   const activeRef = useRef(aiStandbyActive);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+  const vadHandleRef = useRef<VadTurnCaptureHandle | null>(null);
+  const useVadFallbackRef = useRef(false);
   const restartTimerRef = useRef<number | null>(null);
+  const utteranceCommitTimerRef = useRef<number | null>(null);
+  const pendingUtteranceRef = useRef('');
   const speechHandleRef = useRef<SpeakBrowserHandle | null>(null);
   const isSpeakingRef = useRef(false);
   const isProcessingRef = useRef(false);
@@ -171,10 +186,27 @@ export function StylistStandbyController() {
     ]
   );
 
+  const clearUtteranceBuffer = useCallback(() => {
+    if (utteranceCommitTimerRef.current !== null) {
+      window.clearTimeout(utteranceCommitTimerRef.current);
+      utteranceCommitTimerRef.current = null;
+    }
+    pendingUtteranceRef.current = '';
+    setWaitingUserFinish(false);
+  }, []);
+
   const stopRecognitionOnly = useCallback(() => {
     if (restartTimerRef.current !== null) {
       window.clearTimeout(restartTimerRef.current);
       restartTimerRef.current = null;
+    }
+    if (utteranceCommitTimerRef.current !== null) {
+      window.clearTimeout(utteranceCommitTimerRef.current);
+      utteranceCommitTimerRef.current = null;
+    }
+    if (vadHandleRef.current) {
+      vadHandleRef.current.stop();
+      vadHandleRef.current = null;
     }
     if (recognitionRef.current) {
       const rec = recognitionRef.current;
@@ -189,6 +221,7 @@ export function StylistStandbyController() {
       }
       notifyMicReleasedForBluetooth();
     }
+    setWaitingUserFinish(false);
   }, []);
 
   const startRecognitionRef = useRef<() => void>(() => {});
@@ -253,6 +286,7 @@ export function StylistStandbyController() {
     speechHandleRef.current?.cancel();
     speechHandleRef.current = null;
     cancelAllBrowserSpeech();
+    clearUtteranceBuffer();
     isSpeakingRef.current = false;
     setAiStandbySpeaking(false);
     fatalErrorRef.current = false;
@@ -264,13 +298,14 @@ export function StylistStandbyController() {
         startRecognitionRef.current();
       }, 150);
     }
-  }, [setAiStandbySpeaking]);
+  }, [clearUtteranceBuffer, setAiStandbySpeaking]);
 
   const handleSpokenUtterance = useCallback(
     async (utterance: string) => {
       const clean = utterance.trim();
       if (!clean || isProcessingRef.current || !activeRef.current) return;
 
+      clearUtteranceBuffer();
       isProcessingRef.current = true;
       setLastHeardText(clean);
       setInterimText('');
@@ -435,6 +470,7 @@ export function StylistStandbyController() {
       aiSettings.systemPrompt,
       aiSettings.thinkingLevel,
       catalogSummary,
+      clearUtteranceBuffer,
       executeBalqisAction,
       getAdminAuthHeaders,
       isAdminAuthed,
@@ -454,16 +490,89 @@ export function StylistStandbyController() {
   const handleSpokenUtteranceRef = useRef(handleSpokenUtterance);
   handleSpokenUtteranceRef.current = handleSpokenUtterance;
 
+  const flushPendingUtteranceNow = useCallback(() => {
+    if (utteranceCommitTimerRef.current !== null) {
+      window.clearTimeout(utteranceCommitTimerRef.current);
+      utteranceCommitTimerRef.current = null;
+    }
+    const accumulated = pendingUtteranceRef.current.trim();
+    pendingUtteranceRef.current = '';
+    setWaitingUserFinish(false);
+    if (accumulated && activeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
+      void handleSpokenUtteranceRef.current(accumulated);
+    }
+  }, []);
+
+  const startVadStandbyListening = useCallback(() => {
+    if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current || fatalErrorRef.current) {
+      return;
+    }
+    if (typeof MediaRecorder === 'undefined') {
+      fatalErrorRef.current = true;
+      setStandbyPhase('unsupported');
+      setErrorDetail('Browser belum mendukung mikrofon WebAudio maupun pengenalan suara.');
+      return;
+    }
+
+    stopRecognitionOnly();
+    setErrorDetail(null);
+    setStandbyPhase('listening');
+    setWaitingUserFinish(false);
+
+    vadHandleRef.current = createVadVoiceTurnCapture({
+      preferredDeviceId: getAudioRouteState().selectedInputDeviceId,
+      silenceStopMs: 1250,
+      maxTurnMs: 16000,
+      onSpeechDetected: () => {
+        if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current) return;
+        setWaitingUserFinish(true);
+        setInterimText('Mendengarkan suara Anda... (tunggu selesai berbicara)');
+      },
+      onTranscript: (transcript) => {
+        vadHandleRef.current = null;
+        setWaitingUserFinish(false);
+        setInterimText('');
+        if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current) return;
+        void handleSpokenUtteranceRef.current(transcript);
+      },
+      onEmpty: () => {
+        vadHandleRef.current = null;
+        setWaitingUserFinish(false);
+        setInterimText('');
+        if (activeRef.current && !isSpeakingRef.current && !isProcessingRef.current && !fatalErrorRef.current) {
+          restartTimerRef.current = window.setTimeout(() => {
+            startRecognitionRef.current();
+          }, 160);
+        }
+      },
+      onError: (reason, fatal) => {
+        vadHandleRef.current = null;
+        setWaitingUserFinish(false);
+        setInterimText('');
+        if (fatal) {
+          fatalErrorRef.current = true;
+          setStandbyPhase(reason.toLowerCase().includes('izin') ? 'denied' : 'error');
+          setErrorDetail(reason);
+          showToast(reason);
+          return;
+        }
+        if (activeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
+          restartTimerRef.current = window.setTimeout(() => {
+            startRecognitionRef.current();
+          }, 550);
+        }
+      },
+    });
+  }, [showToast, stopRecognitionOnly]);
+
   const startRecognition = useCallback(() => {
     if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current || fatalErrorRef.current) {
       return;
     }
 
     const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      fatalErrorRef.current = true;
-      setStandbyPhase('unsupported');
-      setErrorDetail('Browser belum mendukung pengenalan suara langsung.');
+    if (!Ctor || useVadFallbackRef.current) {
+      startVadStandbyListening();
       return;
     }
 
@@ -494,11 +603,35 @@ export function StylistStandbyController() {
           }
         }
 
-        setInterimText(interim.trim());
+        if (newlyFinal.trim()) {
+          pendingUtteranceRef.current = `${pendingUtteranceRef.current} ${newlyFinal}`
+            .replace(/\s+/g, ' ')
+            .trim();
+        }
 
-        const finalClean = newlyFinal.trim();
-        if (finalClean) {
-          void handleSpokenUtteranceRef.current(finalClean);
+        const combinedPreview = `${pendingUtteranceRef.current} ${interim}`.replace(/\s+/g, ' ').trim();
+        setInterimText(combinedPreview);
+
+        if (utteranceCommitTimerRef.current !== null) {
+          window.clearTimeout(utteranceCommitTimerRef.current);
+          utteranceCommitTimerRef.current = null;
+        }
+
+        const hasInterimTail = interim.trim().length > 0;
+        const accumulated = pendingUtteranceRef.current.trim();
+
+        if (hasInterimTail || accumulated) {
+          setWaitingUserFinish(true);
+        }
+
+        if (!hasInterimTail && accumulated) {
+          const waitMs = STOP_STANDBY_PATTERN.test(accumulated)
+            ? 220
+            : getPatientTurnWaitMs(accumulated);
+          utteranceCommitTimerRef.current = window.setTimeout(() => {
+            utteranceCommitTimerRef.current = null;
+            flushPendingUtteranceNow();
+          }, waitMs);
         }
       };
 
@@ -514,6 +647,11 @@ export function StylistStandbyController() {
           return;
         }
         const info = classifySpeechRecognitionError(evt.error);
+        if (evt.error === 'service-not-allowed' && typeof MediaRecorder !== 'undefined') {
+          useVadFallbackRef.current = true;
+          startVadStandbyListening();
+          return;
+        }
         if (info.fatal) {
           fatalErrorRef.current = true;
           setStandbyPhase(evt.error === 'audio-capture' ? 'error' : 'denied');
@@ -523,6 +661,11 @@ export function StylistStandbyController() {
         }
         if (evt.error === 'network') {
           consecutiveNetErrorsRef.current += 1;
+          if (consecutiveNetErrorsRef.current >= 3 && typeof MediaRecorder !== 'undefined') {
+            useVadFallbackRef.current = true;
+            startVadStandbyListening();
+            return;
+          }
           if (consecutiveNetErrorsRef.current >= 8) {
             fatalErrorRef.current = true;
             setStandbyPhase('error');
@@ -539,6 +682,16 @@ export function StylistStandbyController() {
           !isProcessingRef.current &&
           !fatalErrorRef.current
         ) {
+          const pendingText = pendingUtteranceRef.current.trim();
+          if (pendingText && utteranceCommitTimerRef.current === null) {
+            const waitMs = STOP_STANDBY_PATTERN.test(pendingText)
+              ? 180
+              : Math.min(820, getPatientTurnWaitMs(pendingText));
+            utteranceCommitTimerRef.current = window.setTimeout(() => {
+              utteranceCommitTimerRef.current = null;
+              flushPendingUtteranceNow();
+            }, waitMs);
+          }
           restartTimerRef.current = window.setTimeout(() => {
             startRecognitionRef.current();
           }, getRecommendedMicRestartDelayMs() + 80);
@@ -550,13 +703,18 @@ export function StylistStandbyController() {
       setStandbyPhase('listening');
       recognition.start();
     } catch {
+      if (typeof MediaRecorder !== 'undefined') {
+        useVadFallbackRef.current = true;
+        startVadStandbyListening();
+        return;
+      }
       if (activeRef.current && !fatalErrorRef.current) {
         restartTimerRef.current = window.setTimeout(() => {
           startRecognitionRef.current();
         }, 700);
       }
     }
-  }, [showToast, stopRecognitionOnly]);
+  }, [flushPendingUtteranceNow, showToast, startVadStandbyListening, stopRecognitionOnly]);
 
   useEffect(() => {
     startRecognitionRef.current = startRecognition;
@@ -620,7 +778,28 @@ export function StylistStandbyController() {
             ? 'Memproses perintah & jawaban...'
             : isBalqisSpeaking
               ? 'Balqis sedang berbicara · Neon Aktif'
-              : 'Standby Aktif · Ucapkan perintah / "off" / "selesai"';
+              : waitingUserFinish
+                ? 'Mendengarkan... menunggu Anda selesai berbicara'
+                : 'Standby Aktif · Siap mendengar penuh';
+
+  const handleRunDevicePreflight = async () => {
+    setDeviceCheckBusy(true);
+    const res = await ensureDeviceAccessPreflight();
+    setDeviceCheckBusy(false);
+    if (res.ok) {
+      fatalErrorRef.current = false;
+      consecutiveNetErrorsRef.current = 0;
+      setErrorDetail(null);
+      showToast(`Mic & speaker siap (${res.route.outputLabel})`);
+      if (activeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
+        setStandbyPhase('listening');
+        startRecognitionRef.current();
+      }
+    } else if (res.reason) {
+      setErrorDetail(res.reason);
+      showToast(res.reason);
+    }
+  };
 
   const hasNoBottomNavBar =
     screen === 'admin' ||
@@ -628,22 +807,26 @@ export function StylistStandbyController() {
     screen === '3d-showroom' ||
     screen === 'map-nav';
 
+  const isAiAssistantScreen = screen === 'ai-assistant';
+
   return (
     <aside
       aria-label="Status Mode Standby AI Stylist"
       className={`fixed ${
         hasNoBottomNavBar ? 'bottom-4' : 'bottom-[102px]'
-      } md:bottom-5 right-3 left-3 md:left-auto md:w-[360px] z-[60] pointer-events-auto`}
+      } md:bottom-5 right-3 left-3 ${
+        isAiAssistantScreen ? 'md:left-5 md:right-auto' : 'md:left-auto md:right-5'
+      } md:w-[360px] lg:w-[400px] z-[60] pointer-events-auto`}
     >
       <div
-        className={`rounded-2xl bg-glass-surface/95 text-on-glass-surface border backdrop-blur-lg shadow-2xl overflow-hidden transition-all duration-300 ${
+        className={`rounded-2xl bg-glass-surface/95 text-on-glass-surface border backdrop-blur-lg shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-116px)] md:max-h-[calc(100dvh-96px)] transition-all duration-300 ${
           isBalqisSpeaking
             ? 'border-pink-400 atelier-pink-neon-speaking'
             : 'border-pink-400/55 atelier-pink-neon-standby'
         }`}
       >
         <div
-          className={`px-3.5 py-2.5 flex items-center justify-between gap-2 border-b transition-colors ${
+          className={`px-3.5 py-2.5 flex items-center justify-between gap-2 border-b shrink-0 transition-colors ${
             isBalqisSpeaking
               ? 'bg-pink-600/35 border-pink-300/45'
               : 'bg-light-primary-container/35 border-champagne-cream/25'
@@ -703,6 +886,22 @@ export function StylistStandbyController() {
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
+              onClick={() => setDevicePanelOpen((d) => !d)}
+              aria-expanded={devicePanelOpen}
+              aria-label="Pengaturan Perangkat Mic & Speaker Balqis"
+              title="Pilih Mikrofon, Speaker & Uji Akses Perangkat"
+              className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors ${
+                devicePanelOpen
+                  ? 'bg-champagne-cream text-on-champagne-cream'
+                  : 'bg-on-glass-surface/15 hover:bg-on-glass-surface/25 text-on-glass-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                settings_voice
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => setMinimized((m) => !m)}
               aria-label={minimized ? 'Perluas panel Standby' : 'Kecilkan panel Standby'}
               className="w-7 h-7 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 flex items-center justify-center text-on-glass-surface transition-colors"
@@ -723,12 +922,97 @@ export function StylistStandbyController() {
         </div>
 
         {!minimized && (
-          <div className="px-3.5 py-2.5 flex flex-col gap-2">
+          <div className="px-3.5 py-2.5 flex flex-col gap-2 overflow-y-auto overscroll-contain min-h-0">
+            {devicePanelOpen && (
+              <div className="rounded-xl bg-on-glass-surface/10 border border-champagne-cream/35 p-2.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-body text-[11px] font-semibold text-champagne-cream">
+                    Perangkat &amp; Dukungan OS
+                  </span>
+                  <span className="font-body text-[10px] text-on-glass-surface/80 truncate">
+                    {platformCaps.osLabel} · {platformCaps.browserLabel}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <label className="flex flex-col gap-0.5">
+                    <span className="font-body text-[10px] text-on-glass-surface/75">
+                      Mikrofon Input ({audioRoute.micPermission === 'granted' ? 'Aktif' : 'Perlu Izin'})
+                    </span>
+                    <select
+                      aria-label="Pilih Mikrofon Balqis"
+                      value={audioRoute.selectedInputDeviceId || ''}
+                      onChange={(e) => {
+                        setPreferredAudioInputDevice(e.target.value || null);
+                        if (activeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
+                          stopRecognitionOnly();
+                          window.setTimeout(() => startRecognitionRef.current(), 120);
+                        }
+                      }}
+                      className="w-full rounded-lg bg-glass-surface border border-on-glass-surface/25 px-2 py-1 font-body text-[11px] text-on-glass-surface focus:outline-none focus:border-champagne-cream"
+                    >
+                      <option value="">Otomatis ({audioRoute.inputLabel})</option>
+                      {audioRoute.availableInputs.map((mic) => (
+                        <option key={mic.deviceId} value={mic.deviceId}>
+                          {mic.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {platformCaps.supportsOutputSelection && audioRoute.availableOutputs.length > 0 && (
+                    <label className="flex flex-col gap-0.5">
+                      <span className="font-body text-[10px] text-on-glass-surface/75">
+                        Speaker / Headset Output
+                      </span>
+                      <select
+                        aria-label="Pilih Speaker Output Balqis"
+                        value={audioRoute.selectedOutputDeviceId || ''}
+                        onChange={(e) => setPreferredAudioOutputDevice(e.target.value || null)}
+                        className="w-full rounded-lg bg-glass-surface border border-on-glass-surface/25 px-2 py-1 font-body text-[11px] text-on-glass-surface focus:outline-none focus:border-champagne-cream"
+                      >
+                        <option value="">Otomatis ({audioRoute.outputLabel})</option>
+                        {audioRoute.availableOutputs.map((spk) => (
+                          <option key={spk.deviceId} value={spk.deviceId}>
+                            {spk.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={deviceCheckBusy}
+                  onClick={() => void handleRunDevicePreflight()}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold hover:opacity-95 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    verified_user
+                  </span>
+                  <span>{deviceCheckBusy ? 'Memeriksa Perangkat...' : 'Izinkan & Uji Mic + Speaker'}</span>
+                </button>
+              </div>
+            )}
+
             {(interimText || lastHeardText) && (
               <div className="rounded-xl bg-on-glass-surface/10 px-2.5 py-1.5 border border-on-glass-surface/15">
-                <p className="font-body text-[10px] uppercase tracking-wider text-champagne-cream/80">
-                  {interimText ? 'Sedang didengar' : 'Ucapan terakhir'}
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-body text-[10px] uppercase tracking-wider text-champagne-cream/80">
+                    {interimText
+                      ? waitingUserFinish
+                        ? 'Menunggu selesai bicara'
+                        : 'Sedang didengar'
+                      : 'Ucapan terakhir'}
+                  </p>
+                  {waitingUserFinish && pendingUtteranceRef.current.trim() && (
+                    <button
+                      type="button"
+                      onClick={flushPendingUtteranceNow}
+                      className="font-body text-[10px] font-semibold text-champagne-cream hover:underline shrink-0"
+                    >
+                      Kirim Sekarang
+                    </button>
+                  )}
+                </div>
                 <p className="font-body text-label-sm text-on-glass-surface line-clamp-2">
                   “{interimText || lastHeardText}”
                 </p>
@@ -738,13 +1022,23 @@ export function StylistStandbyController() {
             {errorDetail && (
               <div className="rounded-xl bg-rose-500/20 border border-rose-300/40 px-2.5 py-2 flex flex-col gap-1.5">
                 <p className="font-body text-[11px] text-white leading-snug">{errorDetail}</p>
-                <button
-                  type="button"
-                  onClick={interruptSpeechAndListen}
-                  className="self-start px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold"
-                >
-                  Hubungkan Mic Ulang
-                </button>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={deviceCheckBusy}
+                    onClick={() => void handleRunDevicePreflight()}
+                    className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[11px] font-semibold disabled:opacity-60"
+                  >
+                    {deviceCheckBusy ? 'Memeriksa...' : 'Izinkan Mic & Speaker'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={interruptSpeechAndListen}
+                    className="px-2.5 py-1 rounded-full bg-on-glass-surface/20 text-white font-body text-[11px] font-semibold"
+                  >
+                    Hubungkan Mic Ulang
+                  </button>
+                </div>
               </div>
             )}
 

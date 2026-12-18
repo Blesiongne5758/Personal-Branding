@@ -63,13 +63,33 @@ export function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
+export interface AudioDeviceOption {
+  deviceId: string;
+  label: string;
+}
+
 export interface AudioRouteState {
   isBluetooth: boolean;
   isExternalAudio: boolean;
   outputLabel: string;
   inputLabel: string;
   preferredSinkId: string | null;
+  selectedInputDeviceId: string | null;
+  selectedOutputDeviceId: string | null;
+  availableInputs: AudioDeviceOption[];
+  availableOutputs: AudioDeviceOption[];
+  micPermission: 'granted' | 'denied' | 'prompt' | 'unknown';
   lastChangedAt: number;
+}
+
+export interface PlatformAudioCapabilities {
+  osLabel: string;
+  browserLabel: string;
+  hasSpeechRecognition: boolean;
+  hasMediaRecorder: boolean;
+  supportedRecorderMime: string;
+  supportsOutputSelection: boolean;
+  supportsWakeLock: boolean;
 }
 
 const BLUETOOTH_DEVICE_REGEX =
@@ -78,18 +98,140 @@ const BLUETOOTH_DEVICE_REGEX =
 const EXTERNAL_DEVICE_REGEX =
   /\b(headset|headphone|earphone|usb\s*audio|wired|aux|external|speaker|dongle|airpods|buds|bluetooth)\b/i;
 
+const MIC_PREF_STORAGE_KEY = 'bunawan-balqis-mic-id';
+const SPEAKER_PREF_STORAGE_KEY = 'bunawan-balqis-spk-id';
+
+function readStoredDevicePref(key: string): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = localStorage.getItem(key);
+    return val && val.trim() ? val.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredDevicePref(key: string, value: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (value && value.trim()) {
+      localStorage.setItem(key, value.trim());
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage limits
+  }
+}
+
 let cachedAudioRoute: AudioRouteState = {
   isBluetooth: false,
   isExternalAudio: false,
   outputLabel: 'Speaker Perangkat',
   inputLabel: 'Mikrofon Perangkat',
   preferredSinkId: null,
+  selectedInputDeviceId: readStoredDevicePref(MIC_PREF_STORAGE_KEY),
+  selectedOutputDeviceId: readStoredDevicePref(SPEAKER_PREF_STORAGE_KEY),
+  availableInputs: [],
+  availableOutputs: [],
+  micPermission: 'unknown',
   lastChangedAt: 0,
 };
 
 const routeChangeListeners = new Set<(route: AudioRouteState) => void>();
 let deviceChangeAttached = false;
+let passiveUnlockAttached = false;
 let lastMicReleaseTimestamp = 0;
+
+function emitAudioRouteChange(nextState: AudioRouteState): void {
+  cachedAudioRoute = nextState;
+  routeChangeListeners.forEach((cb) => {
+    try {
+      cb(nextState);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
+export function pickSupportedRecorderMimeType(): string {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return '';
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/ogg;codecs=opus',
+    'audio/mp4;codecs=mp4a.40.2',
+    'audio/mp4',
+  ];
+  for (const mime of candidates) {
+    try {
+      if (MediaRecorder.isTypeSupported(mime)) {
+        return mime;
+      }
+    } catch {
+      // ignore check error
+    }
+  }
+  return '';
+}
+
+export function detectPlatformAudioCapabilities(): PlatformAudioCapabilities {
+  if (typeof navigator === 'undefined' || typeof window === 'undefined') {
+    return {
+      osLabel: 'Perangkat Publik',
+      browserLabel: 'Browser Web',
+      hasSpeechRecognition: false,
+      hasMediaRecorder: false,
+      supportedRecorderMime: '',
+      supportsOutputSelection: false,
+      supportsWakeLock: false,
+    };
+  }
+  const ua = navigator.userAgent || '';
+  const platform = (navigator as unknown as { platform?: string }).platform || '';
+  const isIPadOs =
+    /iPad/i.test(ua) || (platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1);
+  const osLabel =
+    isIPadOs || /iPhone|iPod/i.test(ua)
+      ? 'iPadOS / iOS'
+      : /Android/i.test(ua)
+        ? 'Android'
+        : /Windows/i.test(ua)
+          ? 'Windows'
+          : /Mac OS X|Macintosh/i.test(ua)
+            ? 'macOS'
+            : 'Linux / ChromeOS';
+
+  const browserLabel = /SamsungBrowser/i.test(ua)
+    ? 'Samsung Internet'
+    : /Edg\//i.test(ua)
+      ? 'Microsoft Edge'
+      : /Firefox|FxiOS/i.test(ua)
+        ? 'Firefox'
+        : /OPR|Opera/i.test(ua)
+          ? 'Opera'
+          : /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg/i.test(ua)
+            ? 'Safari'
+            : /Chrome|Chromium|CriOS/i.test(ua)
+              ? 'Chrome'
+              : 'Browser Web';
+
+  const supportsOutputSelection =
+    typeof HTMLMediaElement !== 'undefined' &&
+    'setSinkId' in HTMLMediaElement.prototype;
+
+  return {
+    osLabel,
+    browserLabel,
+    hasSpeechRecognition: Boolean(getSpeechRecognitionCtor()),
+    hasMediaRecorder: typeof MediaRecorder !== 'undefined',
+    supportedRecorderMime: pickSupportedRecorderMimeType(),
+    supportsOutputSelection,
+    supportsWakeLock: 'wakeLock' in navigator,
+  };
+}
 
 export function notifyMicReleasedForBluetooth(): void {
   lastMicReleaseTimestamp = Date.now();
@@ -103,23 +245,99 @@ export function getRecommendedMicRestartDelayMs(): number {
   return cachedAudioRoute.isBluetooth ? 440 : 210;
 }
 
+export function setPreferredAudioInputDevice(deviceId: string | null): void {
+  const normalized = deviceId && deviceId !== 'default' ? deviceId : null;
+  writeStoredDevicePref(MIC_PREF_STORAGE_KEY, normalized);
+  const matched = cachedAudioRoute.availableInputs.find((d) => d.deviceId === normalized);
+  emitAudioRouteChange({
+    ...cachedAudioRoute,
+    selectedInputDeviceId: normalized,
+    inputLabel: matched?.label || cachedAudioRoute.inputLabel,
+    lastChangedAt: Date.now(),
+  });
+}
+
+export function setPreferredAudioOutputDevice(deviceId: string | null): void {
+  const normalized = deviceId && deviceId !== 'default' ? deviceId : null;
+  writeStoredDevicePref(SPEAKER_PREF_STORAGE_KEY, normalized);
+  const matched = cachedAudioRoute.availableOutputs.find((d) => d.deviceId === normalized);
+  emitAudioRouteChange({
+    ...cachedAudioRoute,
+    selectedOutputDeviceId: normalized,
+    preferredSinkId: normalized || cachedAudioRoute.preferredSinkId,
+    outputLabel: matched?.label || cachedAudioRoute.outputLabel,
+    lastChangedAt: Date.now(),
+  });
+}
+
+async function queryMicPermissionState(): Promise<'granted' | 'denied' | 'prompt' | 'unknown'> {
+  if (typeof navigator === 'undefined' || !navigator.permissions?.query) return cachedAudioRoute.micPermission;
+  try {
+    const status = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+    if (status.state === 'granted' || status.state === 'denied' || status.state === 'prompt') {
+      return status.state;
+    }
+  } catch {
+    // Firefox / Safari may reject 'microphone' permission query
+  }
+  return cachedAudioRoute.micPermission;
+}
+
 export async function refreshAudioRouteState(): Promise<AudioRouteState> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
     return cachedAudioRoute;
   }
   try {
-    const devices = await navigator.mediaDevices.enumerateDevices();
+    const [devices, micPerm] = await Promise.all([
+      navigator.mediaDevices.enumerateDevices(),
+      queryMicPermissionState(),
+    ]);
     const outputs = devices.filter((d) => d.kind === 'audiooutput');
     const inputs = devices.filter((d) => d.kind === 'audioinput');
+
+    const availableInputs: AudioDeviceOption[] = inputs
+      .filter((d) => Boolean(d.deviceId))
+      .map((d, idx) => ({
+        deviceId: d.deviceId,
+        label: (d.label || '').trim() || (idx === 0 ? 'Mikrofon Utama' : `Mikrofon ${idx + 1}`),
+      }));
+
+    const availableOutputs: AudioDeviceOption[] = outputs
+      .filter((d) => Boolean(d.deviceId))
+      .map((d, idx) => ({
+        deviceId: d.deviceId,
+        label: (d.label || '').trim() || (idx === 0 ? 'Speaker Utama' : `Speaker ${idx + 1}`),
+      }));
+
+    const storedIn = cachedAudioRoute.selectedInputDeviceId;
+    const validSelectedIn =
+      storedIn && availableInputs.some((d) => d.deviceId === storedIn) ? storedIn : null;
+
+    const storedOut = cachedAudioRoute.selectedOutputDeviceId;
+    const validSelectedOut =
+      storedOut && availableOutputs.some((d) => d.deviceId === storedOut) ? storedOut : null;
 
     const btOutput = outputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
     const btInput = inputs.find((d) => BLUETOOTH_DEVICE_REGEX.test(d.label || ''));
     const extOutput = outputs.find((d) => EXTERNAL_DEVICE_REGEX.test(d.label || ''));
     const extInput = inputs.find((d) => EXTERNAL_DEVICE_REGEX.test(d.label || ''));
 
-    const chosenOut = btOutput || extOutput || outputs[0];
-    const chosenIn = btInput || extInput || inputs[0];
-    const isBluetooth = Boolean(btOutput || btInput);
+    const chosenOut =
+      (validSelectedOut ? outputs.find((d) => d.deviceId === validSelectedOut) : undefined) ||
+      btOutput ||
+      extOutput ||
+      outputs[0];
+    const chosenIn =
+      (validSelectedIn ? inputs.find((d) => d.deviceId === validSelectedIn) : undefined) ||
+      btInput ||
+      extInput ||
+      inputs[0];
+    const isBluetooth = Boolean(
+      (chosenOut && BLUETOOTH_DEVICE_REGEX.test(chosenOut.label || '')) ||
+        (chosenIn && BLUETOOTH_DEVICE_REGEX.test(chosenIn.label || '')) ||
+        btOutput ||
+        btInput
+    );
     const isExternalAudio = Boolean(isBluetooth || extOutput || extInput);
 
     const nextState: AudioRouteState = {
@@ -127,7 +345,14 @@ export async function refreshAudioRouteState(): Promise<AudioRouteState> {
       isExternalAudio,
       outputLabel: (chosenOut?.label || '').trim() || (isBluetooth ? 'Audio Bluetooth' : 'Speaker Perangkat'),
       inputLabel: (chosenIn?.label || '').trim() || (isBluetooth ? 'Mic Bluetooth' : 'Mikrofon Perangkat'),
-      preferredSinkId: chosenOut?.deviceId && chosenOut.deviceId !== 'default' ? chosenOut.deviceId : null,
+      preferredSinkId:
+        validSelectedOut ||
+        (chosenOut?.deviceId && chosenOut.deviceId !== 'default' ? chosenOut.deviceId : null),
+      selectedInputDeviceId: validSelectedIn,
+      selectedOutputDeviceId: validSelectedOut,
+      availableInputs,
+      availableOutputs,
+      micPermission: micPerm,
       lastChangedAt: Date.now(),
     };
 
@@ -135,21 +360,107 @@ export async function refreshAudioRouteState(): Promise<AudioRouteState> {
       nextState.isBluetooth !== cachedAudioRoute.isBluetooth ||
       nextState.isExternalAudio !== cachedAudioRoute.isExternalAudio ||
       nextState.outputLabel !== cachedAudioRoute.outputLabel ||
-      nextState.preferredSinkId !== cachedAudioRoute.preferredSinkId;
+      nextState.inputLabel !== cachedAudioRoute.inputLabel ||
+      nextState.preferredSinkId !== cachedAudioRoute.preferredSinkId ||
+      nextState.micPermission !== cachedAudioRoute.micPermission ||
+      nextState.availableInputs.length !== cachedAudioRoute.availableInputs.length ||
+      nextState.availableOutputs.length !== cachedAudioRoute.availableOutputs.length;
 
-    cachedAudioRoute = nextState;
     if (changed) {
-      routeChangeListeners.forEach((cb) => {
-        try {
-          cb(nextState);
-        } catch {
-          // ignore subscriber errors
-        }
-      });
+      emitAudioRouteChange(nextState);
+    } else {
+      cachedAudioRoute = nextState;
     }
     return nextState;
   } catch {
     return cachedAudioRoute;
+  }
+}
+
+export async function acquireResilientMicrophoneStream(
+  preferredDeviceId?: string | null
+): Promise<MediaStream> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error('Browser tidak mendukung akses mikrofon (getUserMedia).');
+  }
+  const targetId = preferredDeviceId ?? cachedAudioRoute.selectedInputDeviceId;
+  const attempts: MediaStreamConstraints[] = [];
+
+  if (targetId) {
+    attempts.push({
+      audio: {
+        deviceId: { ideal: targetId },
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+  }
+  attempts.push({
+    audio: {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    },
+  });
+  attempts.push({
+    audio: {
+      echoCancellation: true,
+      noiseSuppression: true,
+    },
+  });
+  attempts.push({ audio: true });
+
+  let lastErr: unknown = null;
+  for (const constraints of attempts) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      emitAudioRouteChange({ ...cachedAudioRoute, micPermission: 'granted' });
+      return stream;
+    } catch (err) {
+      lastErr = err;
+      const errName = (err as { name?: string })?.name || '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        emitAudioRouteChange({ ...cachedAudioRoute, micPermission: 'denied' });
+        throw err;
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Gagal mengakses mikrofon perangkat.');
+}
+
+export async function ensureDeviceAccessPreflight(): Promise<{
+  ok: boolean;
+  reason?: string;
+  route: AudioRouteState;
+}> {
+  unlockBrowserSpeech();
+  try {
+    const stream = await acquireResilientMicrophoneStream();
+    stream.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {
+        // ignore stop failures
+      }
+    });
+    notifyMicReleasedForBluetooth();
+    const route = await refreshAudioRouteState();
+    return { ok: true, route };
+  } catch (err) {
+    const route = await refreshAudioRouteState();
+    const errName = (err as { name?: string })?.name || '';
+    const reason =
+      errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+        ? 'Izin mikrofon ditolak browser. Aktifkan izin mikrofon di pengaturan situs browser lalu coba lagi.'
+        : errName === 'NotFoundError' || errName === 'DevicesNotFoundError'
+          ? 'Mikrofon tidak ditemukan. Sambungkan headset, mic USB, atau aktifkan mikrofon perangkat.'
+          : err instanceof Error && err.message
+            ? err.message
+            : 'Perangkat mikrofon belum dapat diakses.';
+    return { ok: false, reason, route };
   }
 }
 
@@ -177,14 +488,17 @@ export function subscribeAudioRouteChange(
 }
 
 export async function applyAudioSinkIfSupported(audioEl: HTMLAudioElement): Promise<void> {
-  const sinkId = cachedAudioRoute.preferredSinkId;
+  const sinkId = cachedAudioRoute.selectedOutputDeviceId || cachedAudioRoute.preferredSinkId;
   if (!sinkId) return;
   const sinkable = audioEl as HTMLAudioElement & {
     setSinkId?: (id: string) => Promise<void>;
   };
   if (typeof sinkable.setSinkId === 'function') {
     try {
-      await sinkable.setSinkId(sinkId);
+      await Promise.race([
+        sinkable.setSinkId(sinkId),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 320)),
+      ]);
     } catch {
       // Fall back silently to system default Bluetooth/device output
     }
@@ -747,11 +1061,24 @@ export function cancelAllBrowserSpeech(): void {
   updateBalqisMediaSession(false);
 }
 
+function ensurePassiveAudioUnlockListener(): void {
+  if (typeof window === 'undefined' || passiveUnlockAttached) return;
+  passiveUnlockAttached = true;
+  const resumeQuietly = () => {
+    if (sharedAudioCtx && sharedAudioCtx.state === 'suspended') {
+      void sharedAudioCtx.resume().catch(() => {});
+    }
+  };
+  window.addEventListener('pointerdown', resumeQuietly, { passive: true });
+  window.addEventListener('keydown', resumeQuietly, { passive: true });
+}
+
 export function unlockBrowserSpeech(): void {
   if (typeof window === 'undefined') return;
   primeScreenWakeLockMedia();
   ensureAudioDeviceWatcher();
   ensureSpeechVoicesWarmed();
+  ensurePassiveAudioUnlockListener();
 
   const ctx = getSharedAudioContext();
   if (ctx) {
@@ -771,7 +1098,7 @@ export function unlockBrowserSpeech(): void {
     }
   }
 
-  // Unlock persistent HTMLAudioElement synchronously inside gesture so delayed async play() works on iOS/Android/Published apps
+  // Unlock persistent HTMLAudioElement synchronously inside gesture so delayed async play() works on iOS/Safari/Desktop/Published apps
   const unlockedEl = getOrCreateUnlockedAudioEl();
   if (unlockedEl && !activeGeminiAudio) {
     try {
@@ -802,7 +1129,11 @@ export function unlockBrowserSpeech(): void {
       if (window.speechSynthesis.paused) {
         window.speechSynthesis.resume();
       }
-      const isIos = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/i.test(navigator.userAgent);
+      const isIos =
+        typeof navigator !== 'undefined' &&
+        (/iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+          ((navigator as unknown as { platform?: string }).platform === 'MacIntel' &&
+            (navigator.maxTouchPoints || 0) > 1));
       if (isIos && !window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
         const utter = new SpeechSynthesisUtterance('');
         utter.volume = 0;
@@ -811,7 +1142,7 @@ export function unlockBrowserSpeech(): void {
         window.speechSynthesis.speak(utter);
       }
     } catch {
-      // ignore mobile speech unlock errors
+      // ignore mobile/tablet speech unlock errors
     }
   }
 }
@@ -1275,7 +1606,18 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
     activeGeminiAudio = audio;
     let ended = false;
+    let startFired = false;
     let safetyTimer: number | null = null;
+    const emitStartOnce = () => {
+      if (startFired || ended || cancelled || sessionId !== activeSpeechSession) return;
+      startFired = true;
+      updateBalqisMediaSession(true, () => {
+        clearSafety();
+        cancel();
+        options.onEnd?.();
+      });
+      options.onStart?.();
+    };
     const clearSafety = () => {
       if (safetyTimer !== null) {
         window.clearTimeout(safetyTimer);
@@ -1303,19 +1645,11 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         safetyTimer = window.setTimeout(done, Math.ceil(audio.duration * 1000) + 1500);
       }
     };
-    audio.onplay = () => {
-      if (!cancelled && sessionId === activeSpeechSession) {
-        updateBalqisMediaSession(true, () => {
-          clearSafety();
-          cancel();
-          options.onEnd?.();
-        });
-        options.onStart?.();
-      }
-    };
+    audio.onplay = emitStartOnce;
     audio.onended = done;
     audio.onerror = () => {
       clearSafety();
+      if (ended || cancelled || sessionId !== activeSpeechSession) return;
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -1336,14 +1670,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         const estMs = Math.min(34000, Math.max(8000, clean.length * 105 + 3000));
         safetyTimer = window.setTimeout(done, estMs);
       }
-      if (!cancelled && sessionId === activeSpeechSession) {
-        updateBalqisMediaSession(true, () => {
-          clearSafety();
-          cancel();
-          options.onEnd?.();
-        });
-        options.onStart?.();
-      }
+      emitStartOnce();
       return true;
     } catch {
       clearSafety();
@@ -1525,4 +1852,247 @@ export function classifySpeechRecognitionError(errorCode?: string): {
         userMessage: 'Pengenalan suara terhenti sementara. Ketuk mikrofon untuk berbicara lagi.',
       };
   }
+}
+
+const TRAILING_CONTINUATION_REGEX =
+  /(?:,|\.{3}|—|\b(?:dan|atau|yang|untuk|buat|ke|di|dari|sama|dengan|kalau|karena|jadi|terus|lalu|nah|eh|anu|tolong|coba|mau|ingin|cari|carikan|buka|putar|tambah))$/i;
+
+/**
+ * Computes how long Balqis waits silently before deciding the speaker has finished their turn.
+ * Short fragments or trailing conjunctions get a longer patient wait window.
+ */
+export function getPatientTurnWaitMs(text: string): number {
+  const clean = text.trim();
+  if (!clean) return 1050;
+  const words = clean.split(/\s+/).filter(Boolean);
+  if (words.length <= 2 || TRAILING_CONTINUATION_REGEX.test(clean)) {
+    return 1450;
+  }
+  return 980;
+}
+
+export interface VadTurnCaptureOptions {
+  preferredDeviceId?: string | null;
+  silenceStopMs?: number;
+  maxTurnMs?: number;
+  onSpeechDetected?: () => void;
+  onTranscript: (transcript: string) => void;
+  onEmpty?: () => void;
+  onError?: (reason: string, fatal: boolean) => void;
+}
+
+export interface VadTurnCaptureHandle {
+  stop: () => void;
+}
+
+function blobArrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return window.btoa(binary);
+}
+
+/**
+ * Universal cross-browser / cross-OS voice turn capture using WebAudio VAD + MediaRecorder + /api/ai/transcribe.
+ * Enables hands-free Standby and Live Voice Call on Firefox, Brave, Linux, Safari WebViews, and USB/BT hardware
+ * when native SpeechRecognition is unavailable or unstable.
+ */
+export function createVadVoiceTurnCapture(options: VadTurnCaptureOptions): VadTurnCaptureHandle {
+  let stopped = false;
+  let stream: MediaStream | null = null;
+  let recorder: MediaRecorder | null = null;
+  let audioCtx: AudioContext | null = null;
+  let pollTimer: number | null = null;
+  let maxTimer: number | null = null;
+  const chunks: Blob[] = [];
+
+  const cleanupResources = () => {
+    if (pollTimer !== null) {
+      window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (maxTimer !== null) {
+      window.clearTimeout(maxTimer);
+      maxTimer = null;
+    }
+    if (audioCtx) {
+      try {
+        void audioCtx.close().catch(() => {});
+      } catch {
+        // ignore
+      }
+      audioCtx = null;
+    }
+    if (stream) {
+      stream.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {
+          // ignore
+        }
+      });
+      stream = null;
+      notifyMicReleasedForBluetooth();
+    }
+  };
+
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        recorder.stop();
+      } catch {
+        // ignore
+      }
+    }
+    recorder = null;
+    cleanupResources();
+  };
+
+  void (async () => {
+    try {
+      if (typeof MediaRecorder === 'undefined') {
+        options.onError?.('Browser tidak mendukung perekam suara.', true);
+        return;
+      }
+
+      const micStream = await acquireResilientMicrophoneStream(options.preferredDeviceId);
+      if (stopped) {
+        micStream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      stream = micStream;
+
+      const mimeType = pickSupportedRecorderMimeType();
+      const rec = mimeType ? new MediaRecorder(micStream, { mimeType }) : new MediaRecorder(micStream);
+      recorder = rec;
+      const effectiveMime = rec.mimeType || mimeType || 'audio/webm';
+
+      let speechStarted = false;
+      let lastSpeechAt = 0;
+      const startedAt = Date.now();
+      const silenceMs = options.silenceStopMs ?? 1250;
+      const maxMs = options.maxTurnMs ?? 16000;
+
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          chunks.push(e.data);
+        }
+      };
+
+      rec.onstop = async () => {
+        cleanupResources();
+        if (stopped) return;
+        const blob = new Blob(chunks, { type: effectiveMime });
+        if (!speechStarted || blob.size < 900) {
+          options.onEmpty?.();
+          return;
+        }
+        try {
+          const buf = await blob.arrayBuffer();
+          if (stopped) return;
+          const audioBase64 = blobArrayBufferToBase64(buf);
+          const res = await fetch('/api/ai/transcribe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ audioBase64, mimeType: effectiveMime }),
+          });
+          if (stopped) return;
+          const data = (await res.json().catch(() => ({}))) as {
+            transcript?: string;
+            error?: string;
+          };
+          const transcript = (data.transcript || '').trim();
+          if (res.ok && transcript) {
+            options.onTranscript(transcript);
+          } else if (res.status === 503) {
+            options.onError?.('Layanan transkripsi suara server belum aktif.', true);
+          } else {
+            options.onEmpty?.();
+          }
+        } catch {
+          if (!stopped) {
+            options.onEmpty?.();
+          }
+        }
+      };
+
+      const vadCtx = createResilientAudioContext();
+      if (vadCtx) {
+        audioCtx = vadCtx;
+        if (vadCtx.state === 'suspended') {
+          void vadCtx.resume().catch(() => {});
+        }
+        const src = vadCtx.createMediaStreamSource(micStream);
+        const analyser = vadCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        src.connect(analyser);
+        const pcmBuf = new Float32Array(analyser.fftSize);
+
+        pollTimer = window.setInterval(() => {
+          if (stopped || rec.state !== 'recording') return;
+          analyser.getFloatTimeDomainData(pcmBuf);
+          let sumSq = 0;
+          for (let i = 0; i < pcmBuf.length; i++) {
+            sumSq += pcmBuf[i] * pcmBuf[i];
+          }
+          const rms = Math.sqrt(sumSq / pcmBuf.length);
+          const now = Date.now();
+          if (rms >= 0.017) {
+            if (!speechStarted) {
+              speechStarted = true;
+              options.onSpeechDetected?.();
+            }
+            lastSpeechAt = now;
+          } else if (speechStarted && now - lastSpeechAt >= silenceMs) {
+            try {
+              rec.stop();
+            } catch {
+              cleanupResources();
+            }
+          } else if (!speechStarted && now - startedAt >= 8500) {
+            // Cycle silently to avoid unbounded memory buffers when room is silent
+            try {
+              rec.stop();
+            } catch {
+              cleanupResources();
+            }
+          }
+        }, 90);
+      }
+
+      maxTimer = window.setTimeout(() => {
+        if (!stopped && rec.state === 'recording') {
+          speechStarted = speechStarted || chunks.length > 0;
+          try {
+            rec.stop();
+          } catch {
+            cleanupResources();
+          }
+        }
+      }, maxMs);
+
+      rec.start(250);
+    } catch (err) {
+      cleanupResources();
+      if (stopped) return;
+      const errName = (err as { name?: string })?.name || '';
+      const fatal = errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'NotFoundError';
+      const msg =
+        errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+          ? 'Izin mikrofon diblokir browser. Aktifkan izin mikrofon di pengaturan browser lalu coba lagi.'
+          : errName === 'NotFoundError'
+            ? 'Mikrofon tidak ditemukan di perangkat ini.'
+            : 'Gagal memulai pendengar mikrofon perangkat.';
+      options.onError?.(msg, fatal);
+    }
+  })();
+
+  return { stop };
 }

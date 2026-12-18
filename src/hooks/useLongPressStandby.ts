@@ -56,7 +56,10 @@ export function useLongPressStandby({
   }, []);
 
   useEffect(() => {
+    const handleWindowBlur = () => clearTimers();
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
+      window.removeEventListener('blur', handleWindowBlur);
       clearTimers();
     };
   }, [clearTimers]);
@@ -116,8 +119,8 @@ export function useLongPressStandby({
 
   const handlePointerLeave = useCallback(
     (e: React.PointerEvent) => {
-      // On touchscreens a tiny 1px finger drift can fire pointerleave prematurely during a 3s hold
-      if (e.pointerType === 'touch') return;
+      // On touchscreens and styluses a tiny 1px drift can fire pointerleave prematurely during a 3s hold
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
       clearTimers();
     },
     [clearTimers]
