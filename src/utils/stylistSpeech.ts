@@ -160,6 +160,8 @@ export interface BalqisSpeechUiState {
   updatedAt: number;
 }
 
+export type BalqisAnimeViseme = 'rest' | 'mbp' | 'a' | 'i' | 'u' | 'e' | 'o';
+
 export interface BalqisSpeechTelemetry {
   speaking: boolean;
   paused: boolean;
@@ -167,6 +169,7 @@ export interface BalqisSpeechTelemetry {
   level: number;
   syllablePulse: number;
   vowelBias: number;
+  viseme: BalqisAnimeViseme;
 }
 
 interface AudioAmplitudeEnvelope {
@@ -225,6 +228,48 @@ function sampleWordBiasAround(text: string, approxIndex: number): number {
   return b0 * 0.62 + b1 * 0.38;
 }
 
+function sampleAnimeVisemeAround(
+  text: string,
+  approxIndex: number,
+  acousticLevel: number,
+  paused: boolean
+): BalqisAnimeViseme {
+  if (paused || acousticLevel < 0.045) return 'rest';
+  if (!text) {
+    if (acousticLevel >= 0.68) return 'a';
+    if (acousticLevel >= 0.48) return 'o';
+    if (acousticLevel >= 0.28) return 'e';
+    return 'u';
+  }
+  const idx = Math.max(0, Math.min(text.length - 1, Math.floor(approxIndex)));
+  const cur = (text[idx] || '').toLowerCase();
+  if (/[,.!?;:\n]/.test(cur)) return 'rest';
+  if (cur === ' ') {
+    return acousticLevel < 0.12 ? 'rest' : 'mbp';
+  }
+  if (cur === 'm' || cur === 'b' || cur === 'p' || cur === 'f' || cur === 'v') {
+    return 'mbp';
+  }
+  const lookAhead = `${cur}${text[idx + 1] || ''}${text[idx + 2] || ''}`.toLowerCase();
+  for (let k = 0; k < lookAhead.length; k++) {
+    const c = lookAhead[k];
+    if (c === 'a' || c === 'á') return 'a';
+    if (c === 'i' || c === 'y') return 'i';
+    if (c === 'u' || c === 'w') return 'u';
+    if (c === 'e' || c === 'é' || c === 'è') return 'e';
+    if (c === 'o') return 'o';
+  }
+  return acousticLevel > 0.55 ? 'a' : 'e';
+}
+
+function visemeFromAcousticFallback(level: number, vowelBias: number): BalqisAnimeViseme {
+  if (level < 0.05) return 'rest';
+  if (level < 0.16) return 'mbp';
+  if (level < 0.34) return vowelBias > 0.6 ? 'u' : 'i';
+  if (level < 0.60) return vowelBias > 0.68 ? 'o' : 'e';
+  return vowelBias > 0.85 ? 'a' : 'o';
+}
+
 function readAnalyserRms(analyser: AnalyserNode): number {
   try {
     const needed = analyser.fftSize;
@@ -258,6 +303,7 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
       level: smoothedTelemetryLevel > 0.01 ? smoothedTelemetryLevel : 0,
       syllablePulse: 0,
       vowelBias: 0.45,
+      viseme: 'rest',
     };
   }
 
@@ -265,6 +311,7 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
   let paused = false;
   let syllablePulse = 0;
   let vowelBias = 0.66;
+  let viseme: BalqisAnimeViseme = 'rest';
 
   const analyser = activeAudioAnalyser || externalAnalyserNode;
   if (analyser) {
@@ -272,6 +319,7 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
     paused = rawLevel < 0.035;
     syllablePulse = clampNumber((rawLevel - smoothedTelemetryLevel) * 2.2, 0, 1);
     vowelBias = clampNumber(0.42 + rawLevel * 0.56, 0.3, 1);
+    viseme = visemeFromAcousticFallback(rawLevel, vowelBias);
   } else if (activeGeminiAudio && !activeGeminiAudio.paused && !activeGeminiAudio.ended) {
     const t = activeGeminiAudio.currentTime || 0;
     const dur = Number.isFinite(activeGeminiAudio.duration) && activeGeminiAudio.duration > 0
@@ -293,12 +341,16 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
     if (activeHtmlText && dur > 0) {
       const approxIdx = (t / dur) * activeHtmlText.length;
       vowelBias = sampleWordBiasAround(activeHtmlText, approxIdx);
+      viseme = sampleAnimeVisemeAround(activeHtmlText, approxIdx, rawLevel, paused);
+    } else {
+      viseme = visemeFromAcousticFallback(rawLevel, vowelBias);
     }
   } else if (activeBrowserSpeechActive) {
     if (activeBrowserSpeechPaused) {
       rawLevel = 0;
       paused = true;
       vowelBias = 0.12;
+      viseme = 'rest';
     } else {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const sinceBoundary = Math.max(0, now - activeBrowserBoundaryMs);
@@ -325,11 +377,13 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
       rawLevel = clampNumber((syllableWave * 0.68 + boundaryBoost) * (0.45 + vowelBias * 0.65) * tailFade, 0.04, 0.92);
       syllablePulse = clampNumber(boundaryBoost * 2.4, 0, 1);
       paused = rawLevel < 0.08;
+      viseme = sampleAnimeVisemeAround(activeBrowserSegmentText, estCharPos, rawLevel, paused);
     }
   } else {
     // External live speaking without registered analyser yet
     const sec = (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
     rawLevel = clampNumber(0.38 + 0.24 * Math.sin(sec * 13.5) + 0.12 * Math.sin(sec * 6.8), 0.1, 0.78);
+    viseme = visemeFromAcousticFallback(rawLevel, vowelBias);
   }
 
   // Asymmetric smoothing: snappy jaw attack (~0.55), organic softer close (~0.32)
@@ -343,6 +397,7 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
     level: clampNumber(smoothedTelemetryLevel, 0, 1),
     syllablePulse,
     vowelBias,
+    viseme,
   };
 }
 

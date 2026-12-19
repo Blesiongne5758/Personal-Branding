@@ -710,10 +710,16 @@ export function parseDirectGpsCoordinates(raw: string): { lat: number; lng: numb
   if (!clean) return null;
 
   const patterns: RegExp[] = [
-    /@(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/,
-    /[?&](?:q|ll|query|center)=(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/i,
+    // Exact pin coordinates embedded in Google Maps place URLs (!3dLAT!4dLNG)
+    /!3d(-?\d{1,2}\.\d{2,})!4d(-?\d{1,3}\.\d{2,})/,
+    // Viewport center coordinates in Google Maps URLs (@LAT,LNG)
+    /@(-?\d{1,2}\.\d{2,}),\s*(-?\d{1,3}\.\d{2,})/,
+    // Query param coordinates (?q=LAT,LNG / ?query=LAT,LNG / ?ll=LAT,LNG / ?destination=LAT,LNG)
+    /[?&](?:q|ll|sll|destination|origin|query|center)=(-?\d{1,2}\.\d{2,}),\s*(-?\d{1,3}\.\d{2,})/i,
+    // Labeled coordinates (lat: ..., lng: ...)
     /(?:lat(?:itude)?|lintang)\s*[:=]?\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]+(?:lng|lon|long(?:itude)?|bujur)\s*[:=]?\s*(-?\d{1,3}(?:\.\d+)?)/i,
-    /(-?\d{1,2}\.\d{3,})\s*[,;\s]+\s*(-?\d{1,3}\.\d{3,})/,
+    // Bare decimal pair (-6.1754, 106.8272)
+    /(-?\d{1,2}\.\d{2,})\s*[,;\s]+\s*(-?\d{1,3}\.\d{2,})/,
   ];
 
   for (const rx of patterns) {
@@ -740,11 +746,40 @@ export function parseDirectGpsCoordinates(raw: string): { lat: number; lng: numb
   return null;
 }
 
+export function extractGoogleMapsPlaceHintFromUrl(raw: string): {
+  url: string;
+  placeHint: string | null;
+} | null {
+  const urlMatch = raw.match(
+    /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S*/i
+  );
+  if (!urlMatch?.[0]) return null;
+  const matchedUrl = urlMatch[0];
+  try {
+    const u = new URL(matchedUrl);
+    const placeMatch = u.pathname.match(/\/maps\/place\/([^/]+)/i);
+    if (placeMatch?.[1]) {
+      return {
+        url: matchedUrl,
+        placeHint: decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim(),
+      };
+    }
+    const qParam = u.searchParams.get('q') || u.searchParams.get('query');
+    if (qParam && !parseDirectGpsCoordinates(qParam)) {
+      return { url: matchedUrl, placeHint: qParam.trim() };
+    }
+  } catch {
+    // ignore malformed URL parts
+  }
+  return { url: matchedUrl, placeHint: null };
+}
+
 function cleanGeocodeAddressPhrase(raw: string): string {
   return raw
     .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\b(?:google\s*maps?|googlemap|gmaps?|openstreetmap)\b/gi, ' ')
     .replace(
-      /\b(tolong|coba|silakan|mohon|balqis|cari(?:kan|in)?|tambahkan|tambah|masukkan|masukin|pasang|simpan|pin|tandai|alamat|lokasi|tempat|tujuan|koordinat|kordinat|titik|gps|ke\s+dalam|ke|di|pada|map|peta|navigasi|dan|lalu|arahkan|dong|ya)\b/gi,
+      /\b(tolong|coba|silakan|mohon|balqis|cari(?:kan|in)?|tambahkan|tambah|masukkan|masukin|pasang|simpan|pin|tandai|alamatnya|alamat|lokasinya|lokasi|tempat|tujuan|koordinatnya|koordinat|kordinatnya|kordinat|titik|gps|pencarian|dari|ke\s+dalam|ke|di|pada|map|peta|webapp|aplikasi|navigasi|dan|lalu|arahkan|dong|ya)\b/gi,
       ' '
     )
     .replace(/\s+/g, ' ')
@@ -752,9 +787,53 @@ function cleanGeocodeAddressPhrase(raw: string): string {
 }
 
 export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedPlaceCandidate[]> {
-  const directCoords = parseDirectGpsCoordinates(rawQuery);
+  let effectiveQuery = rawQuery.trim();
+  let preferredPlaceName: string | null = null;
+
+  const gmapsHint = extractGoogleMapsPlaceHintFromUrl(effectiveQuery);
+  if (gmapsHint) {
+    if (gmapsHint.placeHint) preferredPlaceName = gmapsHint.placeHint;
+    const inlineUrlCoords = parseDirectGpsCoordinates(gmapsHint.url);
+    if (!inlineUrlCoords) {
+      try {
+        const expandedRes = await fetch(gmapsHint.url, {
+          method: 'GET',
+          redirect: 'follow',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          },
+          signal: AbortSignal.timeout(4500),
+        });
+        const finalUrl = expandedRes.url || '';
+        const finalHint = extractGoogleMapsPlaceHintFromUrl(finalUrl);
+        if (finalHint?.placeHint) preferredPlaceName = finalHint.placeHint;
+        const expandedCoords = parseDirectGpsCoordinates(finalUrl);
+        if (expandedCoords) {
+          effectiveQuery = `${expandedCoords.lat},${expandedCoords.lng}`;
+        } else {
+          const html = await expandedRes.text().catch(() => '');
+          const htmlCoords =
+            parseDirectGpsCoordinates(html.slice(0, 24000)) || null;
+          if (htmlCoords) {
+            effectiveQuery = `${htmlCoords.lat},${htmlCoords.lng}`;
+          } else if (preferredPlaceName) {
+            effectiveQuery = preferredPlaceName;
+          }
+        }
+      } catch {
+        if (preferredPlaceName) {
+          effectiveQuery = preferredPlaceName;
+        }
+      }
+    }
+  }
+
+  const directCoords = parseDirectGpsCoordinates(effectiveQuery);
   if (directCoords) {
-    let resolvedLabel = `Titik GPS (${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)})`;
+    let resolvedLabel =
+      preferredPlaceName ||
+      `Titik GPS (${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)})`;
     let subtitle = `Koordinat GPS ${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)}`;
     try {
       const revRes = await fetch(
@@ -768,7 +847,8 @@ export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedP
         const rev = (await revRes.json()) as { display_name?: string; name?: string };
         if (rev.display_name) {
           const parts = rev.display_name.split(',');
-          resolvedLabel = rev.name?.trim() || parts[0]?.trim() || resolvedLabel;
+          resolvedLabel =
+            preferredPlaceName || rev.name?.trim() || parts[0]?.trim() || resolvedLabel;
           subtitle = `${parts.slice(0, 3).join(', ').trim()} (${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)})`;
         }
       }
@@ -788,7 +868,8 @@ export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedP
     ];
   }
 
-  const query = cleanGeocodeAddressPhrase(rawQuery) || rawQuery.trim().slice(0, 100);
+  const query =
+    preferredPlaceName || cleanGeocodeAddressPhrase(effectiveQuery) || effectiveQuery.slice(0, 100);
   if (query.length < 2) return [];
 
   try {
@@ -827,6 +908,56 @@ export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedP
             };
           })
           .filter((item) => Number.isFinite(item.lat) && Number.isFinite(item.lng));
+      }
+    }
+  } catch {
+    // fallback to Photon / Open-Meteo Geocoding
+  }
+
+  try {
+    const photonRes = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=5`,
+      { signal: AbortSignal.timeout(3500) }
+    );
+    if (photonRes.ok) {
+      const pJson = (await photonRes.json()) as {
+        features?: Array<{
+          geometry?: { coordinates?: [number, number] };
+          properties?: {
+            osm_id?: number;
+            name?: string;
+            street?: string;
+            city?: string;
+            state?: string;
+            country?: string;
+          };
+        }>;
+      };
+      const features = Array.isArray(pJson.features) ? pJson.features : [];
+      if (features.length > 0) {
+        const mapped = features
+          .map((f, idx): GeocodedPlaceCandidate | null => {
+            const coords = f.geometry?.coordinates;
+            if (!coords || coords.length < 2) return null;
+            const lng = Number(Number(coords[0]).toFixed(6));
+            const lat = Number(Number(coords[1]).toFixed(6));
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+            const pr = f.properties || {};
+            const name = pr.name || pr.street || pr.city || query;
+            const subtitle =
+              [pr.street, pr.city, pr.state, pr.country].filter(Boolean).join(', ') || query;
+            return {
+              id: `ph-${pr.osm_id ?? idx}-${Date.now()}`,
+              name,
+              subtitle,
+              fullAddress: `${name}, ${subtitle}`,
+              lat,
+              lng,
+              source: 'nominatim',
+            };
+          })
+          .filter((item): item is GeocodedPlaceCandidate => item !== null);
+        if (mapped.length > 0) return mapped;
       }
     }
   } catch {

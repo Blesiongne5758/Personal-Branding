@@ -20,6 +20,7 @@ interface NavigationLeafletMapProps {
   onSelectDestination?: (id: string) => void;
   userCoords: { lat: number; lng: number } | null;
   userHeadingDeg?: number | null;
+  puckHeadingDeg?: number | null;
   headingUp?: boolean;
   vehicleSpeedKmh?: number;
   isMoving?: boolean;
@@ -68,12 +69,12 @@ function shortestAngleDelta(fromDeg: number, toDeg: number): number {
 }
 
 function computeVehicleNavigationZoom(speedKmh: number, isMoving: boolean): number {
-  if (isMoving || speedKmh >= 3) {
-    if (speedKmh <= 25) return 18;
-    if (speedKmh <= 55) return 17.5;
+  if (isMoving || speedKmh >= 2.5) {
+    if (speedKmh <= 22) return 18.25;
+    if (speedKmh <= 50) return 17.5;
     return 16.75;
   }
-  return 16.5;
+  return 16.75;
 }
 
 export function NavigationLeafletMap({
@@ -82,6 +83,7 @@ export function NavigationLeafletMap({
   onSelectDestination,
   userCoords,
   userHeadingDeg = 0,
+  puckHeadingDeg = null,
   headingUp = false,
   vehicleSpeedKmh = 0,
   isMoving = false,
@@ -121,12 +123,12 @@ export function NavigationLeafletMap({
   onPickRef.current = onPickMapPoint;
   onUserPanRef.current = onUserPanMap;
 
-  const targetCompassRot =
-    isNavigating && headingUp && followUser && Number.isFinite(userHeadingDeg)
-      ? ((Number(userHeadingDeg) % 360) + 360) % 360
-      : 0;
+  const rotateForHeadingUp = Boolean(headingUp && followUser && Number.isFinite(userHeadingDeg));
+  const targetCompassRot = rotateForHeadingUp
+    ? ((Number(userHeadingDeg) % 360) + 360) % 360
+    : 0;
 
-  if (targetCompassRot === 0 && !headingUp) {
+  if (!rotateForHeadingUp) {
     // Smoothly unwind toward nearest 360 multiple when returning to North-Up
     const mod = ((continuousRotationRef.current % 360) + 360) % 360;
     const delta = mod > 180 ? 360 - mod : -mod;
@@ -356,7 +358,11 @@ export function NavigationLeafletMap({
       return;
     }
 
-    const rawHeading = Number.isFinite(userHeadingDeg) ? Number(userHeadingDeg) : 0;
+    const rawHeading = Number.isFinite(puckHeadingDeg)
+      ? Number(puckHeadingDeg)
+      : Number.isFinite(userHeadingDeg)
+        ? Number(userHeadingDeg)
+        : 0;
     continuousPuckHeadingRef.current += shortestAngleDelta(
       continuousPuckHeadingRef.current,
       ((rawHeading % 360) + 360) % 360
@@ -364,28 +370,29 @@ export function NavigationLeafletMap({
     const heading = continuousPuckHeadingRef.current;
 
     const ringBorder = isRouteLocked
-      ? 'rgba(52, 211, 153, 0.78)'
+      ? 'rgba(52, 211, 153, 0.85)'
       : gpsAccuracyMeters && gpsAccuracyMeters > 55
-        ? 'rgba(251, 191, 36, 0.75)'
-        : 'rgba(16, 185, 129, 0.55)';
-    const ringFill = isRouteLocked ? 'rgba(16, 185, 129, 0.24)' : 'rgba(251, 191, 36, 0.16)';
+        ? 'rgba(251, 191, 36, 0.78)'
+        : 'rgba(16, 185, 129, 0.6)';
+    const ringFill = isRouteLocked ? 'rgba(16, 185, 129, 0.22)' : 'rgba(251, 191, 36, 0.16)';
     const arrowColor = isRouteLocked ? '#34D399' : '#FBBF24';
 
     if (!userMarkerRef.current) {
       const puckIcon = L.divIcon({
         className: 'atelier-live-user-puck',
-        html: `<div style="position:relative;width:54px;height:54px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center">
-          <div class="atelier-puck-cone" style="position:absolute;inset:0;transform:rotate(${heading}deg);transition:transform 0.22s linear;display:flex;align-items:flex-start;justify-content:center;pointer-events:none">
-            <div style="width:30px;height:28px;background:linear-gradient(180deg, rgba(16,185,129,0.52) 0%, rgba(16,185,129,0.02) 100%);clip-path:polygon(15% 0%, 85% 0%, 58% 100%, 42% 100%)"></div>
+        html: `<div style="position:relative;width:52px;height:52px;display:flex;align-items:center;justify-content:center;pointer-events:none">
+          <div class="atelier-puck-cone" style="position:absolute;inset:0;transform:rotate(${heading}deg);transition:transform 0.2s linear;display:flex;align-items:flex-start;justify-content:center;pointer-events:none">
+            <div style="width:26px;height:26px;background:linear-gradient(180deg, rgba(16,185,129,0.5) 0%, rgba(16,185,129,0.02) 100%);clip-path:polygon(18% 0%, 82% 0%, 58% 100%, 42% 100%)"></div>
           </div>
-          <div class="atelier-puck-halo" style="position:absolute;inset:6px;border-radius:9999px;background:${ringFill};border:1.5px solid ${ringBorder}"></div>
-          <div class="atelier-puck-arrow" style="position:relative;width:30px;height:30px;border-radius:9999px;background:#0F172A;border:2.5px solid ${arrowColor};display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,0.5);transform:rotate(${heading}deg);transition:transform 0.22s linear">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="${arrowColor}" xmlns="http://www.w3.org/2000/svg">
-              <path d="M12 2L19 20L12 16.5L5 20L12 2Z" />
+          <div class="atelier-puck-halo" style="position:absolute;inset:7px;border-radius:9999px;background:${ringFill};border:1.5px solid ${ringBorder}"></div>
+          <div class="atelier-puck-arrow" style="position:relative;width:30px;height:30px;border-radius:9999px;background:#0F172A;border:2.5px solid ${arrowColor};display:flex;align-items:center;justify-content:center;box-shadow:0 3px 12px rgba(0,0,0,0.5);transform:rotate(${heading}deg);transition:transform 0.2s linear">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="${arrowColor}" xmlns="http://www.w3.org/2000/svg">
+              <path d="M12 2.5L19.2 19.5L12 16L4.8 19.5L12 2.5Z" />
             </svg>
           </div>
         </div>`,
-        iconSize: [54, 54],
+        iconSize: [52, 52],
+        iconAnchor: [26, 26],
       });
 
       const marker = L.marker([userCoords.lat, userCoords.lng], {
@@ -433,7 +440,7 @@ export function NavigationLeafletMap({
     }
 
     const startTime = performance.now();
-    const durationMs = 240;
+    const durationMs = 220;
     const tick = (now: number) => {
       const progress = Math.min(1, (now - startTime) / durationMs);
       const lat = from.lat + (to.lat - from.lat) * progress;
@@ -447,30 +454,43 @@ export function NavigationLeafletMap({
       }
     };
     markerAnimRafRef.current = window.requestAnimationFrame(tick);
-  }, [userCoords?.lat, userCoords?.lng, userHeadingDeg, isRouteLocked, gpsAccuracyMeters]);
+  }, [userCoords?.lat, userCoords?.lng, userHeadingDeg, puckHeadingDeg, isRouteLocked, gpsAccuracyMeters]);
 
-  // Auto-follow user linearly & dynamically zoom in when vehicle is moving during active navigation
+  // Keep Leaflet viewport bounds synced when switching between North-Up box and 176vmax Heading-Up pane
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    const raf = window.requestAnimationFrame(() => {
+      map.invalidateSize({ animate: false });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [rotateForHeadingUp, isNavigating]);
 
-    if (isNavigating && followUser && userCoords) {
-      const hasManualZoomOverride = Date.now() < manualZoomHoldUntilRef.current;
-      const currentZoom = map.getZoom();
-      const targetAutoZoom = computeVehicleNavigationZoom(vehicleSpeedKmh, isMoving);
-      const nextZoom = hasManualZoomOverride
-        ? currentZoom
-        : isMoving || vehicleSpeedKmh >= 3
-          ? Math.max(currentZoom, targetAutoZoom)
-          : Math.max(currentZoom, 16.5);
+  // Auto-follow user linearly & dynamically zoom in when vehicle is moving
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !followUser || !userCoords) return;
 
-      map.setView([userCoords.lat, userCoords.lng], nextZoom, {
-        animate: true,
-        duration: 0.32,
-        easeLinearity: 0.92,
-      });
-    }
-  }, [isNavigating, followUser, userCoords?.lat, userCoords?.lng, vehicleSpeedKmh, isMoving]);
+    const shouldFollowAndZoom = isNavigating || isMoving || vehicleSpeedKmh >= 2.5 || headingUp;
+    if (!shouldFollowAndZoom) return;
+
+    const hasManualZoomOverride = Date.now() < manualZoomHoldUntilRef.current;
+    const currentZoom = map.getZoom();
+    const targetAutoZoom = computeVehicleNavigationZoom(vehicleSpeedKmh, isMoving);
+    const nextZoom = hasManualZoomOverride
+      ? currentZoom
+      : isMoving || vehicleSpeedKmh >= 2.5
+        ? targetAutoZoom
+        : isNavigating
+          ? Math.max(currentZoom, 16.75)
+          : Math.max(currentZoom, 16.25);
+
+    map.setView([userCoords.lat, userCoords.lng], nextZoom, {
+      animate: true,
+      duration: 0.24,
+      easeLinearity: 0.95,
+    });
+  }, [isNavigating, followUser, headingUp, userCoords?.lat, userCoords?.lng, vehicleSpeedKmh, isMoving]);
 
   // Fit bounds when destination or route overview is explicitly triggered
   useEffect(() => {
@@ -517,15 +537,15 @@ export function NavigationLeafletMap({
     }
   }, [zoomControlSignal, zoomDelta]);
 
-  const mapContainerStyle: React.CSSProperties | undefined = isNavigating
+  const mapContainerStyle: React.CSSProperties | undefined = rotateForHeadingUp
     ? ({
-        width: '155vmax',
-        height: '155vmax',
+        width: '176vmax',
+        height: '176vmax',
         position: 'absolute',
         left: '50%',
-        top: '50%',
+        top: isNavigating ? '60%' : '56%',
         transform: `translate(-50%, -50%) rotate(${-activeMapRotationDeg}deg)`,
-        transition: 'transform 0.28s linear',
+        transition: 'transform 0.2s linear',
         '--atelier-map-counter-rot': `${activeMapRotationDeg}deg`,
       } as React.CSSProperties)
     : undefined;
@@ -535,7 +555,7 @@ export function NavigationLeafletMap({
       <div
         ref={containerRef}
         style={mapContainerStyle}
-        className={`${isNavigating ? '' : 'w-full h-full '}atelier-leaflet-map`}
+        className={`${rotateForHeadingUp ? '' : 'w-full h-full '}atelier-leaflet-map`}
       />
     </div>
   );

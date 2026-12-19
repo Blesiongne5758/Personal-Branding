@@ -1030,16 +1030,25 @@ export function parseStylistVoiceCommand(
     };
   }
 
-  // N. Tambahkan Alamat, Cari Alamat Tujuan, & Buka Navigasi Peta ke Tujuan Mana Pun
+  // N. Tambahkan Alamat, Cari Alamat Tujuan / Koordinat di Google Map, & Buka Navigasi Peta Webapp
+  const hasGoogleMapsLink =
+    /(?:maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(clean);
+
   const addMapPinIntent =
-    /\b(?:tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai)\b.*\b(?:alamat|lokasi|tempat|koordinat|kordinat|titik|gps|destinasi|tujuan)\b/i.test(
+    hasGoogleMapsLink ||
+    (/\b(?:tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai)\b.*\b(?:alamat|lokasi|tempat|koordinat|kordinat|titik|gps|destinasi|tujuan)\b/i.test(
       normalizedLower
-    ) && /\b(?:map|peta|navigasi|tujuan|gps|koordinat|kordinat|alamat)\b/i.test(normalizedLower);
+    ) &&
+      /\b(?:map|peta|navigasi|tujuan|gps|koordinat|kordinat|alamat|google\s*maps?|googlemap|gmaps?|webapp)\b/i.test(
+        normalizedLower
+      ));
 
   const searchAndNavAddressIntent =
-    (/\b(?:cari(?:kan|in)?|temukan|telusuri)\s+(?:alamat|lokasi|tempat|tujuan|koordinat|gps)\b/i.test(
+    (/\b(?:cari(?:kan|in)?|temukan|telusuri)\s+(?:alamat|lokasi|tempat|tujuan|koordinat|kordinat|gps)\b/i.test(
       normalizedLower
     ) ||
+      (/\b(?:cari(?:kan|in)?|temukan|telusuri|lihat|cek)\b/i.test(normalizedLower) &&
+        /\b(?:google\s*maps?|googlemap|gmaps?)\b/i.test(normalizedLower)) ||
       /\b(?:buka\s+navigasi|mulai\s+navigasi|navigasi(?:\s+map|\s+peta)?|arahkan|antar(?:kan)?|tujuan\s+map|rute)\s+(?:ke|menuju)\s+.{2,}/i.test(
         normalizedLower
       ) ||
@@ -1050,7 +1059,7 @@ export function parseStylistVoiceCommand(
     const wantsNav = /\b(?:mulai\s+navigasi|buka\s+navigasi|navigasi\s+ke|arahkan|antar|rute|langsung\s+arahkan)\b/i.test(
       normalizedLower
     );
-    const localDest = matchNavigationDestination(clean, ctx.trips);
+    const localDest = hasGoogleMapsLink ? null : matchNavigationDestination(clean, ctx.trips);
     if (localDest && !addMapPinIntent) {
       return {
         kind: 'app-action',
@@ -1086,17 +1095,23 @@ export function parseStylistVoiceCommand(
       };
     }
 
+    const gmapsUrlMatch = clean.match(
+      /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S*/i
+    );
     const coords = parseDirectGpsCoordinates(clean);
     const cleanedPlace = clean
+      .replace(/https?:\/\/\S+/gi, ' ')
+      .replace(/\b(?:google\s*maps?|googlemap|gmaps?)\b/gi, ' ')
       .replace(
-        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|mulai|cari(?:kan|in)?|temukan|telusuri|tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|alamat|lokasi|tempat|koordinat|kordinat|titik|gps|ke\s+dalam|menuju|ke|di|pada|map|peta|navigasi|rute|arahkan|antar(?:kan)?|destinasi|tujuan|dong|ya)\b/gi,
+        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|mulai|cari(?:kan|in)?|temukan|telusuri|tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|alamatnya|alamat|lokasinya|lokasi|tempat|koordinatnya|koordinat|kordinatnya|kordinat|titik|gps|pencarian|ke\s+dalam|dalam|webapp|aplikasi|menuju|dari|ke|di|pada|dan|lalu|map|peta|navigasi|rute|arahkan|antar(?:kan)?|destinasi|tujuan|dong|ya)\b/gi,
         ' '
       )
-      .replace(/-?\d{1,2}\.\d{3,}\s*[,;\s]+\s*-?\d{1,3}\.\d{3,}/g, ' ')
+      .replace(/-?\d{1,2}\.\d{2,}\s*[,;\s]+\s*-?\d{1,3}\.\d{2,}/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (coords || cleanedPlace.length >= 2) {
+    if (gmapsUrlMatch?.[0] || coords || cleanedPlace.length >= 2) {
+      const geocodeQuery = gmapsUrlMatch?.[0] || cleanedPlace || `${coords?.lat},${coords?.lng}`;
       return {
         kind: 'app-action',
         screen: 'map-nav',
@@ -1111,7 +1126,7 @@ export function parseStylistVoiceCommand(
         appAction: {
           type: 'add-map-destination',
           name: cleanedPlace || undefined,
-          query: cleanedPlace || `${coords?.lat},${coords?.lng}`,
+          query: geocodeQuery,
           lat: coords?.lat,
           lng: coords?.lng,
           openMap: true,
@@ -1121,10 +1136,12 @@ export function parseStylistVoiceCommand(
         replyText: coords
           ? `Sat-set! Koordinat GPS **${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}**${
               cleanedPlace ? ` (${cleanedPlace})` : ''
-            } langsung Balqis pasang di **Map & Navigasi** ya bestie!`
-          : wantsNav
-            ? `Oke siap bestie! Balqis cari alamat **${cleanedPlace}** dan langsung mulai navigasi ke sana sekarang!`
-            : `Oke siap bestie! Balqis cari alamat & koordinat GPS untuk **${cleanedPlace}** terus aku tampilkan di **Map & Navigasi Tujuan**!`,
+            } langsung Balqis pasang di **Map & Navigasi** dan siapkan untuk pencarian Google Map!`
+          : gmapsUrlMatch?.[0]
+            ? 'Sip kapten! Link Google Maps langsung Balqis baca koordinatnya lalu aku tambahkan ke **Map & Navigasi** webapp sekarang!'
+            : wantsNav
+              ? `Oke siap bestie! Balqis cari koordinat Google Map & alamat **${cleanedPlace}** dan langsung mulai navigasi ke sana!`
+              : `Oke siap bestie! Balqis cari koordinat tujuan **${cleanedPlace}** untuk Google Map sekaligus aku tambahkan ke **Map & Navigasi** webapp!`,
       };
     }
   }

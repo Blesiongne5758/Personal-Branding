@@ -1547,7 +1547,7 @@ async function startServer() {
       res.status(429).json({ error: 'Terlalu banyak permintaan pencarian alamat. Coba sebentar lagi.' });
       return;
     }
-    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 180) : '';
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 600) : '';
     if (q.length < 2) {
       res.status(400).json({ error: 'Alamat atau koordinat GPS minimal 2 karakter.' });
       return;
@@ -1613,8 +1613,15 @@ async function startServer() {
       );
     const needsMapGeocode =
       Boolean(parseDirectGpsCoordinates(lastUserText)) ||
-      (/\b(tambah(?:kan)?|masukkan|masukin|simpan|pin|tandai|cari(?:kan)?|arahkan)\b/i.test(lastUserText) &&
-        /\b(alamat|lokasi|tempat|koordinat|kordinat|gps|peta|map|destinasi)\b/i.test(lastUserText));
+      /(?:maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(
+        lastUserText
+      ) ||
+      (/\b(tambah(?:kan)?|masukkan|masukin|simpan|pin|tandai|cari(?:kan)?|temukan|buka(?:kan)?|arahkan)\b/i.test(
+        lastUserText
+      ) &&
+        /\b(alamat|lokasi|tempat|koordinat|kordinat|gps|peta|map|google\s*maps?|gmaps?|googlemap|destinasi|tujuan)\b/i.test(
+          lastUserText
+        ));
 
     const gemini = getGeminiClient();
     const xaiGrokKey =
@@ -1675,15 +1682,19 @@ async function startServer() {
           if (geoResults.length > 0) {
             sections.push(
               [
-                '[HASIL ALAMAT & KOORDINAT GPS TERVERIFIKASI DARI LUAR]',
+                '[HASIL ALAMAT & KOORDINAT GPS TERVERIFIKASI UNTUK GOOGLE MAPS & PETA WEBAPP]',
                 ...geoResults.slice(0, 3).map(
                   (g, i) =>
-                    `${i + 1}. Nama: "${g.name}" | Alamat: ${g.subtitle} | Lat: ${g.lat}, Lng: ${g.lng} (Sumber: ${g.source})`
+                    `${i + 1}. Nama: "${g.name}" | Alamat: ${g.subtitle} | Koordinat GPS: ${g.lat}, ${g.lng} | Link Google Maps: https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng} (Sumber: ${g.source})`
                 ),
-                'INSTRUKSI MAP & NAVIGASI: Jika pengguna meminta mencari alamat, menambahkan tujuan/koordinat ke Map, atau membuka navigasi, pilih lokasi paling akurat di atas lalu sertakan persis di akhir balasan (isi "startNav":true jika pengguna meminta navigasi/arahkan rute):\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true,"startNav":true}]]',
+                'INSTRUKSI MAP & GOOGLE MAPS: Jika pengguna meminta mencari alamat, mencari koordinat di Google Map, atau menambahkan tujuan ke peta webapp, sebutkan koordinat Lat/Lng dengan jelas, berikan link pencarian Google Maps bila diminta, dan sertakan persis di akhir balasan agar otomatis ditambahkan ke Peta Webapp (isi "startNav":true jika pengguna meminta langsung navigasi):\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true,"startNav":false}]]',
               ].join('\n')
             );
             const topGeo = geoResults[0];
+            pushSource(
+              `Google Maps: ${topGeo.name} (${topGeo.lat.toFixed(5)}, ${topGeo.lng.toFixed(5)})`,
+              `https://www.google.com/maps/search/?api=1&query=${topGeo.lat},${topGeo.lng}`
+            );
             pushSource(
               `Peta Lokasi: ${topGeo.name}`,
               `https://www.openstreetmap.org/?mlat=${topGeo.lat}&mlon=${topGeo.lng}#map=16/${topGeo.lat}/${topGeo.lng}`
