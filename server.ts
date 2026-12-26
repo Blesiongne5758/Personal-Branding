@@ -1556,6 +1556,187 @@ async function startServer() {
     }
   });
 
+  app.post('/api/public/playlist/add', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan ke playlist publik. Coba sebentar lagi.' });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      title?: string;
+      streamUrl?: string;
+      genre?: string;
+      duration?: string;
+      poster?: string;
+      desc?: string;
+      channel?: string;
+    };
+
+    const rawUrl = typeof body.streamUrl === 'string' ? body.streamUrl.trim().slice(0, 400) : '';
+    if (!rawUrl) {
+      res.status(400).json({ error: 'Tautan video YouTube tidak boleh kosong.' });
+      return;
+    }
+
+    const extractSafeYtVideoId = (u: string): string | null => {
+      try {
+        const parsed = new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`);
+        const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+        if (host === 'youtu.be') {
+          const seg = parsed.pathname.split('/').filter(Boolean)[0];
+          return seg && /^[A-Za-z0-9_-]{11}$/.test(seg) ? seg : null;
+        }
+        if (
+          host === 'youtube.com' ||
+          host === 'm.youtube.com' ||
+          host === 'music.youtube.com' ||
+          host === 'youtube-nocookie.com'
+        ) {
+          const v = parsed.searchParams.get('v');
+          if (v && /^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+          const parts = parsed.pathname.split('/').filter(Boolean);
+          if (parts.length >= 2 && ['embed', 'shorts', 'live', 'v'].includes(parts[0])) {
+            return /^[A-Za-z0-9_-]{11}$/.test(parts[1]) ? parts[1] : null;
+          }
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    };
+
+    const extractSafeYtPlaylistId = (u: string): string | null => {
+      try {
+        const parsed = new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`);
+        const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+        if (
+          host === 'youtube.com' ||
+          host === 'm.youtube.com' ||
+          host === 'music.youtube.com' ||
+          host === 'youtube-nocookie.com' ||
+          host === 'youtu.be'
+        ) {
+          const list = parsed.searchParams.get('list')?.trim();
+          if (list && /^[A-Za-z0-9_-]{10,80}$/.test(list)) return list;
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    };
+
+    const videoId = extractSafeYtVideoId(rawUrl);
+    const playlistId = extractSafeYtPlaylistId(rawUrl);
+    if (!videoId && !playlistId) {
+      res.status(400).json({ error: 'Hanya tautan video atau playlist YouTube valid yang diizinkan.' });
+      return;
+    }
+
+    const canonicalUrl = videoId
+      ? `https://www.youtube.com/watch?v=${videoId}`
+      : `https://www.youtube.com/playlist?list=${playlistId}`;
+    const safeTitle =
+      typeof body.title === 'string' && body.title.trim()
+        ? body.title.trim().slice(0, 140)
+        : videoId
+          ? `Video YouTube (${videoId})`
+          : `Playlist YouTube (${playlistId})`;
+    const safeGenre =
+      typeof body.genre === 'string' && body.genre.trim()
+        ? body.genre.trim().slice(0, 48)
+        : 'Musik / Hiburan';
+    const safeDuration =
+      typeof body.duration === 'string' && body.duration.trim()
+        ? body.duration.trim().slice(0, 28)
+        : videoId
+          ? 'YouTube'
+          : 'Playlist';
+    const safePoster =
+      typeof body.poster === 'string' && /^https:\/\//i.test(body.poster.trim())
+        ? body.poster.trim().slice(0, 320)
+        : videoId
+          ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+          : '';
+    const safeChannel =
+      typeof body.channel === 'string' && body.channel.trim()
+        ? body.channel.trim().slice(0, 80)
+        : 'YouTube';
+    const safeDesc =
+      typeof body.desc === 'string' && body.desc.trim()
+        ? body.desc.trim().slice(0, 260)
+        : `Ditambahkan ke Playlist Publik Bunawan Atelier oleh Balqis · ${safeChannel}`;
+
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingMovies = Array.isArray(existingPublic.movies)
+        ? (existingPublic.movies as Array<Record<string, unknown>>)
+        : [];
+      const duplicate = existingMovies.find((m) => {
+        const sUrl = typeof m.streamUrl === 'string' ? m.streamUrl : '';
+        if (videoId) return extractSafeYtVideoId(sUrl) === videoId;
+        return Boolean(playlistId && extractSafeYtPlaylistId(sUrl) === playlistId);
+      });
+
+      if (duplicate) {
+        const existingSettings =
+          existingPublic.movieApiSettings && typeof existingPublic.movieApiSettings === 'object'
+            ? (existingPublic.movieApiSettings as Record<string, unknown>)
+            : {};
+        await upsertStoreSnapshot('public_catalog', {
+          ...existingPublic,
+          movieApiSettings: {
+            ...existingSettings,
+            enableMovies: true,
+            autoPlay: true,
+            autoPlayNext: true,
+          },
+        });
+        res.json({ ok: true, duplicate: true, item: duplicate });
+        return;
+      }
+
+      const newItem = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        title: safeTitle,
+        genre: safeGenre,
+        year: '2026',
+        duration: safeDuration,
+        totalTime: safeDuration,
+        rating: '4.9',
+        featured: false,
+        published: true,
+        poster: safePoster,
+        streamUrl: canonicalUrl,
+        desc: safeDesc,
+      };
+
+      const nextMovies = [newItem, ...existingMovies].slice(0, 120);
+      const existingSettings =
+        existingPublic.movieApiSettings && typeof existingPublic.movieApiSettings === 'object'
+          ? (existingPublic.movieApiSettings as Record<string, unknown>)
+          : {};
+
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        movies: nextMovies,
+        movieApiSettings: {
+          ...existingSettings,
+          enableMovies: true,
+          autoPlay: true,
+          autoPlayNext: true,
+        },
+      });
+
+      res.json({ ok: true, duplicate: false, item: newItem });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan lagu ke playlist publik saat ini.' });
+    }
+  });
+
   app.get('/api/map/geocode', async (req: Request, res: Response) => {
     const clientIp =
       (typeof req.headers['x-forwarded-for'] === 'string'

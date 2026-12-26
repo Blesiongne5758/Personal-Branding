@@ -46,6 +46,46 @@ import { AtelierImage } from './AtelierImage';
 const STOP_STANDBY_PATTERN =
   /^(?:off|selesai|sudah\s+selesai|matikan|nonaktifkan|tutup|stop|berhenti|cukup(?:\s+dulu)?)(?:\s+(?:balqis|my\s*ai|ai|standby|suara|asisten))?$|(?:\b(?:matikan|nonaktifkan|hentikan|berhenti|tutup|stop|akhiri|selesai)\s+(?:mode\s+)?(?:standby|balqis|my\s*ai|asisten)\b|\b(?:standby|balqis|my\s*ai)\s+(?:off|mati|selesai)\b|\bsudah\s+selesai\b)/i;
 
+function buildWakeNameVariantsPattern(assistantName: string): string {
+  const escaped = assistantName
+    .trim()
+    .toLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const base = ['balqis', 'balkis', 'balqiz', 'balkiz', 'balqish', 'balkeis'];
+  if (escaped && !base.includes(assistantName.trim().toLowerCase())) {
+    base.unshift(escaped);
+  }
+  return `(?:${base.join('|')})`;
+}
+
+const WAKE_PREFIX_GREETING =
+  '(?:hai|halo|hello|helo|hey|hei|hi|oi|oy|eh|permisi|assalamualaikum|selamat\\s+(?:pagi|siang|sore|malam)|kak|mbak|mba|nona|bu|miss|ok|oke|okay|ya|yo)';
+const WAKE_SUFFIX_CALL =
+  '(?:halo|hai|dengar|denger|dengarkan|dengerin|aktif|standby|bangun|ready|siap|dimana|di\\s*mana|ada|ya|dong|nih|kak|tolong|bantu(?:\\s+saya|\\s+aku)?|bisa\\s+dengar)';
+
+function buildWakeOnlyRegex(assistantName: string): RegExp {
+  const name = buildWakeNameVariantsPattern(assistantName);
+  return new RegExp(
+    `^(?:${WAKE_PREFIX_GREETING}[,\\s]+)*${name}(?:[,\\s]+${WAKE_SUFFIX_CALL})*[.!?\\s]*$`,
+    'i'
+  );
+}
+
+function stripLeadingWakeName(
+  text: string,
+  assistantName: string
+): { woke: boolean; remainder: string } {
+  const name = buildWakeNameVariantsPattern(assistantName);
+  const re = new RegExp(
+    `^(?:${WAKE_PREFIX_GREETING}[,\\s]+)*${name}(?:[,\\s.!?:;-]+|$)`,
+    'i'
+  );
+  const match = text.match(re);
+  if (!match) return { woke: false, remainder: text };
+  const remainder = text.slice(match[0].length).replace(/^[\s,.:;!?-]+/, '').trim();
+  return { woke: true, remainder };
+}
+
 export function StylistStandbyController() {
   const {
     aiStandbyActive,
@@ -99,6 +139,8 @@ export function StylistStandbyController() {
   useEffect(() => subscribeAudioRouteChange(setAudioRoute), []);
 
   const activeRef = useRef(aiStandbyActive);
+  const assistantNameRef = useRef(aiSettings.assistantName);
+  assistantNameRef.current = aiSettings.assistantName;
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const vadHandleRef = useRef<VadTurnCaptureHandle | null>(null);
   const useVadFallbackRef = useRef(false);
@@ -321,7 +363,7 @@ export function StylistStandbyController() {
       try {
         if (STOP_STANDBY_PATTERN.test(clean)) {
           const farewell =
-            'Oke siap bestie sayang, makasih udah ngobrol seru dan ketawa bareng Balqis ya! Aku off dulu nih, jangan kangen lama-lama yaa, dadah!';
+            'Baik, terima kasih telah berbincang dengan Balqis. Mode standby saya nonaktifkan dulu ya, silakan panggil kembali kapan saja.';
           setLastReplyText(farewell);
           setLastSources([]);
           setSuggestedAction(null);
@@ -332,7 +374,28 @@ export function StylistStandbyController() {
           return;
         }
 
-        const voiceCmd = parseStylistVoiceCommand(clean, {
+        const assistantDisplayName = aiSettings.assistantName?.trim() || 'Balqis';
+        const wakeInfo = stripLeadingWakeName(clean, assistantDisplayName);
+        if (
+          buildWakeOnlyRegex(assistantDisplayName).test(clean) ||
+          (wakeInfo.woke && !wakeInfo.remainder)
+        ) {
+          const wakeReply =
+            screen === 'hiburan'
+              ? `Iya, saya ${assistantDisplayName} siap membantu! Lagu atau video YouTube apa yang ingin Anda putar dan masukkan ke playlist publik? Atau sebutkan saja lagu berikutnya.`
+              : `Iya, ada yang bisa ${assistantDisplayName} bantu? Silakan sampaikan pertanyaan, permintaan lagu, atau halaman yang ingin Anda buka.`;
+          setMatchedProducts([]);
+          setLastSources([]);
+          setSuggestedAction(null);
+          setLastReplyText(wakeReply);
+          speakStandbyReply(wakeReply);
+          return;
+        }
+
+        const commandText =
+          wakeInfo.woke && wakeInfo.remainder.length >= 2 ? wakeInfo.remainder : clean;
+
+        const voiceCmd = parseStylistVoiceCommand(commandText, {
           products,
           movies,
           tvChannels,
@@ -402,7 +465,7 @@ export function StylistStandbyController() {
             ...getAdminAuthHeaders(),
           },
           body: JSON.stringify({
-            messages: [...historyRef.current.slice(-6), { role: 'user', text: clean }],
+            messages: [...historyRef.current.slice(-6), { role: 'user', text: commandText }],
             settings: {
               assistantName: aiSettings.assistantName,
               model: aiSettings.model,
@@ -424,7 +487,7 @@ export function StylistStandbyController() {
         const rawReply =
           data.reply?.trim() ||
           data.error ||
-          'Ihhh maaf bestie, suaranya agak putus dikit nih. Coba bilang ulang yuk, mau bahas berita viral, film bioskop, joke, atau Bunawan Atelier?';
+          'Maaf, suaranya tadi belum terdengar jelas. Boleh diulangi kembali?';
 
         const { cleanText, actions: aiActions } = extractBalqisActionsFromReply(rawReply, {
           products,
@@ -442,23 +505,23 @@ export function StylistStandbyController() {
           : [];
         setLastSources(validSources.slice(0, 4));
 
-        const prodMatch = matchRecommendedProducts(clean, replyText, products, preloved, 2);
+        const prodMatch = matchRecommendedProducts(commandText, replyText, products, preloved, 2);
         setMatchedProducts(
           prodMatch.productIds.length > 0
             ? products.filter((p) => prodMatch.productIds.includes(p.id)).slice(0, 2)
             : []
         );
-        const guideLink = inferFeatureLinkFromQuestion(clean, { trips, isAdminAuthed });
+        const guideLink = inferFeatureLinkFromQuestion(commandText, { trips, isAdminAuthed });
         setSuggestedAction(guideLink);
 
         historyRef.current = [
           ...historyRef.current.slice(-5),
-          { role: 'user', text: clean },
+          { role: 'user', text: commandText },
           { role: 'assistant', text: replyText },
         ];
         setLastReplyText(replyText);
         speakStandbyReply(replyText, undefined, {
-          singing: isSingingRequest(clean) || isSingingReply(replyText),
+          singing: isSingingRequest(commandText) || isSingingReply(replyText),
         });
       } catch {
         const fallback = 'Koneksi sedang sibuk. Silakan ucapkan pertanyaan Anda kembali.';
@@ -487,6 +550,7 @@ export function StylistStandbyController() {
       orders,
       preloved,
       products,
+      screen,
       setAiStandbyActive,
       showToast,
       speakStandbyReply,
@@ -634,9 +698,10 @@ export function StylistStandbyController() {
         }
 
         if (!hasInterimTail && accumulated) {
-          const waitMs = STOP_STANDBY_PATTERN.test(accumulated)
-            ? 220
-            : getPatientTurnWaitMs(accumulated);
+          const isQuickPhrase =
+            STOP_STANDBY_PATTERN.test(accumulated) ||
+            buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(accumulated);
+          const waitMs = isQuickPhrase ? 220 : getPatientTurnWaitMs(accumulated);
           utteranceCommitTimerRef.current = window.setTimeout(() => {
             utteranceCommitTimerRef.current = null;
             flushPendingUtteranceNow();
@@ -693,7 +758,10 @@ export function StylistStandbyController() {
         ) {
           const pendingText = pendingUtteranceRef.current.trim();
           if (pendingText && utteranceCommitTimerRef.current === null) {
-            const waitMs = STOP_STANDBY_PATTERN.test(pendingText)
+            const isQuickPhrase =
+              STOP_STANDBY_PATTERN.test(pendingText) ||
+              buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(pendingText);
+            const waitMs = isQuickPhrase
               ? 180
               : Math.min(820, getPatientTurnWaitMs(pendingText));
             utteranceCommitTimerRef.current = window.setTimeout(() => {
@@ -729,8 +797,6 @@ export function StylistStandbyController() {
     startRecognitionRef.current = startRecognition;
   }, [startRecognition]);
 
-  const assistantNameRef = useRef(aiSettings.assistantName);
-  assistantNameRef.current = aiSettings.assistantName;
   const setAiStandbySpeakingRef = useRef(setAiStandbySpeaking);
   setAiStandbySpeakingRef.current = setAiStandbySpeaking;
   const speakStandbyReplyRef = useRef(speakStandbyReply);
@@ -789,7 +855,7 @@ export function StylistStandbyController() {
               ? 'Balqis sedang berbicara · Neon Aktif'
               : waitingUserFinish
                 ? 'Mendengarkan... menunggu Anda selesai berbicara'
-                : 'Standby Aktif · Siap mendengar penuh';
+                : 'Standby Aktif · Panggil "Balqis" kapan saja';
 
   const handleRunDevicePreflight = async () => {
     setDeviceCheckBusy(true);

@@ -885,7 +885,7 @@ export function parseStylistVoiceCommand(
     };
   }
 
-  if (/\b(?:video\s+berikutnya|next\s+video|lanjut\s+video|next\s+youtube|ganti\s+video)\b/i.test(normalizedLower)) {
+  if (/\b(?:video\s+(?:berikutnya|selanjutnya)|lagu\s+(?:berikutnya|selanjutnya)|next\s+(?:video|lagu|youtube|track|playlist)|skip\s+(?:video|lagu|track)|lanjut\s+(?:video|lagu)|ganti\s+(?:video|lagu)|putar\s+(?:berikutnya|selanjutnya))\b/i.test(normalizedLower)) {
     return {
       kind: 'app-action',
       screen: 'hiburan',
@@ -894,14 +894,14 @@ export function parseStylistVoiceCommand(
         type: 'ui-event',
         screen: 'hiburan',
         params: { hiburanMode: 'movies', autoPlay: true },
-        event: { type: 'hiburan-control', mode: 'movies', movieAction: 'next' },
+        event: { type: 'hiburan-control', mode: 'movies', movieAction: 'next', autoPlayNext: true },
       },
       actionLabel: 'Putar Video Berikutnya',
-      replyText: 'Siap bestie! Langsung geser putar video YouTube berikutnya di **My Channel**!',
+      replyText: 'Baik, Balqis lanjutkan memutar video berikutnya dari playlist sekarang.',
     };
   }
 
-  if (/\b(?:video\s+sebelumnya|previous\s+video|balik\s+video)\b/i.test(normalizedLower)) {
+  if (/\b(?:video\s+sebelumnya|lagu\s+sebelumnya|previous\s+(?:video|lagu)|balik\s+(?:video|lagu)|putar\s+sebelumnya)\b/i.test(normalizedLower)) {
     return {
       kind: 'app-action',
       screen: 'hiburan',
@@ -910,10 +910,10 @@ export function parseStylistVoiceCommand(
         type: 'ui-event',
         screen: 'hiburan',
         params: { hiburanMode: 'movies', autoPlay: true },
-        event: { type: 'hiburan-control', mode: 'movies', movieAction: 'prev' },
+        event: { type: 'hiburan-control', mode: 'movies', movieAction: 'prev', autoPlayNext: true },
       },
       actionLabel: 'Putar Video Sebelumnya',
-      replyText: 'Oke, muter balik video sebelumnya di **My Channel** ya!',
+      replyText: 'Baik, Balqis putar kembali video sebelumnya dari playlist.',
     };
   }
 

@@ -1,6 +1,7 @@
 import Hls from 'hls.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { BalqisHiburanWelcome } from '../components/BalqisHiburanWelcome';
 import { FreeTvVpnNoticeModal } from '../components/FreeTvVpnNoticeModal';
 import { MahjongGame } from '../components/games/MahjongGame';
 import { MarioBrosGame } from '../components/games/MarioBrosGame';
@@ -65,7 +66,7 @@ function markFreeTvVpnNoticeSeen(): void {
 }
 
 export function HiburanScreen() {
-  const { navigate, params, movies, tvChannels, movieApiSettings } = useAtelier();
+  const { navigate, params, movies, tvChannels, movieApiSettings, showToast } = useAtelier();
 
   const canMovies = movieApiSettings.enableMovies;
   const canTv = movieApiSettings.enableLiveTv;
@@ -90,6 +91,9 @@ export function HiburanScreen() {
 
   const [hasSeenVpnNotice, setHasSeenVpnNotice] = useState<boolean>(readFreeTvVpnNoticeSeen);
   const [showVpnNotice, setShowVpnNotice] = useState<boolean>(false);
+  const [showBalqisWelcome, setShowBalqisWelcome] = useState<boolean>(
+    () => initialMode === 'movies' && !params.movieId
+  );
 
   useEffect(() => {
     if (params.hiburanMode === 'movies' && canMovies) setMode('movies');
@@ -549,6 +553,22 @@ export function HiburanScreen() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {canMovies && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('movies');
+                  setShowBalqisWelcome(true);
+                }}
+                aria-label="Minta Balqis putar dan tambahkan video YouTube"
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:opacity-95 transition-opacity"
+              >
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  auto_awesome
+                </span>
+                <span>Balqis Musik</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('3d-showroom')}
@@ -557,7 +577,7 @@ export function HiburanScreen() {
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 diamond
               </span>
-              <span>High Value</span>
+              <span className="hidden sm:inline">High Value</span>
             </button>
             <span className="px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
               {mode === 'games' ? 'Game 4 Fun' : mode === 'movies' ? 'YouTube HD' : movieApiSettings.defaultQuality}
@@ -697,6 +717,10 @@ export function HiburanScreen() {
                   }}
                   onEnded={() => {
                     if (autoPlayNext && activePlaylist.length > 1) {
+                      const upcoming = activePlaylist[(safePlaylistIndex + 1) % activePlaylist.length];
+                      if (upcoming) {
+                        showToast(`Balqis memutar berikutnya: "${upcoming.title}"`);
+                      }
                       handleAdvanceMovie(1);
                     }
                   }}
@@ -1113,6 +1137,20 @@ export function HiburanScreen() {
 
       {/* Public One-Time Per-User VPN Information for International Free TV Live */}
       <FreeTvVpnNoticeModal open={showVpnNotice && mode === 'tv'} onClose={handleCloseVpnNotice} />
+
+      {/* Balqis Welcome Prompt to Search/Add YouTube Song to Public Playlist & Auto-Play */}
+      <BalqisHiburanWelcome
+        open={showBalqisWelcome && mode === 'movies'}
+        onClose={() => setShowBalqisWelcome(false)}
+        onVideoAddedAndPlay={(item) => {
+          setTempYouTubeVideo(null);
+          setActiveGenre('Semua');
+          setActiveMovieId(item.id);
+          setAutoPlayNext(true);
+          writeAutoPlayNextPref(true);
+          setUserStartedPlayback(true);
+        }}
+      />
     </div>
   );
 }

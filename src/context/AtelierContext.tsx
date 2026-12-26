@@ -1040,6 +1040,15 @@ interface AtelierContextValue {
     poster?: string;
     desc?: string;
   }) => void;
+  addPublicPlaylistItem: (m: {
+    title: string;
+    streamUrl: string;
+    genre?: string;
+    duration?: string;
+    poster?: string;
+    desc?: string;
+    channel?: string;
+  }) => Promise<{ item: MovieItem; duplicate: boolean }>;
   updateMovie: (
     id: number,
     patch: Partial<Pick<MovieItem, 'title' | 'genre' | 'duration' | 'streamUrl' | 'poster' | 'desc'>>
@@ -3716,6 +3725,124 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast(`"${m.title}" disimpan ke Playlist (Auto-Play & Auto-Next Aktif)`);
   };
 
+  const addPublicPlaylistItem = async (m: {
+    title: string;
+    streamUrl: string;
+    genre?: string;
+    duration?: string;
+    poster?: string;
+    desc?: string;
+    channel?: string;
+  }): Promise<{ item: MovieItem; duplicate: boolean }> => {
+    const cleanUrl = m.streamUrl.trim();
+    const vid = extractYouTubeVideoId(cleanUrl);
+    const pid = extractYouTubePlaylistId(cleanUrl);
+    const canonicalUrl = vid
+      ? `https://www.youtube.com/watch?v=${vid}`
+      : pid
+        ? `https://www.youtube.com/playlist?list=${pid}`
+        : cleanUrl;
+
+    try {
+      localStorage.setItem('bunawan_playlist_autonext_v1', '1');
+    } catch {
+      // ignore storage errors
+    }
+
+    const existingLocal = stateRef.current.movies.find((item) =>
+      vid
+        ? extractYouTubeVideoId(item.streamUrl || '') === vid
+        : Boolean(pid && extractYouTubePlaylistId(item.streamUrl || '') === pid)
+    );
+
+    const localMovie: MovieItem = existingLocal || {
+      id: Date.now() + Math.floor(Math.random() * 1000),
+      title: m.title.trim() || (vid ? `Video YouTube (${vid})` : `Playlist YouTube (${pid || 'Publik'})`),
+      genre: m.genre?.trim() || 'Musik / Hiburan',
+      year: '2026',
+      duration: m.duration?.trim() || (vid ? 'YouTube' : 'Playlist'),
+      totalTime: m.duration?.trim() || (vid ? 'YouTube' : 'Playlist'),
+      rating: '4.9',
+      featured: false,
+      published: true,
+      poster: m.poster || toYouTubeThumbnailUrl(canonicalUrl) || INITIAL_MOVIES[0].poster,
+      streamUrl: canonicalUrl,
+      desc:
+        m.desc?.trim() ||
+        `Ditambahkan ke Playlist Publik Bunawan Atelier oleh Balqis${m.channel ? ` · ${m.channel}` : ''}.`,
+    };
+
+    const canPersistAdmin =
+      isAdminAuthed &&
+      !(
+        activeAdminSession?.accountType === 'staff' &&
+        !activeAdminSession.allowedTabs.includes('movies')
+      );
+
+    if (!existingLocal) {
+      if (canPersistAdmin) {
+        commitAdminState((prev) => ({
+          ...prev,
+          movies: [localMovie, ...prev.movies],
+          movieApiSettings: {
+            ...prev.movieApiSettings,
+            enableMovies: true,
+            autoPlay: true,
+            autoPlayNext: true,
+          },
+        }));
+      } else {
+        setState((prev) => ({
+          ...prev,
+          movies: [localMovie, ...prev.movies],
+          movieApiSettings: {
+            ...prev.movieApiSettings,
+            enableMovies: true,
+            autoPlay: true,
+            autoPlayNext: true,
+          },
+        }));
+      }
+    }
+
+    // Sync to shared public playlist on server for every visitor
+    try {
+      const res = await fetch('/api/public/playlist/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: localMovie.title,
+          streamUrl: localMovie.streamUrl,
+          genre: localMovie.genre,
+          duration: localMovie.duration,
+          poster: localMovie.poster,
+          desc: localMovie.desc,
+          channel: m.channel,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          duplicate?: boolean;
+          item?: MovieItem;
+        };
+        if (data.item && typeof data.item.id === 'number') {
+          if (!data.duplicate && data.item.id !== localMovie.id) {
+            setState((prev) => ({
+              ...prev,
+              movies: prev.movies.map((mv) => (mv.id === localMovie.id ? data.item! : mv)),
+            }));
+          }
+          return { item: data.item, duplicate: Boolean(data.duplicate || existingLocal) };
+        }
+      }
+    } catch {
+      // keep local state even if offline
+    }
+
+    return { item: localMovie, duplicate: Boolean(existingLocal) };
+  };
+
   const updateMovie = (
     id: number,
     patch: Partial<Pick<MovieItem, 'title' | 'genre' | 'duration' | 'streamUrl' | 'poster' | 'desc'>>
@@ -5384,6 +5511,18 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
                 autoPlayNext: true,
               },
             }));
+            void fetch('/api/public/playlist/add', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: created.title,
+                streamUrl: created.streamUrl,
+                genre: created.genre,
+                duration: created.duration,
+                poster: created.poster,
+                desc: created.desc,
+              }),
+            }).catch(() => {});
           }
           return created;
         };
@@ -5573,6 +5712,18 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
                 autoPlayNext: true,
               },
             }));
+            void fetch('/api/public/playlist/add', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                title: created.title,
+                streamUrl: created.streamUrl,
+                genre: created.genre,
+                duration: created.duration,
+                poster: created.poster,
+                desc: created.desc,
+              }),
+            }).catch(() => {});
           }
           return created;
         };
@@ -5972,6 +6123,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         deleteTripPost,
         refreshTripPosts,
         addMovie,
+        addPublicPlaylistItem,
         updateMovie,
         deleteMovie,
         toggleMovieFeatured,
