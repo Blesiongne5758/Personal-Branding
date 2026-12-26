@@ -21,7 +21,9 @@ export type ScreenId =
   | 'live-streaming'
   | 'login-admin'
   | 'admin'
-  | 'kasir';
+  | 'kasir'
+  | 'mitra-register'
+  | 'mitra-panel';
 
 export interface ScreenParams {
   cat?: string;
@@ -142,6 +144,44 @@ export interface OrderRecord {
   total: number;
   items: string[];
   createdAt: string;
+  shippingCourierId?: string;
+  shippingCourierName?: string;
+  shippingService?: string;
+  shippingFee?: number;
+  shippingStatus?: OrderShippingStatus;
+  trackingNumber?: string;
+  shippedAt?: string;
+}
+
+export type OrderShippingStatus = 'menunggu' | 'dikemas' | 'dikirim' | 'selesai';
+
+export type ShippingCourierCategory = 'ekspedisi' | 'instan' | 'cargo' | 'pickup';
+
+export interface ShippingCourier {
+  id: string;
+  code: string;
+  name: string;
+  serviceName: string;
+  category: ShippingCourierCategory;
+  rate: number;
+  estimatedDays: string;
+  codSupported: boolean;
+  insuranceAvailable: boolean;
+  trackingUrlTemplate?: string;
+  notes?: string;
+  active: boolean;
+  isDefault?: boolean;
+}
+
+export interface ShippingSettings {
+  freeShippingEnabled: boolean;
+  freeShippingMinSubtotal: number;
+  defaultOriginBranchId?: string;
+  senderName: string;
+  senderPhone: string;
+  pickupEnabled: boolean;
+  defaultCourierId: string;
+  handlingNote: string;
 }
 
 export interface TripStop {
@@ -334,9 +374,12 @@ export interface AdminProfileSettings {
 export type AdminTab =
   | 'notifications'
   | 'analytics'
+  | 'sales-report'
   | 'orders'
   | 'products'
   | 'branches'
+  | 'shipping'
+  | 'mitra'
   | 'kasir-qr'
   | 'marketing'
   | 'preloved'
@@ -457,7 +500,7 @@ export interface AdminNotificationItem {
   timestamp: number;
   read: boolean;
   refId?: string;
-  targetTab?: 'orders' | 'komentar' | 'apk-apps';
+  targetTab?: 'orders' | 'komentar' | 'apk-apps' | 'mitra';
 }
 
 export type PublicNotificationType = 'new_product' | 'new_trip';
@@ -776,6 +819,12 @@ export interface BookingSettings {
   closedMessage: string;
 }
 
+export interface KasirTaxSettings {
+  enabled: boolean;
+  ratePercent: number;
+  label: string;
+}
+
 export type VoucherDiscountType = 'percent' | 'fixed';
 
 export type VoucherKind = 'promo' | 'voucher' | 'diskon';
@@ -821,6 +870,81 @@ export interface TikTokLiveSettings {
   viewerCountLabel?: string;
   announcement?: string;
   schedules: TikTokLiveScheduleItem[];
+}
+
+export type MitraAccountStatus = 'pending' | 'approved' | 'rejected';
+
+export interface MitraAccount {
+  id: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  personalAddress: string;
+  businessName: string;
+  businessCategory: string;
+  businessAddress: string;
+  businessCity: string;
+  businessDescription: string;
+  bankInfo?: string;
+  username: string;
+  status: MitraAccountStatus;
+  active: boolean;
+  adminNote?: string;
+  createdAt: string;
+  updatedAt: string;
+  approvedAt?: string;
+  approvedBy?: string;
+}
+
+export interface MitraProduct {
+  id: string;
+  mitraId: string;
+  mitraName: string;
+  sku: string;
+  name: string;
+  category: string;
+  costPrice: number;
+  sellPrice: number;
+  marginAmount: number;
+  marginPercent: number;
+  stock: number;
+  unit: string;
+  description: string;
+  imageUrl?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MitraOrderItem {
+  productId: string;
+  name: string;
+  sku: string;
+  qty: number;
+  costPrice: number;
+  sellPrice: number;
+  lineTotal: number;
+}
+
+export interface MitraOrderRecord {
+  id: string;
+  mitraId: string;
+  mitraName: string;
+  customerName: string;
+  customerPhone?: string;
+  items: MitraOrderItem[];
+  subtotal: number;
+  discountAmount: number;
+  ppnEnabled: boolean;
+  ppnRate: number;
+  ppnAmount: number;
+  total: number;
+  paymentMethod: 'Tunai' | 'Non Tunai';
+  cashReceived: number;
+  changeAmount: number;
+  notes?: string;
+  createdAt: string;
+  timestamp: number;
 }
 
 

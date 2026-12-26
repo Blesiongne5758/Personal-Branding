@@ -18,6 +18,7 @@ import {
   HolidayAnimationSettings,
   HotCategoryConfig,
   JastipTrip,
+  KasirTaxSettings,
   MapApiSettings,
   MapProviderPreset,
   MovieApiSettings,
@@ -28,6 +29,8 @@ import {
   PrelovedItem,
   Product,
   PublicNotificationItem,
+  ShippingCourier,
+  ShippingSettings,
   StreamingProviderPreset,
   TikTokLiveSettings,
   TvChannelItem,
@@ -1017,6 +1020,12 @@ export const INITIAL_PAYMENT_SETTINGS: PaymentSettings = {
   qrisFilename: 'qris_bunawan_2026.png',
 };
 
+export const INITIAL_KASIR_TAX_SETTINGS: KasirTaxSettings = {
+  enabled: true,
+  ratePercent: 10,
+  label: 'PPN',
+};
+
 export const MAP_PROVIDER_PRESETS: Record<
   MapProviderPreset,
   {
@@ -1236,9 +1245,12 @@ export const ADMIN_PERMISSION_MODULES: Array<{
 }> = [
   { id: 'notifications', label: 'Notifikasi', hint: 'Pantau aktivitas & pemberitahuan masuk' },
   { id: 'analytics', label: 'Analitik & Log', hint: 'Monitoring pengunjung live, trafik & log aktivitas' },
+  { id: 'sales-report', label: 'Laporan Penjualan Global', hint: 'Rekap omzet gabungan Toko Utama, Kasir POS, dan seluruh Mitra' },
   { id: 'orders', label: 'Pesanan', hint: 'Kelola order, booking fitting & validasi lunas' },
   { id: 'products', label: 'Produk & Hot Kategori', hint: 'Tambah/ubah etalase, stok & status pre-order' },
   { id: 'branches', label: 'Cabang & Tugas Kasir', hint: 'Kelola detil cabang, tambah cabang & penugasan kasir' },
+  { id: 'shipping', label: 'Ekspedisi & Pengiriman', hint: 'Atur kurir, ongkir, gratis ongkir & resi pengiriman barang' },
+  { id: 'mitra', label: 'Mitra & Vendor', hint: 'Verifikasi akun mitra, kelola produk vendor, harga modal & harga jual' },
   { id: 'kasir-qr', label: 'Kasir & QR Produk', hint: 'Buat/cetak label QR produk & scan kamera di Kasir Digital' },
   { id: 'marketing', label: 'Manajemen Marketing', hint: 'Kelola kode promo, diskon & kode voucher untuk kasir dan keranjang' },
   { id: 'preloved', label: 'Preloved', hint: 'Kurasi item preloved & status terjual' },
@@ -1281,6 +1293,89 @@ export const INITIAL_BRANCHES: Branch[] = [
     notes: 'Galeri ritel & layanan pick-up pesanan area Bandung.',
   },
 ];
+
+export const INITIAL_SHIPPING_COURIERS: ShippingCourier[] = [
+  {
+    id: 'courier-jne-reg',
+    code: 'JNE',
+    name: 'JNE Express',
+    serviceName: 'Reguler (REG)',
+    category: 'ekspedisi',
+    rate: 25000,
+    estimatedDays: '2–3 hari kerja',
+    codSupported: false,
+    insuranceAvailable: true,
+    trackingUrlTemplate: 'https://cekresi.com/?noresi={resi}',
+    notes: 'Pengiriman reguler ke seluruh Indonesia.',
+    active: true,
+    isDefault: true,
+  },
+  {
+    id: 'courier-jnt-ez',
+    code: 'JNT',
+    name: 'J&T Express',
+    serviceName: 'EZ Reguler',
+    category: 'ekspedisi',
+    rate: 24000,
+    estimatedDays: '2–3 hari kerja',
+    codSupported: true,
+    insuranceAvailable: true,
+    trackingUrlTemplate: 'https://cekresi.com/?noresi={resi}',
+    notes: 'Pick-up harian setiap sore dari butik utama.',
+    active: true,
+  },
+  {
+    id: 'courier-sicepat-reg',
+    code: 'SICEPAT',
+    name: 'SiCepat Ekspres',
+    serviceName: 'REG / BEST',
+    category: 'ekspedisi',
+    rate: 22000,
+    estimatedDays: '1–2 hari kerja',
+    codSupported: true,
+    insuranceAvailable: true,
+    trackingUrlTemplate: 'https://cekresi.com/?noresi={resi}',
+    notes: 'Layanan cepat antar kota besar Pulau Jawa.',
+    active: true,
+  },
+  {
+    id: 'courier-gosend-instant',
+    code: 'GOSEND',
+    name: 'GoSend',
+    serviceName: 'Instant Courier',
+    category: 'instan',
+    rate: 35000,
+    estimatedDays: '1–3 jam',
+    codSupported: false,
+    insuranceAvailable: true,
+    notes: 'Khusus area dalam kota Jakarta & sekitarnya.',
+    active: true,
+  },
+  {
+    id: 'courier-pickup',
+    code: 'PICKUP',
+    name: 'Ambil di Butik',
+    serviceName: 'Self Pick-Up',
+    category: 'pickup',
+    rate: 0,
+    estimatedDays: 'Sesuai jam buka butik',
+    codSupported: false,
+    insuranceAvailable: false,
+    notes: 'Ambil langsung di Cabang Pusat / cabang pilihan tanpa ongkir.',
+    active: true,
+  },
+];
+
+export const INITIAL_SHIPPING_SETTINGS: ShippingSettings = {
+  freeShippingEnabled: false,
+  freeShippingMinSubtotal: 1500000,
+  defaultOriginBranchId: 'branch-pusat',
+  senderName: 'Bunawan Atelier',
+  senderPhone: '0812-0000-8801',
+  pickupEnabled: true,
+  defaultCourierId: 'courier-jne-reg',
+  handlingNote: 'Pesanan dikirim pada hari kerja pukul 10.00–16.00 WIB setelah pembayaran diverifikasi.',
+};
 
 export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
   {

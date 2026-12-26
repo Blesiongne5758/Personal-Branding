@@ -12,6 +12,10 @@ export function InfoDataPemesanScreen() {
     navigate,
     params,
     cartTotal,
+    cartSubtotal,
+    shippingFee,
+    shippingCouriers,
+    shippingSettings,
     checkoutContext,
     paymentSettings,
     submitOrder,
@@ -49,7 +53,54 @@ export function InfoDataPemesanScreen() {
   const [submittedCoords, setSubmittedCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const displayTotal = checkoutContext ? checkoutContext.total : cartTotal;
+  const isCartCheckout = !checkoutContext || checkoutContext.mode === 'cart';
+
+  const availableCouriers = useMemo(
+    () =>
+      shippingCouriers.filter(
+        (c) => c.active && (c.category !== 'pickup' || shippingSettings.pickupEnabled)
+      ),
+    [shippingCouriers, shippingSettings.pickupEnabled]
+  );
+
+  const [selectedCourierId, setSelectedCourierId] = useState<string>(
+    () => shippingSettings.defaultCourierId || availableCouriers[0]?.id || ''
+  );
+
+  useEffect(() => {
+    if (
+      availableCouriers.length > 0 &&
+      !availableCouriers.some((c) => c.id === selectedCourierId)
+    ) {
+      const preferred =
+        availableCouriers.find((c) => c.id === shippingSettings.defaultCourierId) ||
+        availableCouriers.find((c) => c.isDefault) ||
+        availableCouriers[0];
+      if (preferred) setSelectedCourierId(preferred.id);
+    }
+  }, [availableCouriers, selectedCourierId, shippingSettings.defaultCourierId]);
+
+  const selectedCourier = useMemo(
+    () => availableCouriers.find((c) => c.id === selectedCourierId) || availableCouriers[0] || null,
+    [availableCouriers, selectedCourierId]
+  );
+
+  const qualifiesFreeShipping =
+    shippingSettings.freeShippingEnabled &&
+    cartSubtotal >= (shippingSettings.freeShippingMinSubtotal || 0);
+
+  const chosenShippingFee = isCartCheckout
+    ? qualifiesFreeShipping
+      ? 0
+      : selectedCourier
+        ? selectedCourier.rate
+        : shippingFee
+    : 0;
+
+  const baseDisplayTotal = checkoutContext ? checkoutContext.total : cartTotal;
+  const displayTotal = isCartCheckout
+    ? Math.max(0, baseDisplayTotal - shippingFee + chosenShippingFee)
+    : baseDisplayTotal;
 
   const resolvedQrisSrc = useMemo(() => {
     if (paymentSettings.qrisImageUrl) return paymentSettings.qrisImageUrl;
@@ -254,6 +305,15 @@ export function InfoDataPemesanScreen() {
         : {}),
       payment: payMode === 'bank' ? `Transfer Bank ${paymentSettings.bankName}` : 'QRIS',
       proof: proofFile || (payMode === 'qris' ? 'bukti_qris_pembeli.jpg' : 'bukti_transfer_pembeli.jpg'),
+      ...(isCartCheckout && selectedCourier
+        ? {
+            shippingCourierId: selectedCourier.id,
+            shippingCourierName: selectedCourier.name,
+            shippingService: selectedCourier.serviceName,
+            shippingFee: chosenShippingFee,
+            overrideTotal: displayTotal,
+          }
+        : {}),
     });
     setSubmittedOrderId(created.id);
     setSubmittedCoords(
@@ -665,6 +725,61 @@ export function InfoDataPemesanScreen() {
 
         {/* Payment Method: Transfer Bank or QRIS */}
         <section className="md:col-span-5 flex flex-col gap-2.5 md:rounded-xl md:bg-light-surface-container-low md:border md:border-light-outline-variant/60 md:p-5">
+          {isCartCheckout && availableCouriers.length > 0 && (
+            <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2 mb-1">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-body text-title-md text-light-on-surface flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                    local_shipping
+                  </span>
+                  <span>Pilih Ekspedisi</span>
+                </h2>
+                {qualifiesFreeShipping && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-body text-[10px] font-semibold">
+                    Gratis Ongkir!
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-col gap-1.5 max-h-52 overflow-y-auto pr-0.5">
+                {availableCouriers.map((c) => {
+                  const isAct = selectedCourier?.id === c.id;
+                  const effectiveRate = qualifiesFreeShipping ? 0 : c.rate;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setSelectedCourierId(c.id)}
+                      className={`w-full text-left rounded-lg border px-3 py-2 flex items-center justify-between gap-2 transition-colors ${
+                        isAct
+                          ? 'bg-light-primary/10 border-light-primary text-light-on-surface'
+                          : 'bg-light-surface-container-low border-light-outline-variant/70 text-light-on-surface hover:border-light-primary/60'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-body text-label-sm font-semibold truncate">
+                          {c.name} · {c.serviceName}
+                        </p>
+                        <p className="font-body text-[11px] text-light-on-surface-variant">
+                          Estimasi {c.estimatedDays}
+                          {c.codSupported ? ' · COD' : ''}
+                          {c.insuranceAvailable ? ' · Asuransi' : ''}
+                        </p>
+                      </div>
+                      <span className={`font-mono text-[12px] font-semibold tabular-nums shrink-0 ${effectiveRate === 0 ? 'text-emerald-700' : 'text-light-primary'}`}>
+                        {effectiveRate === 0 ? 'Gratis' : formatRp(effectiveRate)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {shippingSettings.handlingNote && (
+                <p className="font-body text-[11px] text-light-on-surface-variant">
+                  {shippingSettings.handlingNote}
+                </p>
+              )}
+            </div>
+          )}
+
           <h2 className="font-body text-title-md text-light-on-surface">Pilih Metode Pembayaran</h2>
           <div className="grid grid-cols-2 gap-2.5">
             <button

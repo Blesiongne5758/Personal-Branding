@@ -484,9 +484,12 @@ const ADMIN_TOKEN_SECRET =
 type ServerAdminTab =
   | 'notifications'
   | 'analytics'
+  | 'sales-report'
   | 'orders'
   | 'products'
   | 'branches'
+  | 'shipping'
+  | 'mitra'
   | 'kasir-qr'
   | 'marketing'
   | 'preloved'
@@ -515,9 +518,12 @@ type ServerJobDeskKey =
 const ALL_OWNER_TABS: ServerAdminTab[] = [
   'notifications',
   'analytics',
+  'sales-report',
   'orders',
   'products',
   'branches',
+  'shipping',
+  'mitra',
   'kasir-qr',
   'marketing',
   'preloved',
@@ -537,9 +543,12 @@ const ALL_OWNER_TABS: ServerAdminTab[] = [
 const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
   'notifications',
   'analytics',
+  'sales-report',
   'orders',
   'products',
   'branches',
+  'shipping',
+  'mitra',
   'kasir-qr',
   'marketing',
   'preloved',
@@ -883,7 +892,7 @@ interface ServerAdminNotificationItem {
   timestamp: number;
   read: boolean;
   refId?: string;
-  targetTab?: 'orders' | 'komentar' | 'apk-apps';
+  targetTab?: 'orders' | 'komentar' | 'apk-apps' | 'mitra';
 }
 
 type ServerAppRequestStatus = 'Baru' | 'Diproses' | 'Selesai';
@@ -3648,6 +3657,13 @@ async function startServer() {
       total?: number;
       items?: string[];
       createdAt?: string;
+      shippingCourierId?: string;
+      shippingCourierName?: string;
+      shippingService?: string;
+      shippingFee?: number;
+      shippingStatus?: string;
+      trackingNumber?: string;
+      shippedAt?: string;
     };
 
     if (!body?.id || !body?.name || !Array.isArray(body.items) || typeof body.total !== 'number') {
@@ -3676,6 +3692,20 @@ async function startServer() {
         ? Math.round(body.locationAccuracy)
         : undefined;
 
+    const cleanShippingStatus =
+      body.shippingStatus === 'dikemas' ||
+      body.shippingStatus === 'dikirim' ||
+      body.shippingStatus === 'selesai'
+        ? body.shippingStatus
+        : 'menunggu';
+    const cleanShippingFee =
+      typeof body.shippingFee === 'number' &&
+      Number.isFinite(body.shippingFee) &&
+      body.shippingFee >= 0 &&
+      body.shippingFee <= 100_000_000
+        ? Math.round(body.shippingFee)
+        : undefined;
+
     try {
       const sanitizedOrder = {
         id: String(body.id).slice(0, 64),
@@ -3701,6 +3731,23 @@ async function startServer() {
         total: Math.max(0, Math.round(body.total)),
         items: body.items.slice(0, 40).map((it) => String(it).slice(0, 200)),
         createdAt: String(body.createdAt || 'Baru saja').slice(0, 60),
+        ...(typeof body.shippingCourierId === 'string' && body.shippingCourierId.trim()
+          ? { shippingCourierId: body.shippingCourierId.trim().slice(0, 64) }
+          : {}),
+        ...(typeof body.shippingCourierName === 'string' && body.shippingCourierName.trim()
+          ? { shippingCourierName: sanitizeLogText(body.shippingCourierName, 80) }
+          : {}),
+        ...(typeof body.shippingService === 'string' && body.shippingService.trim()
+          ? { shippingService: sanitizeLogText(body.shippingService, 80) }
+          : {}),
+        ...(cleanShippingFee !== undefined ? { shippingFee: cleanShippingFee } : {}),
+        shippingStatus: cleanShippingStatus,
+        ...(typeof body.trackingNumber === 'string' && body.trackingNumber.trim()
+          ? { trackingNumber: sanitizeLogText(body.trackingNumber, 80) }
+          : {}),
+        ...(typeof body.shippedAt === 'string' && body.shippedAt.trim()
+          ? { shippedAt: sanitizeLogText(body.shippedAt, 60) }
+          : {}),
       };
 
       const existingPrivate = (await getStoreSnapshot('admin_private')) || {};
@@ -4914,6 +4961,114 @@ async function startServer() {
         }
         if (canTab('payment') && 'paymentSettings' in incoming) {
           nextPublic.paymentSettings = incoming.paymentSettings;
+        }
+        if (
+          canTab('kasir-qr') &&
+          incoming.kasirTaxSettings &&
+          typeof incoming.kasirTaxSettings === 'object'
+        ) {
+          const rawTax = incoming.kasirTaxSettings as Record<string, unknown>;
+          const parsedRate = Number(rawTax.ratePercent);
+          const safeRate = Number.isFinite(parsedRate)
+            ? Math.min(100, Math.max(0, Number(parsedRate.toFixed(2))))
+            : 10;
+          const safeLabel =
+            typeof rawTax.label === 'string' && rawTax.label.trim()
+              ? rawTax.label.trim().slice(0, 24)
+              : 'PPN';
+          nextPublic.kasirTaxSettings = {
+            enabled: rawTax.enabled !== false,
+            ratePercent: safeRate,
+            label: safeLabel,
+          };
+        }
+        if (canTab('shipping')) {
+          if (Array.isArray(incoming.shippingCouriers)) {
+            const validCats = new Set(['ekspedisi', 'instan', 'cargo', 'pickup']);
+            nextPublic.shippingCouriers = incoming.shippingCouriers
+              .slice(0, 60)
+              .map((raw) => {
+                if (!raw || typeof raw !== 'object') return null;
+                const row = raw as Record<string, unknown>;
+                const id =
+                  typeof row.id === 'string' && row.id.trim()
+                    ? row.id.trim().slice(0, 64)
+                    : '';
+                const name = typeof row.name === 'string' ? sanitizeLogText(row.name, 80) : '';
+                if (!id || !name) return null;
+                const rawTrack =
+                  typeof row.trackingUrlTemplate === 'string' ? row.trackingUrlTemplate.trim() : '';
+                let safeTrack = '';
+                if (rawTrack && rawTrack.length <= 320 && /^https?:\/\//i.test(rawTrack)) {
+                  safeTrack = rawTrack;
+                }
+                const rateNum = Number(row.rate);
+                const safeRate = Number.isFinite(rateNum)
+                  ? Math.min(100_000_000, Math.max(0, Math.round(rateNum)))
+                  : 0;
+                const cat = typeof row.category === 'string' && validCats.has(row.category)
+                  ? row.category
+                  : 'ekspedisi';
+                return {
+                  id,
+                  code:
+                    typeof row.code === 'string' && row.code.trim()
+                      ? row.code.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 16) || 'EXP'
+                      : 'EXP',
+                  name,
+                  serviceName:
+                    typeof row.serviceName === 'string' && row.serviceName.trim()
+                      ? sanitizeLogText(row.serviceName, 60)
+                      : 'Reguler',
+                  category: cat,
+                  rate: safeRate,
+                  estimatedDays:
+                    typeof row.estimatedDays === 'string' && row.estimatedDays.trim()
+                      ? sanitizeLogText(row.estimatedDays, 48)
+                      : '2–3 hari kerja',
+                  codSupported: row.codSupported === true,
+                  insuranceAvailable: row.insuranceAvailable === true,
+                  ...(safeTrack ? { trackingUrlTemplate: safeTrack } : {}),
+                  ...(typeof row.notes === 'string' && row.notes.trim()
+                    ? { notes: sanitizeLogText(row.notes, 200) }
+                    : {}),
+                  active: row.active !== false,
+                  isDefault: row.isDefault === true,
+                };
+              })
+              .filter(Boolean);
+          }
+          if (incoming.shippingSettings && typeof incoming.shippingSettings === 'object') {
+            const rawSs = incoming.shippingSettings as Record<string, unknown>;
+            const minNum = Number(rawSs.freeShippingMinSubtotal);
+            nextPublic.shippingSettings = {
+              freeShippingEnabled: rawSs.freeShippingEnabled === true,
+              freeShippingMinSubtotal: Number.isFinite(minNum)
+                ? Math.min(1_000_000_000, Math.max(0, Math.round(minNum)))
+                : 1500000,
+              defaultOriginBranchId:
+                typeof rawSs.defaultOriginBranchId === 'string'
+                  ? rawSs.defaultOriginBranchId.trim().slice(0, 64)
+                  : '',
+              senderName:
+                typeof rawSs.senderName === 'string' && rawSs.senderName.trim()
+                  ? sanitizeLogText(rawSs.senderName, 80)
+                  : 'Bunawan Atelier',
+              senderPhone:
+                typeof rawSs.senderPhone === 'string' && rawSs.senderPhone.trim()
+                  ? sanitizeLogText(rawSs.senderPhone, 40)
+                  : '',
+              pickupEnabled: rawSs.pickupEnabled !== false,
+              defaultCourierId:
+                typeof rawSs.defaultCourierId === 'string'
+                  ? rawSs.defaultCourierId.trim().slice(0, 64)
+                  : '',
+              handlingNote:
+                typeof rawSs.handlingNote === 'string'
+                  ? sanitizeLogText(rawSs.handlingNote, 280)
+                  : '',
+            };
+          }
         }
         if (canTab('integrations') && 'mapSettings' in incoming) {
           nextPublic.mapSettings = incoming.mapSettings;
@@ -6700,6 +6855,1283 @@ async function startServer() {
         res.end();
       }
     }
+  });
+
+  // =========================================================================
+  // MITRA & VENDOR PENYEDIA (AUTH, PENDAFTARAN, PRODUK & KASIR MITRA)
+  // =========================================================================
+  type MitraAccountStatusServer = 'pending' | 'approved' | 'rejected';
+
+  interface ServerMitraAccount {
+    id: string;
+    fullName: string;
+    email: string;
+    phone: string;
+    personalAddress: string;
+    businessName: string;
+    businessCategory: string;
+    businessAddress: string;
+    businessCity: string;
+    businessDescription: string;
+    bankInfo?: string;
+    username: string;
+    status: MitraAccountStatusServer;
+    active: boolean;
+    adminNote?: string;
+    scryptSalt: string;
+    scryptHash: string;
+    tokenVersion: number;
+    createdAt: string;
+    updatedAt: string;
+    approvedAt?: string;
+    approvedBy?: string;
+  }
+
+  interface ServerMitraProduct {
+    id: string;
+    mitraId: string;
+    mitraName: string;
+    sku: string;
+    name: string;
+    category: string;
+    costPrice: number;
+    sellPrice: number;
+    marginAmount: number;
+    marginPercent: number;
+    stock: number;
+    unit: string;
+    description: string;
+    imageUrl?: string;
+    active: boolean;
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  interface ServerMitraOrderItem {
+    productId: string;
+    name: string;
+    sku: string;
+    qty: number;
+    costPrice: number;
+    sellPrice: number;
+    lineTotal: number;
+  }
+
+  interface ServerMitraOrderRecord {
+    id: string;
+    mitraId: string;
+    mitraName: string;
+    customerName: string;
+    customerPhone?: string;
+    items: ServerMitraOrderItem[];
+    subtotal: number;
+    discountAmount: number;
+    ppnEnabled: boolean;
+    ppnRate: number;
+    ppnAmount: number;
+    total: number;
+    paymentMethod: 'Tunai' | 'Non Tunai';
+    cashReceived: number;
+    changeAmount: number;
+    notes?: string;
+    createdAt: string;
+    timestamp: number;
+  }
+
+  interface MitraSessionContext {
+    mitraId: string;
+    username: string;
+    businessName: string;
+    fullName: string;
+    tokenVersion: number;
+  }
+
+  const mitraRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+  function checkMitraRateLimit(key: string, maxRequests: number, windowMs: number): boolean {
+    const now = Date.now();
+    if (mitraRateBuckets.size > 500) {
+      for (const [k, v] of mitraRateBuckets.entries()) {
+        if (now > v.resetAt) mitraRateBuckets.delete(k);
+      }
+    }
+    const existing = mitraRateBuckets.get(key);
+    if (!existing || now > existing.resetAt) {
+      mitraRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+      return true;
+    }
+    if (existing.count >= maxRequests) return false;
+    existing.count += 1;
+    return true;
+  }
+
+  function isSafeMitraImageUrl(raw: unknown): string | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+      return trimmed.length <= 2_500_000 ? trimmed : undefined;
+    }
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return trimmed.slice(0, 1000);
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
+
+  function computeMitraMargins(costPrice: number, sellPrice: number): {
+    marginAmount: number;
+    marginPercent: number;
+  } {
+    const marginAmount = sellPrice - costPrice;
+    const marginPercent =
+      costPrice > 0
+        ? Math.round((marginAmount / costPrice) * 1000) / 10
+        : sellPrice > 0
+          ? 100
+          : 0;
+    return { marginAmount, marginPercent };
+  }
+
+  function toPublicMitraAccount(acc: ServerMitraAccount) {
+    return {
+      id: acc.id,
+      fullName: acc.fullName,
+      email: acc.email,
+      phone: acc.phone,
+      personalAddress: acc.personalAddress,
+      businessName: acc.businessName,
+      businessCategory: acc.businessCategory,
+      businessAddress: acc.businessAddress,
+      businessCity: acc.businessCity,
+      businessDescription: acc.businessDescription,
+      bankInfo: acc.bankInfo || '',
+      username: acc.username,
+      status: acc.status,
+      active: acc.active,
+      adminNote: acc.adminNote || '',
+      createdAt: acc.createdAt,
+      updatedAt: acc.updatedAt,
+      approvedAt: acc.approvedAt,
+      approvedBy: acc.approvedBy,
+    };
+  }
+
+  async function listMitraAccounts(): Promise<ServerMitraAccount[]> {
+    const snap = await getStoreSnapshot('admin_mitra_accounts');
+    const raw = snap && Array.isArray(snap.accounts) ? snap.accounts : [];
+    return raw as ServerMitraAccount[];
+  }
+
+  async function saveMitraAccounts(accounts: ServerMitraAccount[]): Promise<void> {
+    await upsertStoreSnapshot('admin_mitra_accounts', { accounts: accounts.slice(0, 500) });
+  }
+
+  async function listMitraProducts(): Promise<ServerMitraProduct[]> {
+    const snap = await getStoreSnapshot('mitra_products');
+    const raw = snap && Array.isArray(snap.products) ? snap.products : [];
+    return raw as ServerMitraProduct[];
+  }
+
+  async function saveMitraProducts(products: ServerMitraProduct[]): Promise<void> {
+    await upsertStoreSnapshot('mitra_products', { products: products.slice(0, 2000) });
+  }
+
+  async function listMitraOrders(): Promise<ServerMitraOrderRecord[]> {
+    const snap = await getStoreSnapshot('mitra_orders');
+    const raw = snap && Array.isArray(snap.orders) ? snap.orders : [];
+    return raw as ServerMitraOrderRecord[];
+  }
+
+  async function saveMitraOrders(orders: ServerMitraOrderRecord[]): Promise<void> {
+    await upsertStoreSnapshot('mitra_orders', { orders: orders.slice(0, 1500) });
+  }
+
+  function signMitraSessionToken(session: MitraSessionContext): string {
+    const payload = Buffer.from(
+      JSON.stringify({
+        role: 'mitra',
+        mitraId: session.mitraId,
+        sub: session.username,
+        businessName: session.businessName,
+        fullName: session.fullName,
+        tv: session.tokenVersion,
+        exp: Date.now() + 1000 * 60 * 60 * 24,
+      })
+    ).toString('base64url');
+    const sig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
+    return `${payload}.${sig}`;
+  }
+
+  function verifyMitraSessionToken(token: string): MitraSessionContext | null {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payloadB64, sigB64] = parts;
+    const expectedSig = crypto
+      .createHmac('sha256', ADMIN_TOKEN_SECRET)
+      .update(payloadB64)
+      .digest('base64url');
+    const sigBuf = Buffer.from(sigB64);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
+        role?: string;
+        mitraId?: string;
+        sub?: string;
+        businessName?: string;
+        fullName?: string;
+        tv?: number;
+        exp?: number;
+      };
+      if (parsed.role !== 'mitra' || !parsed.mitraId || !parsed.sub || typeof parsed.exp !== 'number') {
+        return null;
+      }
+      if (Date.now() > parsed.exp) return null;
+      return {
+        mitraId: parsed.mitraId,
+        username: parsed.sub,
+        businessName: parsed.businessName || '',
+        fullName: parsed.fullName || '',
+        tokenVersion: typeof parsed.tv === 'number' ? parsed.tv : 0,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function verifyMitraAuthHeader(
+    authHeader?: string
+  ): Promise<{ session: MitraSessionContext; account: ServerMitraAccount } | null> {
+    if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) return null;
+    const session = verifyMitraSessionToken(token);
+    if (!session) return null;
+    const accounts = await listMitraAccounts();
+    const found = accounts.find((acc) => acc.id === session.mitraId);
+    if (!found || found.status !== 'approved' || !found.active) return null;
+    if ((found.tokenVersion ?? 0) !== session.tokenVersion) return null;
+    return {
+      session: {
+        mitraId: found.id,
+        username: found.username,
+        businessName: found.businessName,
+        fullName: found.fullName,
+        tokenVersion: found.tokenVersion ?? 0,
+      },
+      account: found,
+    };
+  }
+
+  function sanitizeMitraMoney(raw: unknown): number | null {
+    const num = typeof raw === 'number' ? raw : Number(raw);
+    if (!Number.isFinite(num) || num < 0 || num > 1_000_000_000) return null;
+    return Math.round(num);
+  }
+
+  function sanitizeMitraStock(raw: unknown): number | null {
+    const num = typeof raw === 'number' ? raw : Number(raw);
+    if (!Number.isFinite(num) || num < 0 || num > 1_000_000) return null;
+    return Math.floor(num);
+  }
+
+  function normalizeMitraUsername(raw: unknown): string {
+    if (typeof raw !== 'string') return '';
+    return raw.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 32);
+  }
+
+  function canAccessMitraTab(session: AdminSessionContext): boolean {
+    return session.accountType === 'owner' || session.allowedTabs.includes('mitra');
+  }
+
+  // Public: Pendaftaran Mitra baru (SELALU status 'pending', active: false)
+  app.post('/api/mitra/register', async (req: Request, res: Response) => {
+    try {
+      const geo = await resolveClientGeo(req);
+      const rateKey = `reg:${geo.ipAddress || 'unknown'}`;
+      if (!checkMitraRateLimit(rateKey, 8, 15 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'Terlalu banyak percobaan pendaftaran. Silakan tunggu beberapa menit.',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const fullName = sanitizeLogText(body.fullName, 80);
+      const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
+      const phone = sanitizeLogText(body.phone, 32);
+      const personalAddress = sanitizeLogText(body.personalAddress, 220);
+      const businessName = sanitizeLogText(body.businessName, 100);
+      const businessCategory = sanitizeLogText(body.businessCategory, 60) || 'Produk Umum';
+      const businessAddress = sanitizeLogText(body.businessAddress, 240);
+      const businessCity = sanitizeLogText(body.businessCity, 80);
+      const businessDescription = sanitizeLogText(body.businessDescription, 320);
+      const bankInfo = sanitizeLogText(body.bankInfo, 140);
+      const username = normalizeMitraUsername(body.username);
+      const password = typeof body.password === 'string' ? body.password : '';
+
+      if (fullName.length < 2) {
+        res.status(400).json({ error: 'Nama lengkap wajib diisi (minimal 2 karakter).' });
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: 'Alamat email tidak valid.' });
+        return;
+      }
+      if (phone.replace(/\D/g, '').length < 8) {
+        res.status(400).json({ error: 'Nomor WhatsApp / HP wajib diisi dengan benar.' });
+        return;
+      }
+      if (businessName.length < 2) {
+        res.status(400).json({ error: 'Nama usaha / brand wajib diisi.' });
+        return;
+      }
+      if (businessAddress.length < 4) {
+        res.status(400).json({ error: 'Alamat usaha wajib diisi.' });
+        return;
+      }
+      if (username.length < 4) {
+        res.status(400).json({
+          error: 'Username minimal 4 karakter (huruf kecil, angka, titik, atau garis bawah).',
+        });
+        return;
+      }
+      if (password.length < 6 || password.length > 128) {
+        res.status(400).json({ error: 'Password minimal 6 karakter.' });
+        return;
+      }
+
+      const accounts = await listMitraAccounts();
+      if (accounts.some((acc) => acc.username.toLowerCase() === username)) {
+        res.status(409).json({ error: 'Username sudah digunakan. Silakan pilih username lain.' });
+        return;
+      }
+      if (accounts.some((acc) => acc.email.toLowerCase() === email)) {
+        res.status(409).json({ error: 'Email sudah terdaftar sebagai Mitra.' });
+        return;
+      }
+
+      const { salt, hash } = hashScryptPassword(password);
+      const nowIso = formatWibLogTimestamp(Date.now());
+      const newAccount: ServerMitraAccount = {
+        id: `mitra-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+        fullName,
+        email,
+        phone,
+        personalAddress,
+        businessName,
+        businessCategory,
+        businessAddress,
+        businessCity,
+        businessDescription,
+        bankInfo,
+        username,
+        status: 'pending',
+        active: false,
+        scryptSalt: salt,
+        scryptHash: hash,
+        tokenVersion: 0,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      await saveMitraAccounts([newAccount, ...accounts]);
+
+      await appendAdminNotifications([
+        {
+          id: `notif-mitra-${newAccount.id}`,
+          type: 'order',
+          title: 'Pendaftaran Mitra Baru',
+          message: `${businessName} (${fullName}) mendaftar sebagai Mitra. Menunggu verifikasi & aktivasi Admin.`,
+          actor: fullName,
+          targetTab: 'mitra',
+        },
+      ]);
+      await appendActivityLogs([
+        {
+          category: 'team',
+          actor: fullName,
+          actorRole: 'Calon Mitra',
+          action: 'Pendaftaran Mitra baru',
+          detail: `${businessName} (@${username}) mendaftar — menunggu persetujuan Admin.`,
+          target: 'mitra',
+          ipAddress: geo.ipAddress,
+          country: geo.country,
+          countryCode: geo.countryCode,
+        },
+      ]);
+
+      res.status(201).json({
+        ok: true,
+        mitra: toPublicMitraAccount(newAccount),
+        message: 'Pendaftaran diterima. Akun menunggu verifikasi dan aktivasi dari Admin.',
+      });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal memproses pendaftaran Mitra.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // Public: Login Panel Mitra (hanya akun approved & active)
+  app.post('/api/mitra/login', async (req: Request, res: Response) => {
+    try {
+      const geo = await resolveClientGeo(req);
+      const rateKey = `login:${geo.ipAddress || 'unknown'}`;
+      if (!checkMitraRateLimit(rateKey, 15, 10 * 60 * 1000)) {
+        res.status(429).json({
+          error: 'Terlalu banyak percobaan login. Silakan tunggu beberapa menit.',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as { identifier?: string; username?: string; password?: string };
+      const identifier = String(body.identifier || body.username || '').trim().toLowerCase();
+      const password = String(body.password || '');
+
+      if (!identifier || !password) {
+        res.status(400).json({ error: 'Username/email dan password wajib diisi.' });
+        return;
+      }
+
+      const accounts = await listMitraAccounts();
+      const matched = accounts.find(
+        (acc) => acc.username.toLowerCase() === identifier || acc.email.toLowerCase() === identifier
+      );
+      if (!matched || !verifyScryptPassword(password, matched.scryptSalt, matched.scryptHash)) {
+        res.status(401).json({ error: 'Username/email atau password Mitra salah.' });
+        return;
+      }
+      if (matched.status === 'pending') {
+        res.status(403).json({
+          error: 'Akun Anda masih menunggu verifikasi & aktivasi oleh Admin.',
+        });
+        return;
+      }
+      if (matched.status === 'rejected') {
+        res.status(403).json({
+          error: matched.adminNote
+            ? `Pendaftaran ditolak oleh Admin: ${matched.adminNote}`
+            : 'Pendaftaran akun Anda ditolak oleh Admin.',
+        });
+        return;
+      }
+      if (!matched.active) {
+        res.status(403).json({
+          error: 'Akun Mitra Anda sedang dinonaktifkan oleh Admin.',
+        });
+        return;
+      }
+
+      const token = signMitraSessionToken({
+        mitraId: matched.id,
+        username: matched.username,
+        businessName: matched.businessName,
+        fullName: matched.fullName,
+        tokenVersion: matched.tokenVersion ?? 0,
+      });
+
+      await appendActivityLogs([
+        {
+          category: 'team',
+          actor: matched.fullName,
+          actorRole: `Mitra · ${matched.businessName}`,
+          action: 'Login Panel Mitra',
+          detail: `Mitra @${matched.username} berhasil masuk ke Panel Mitra.`,
+          target: 'mitra-panel',
+          ipAddress: geo.ipAddress,
+          country: geo.country,
+          countryCode: geo.countryCode,
+        },
+      ]);
+
+      res.json({
+        token,
+        mitra: toPublicMitraAccount(matched),
+      });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal login Panel Mitra.';
+      res.status(500).json({ error: msg });
+    }
+  });
+
+  // Protected Mitra: Info akun aktif
+  app.get('/api/mitra/me', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid atau sudah berakhir.' });
+      return;
+    }
+    res.json({ mitra: toPublicMitraAccount(auth.account) });
+  });
+
+  // Protected Mitra: List produk milik sendiri saja
+  app.get('/api/mitra/products', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    const all = await listMitraProducts();
+    res.json({ products: all.filter((p) => p.mitraId === auth.session.mitraId) });
+  });
+
+  // Protected Mitra: Tambah produk milik sendiri
+  app.post('/api/mitra/products', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const name = sanitizeLogText(body.name, 120);
+    const sku =
+      sanitizeLogText(body.sku, 48).toUpperCase() ||
+      `MTR-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const category = sanitizeLogText(body.category, 60) || auth.account.businessCategory || 'Umum';
+    const costPrice = sanitizeMitraMoney(body.costPrice);
+    const sellPrice = sanitizeMitraMoney(body.sellPrice);
+    const stock = sanitizeMitraStock(body.stock ?? 0);
+    const unit = sanitizeLogText(body.unit, 24) || 'pcs';
+    const description = sanitizeLogText(body.description, 400);
+    const imageUrl = isSafeMitraImageUrl(body.imageUrl);
+    const active = body.active !== false;
+
+    if (name.length < 2) {
+      res.status(400).json({ error: 'Nama produk wajib diisi.' });
+      return;
+    }
+    if (costPrice === null || sellPrice === null) {
+      res.status(400).json({ error: 'Harga modal dan harga jual harus berupa angka valid.' });
+      return;
+    }
+    if (stock === null) {
+      res.status(400).json({ error: 'Stok produk harus berupa angka valid.' });
+      return;
+    }
+
+    const { marginAmount, marginPercent } = computeMitraMargins(costPrice, sellPrice);
+    const nowLabel = formatWibLogTimestamp(Date.now());
+    const newProduct: ServerMitraProduct = {
+      id: `mprod-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      mitraId: auth.session.mitraId,
+      mitraName: auth.account.businessName,
+      sku,
+      name,
+      category,
+      costPrice,
+      sellPrice,
+      marginAmount,
+      marginPercent,
+      stock,
+      unit,
+      description,
+      ...(imageUrl ? { imageUrl } : {}),
+      active,
+      createdAt: nowLabel,
+      updatedAt: nowLabel,
+    };
+
+    const all = await listMitraProducts();
+    await saveMitraProducts([newProduct, ...all]);
+    res.status(201).json({ product: newProduct });
+  });
+
+  // Protected Mitra: Edit produk milik sendiri
+  app.put('/api/mitra/products/:id', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const all = await listMitraProducts();
+    const idx = all.findIndex((p) => p.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Produk tidak ditemukan.' });
+      return;
+    }
+    if (all[idx].mitraId !== auth.session.mitraId) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin mengubah produk Mitra lain.' });
+      return;
+    }
+
+    const existing = all[idx];
+    const body = (req.body || {}) as Record<string, unknown>;
+    const name = body.name !== undefined ? sanitizeLogText(body.name, 120) : existing.name;
+    const sku = body.sku !== undefined ? sanitizeLogText(body.sku, 48).toUpperCase() || existing.sku : existing.sku;
+    const category = body.category !== undefined ? sanitizeLogText(body.category, 60) || existing.category : existing.category;
+    const costPrice = body.costPrice !== undefined ? sanitizeMitraMoney(body.costPrice) : existing.costPrice;
+    const sellPrice = body.sellPrice !== undefined ? sanitizeMitraMoney(body.sellPrice) : existing.sellPrice;
+    const stock = body.stock !== undefined ? sanitizeMitraStock(body.stock) : existing.stock;
+    const unit = body.unit !== undefined ? sanitizeLogText(body.unit, 24) || 'pcs' : existing.unit;
+    const description = body.description !== undefined ? sanitizeLogText(body.description, 400) : existing.description;
+    const imageUrl =
+      body.imageUrl !== undefined
+        ? isSafeMitraImageUrl(body.imageUrl)
+        : existing.imageUrl;
+    const active = body.active !== undefined ? Boolean(body.active) : existing.active;
+
+    if (name.length < 2 || costPrice === null || sellPrice === null || stock === null) {
+      res.status(400).json({ error: 'Data produk tidak valid.' });
+      return;
+    }
+
+    const { marginAmount, marginPercent } = computeMitraMargins(costPrice, sellPrice);
+    const updated: ServerMitraProduct = {
+      ...existing,
+      mitraId: auth.session.mitraId,
+      mitraName: auth.account.businessName,
+      sku,
+      name,
+      category,
+      costPrice,
+      sellPrice,
+      marginAmount,
+      marginPercent,
+      stock,
+      unit,
+      description,
+      ...(imageUrl ? { imageUrl } : { imageUrl: undefined }),
+      active,
+      updatedAt: formatWibLogTimestamp(Date.now()),
+    };
+    const nextList = [...all];
+    nextList[idx] = updated;
+    await saveMitraProducts(nextList);
+    res.json({ product: updated });
+  });
+
+  // Protected Mitra: Hapus produk milik sendiri
+  app.delete('/api/mitra/products/:id', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const all = await listMitraProducts();
+    const existing = all.find((p) => p.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Produk tidak ditemukan.' });
+      return;
+    }
+    if (existing.mitraId !== auth.session.mitraId) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin menghapus produk Mitra lain.' });
+      return;
+    }
+    await saveMitraProducts(all.filter((p) => p.id !== id));
+    res.json({ ok: true });
+  });
+
+  // Protected Mitra: Riwayat Kasir Mitra sendiri
+  app.get('/api/mitra/orders', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    const all = await listMitraOrders();
+    res.json({ orders: all.filter((o) => o.mitraId === auth.session.mitraId) });
+  });
+
+  // Protected Mitra: Transaksi Kasir Mitra (server-side total/PPN/kembalian + potong stok)
+  app.post('/api/mitra/orders', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      customerName?: string;
+      customerPhone?: string;
+      items?: Array<{ productId?: string; qty?: number }>;
+      discountAmount?: number;
+      ppnEnabled?: boolean;
+      ppnRate?: number;
+      paymentMethod?: string;
+      cashReceived?: number;
+      notes?: string;
+    };
+
+    const rawItems = Array.isArray(body.items) ? body.items : [];
+    if (rawItems.length === 0 || rawItems.length > 100) {
+      res.status(400).json({ error: 'Keranjang kasir kosong atau melebihi batas item.' });
+      return;
+    }
+
+    const allProducts = await listMitraProducts();
+    const orderItems: ServerMitraOrderItem[] = [];
+    const nextProducts = [...allProducts];
+    let subtotal = 0;
+
+    for (const rawItem of rawItems) {
+      const productId = String(rawItem?.productId || '').trim();
+      const qty = Math.floor(Number(rawItem?.qty));
+      if (!productId || !Number.isFinite(qty) || qty < 1 || qty > 10_000) {
+        res.status(400).json({ error: 'Item atau jumlah qty kasir tidak valid.' });
+        return;
+      }
+      const pIdx = nextProducts.findIndex((p) => p.id === productId);
+      if (pIdx === -1 || nextProducts[pIdx].mitraId !== auth.session.mitraId) {
+        res.status(403).json({ error: 'Terdapat produk yang bukan milik akun Mitra Anda.' });
+        return;
+      }
+      const prod = nextProducts[pIdx];
+      const lineTotal = prod.sellPrice * qty;
+      subtotal += lineTotal;
+      orderItems.push({
+        productId: prod.id,
+        name: prod.name,
+        sku: prod.sku,
+        qty,
+        costPrice: prod.costPrice,
+        sellPrice: prod.sellPrice,
+        lineTotal,
+      });
+      nextProducts[pIdx] = {
+        ...prod,
+        stock: Math.max(0, prod.stock - qty),
+        updatedAt: formatWibLogTimestamp(Date.now()),
+      };
+    }
+
+    const rawDiscount = sanitizeMitraMoney(body.discountAmount ?? 0) ?? 0;
+    const discountAmount = Math.min(subtotal, rawDiscount);
+    const taxable = Math.max(0, subtotal - discountAmount);
+    const ppnEnabled = Boolean(body.ppnEnabled);
+    const ppnRateNum = Number(body.ppnRate);
+    const ppnRate = Number.isFinite(ppnRateNum) && ppnRateNum >= 0 && ppnRateNum <= 50 ? ppnRateNum : 10;
+    const ppnAmount = ppnEnabled ? Math.round((taxable * ppnRate) / 100) : 0;
+    const total = taxable + ppnAmount;
+
+    const paymentMethod: 'Tunai' | 'Non Tunai' =
+      body.paymentMethod === 'Non Tunai' ? 'Non Tunai' : 'Tunai';
+    let cashReceived = total;
+    let changeAmount = 0;
+
+    if (paymentMethod === 'Tunai') {
+      const parsedCash = sanitizeMitraMoney(body.cashReceived);
+      if (parsedCash === null || parsedCash < total) {
+        res.status(400).json({
+          error: 'Nominal uang tunai diterima kurang dari total pembayaran.',
+        });
+        return;
+      }
+      cashReceived = parsedCash;
+      changeAmount = cashReceived - total;
+    }
+
+    const nowTs = Date.now();
+    const order: ServerMitraOrderRecord = {
+      id: `MTR-${String(nowTs).slice(-6)}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`,
+      mitraId: auth.session.mitraId,
+      mitraName: auth.account.businessName,
+      customerName: sanitizeLogText(body.customerName, 80) || 'Pelanggan Umum',
+      customerPhone: sanitizeLogText(body.customerPhone, 32),
+      items: orderItems,
+      subtotal,
+      discountAmount,
+      ppnEnabled,
+      ppnRate,
+      ppnAmount,
+      total,
+      paymentMethod,
+      cashReceived,
+      changeAmount,
+      notes: sanitizeLogText(body.notes, 200),
+      createdAt: formatWibLogTimestamp(nowTs),
+      timestamp: nowTs,
+    };
+
+    await saveMitraProducts(nextProducts);
+    const existingOrders = await listMitraOrders();
+    await saveMitraOrders([order, ...existingOrders]);
+
+    res.status(201).json({
+      order,
+      products: nextProducts.filter((p) => p.mitraId === auth.session.mitraId),
+    });
+  });
+
+  // Protected Admin: List semua akun Mitra
+  app.get('/api/admin/mitra/accounts', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const accounts = await listMitraAccounts();
+    const publicAccounts = accounts.map(toPublicMitraAccount);
+    res.json({
+      accounts: publicAccounts,
+      pendingCount: publicAccounts.filter((a) => a.status === 'pending').length,
+    });
+  });
+
+  // Protected Admin: Tambah akun Mitra baru secara langsung
+  app.post('/api/admin/mitra/accounts', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const fullName = sanitizeLogText(body.fullName, 80);
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
+    const phone = sanitizeLogText(body.phone, 32);
+    const personalAddress = sanitizeLogText(body.personalAddress, 220);
+    const businessName = sanitizeLogText(body.businessName, 100);
+    const businessCategory = sanitizeLogText(body.businessCategory, 60) || 'Produk Umum';
+    const businessAddress = sanitizeLogText(body.businessAddress, 240);
+    const businessCity = sanitizeLogText(body.businessCity, 80);
+    const businessDescription = sanitizeLogText(body.businessDescription, 320);
+    const bankInfo = sanitizeLogText(body.bankInfo, 140);
+    const username = normalizeMitraUsername(body.username);
+    const password = typeof body.password === 'string' ? body.password : '';
+    const status: MitraAccountStatusServer =
+      body.status === 'pending' || body.status === 'rejected' ? body.status : 'approved';
+    const active = status === 'approved' ? body.active !== false : false;
+    const adminNote = sanitizeLogText(body.adminNote, 240);
+
+    if (fullName.length < 2 || businessName.length < 2 || username.length < 4 || password.length < 6) {
+      res.status(400).json({
+        error: 'Nama lengkap, nama usaha, username (min 4 karakter), dan password (min 6 karakter) wajib diisi.',
+      });
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Format email tidak valid.' });
+      return;
+    }
+
+    const accounts = await listMitraAccounts();
+    if (accounts.some((acc) => acc.username.toLowerCase() === username)) {
+      res.status(409).json({ error: 'Username sudah dipakai akun Mitra lain.' });
+      return;
+    }
+    if (email && accounts.some((acc) => acc.email.toLowerCase() === email)) {
+      res.status(409).json({ error: 'Email sudah dipakai akun Mitra lain.' });
+      return;
+    }
+
+    const { salt, hash } = hashScryptPassword(password);
+    const nowLabel = formatWibLogTimestamp(Date.now());
+    const created: ServerMitraAccount = {
+      id: `mitra-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      fullName,
+      email: email || `${username}@mitra.local`,
+      phone,
+      personalAddress,
+      businessName,
+      businessCategory,
+      businessAddress,
+      businessCity,
+      businessDescription,
+      bankInfo,
+      username,
+      status,
+      active,
+      adminNote,
+      scryptSalt: salt,
+      scryptHash: hash,
+      tokenVersion: 0,
+      createdAt: nowLabel,
+      updatedAt: nowLabel,
+      ...(status === 'approved'
+        ? { approvedAt: nowLabel, approvedBy: adminSession.displayName }
+        : {}),
+    };
+    await saveMitraAccounts([created, ...accounts]);
+
+    const geo = await resolveClientGeo(req);
+    await appendActivityLogs([
+      {
+        category: 'admin',
+        actor: adminSession.displayName,
+        actorRole: adminSession.role,
+        action: 'Tambah akun Mitra',
+        detail: `Menambahkan akun Mitra ${businessName} (@${username}) — status ${status}.`,
+        target: 'mitra',
+        ipAddress: geo.ipAddress,
+        country: geo.country,
+        countryCode: geo.countryCode,
+      },
+    ]);
+
+    res.status(201).json({ account: toPublicMitraAccount(created) });
+  });
+
+  // Protected Admin: Edit / verifikasi / aktivasi / reset password akun Mitra
+  app.put('/api/admin/mitra/accounts/:id', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const accounts = await listMitraAccounts();
+    const idx = accounts.findIndex((acc) => acc.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Akun Mitra tidak ditemukan.' });
+      return;
+    }
+
+    const existing = accounts[idx];
+    const body = (req.body || {}) as Record<string, unknown>;
+    const nextStatus: MitraAccountStatusServer =
+      body.status === 'pending' || body.status === 'approved' || body.status === 'rejected'
+        ? body.status
+        : existing.status;
+    const nextActive =
+      nextStatus !== 'approved'
+        ? false
+        : body.active !== undefined
+          ? Boolean(body.active)
+          : existing.active;
+    const nextPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    let scryptSalt = existing.scryptSalt;
+    let scryptHash = existing.scryptHash;
+    let tokenVersion = existing.tokenVersion ?? 0;
+
+    if (nextPassword) {
+      if (nextPassword.length < 6 || nextPassword.length > 128) {
+        res.status(400).json({ error: 'Password baru minimal 6 karakter.' });
+        return;
+      }
+      const hashed = hashScryptPassword(nextPassword);
+      scryptSalt = hashed.salt;
+      scryptHash = hashed.hash;
+      tokenVersion += 1;
+    } else if (!nextActive && existing.active) {
+      tokenVersion += 1;
+    }
+
+    const nextUsername =
+      body.username !== undefined ? normalizeMitraUsername(body.username) || existing.username : existing.username;
+    const nextEmail =
+      body.email !== undefined
+        ? String(body.email).trim().toLowerCase().slice(0, 120) || existing.email
+        : existing.email;
+
+    if (
+      nextUsername !== existing.username &&
+      accounts.some((a) => a.id !== id && a.username.toLowerCase() === nextUsername)
+    ) {
+      res.status(409).json({ error: 'Username sudah dipakai akun Mitra lain.' });
+      return;
+    }
+    if (
+      nextEmail !== existing.email &&
+      accounts.some((a) => a.id !== id && a.email.toLowerCase() === nextEmail)
+    ) {
+      res.status(409).json({ error: 'Email sudah dipakai akun Mitra lain.' });
+      return;
+    }
+
+    const nowLabel = formatWibLogTimestamp(Date.now());
+    const updated: ServerMitraAccount = {
+      ...existing,
+      fullName: body.fullName !== undefined ? sanitizeLogText(body.fullName, 80) || existing.fullName : existing.fullName,
+      email: nextEmail,
+      phone: body.phone !== undefined ? sanitizeLogText(body.phone, 32) : existing.phone,
+      personalAddress:
+        body.personalAddress !== undefined
+          ? sanitizeLogText(body.personalAddress, 220)
+          : existing.personalAddress,
+      businessName:
+        body.businessName !== undefined
+          ? sanitizeLogText(body.businessName, 100) || existing.businessName
+          : existing.businessName,
+      businessCategory:
+        body.businessCategory !== undefined
+          ? sanitizeLogText(body.businessCategory, 60) || existing.businessCategory
+          : existing.businessCategory,
+      businessAddress:
+        body.businessAddress !== undefined
+          ? sanitizeLogText(body.businessAddress, 240)
+          : existing.businessAddress,
+      businessCity:
+        body.businessCity !== undefined ? sanitizeLogText(body.businessCity, 80) : existing.businessCity,
+      businessDescription:
+        body.businessDescription !== undefined
+          ? sanitizeLogText(body.businessDescription, 320)
+          : existing.businessDescription,
+      bankInfo: body.bankInfo !== undefined ? sanitizeLogText(body.bankInfo, 140) : existing.bankInfo,
+      username: nextUsername,
+      status: nextStatus,
+      active: nextActive,
+      adminNote: body.adminNote !== undefined ? sanitizeLogText(body.adminNote, 240) : existing.adminNote,
+      scryptSalt,
+      scryptHash,
+      tokenVersion,
+      updatedAt: nowLabel,
+      ...(nextStatus === 'approved' && !existing.approvedAt
+        ? { approvedAt: nowLabel, approvedBy: adminSession.displayName }
+        : {}),
+    };
+
+    const nextAccounts = [...accounts];
+    nextAccounts[idx] = updated;
+    await saveMitraAccounts(nextAccounts);
+
+    if (updated.businessName !== existing.businessName) {
+      const products = await listMitraProducts();
+      const synced = products.map((p) =>
+        p.mitraId === updated.id ? { ...p, mitraName: updated.businessName } : p
+      );
+      await saveMitraProducts(synced);
+    }
+
+    const geo = await resolveClientGeo(req);
+    await appendActivityLogs([
+      {
+        category: 'admin',
+        actor: adminSession.displayName,
+        actorRole: adminSession.role,
+        action:
+          existing.status !== updated.status
+            ? updated.status === 'approved'
+              ? 'Verifikasi & aktifkan Mitra'
+              : 'Perbarui status verifikasi Mitra'
+            : 'Edit akun Mitra',
+        detail: `${updated.businessName} (@${updated.username}) — status: ${updated.status}, aktif: ${updated.active ? 'Ya' : 'Tidak'}.`,
+        target: 'mitra',
+        ipAddress: geo.ipAddress,
+        country: geo.country,
+        countryCode: geo.countryCode,
+      },
+    ]);
+
+    res.json({ account: toPublicMitraAccount(updated) });
+  });
+
+  // Protected Admin: Hapus akun Mitra
+  app.delete('/api/admin/mitra/accounts/:id', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const accounts = await listMitraAccounts();
+    const existing = accounts.find((acc) => acc.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Akun Mitra tidak ditemukan.' });
+      return;
+    }
+    await saveMitraAccounts(accounts.filter((acc) => acc.id !== id));
+    if (String(req.query.deleteProducts || '') === 'true') {
+      const products = await listMitraProducts();
+      await saveMitraProducts(products.filter((p) => p.mitraId !== id));
+    }
+    res.json({ ok: true });
+  });
+
+  // Protected Admin: List semua produk Mitra Vendor
+  app.get('/api/admin/mitra/products', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const mitraId = String(req.query.mitraId || '').trim();
+    const products = await listMitraProducts();
+    res.json({
+      products: mitraId ? products.filter((p) => p.mitraId === mitraId) : products,
+    });
+  });
+
+  // Protected Admin: Tambah produk Mitra Vendor (harga modal & harga jual)
+  app.post('/api/admin/mitra/products', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const mitraId = String(body.mitraId || '').trim();
+    const accounts = await listMitraAccounts();
+    const vendor = accounts.find((a) => a.id === mitraId);
+    const mitraName = vendor ? vendor.businessName : sanitizeLogText(body.mitraName, 100) || 'Vendor Umum';
+    const name = sanitizeLogText(body.name, 120);
+    const sku =
+      sanitizeLogText(body.sku, 48).toUpperCase() ||
+      `VND-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+    const category = sanitizeLogText(body.category, 60) || vendor?.businessCategory || 'Umum';
+    const costPrice = sanitizeMitraMoney(body.costPrice);
+    const sellPrice = sanitizeMitraMoney(body.sellPrice);
+    const stock = sanitizeMitraStock(body.stock ?? 0);
+    const unit = sanitizeLogText(body.unit, 24) || 'pcs';
+    const description = sanitizeLogText(body.description, 400);
+    const imageUrl = isSafeMitraImageUrl(body.imageUrl);
+    const active = body.active !== false;
+
+    if (name.length < 2 || costPrice === null || sellPrice === null || stock === null) {
+      res.status(400).json({
+        error: 'Nama produk, harga modal, harga jual, dan stok wajib diisi dengan angka valid.',
+      });
+      return;
+    }
+
+    const { marginAmount, marginPercent } = computeMitraMargins(costPrice, sellPrice);
+    const nowLabel = formatWibLogTimestamp(Date.now());
+    const created: ServerMitraProduct = {
+      id: `mprod-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      mitraId: vendor ? vendor.id : 'direct-vendor',
+      mitraName,
+      sku,
+      name,
+      category,
+      costPrice,
+      sellPrice,
+      marginAmount,
+      marginPercent,
+      stock,
+      unit,
+      description,
+      ...(imageUrl ? { imageUrl } : {}),
+      active,
+      createdAt: nowLabel,
+      updatedAt: nowLabel,
+    };
+
+    const all = await listMitraProducts();
+    await saveMitraProducts([created, ...all]);
+    res.status(201).json({ product: created });
+  });
+
+  // Protected Admin: Edit produk Mitra Vendor
+  app.put('/api/admin/mitra/products/:id', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const all = await listMitraProducts();
+    const idx = all.findIndex((p) => p.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Produk vendor tidak ditemukan.' });
+      return;
+    }
+    const existing = all[idx];
+    const body = (req.body || {}) as Record<string, unknown>;
+    const accounts = await listMitraAccounts();
+    const nextMitraId =
+      body.mitraId !== undefined ? String(body.mitraId || '').trim() || existing.mitraId : existing.mitraId;
+    const vendor = accounts.find((a) => a.id === nextMitraId);
+    const mitraName = vendor
+      ? vendor.businessName
+      : body.mitraName !== undefined
+        ? sanitizeLogText(body.mitraName, 100) || existing.mitraName
+        : existing.mitraName;
+    const name = body.name !== undefined ? sanitizeLogText(body.name, 120) : existing.name;
+    const sku = body.sku !== undefined ? sanitizeLogText(body.sku, 48).toUpperCase() || existing.sku : existing.sku;
+    const category = body.category !== undefined ? sanitizeLogText(body.category, 60) || existing.category : existing.category;
+    const costPrice = body.costPrice !== undefined ? sanitizeMitraMoney(body.costPrice) : existing.costPrice;
+    const sellPrice = body.sellPrice !== undefined ? sanitizeMitraMoney(body.sellPrice) : existing.sellPrice;
+    const stock = body.stock !== undefined ? sanitizeMitraStock(body.stock) : existing.stock;
+    const unit = body.unit !== undefined ? sanitizeLogText(body.unit, 24) || 'pcs' : existing.unit;
+    const description = body.description !== undefined ? sanitizeLogText(body.description, 400) : existing.description;
+    const imageUrl =
+      body.imageUrl !== undefined ? isSafeMitraImageUrl(body.imageUrl) : existing.imageUrl;
+    const active = body.active !== undefined ? Boolean(body.active) : existing.active;
+
+    if (name.length < 2 || costPrice === null || sellPrice === null || stock === null) {
+      res.status(400).json({ error: 'Data produk vendor tidak valid.' });
+      return;
+    }
+    const { marginAmount, marginPercent } = computeMitraMargins(costPrice, sellPrice);
+    const updated: ServerMitraProduct = {
+      ...existing,
+      mitraId: nextMitraId,
+      mitraName,
+      sku,
+      name,
+      category,
+      costPrice,
+      sellPrice,
+      marginAmount,
+      marginPercent,
+      stock,
+      unit,
+      description,
+      ...(imageUrl ? { imageUrl } : { imageUrl: undefined }),
+      active,
+      updatedAt: formatWibLogTimestamp(Date.now()),
+    };
+    const nextList = [...all];
+    nextList[idx] = updated;
+    await saveMitraProducts(nextList);
+    res.json({ product: updated });
+  });
+
+  // Protected Admin: Hapus produk Mitra Vendor
+  app.delete('/api/admin/mitra/products/:id', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul Mitra & Vendor tidak diizinkan.' });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const all = await listMitraProducts();
+    await saveMitraProducts(all.filter((p) => p.id !== id));
+    res.json({ ok: true });
+  });
+
+  // Protected Admin: Riwayat transaksi Kasir Mitra
+  app.get('/api/admin/mitra/orders', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessMitraTab(adminSession) && !adminSession.allowedTabs.includes('sales-report')) {
+      res.status(403).json({ error: 'Akses laporan transaksi Mitra tidak diizinkan.' });
+      return;
+    }
+    const mitraId = String(req.query.mitraId || '').trim();
+    const all = await listMitraOrders();
+    res.json({ orders: mitraId ? all.filter((o) => o.mitraId === mitraId) : all });
   });
 
   const httpServer = http.createServer(app);

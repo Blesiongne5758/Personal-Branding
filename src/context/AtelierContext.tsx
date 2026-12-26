@@ -18,6 +18,7 @@ import {
   INITIAL_DISCOUNT_VOUCHERS,
   INITIAL_HOLIDAY_ANIMATION_SETTINGS,
   INITIAL_HOT_CATEGORIES,
+  INITIAL_KASIR_TAX_SETTINGS,
   INITIAL_MAP_SETTINGS,
   INITIAL_MOVIE_API_SETTINGS,
   INITIAL_MOVIES,
@@ -27,6 +28,8 @@ import {
   INITIAL_PRELOVED,
   INITIAL_PRODUCTS,
   INITIAL_PUBLIC_NOTIFICATIONS,
+  INITIAL_SHIPPING_COURIERS,
+  INITIAL_SHIPPING_SETTINGS,
   INITIAL_THEME_ID,
   INITIAL_TIKTOK_LIVE_SETTINGS,
   INITIAL_TRIPS,
@@ -82,11 +85,14 @@ import {
   HolidayAnimationSettings,
   HotCategoryConfig,
   JastipTrip,
+  KasirTaxSettings,
   MapApiSettings,
+  MitraAccount,
   MovieApiSettings,
   MovieItem,
   MyTripCountrySettings,
   OrderRecord,
+  OrderShippingStatus,
   PaymentSettings,
   PrelovedItem,
   Product,
@@ -95,6 +101,8 @@ import {
   PublicTripPost,
   ScreenId,
   ScreenParams,
+  ShippingCourier,
+  ShippingSettings,
   StreamProtocol,
   TikTokLiveSettings,
   TvCategory,
@@ -210,7 +218,107 @@ interface PersistedState {
   discountVouchers: DiscountVoucher[];
   tiktokLiveSettings: TikTokLiveSettings;
   branches: Branch[];
+  kasirTaxSettings: KasirTaxSettings;
+  shippingCouriers: ShippingCourier[];
+  shippingSettings: ShippingSettings;
 }
+
+const sanitizeShippingCouriers = (raw: unknown): ShippingCourier[] => {
+  if (!Array.isArray(raw) || raw.length === 0) return INITIAL_SHIPPING_COURIERS;
+  const cleaned: ShippingCourier[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Partial<ShippingCourier>;
+    const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim().slice(0, 64) : '';
+    const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim().slice(0, 80) : '';
+    if (!id || !name) continue;
+    const cat =
+      r.category === 'instan' || r.category === 'cargo' || r.category === 'pickup'
+        ? r.category
+        : 'ekspedisi';
+    const track =
+      typeof r.trackingUrlTemplate === 'string' &&
+      /^https?:\/\//i.test(r.trackingUrlTemplate.trim())
+        ? r.trackingUrlTemplate.trim().slice(0, 320)
+        : undefined;
+    cleaned.push({
+      id,
+      code:
+        typeof r.code === 'string' && r.code.trim()
+          ? r.code.trim().toUpperCase().slice(0, 16)
+          : 'EXP',
+      name,
+      serviceName:
+        typeof r.serviceName === 'string' && r.serviceName.trim()
+          ? r.serviceName.trim().slice(0, 60)
+          : 'Reguler',
+      category: cat,
+      rate: Number.isFinite(Number(r.rate)) ? Math.max(0, Math.round(Number(r.rate))) : 0,
+      estimatedDays:
+        typeof r.estimatedDays === 'string' && r.estimatedDays.trim()
+          ? r.estimatedDays.trim().slice(0, 48)
+          : '2–3 hari kerja',
+      codSupported: r.codSupported === true,
+      insuranceAvailable: r.insuranceAvailable === true,
+      ...(track ? { trackingUrlTemplate: track } : {}),
+      ...(typeof r.notes === 'string' && r.notes.trim()
+        ? { notes: r.notes.trim().slice(0, 200) }
+        : {}),
+      active: r.active !== false,
+      isDefault: r.isDefault === true,
+    });
+  }
+  return cleaned.length > 0 ? cleaned : INITIAL_SHIPPING_COURIERS;
+};
+
+const sanitizeShippingSettings = (raw: unknown): ShippingSettings => {
+  if (!raw || typeof raw !== 'object') return INITIAL_SHIPPING_SETTINGS;
+  const r = raw as Partial<ShippingSettings>;
+  const minNum = Number(r.freeShippingMinSubtotal);
+  return {
+    freeShippingEnabled: r.freeShippingEnabled === true,
+    freeShippingMinSubtotal: Number.isFinite(minNum)
+      ? Math.max(0, Math.round(minNum))
+      : INITIAL_SHIPPING_SETTINGS.freeShippingMinSubtotal,
+    defaultOriginBranchId:
+      typeof r.defaultOriginBranchId === 'string'
+        ? r.defaultOriginBranchId.trim().slice(0, 64)
+        : INITIAL_SHIPPING_SETTINGS.defaultOriginBranchId,
+    senderName:
+      typeof r.senderName === 'string' && r.senderName.trim()
+        ? r.senderName.trim().slice(0, 80)
+        : INITIAL_SHIPPING_SETTINGS.senderName,
+    senderPhone:
+      typeof r.senderPhone === 'string'
+        ? r.senderPhone.trim().slice(0, 40)
+        : INITIAL_SHIPPING_SETTINGS.senderPhone,
+    pickupEnabled: r.pickupEnabled !== false,
+    defaultCourierId:
+      typeof r.defaultCourierId === 'string'
+        ? r.defaultCourierId.trim().slice(0, 64)
+        : INITIAL_SHIPPING_SETTINGS.defaultCourierId,
+    handlingNote:
+      typeof r.handlingNote === 'string'
+        ? r.handlingNote.trim().slice(0, 280)
+        : INITIAL_SHIPPING_SETTINGS.handlingNote,
+  };
+};
+
+const sanitizeKasirTaxSettings = (raw: unknown): KasirTaxSettings => {
+  if (!raw || typeof raw !== 'object') return INITIAL_KASIR_TAX_SETTINGS;
+  const r = raw as Partial<KasirTaxSettings>;
+  const num = Number(r.ratePercent);
+  return {
+    enabled: r.enabled !== false,
+    ratePercent: Number.isFinite(num)
+      ? Math.min(100, Math.max(0, Number(num.toFixed(2))))
+      : INITIAL_KASIR_TAX_SETTINGS.ratePercent,
+    label:
+      typeof r.label === 'string' && r.label.trim()
+        ? r.label.trim().slice(0, 24)
+        : INITIAL_KASIR_TAX_SETTINGS.label,
+  };
+};
 
 const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
   tokyo: { lat: 35.6595, lng: 139.7004 },
@@ -666,6 +774,9 @@ function loadInitialState(): PersistedState {
             }
           : INITIAL_TIKTOK_LIVE_SETTINGS,
         branches: sanitizeBranchList(parsed.branches, INITIAL_BRANCHES),
+        kasirTaxSettings: sanitizeKasirTaxSettings(parsed.kasirTaxSettings),
+        shippingCouriers: sanitizeShippingCouriers(parsed.shippingCouriers),
+        shippingSettings: sanitizeShippingSettings(parsed.shippingSettings),
       };
     }
   } catch {
@@ -714,6 +825,9 @@ function loadInitialState(): PersistedState {
     discountVouchers: INITIAL_DISCOUNT_VOUCHERS,
     tiktokLiveSettings: INITIAL_TIKTOK_LIVE_SETTINGS,
     branches: INITIAL_BRANCHES,
+    kasirTaxSettings: INITIAL_KASIR_TAX_SETTINGS,
+    shippingCouriers: INITIAL_SHIPPING_COURIERS,
+    shippingSettings: INITIAL_SHIPPING_SETTINGS,
   };
 }
 
@@ -761,6 +875,9 @@ interface AtelierContextValue {
   commentsByItem: Record<string, CommentItem[]>;
   hotCategories: HotCategoryConfig[];
   paymentSettings: PaymentSettings;
+  kasirTaxSettings: KasirTaxSettings;
+  shippingCouriers: ShippingCourier[];
+  shippingSettings: ShippingSettings;
   mapSettings: MapApiSettings;
   wsSettings: WebSocketSettings;
   wsStatus: WsConnectionStatus;
@@ -901,6 +1018,11 @@ interface AtelierContextValue {
     locationSource?: 'gps' | 'map';
     payment: string;
     proof: string;
+    shippingCourierId?: string;
+    shippingCourierName?: string;
+    shippingService?: string;
+    shippingFee?: number;
+    overrideTotal?: number;
   }) => OrderRecord;
 
   addComment: (showcaseKey: string, user: string, text: string) => CommentModerationResult;
@@ -908,6 +1030,17 @@ interface AtelierContextValue {
 
   // Admin actions
   validateOrderPayment: (id: string) => void;
+  updateOrderShipping: (
+    id: string,
+    patch: {
+      shippingCourierId?: string;
+      shippingCourierName?: string;
+      shippingService?: string;
+      shippingStatus?: OrderShippingStatus;
+      trackingNumber?: string;
+      shippedAt?: string;
+    }
+  ) => void;
   deleteOrder: (id: string) => void;
 
   addProduct: (p: {
@@ -977,6 +1110,9 @@ interface AtelierContextValue {
     promoCode?: string;
     promoDiscount?: number;
     manualDiscount?: number;
+    taxLabel?: string;
+    taxRatePercent?: number;
+    taxAmount?: number;
     notes?: string;
     branchId?: string;
     shoppingBags?: Array<{ label: string; price: number; qty: number }>;
@@ -1071,6 +1207,13 @@ interface AtelierContextValue {
   importM3uPlaylist: (playlistUrl: string) => Promise<number>;
 
   updatePaymentSettings: (settings: PaymentSettings) => void;
+  updateKasirTaxSettings: (settings: KasirTaxSettings) => void;
+  updateShippingSettings: (settings: ShippingSettings) => void;
+  addShippingCourier: (courier: Omit<ShippingCourier, 'id'>) => ShippingCourier;
+  updateShippingCourier: (id: string, patch: Partial<Omit<ShippingCourier, 'id'>>) => void;
+  toggleShippingCourier: (id: string) => void;
+  setDefaultShippingCourier: (id: string) => void;
+  deleteShippingCourier: (id: string) => void;
   updateMapSettings: (settings: MapApiSettings) => void;
   updateWsSettings: (settings: WebSocketSettings) => void;
   connectWebSocket: (override?: WebSocketSettings) => void;
@@ -1179,6 +1322,15 @@ interface AtelierContextValue {
     jobDeskKey?: AdminJobDeskKey;
   }>;
   logoutAdmin: () => void;
+  isMitraAuthed: boolean;
+  activeMitraSession: MitraAccount | null;
+  loginMitra: (
+    identifier: string,
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; mitra?: MitraAccount }>;
+  logoutMitra: () => void;
+  adminMitraFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  mitraApiFetch: (path: string, init?: RequestInit) => Promise<Response>;
   saveAllAdminSettings: () => Promise<boolean>;
   resetDemoData: () => void;
 }
@@ -1224,6 +1376,9 @@ function buildSyncPayloads(next: PersistedState) {
     discountVouchers: next.discountVouchers,
     tiktokLiveSettings: next.tiktokLiveSettings,
     branches: next.branches,
+    kasirTaxSettings: next.kasirTaxSettings,
+    shippingCouriers: next.shippingCouriers,
+    shippingSettings: next.shippingSettings,
     publicOrders: next.orders.slice(0, 150).map((o) => ({
       id: o.id,
       status: o.status,
@@ -1313,6 +1468,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [wsLastEvent, setWsLastEvent] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const adminTokenRef = useRef<string | null>(null);
+  const mitraTokenRef = useRef<string | null>(null);
+  const [activeMitraSession, setActiveMitraSession] = useState<MitraAccount | null>(null);
   const activeSessionRef = useRef<ActiveAdminSession | null>(null);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
@@ -1607,6 +1764,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
       if (Array.isArray(catalog.discountVouchers)) {
         next.discountVouchers = catalog.discountVouchers as DiscountVoucher[];
+      }
+      if (catalog.kasirTaxSettings && typeof catalog.kasirTaxSettings === 'object') {
+        next.kasirTaxSettings = sanitizeKasirTaxSettings(catalog.kasirTaxSettings);
+      }
+      if (Array.isArray(catalog.shippingCouriers)) {
+        next.shippingCouriers = sanitizeShippingCouriers(catalog.shippingCouriers);
+      }
+      if (catalog.shippingSettings && typeof catalog.shippingSettings === 'object') {
+        next.shippingSettings = sanitizeShippingSettings(catalog.shippingSettings);
       }
       if (catalog.tiktokLiveSettings && typeof catalog.tiktokLiveSettings === 'object') {
         const rawTt = catalog.tiktokLiveSettings as Partial<TikTokLiveSettings>;
@@ -2393,7 +2559,30 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return Math.min(cartSubtotal, rawDiscount);
   }, [state.promoCode, state.discountVouchers, cartSubtotal]);
 
-  const shippingFee = cartSubtotal > 0 ? 25000 : 0;
+  const defaultActiveCourier = useMemo(() => {
+    const active = state.shippingCouriers.filter(
+      (c) => c.active && (c.category !== 'pickup' || state.shippingSettings.pickupEnabled)
+    );
+    return (
+      active.find((c) => c.id === state.shippingSettings.defaultCourierId) ||
+      active.find((c) => c.isDefault) ||
+      active[0] ||
+      null
+    );
+  }, [state.shippingCouriers, state.shippingSettings.defaultCourierId, state.shippingSettings.pickupEnabled]);
+
+  const qualifiesFreeShipping =
+    state.shippingSettings.freeShippingEnabled &&
+    cartSubtotal >= (state.shippingSettings.freeShippingMinSubtotal || 0);
+
+  const shippingFee =
+    cartSubtotal > 0
+      ? qualifiesFreeShipping
+        ? 0
+        : defaultActiveCourier
+          ? defaultActiveCourier.rate
+          : 25000
+      : 0;
   const appHandlingFee = cartSubtotal > 0 ? 2500 : 0;
   const cartTotal = Math.max(0, cartSubtotal - promoDiscount + shippingFee + appHandlingFee);
 
@@ -2549,6 +2738,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     locationSource?: 'gps' | 'map';
     payment: string;
     proof: string;
+    shippingCourierId?: string;
+    shippingCourierName?: string;
+    shippingService?: string;
+    shippingFee?: number;
+    overrideTotal?: number;
   }): OrderRecord => {
     const activeCtx = checkoutContext;
     const resolvedOrderType: 'cart' | 'booking' | 'jastip' = activeCtx?.mode || 'cart';
@@ -2556,7 +2750,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       activeCtx?.items?.length
         ? activeCtx.items
         : state.cart.map((c) => `${c.name} (${c.qty}x)`);
-    const orderTotal = activeCtx ? activeCtx.total : cartTotal;
+    const orderTotal =
+      typeof customer.overrideTotal === 'number' && Number.isFinite(customer.overrideTotal)
+        ? Math.max(0, Math.round(customer.overrideTotal))
+        : activeCtx
+          ? activeCtx.total
+          : cartTotal;
 
     const nextNumber = state.orders.length + 10;
     const hasCoords =
@@ -2564,6 +2763,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       Number.isFinite(customer.locationLat) &&
       typeof customer.locationLng === 'number' &&
       Number.isFinite(customer.locationLng);
+    const resolvedCourier =
+      state.shippingCouriers.find((c) => c.id === customer.shippingCourierId) ||
+      defaultActiveCourier;
     const newOrder: OrderRecord = {
       id: `ORD-2026-0${nextNumber}-${Math.floor(10 + Math.random() * 89)}`,
       status: 'Booking',
@@ -2586,6 +2788,16 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       total: orderTotal,
       items: orderItems.length ? orderItems : ['Pesanan Custom Bunawan Atelier (1x)'],
       createdAt: 'Baru saja',
+      ...(resolvedOrderType === 'cart' && (customer.shippingCourierName || resolvedCourier)
+        ? {
+            shippingCourierId: customer.shippingCourierId || resolvedCourier?.id,
+            shippingCourierName: customer.shippingCourierName || resolvedCourier?.name,
+            shippingService: customer.shippingService || resolvedCourier?.serviceName,
+            shippingFee:
+              typeof customer.shippingFee === 'number' ? customer.shippingFee : shippingFee,
+            shippingStatus: 'menunggu' as OrderShippingStatus,
+          }
+        : {}),
     };
 
     setState((prev) => ({
@@ -2738,6 +2950,59 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       id
     );
     showToast(`Pesanan ${id} divalidasi menjadi Lunas`);
+  };
+
+  const updateOrderShipping = (
+    id: string,
+    patch: {
+      shippingCourierId?: string;
+      shippingCourierName?: string;
+      shippingService?: string;
+      shippingStatus?: OrderShippingStatus;
+      trackingNumber?: string;
+      shippedAt?: string;
+    }
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => {
+        if (o.id !== id) return o;
+        const nextStatus = patch.shippingStatus || o.shippingStatus || 'menunggu';
+        const nowLabel = new Date().toLocaleDateString('id-ID', {
+          day: '2-digit',
+          month: 'short',
+          year: 'numeric',
+        });
+        return {
+          ...o,
+          shippingCourierId:
+            patch.shippingCourierId !== undefined ? patch.shippingCourierId : o.shippingCourierId,
+          shippingCourierName:
+            patch.shippingCourierName !== undefined
+              ? patch.shippingCourierName
+              : o.shippingCourierName,
+          shippingService:
+            patch.shippingService !== undefined ? patch.shippingService : o.shippingService,
+          shippingStatus: nextStatus,
+          trackingNumber:
+            patch.trackingNumber !== undefined ? patch.trackingNumber.trim() : o.trackingNumber,
+          shippedAt:
+            patch.shippedAt !== undefined
+              ? patch.shippedAt
+              : nextStatus === 'dikirim' && !o.shippedAt
+                ? nowLabel
+                : o.shippedAt,
+        };
+      }),
+    }));
+    const resiInfo = patch.trackingNumber?.trim() ? ` · Resi: ${patch.trackingNumber.trim()}` : '';
+    recordAdminActivity(
+      'order',
+      'Update Pengiriman & Resi',
+      `Pengiriman ${id} diperbarui${patch.shippingCourierName ? ` (${patch.shippingCourierName})` : ''}${resiInfo}.`,
+      id
+    );
+    showToast(`Info pengiriman ${id} berhasil diperbarui`);
   };
 
   const deleteOrder = (id: string) => {
@@ -3080,6 +3345,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     promoCode?: string;
     promoDiscount?: number;
     manualDiscount?: number;
+    taxLabel?: string;
+    taxRatePercent?: number;
+    taxAmount?: number;
     notes?: string;
     branchId?: string;
     shoppingBags?: Array<{ label: string; price: number; qty: number }>;
@@ -3090,7 +3358,22 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     const bagsSubtotal = bags.reduce((sum, b) => sum + b.price * b.qty, 0);
     const subtotal = itemsSubtotal + bagsSubtotal;
     const discount = Math.max(0, Math.min(subtotal, Math.round(sale.discountAmount || 0)));
-    const netTotal = Math.max(0, subtotal - discount);
+    const taxableBase = Math.max(0, subtotal - discount);
+    const currentTaxSettings = sanitizeKasirTaxSettings(stateRef.current.kasirTaxSettings);
+    const effectiveTaxLabel = (sale.taxLabel || currentTaxSettings.label || 'PPN').trim();
+    const effectiveTaxRate =
+      typeof sale.taxRatePercent === 'number' && Number.isFinite(sale.taxRatePercent)
+        ? Math.min(100, Math.max(0, sale.taxRatePercent))
+        : currentTaxSettings.enabled
+          ? currentTaxSettings.ratePercent
+          : 0;
+    const effectiveTaxAmount =
+      typeof sale.taxAmount === 'number' && Number.isFinite(sale.taxAmount)
+        ? Math.max(0, Math.round(sale.taxAmount))
+        : effectiveTaxRate > 0
+          ? Math.round(taxableBase * (effectiveTaxRate / 100))
+          : 0;
+    const netTotal = taxableBase + effectiveTaxAmount;
     const now = new Date();
     const timeLabel = `${now.toLocaleTimeString('id-ID', {
       hour: '2-digit',
@@ -3129,6 +3412,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       promoDiscAmt > 0 && cleanPromoCode ? `Promo ${cleanPromoCode} -${formatRp(promoDiscAmt)}` : '',
       manualDiscAmt > 0 ? `Diskon Manual -${formatRp(manualDiscAmt)}` : '',
       promoDiscAmt === 0 && manualDiscAmt === 0 && discount > 0 ? `Diskon ${formatRp(discount)}` : '',
+      effectiveTaxAmount > 0 ? `${effectiveTaxLabel} ${effectiveTaxRate}% +${formatRp(effectiveTaxAmount)}` : '',
       sale.paymentMethod === 'Tunai' && typeof sale.cashReceived === 'number'
         ? `Tunai ${formatRp(sale.cashReceived)} · Kembali ${formatRp(changeAmt)}`
         : '',
@@ -4074,6 +4358,167 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast('Pengaturan QRIS & No. Rekening berhasil disimpan');
   };
 
+  const updateKasirTaxSettings = (settings: KasirTaxSettings) => {
+    const clean = sanitizeKasirTaxSettings(settings);
+    commitAdminState((prev) => ({ ...prev, kasirTaxSettings: clean }));
+    showToast(
+      clean.enabled
+        ? `Pengaturan ${clean.label} ${clean.ratePercent}% berhasil disimpan`
+        : `Pengaturan ${clean.label} dinonaktifkan`
+    );
+  };
+
+  const updateShippingSettings = (settings: ShippingSettings) => {
+    const clean = sanitizeShippingSettings(settings);
+    commitAdminState((prev) => ({
+      ...prev,
+      shippingSettings: clean,
+      shippingCouriers: prev.shippingCouriers.map((c) => ({
+        ...c,
+        isDefault: c.id === clean.defaultCourierId,
+      })),
+    }));
+    recordAdminActivity(
+      'catalog',
+      'Update Pengaturan Ekspedisi',
+      `Gratis ongkir: ${clean.freeShippingEnabled ? `Aktif (min. ${formatRp(clean.freeShippingMinSubtotal)})` : 'Nonaktif'}.`
+    );
+    showToast('Pengaturan pengiriman berhasil disimpan');
+  };
+
+  const addShippingCourier = (courier: Omit<ShippingCourier, 'id'>): ShippingCourier => {
+    const id = `courier-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const nextCourier: ShippingCourier = {
+      ...courier,
+      id,
+      code: (courier.code || 'EXP').trim().toUpperCase().slice(0, 16),
+      name: courier.name.trim().slice(0, 80),
+      serviceName: (courier.serviceName || 'Reguler').trim().slice(0, 60),
+      rate: Math.max(0, Math.round(Number(courier.rate) || 0)),
+      estimatedDays: (courier.estimatedDays || '2–3 hari kerja').trim().slice(0, 48),
+      trackingUrlTemplate:
+        courier.trackingUrlTemplate && /^https?:\/\//i.test(courier.trackingUrlTemplate.trim())
+          ? courier.trackingUrlTemplate.trim().slice(0, 320)
+          : undefined,
+    };
+    commitAdminState((prev) => {
+      const nextList = nextCourier.isDefault
+        ? [nextCourier, ...prev.shippingCouriers.map((c) => ({ ...c, isDefault: false }))]
+        : [nextCourier, ...prev.shippingCouriers];
+      return {
+        ...prev,
+        shippingCouriers: nextList,
+        shippingSettings: nextCourier.isDefault
+          ? { ...prev.shippingSettings, defaultCourierId: nextCourier.id }
+          : prev.shippingSettings,
+      };
+    });
+    recordAdminActivity(
+      'catalog',
+      'Tambah Ekspedisi Pengiriman',
+      `Menambahkan ${nextCourier.name} (${nextCourier.serviceName}) · ${formatRp(nextCourier.rate)}.`,
+      nextCourier.code
+    );
+    showToast(`Ekspedisi ${nextCourier.name} berhasil ditambahkan`);
+    return nextCourier;
+  };
+
+  const updateShippingCourier = (
+    id: string,
+    patch: Partial<Omit<ShippingCourier, 'id'>>
+  ) => {
+    commitAdminState((prev) => {
+      const nextList = prev.shippingCouriers.map((c) => {
+        if (c.id !== id) {
+          return patch.isDefault ? { ...c, isDefault: false } : c;
+        }
+        const safeTrack =
+          patch.trackingUrlTemplate === undefined
+            ? c.trackingUrlTemplate
+            : patch.trackingUrlTemplate.trim() &&
+                /^https?:\/\//i.test(patch.trackingUrlTemplate.trim())
+              ? patch.trackingUrlTemplate.trim().slice(0, 320)
+              : undefined;
+        return {
+          ...c,
+          ...patch,
+          code: (patch.code ?? c.code).trim().toUpperCase().slice(0, 16) || 'EXP',
+          name: (patch.name ?? c.name).trim().slice(0, 80),
+          serviceName: (patch.serviceName ?? c.serviceName).trim().slice(0, 60) || 'Reguler',
+          rate: Math.max(0, Math.round(Number(patch.rate ?? c.rate) || 0)),
+          estimatedDays: (patch.estimatedDays ?? c.estimatedDays).trim().slice(0, 48),
+          trackingUrlTemplate: safeTrack,
+        };
+      });
+      return {
+        ...prev,
+        shippingCouriers: nextList,
+        shippingSettings: patch.isDefault
+          ? { ...prev.shippingSettings, defaultCourierId: id }
+          : prev.shippingSettings,
+      };
+    });
+    showToast('Data ekspedisi berhasil diperbarui');
+  };
+
+  const toggleShippingCourier = (id: string) => {
+    const target = stateRef.current.shippingCouriers.find((c) => c.id === id);
+    if (!target) return;
+    commitAdminState((prev) => ({
+      ...prev,
+      shippingCouriers: prev.shippingCouriers.map((c) =>
+        c.id === id ? { ...c, active: !c.active } : c
+      ),
+    }));
+    showToast(
+      target.active
+        ? `${target.name} dinonaktifkan`
+        : `${target.name} diaktifkan untuk pengiriman`
+    );
+  };
+
+  const setDefaultShippingCourier = (id: string) => {
+    const target = stateRef.current.shippingCouriers.find((c) => c.id === id);
+    if (!target) return;
+    commitAdminState((prev) => ({
+      ...prev,
+      shippingCouriers: prev.shippingCouriers.map((c) => ({
+        ...c,
+        isDefault: c.id === id,
+        active: c.id === id ? true : c.active,
+      })),
+      shippingSettings: {
+        ...prev.shippingSettings,
+        defaultCourierId: id,
+      },
+    }));
+    showToast(`${target.name} (${target.serviceName}) dijadikan ekspedisi utama`);
+  };
+
+  const deleteShippingCourier = (id: string) => {
+    const target = stateRef.current.shippingCouriers.find((c) => c.id === id);
+    if (stateRef.current.shippingCouriers.length <= 1) {
+      showToast('Minimal harus ada 1 ekspedisi pengiriman tersisa');
+      return;
+    }
+    commitAdminState((prev) => {
+      const remaining = prev.shippingCouriers.filter((c) => c.id !== id);
+      const nextDefaultId =
+        prev.shippingSettings.defaultCourierId === id
+          ? remaining.find((c) => c.active)?.id || remaining[0]?.id || ''
+          : prev.shippingSettings.defaultCourierId;
+      return {
+        ...prev,
+        shippingCouriers: remaining.map((c) => ({ ...c, isDefault: c.id === nextDefaultId })),
+        shippingSettings: {
+          ...prev.shippingSettings,
+          defaultCourierId: nextDefaultId,
+        },
+      };
+    });
+    showToast(`Ekspedisi ${target?.name || ''} dihapus`);
+  };
+
   const updateMapSettings = (settings: MapApiSettings) => {
     commitAdminState((prev) => ({ ...prev, mapSettings: settings }));
     showToast('Pengaturan peta berhasil disimpan');
@@ -5003,6 +5448,68 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     setAppRequests([]);
     setAnalyticsData(null);
     setIsAdminAuthed(false);
+  };
+
+  const loginMitra = async (
+    identifier: string,
+    password: string
+  ): Promise<{ ok: boolean; error?: string; mitra?: MitraAccount }> => {
+    try {
+      const res = await fetch('/api/mitra/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: identifier.trim(), password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        mitra?: MitraAccount;
+        error?: string;
+      };
+      if (!res.ok || !data.token || !data.mitra) {
+        return {
+          ok: false,
+          error: data.error || 'Username/email atau password Mitra tidak valid.',
+        };
+      }
+      mitraTokenRef.current = data.token;
+      setActiveMitraSession(data.mitra);
+      return { ok: true, mitra: data.mitra };
+    } catch {
+      return { ok: false, error: 'Gagal terhubung ke server. Silakan coba lagi.' };
+    }
+  };
+
+  const logoutMitra = () => {
+    mitraTokenRef.current = null;
+    setActiveMitraSession(null);
+  };
+
+  const adminMitraFetch = (path: string, init: RequestInit = {}): Promise<Response> => {
+    if (!path.startsWith('/api/admin/mitra')) {
+      return Promise.reject(new Error('Endpoint Mitra Admin tidak valid.'));
+    }
+    const headers = new Headers(init.headers);
+    if (adminTokenRef.current) {
+      headers.set('Authorization', `Bearer ${adminTokenRef.current}`);
+    }
+    if (init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(path, { ...init, headers });
+  };
+
+  const mitraApiFetch = (path: string, init: RequestInit = {}): Promise<Response> => {
+    if (!path.startsWith('/api/mitra/')) {
+      return Promise.reject(new Error('Endpoint Panel Mitra tidak valid.'));
+    }
+    const headers = new Headers(init.headers);
+    if (mitraTokenRef.current) {
+      headers.set('Authorization', `Bearer ${mitraTokenRef.current}`);
+    }
+    if (init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(path, { ...init, headers });
   };
 
   const saveAllAdminSettings = async (): Promise<boolean> => {
@@ -6025,6 +6532,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         commentsByItem: state.commentsByItem,
         hotCategories: state.hotCategories,
         paymentSettings: state.paymentSettings,
+        kasirTaxSettings: state.kasirTaxSettings,
+        shippingCouriers: state.shippingCouriers,
+        shippingSettings: state.shippingSettings,
         mapSettings: state.mapSettings,
         wsSettings: state.wsSettings,
         wsStatus,
@@ -6092,6 +6602,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         addComment,
         deleteComment,
         validateOrderPayment,
+        updateOrderShipping,
         deleteOrder,
         addProduct,
         updateProduct,
@@ -6132,6 +6643,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         importM3uContent,
         importM3uPlaylist,
         updatePaymentSettings,
+        updateKasirTaxSettings,
+        updateShippingSettings,
+        addShippingCourier,
+        updateShippingCourier,
+        toggleShippingCourier,
+        setDefaultShippingCourier,
+        deleteShippingCourier,
         updateMapSettings,
         updateWsSettings,
         connectWebSocket,
@@ -6171,6 +6689,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         changeAdminPassword,
         verifyAdminLogin,
         logoutAdmin,
+        isMitraAuthed: Boolean(activeMitraSession),
+        activeMitraSession,
+        loginMitra,
+        logoutMitra,
+        adminMitraFetch,
+        mitraApiFetch,
         saveAllAdminSettings,
         resetDemoData,
       }}

@@ -117,8 +117,10 @@ export function KasirQrPosModule({
     orders,
     discountVouchers,
     paymentSettings,
+    kasirTaxSettings,
     activeAdminSession,
     updateProduct,
+    updateKasirTaxSettings,
     recordKasirSale,
     navigate,
     showToast,
@@ -261,7 +263,17 @@ export function KasirQrPosModule({
   const [paymentMethod, setPaymentMethod] = useState<KasirPaymentMethod>('Tunai');
   const [cashReceivedInput, setCashReceivedInput] = useState('');
   const [kasirNotes, setKasirNotes] = useState('');
+  const [showTaxSettings, setShowTaxSettings] = useState(false);
+  const [taxEnabledDraft, setTaxEnabledDraft] = useState(kasirTaxSettings.enabled);
+  const [taxRateDraft, setTaxRateDraft] = useState(String(kasirTaxSettings.ratePercent));
+  const [taxLabelDraft, setTaxLabelDraft] = useState(kasirTaxSettings.label || 'PPN');
   const [showCounterQris, setShowCounterQris] = useState(false);
+
+  useEffect(() => {
+    setTaxEnabledDraft(kasirTaxSettings.enabled);
+    setTaxRateDraft(String(kasirTaxSettings.ratePercent));
+    setTaxLabelDraft(kasirTaxSettings.label || 'PPN');
+  }, [kasirTaxSettings.enabled, kasirTaxSettings.ratePercent, kasirTaxSettings.label]);
   const [counterQrisZoomOpen, setCounterQrisZoomOpen] = useState(false);
   const [qrSheetModalOpen, setQrSheetModalOpen] = useState(false);
   const [shoppingBagsQty, setShoppingBagsQty] = useState<Record<string, number>>({});
@@ -490,9 +502,52 @@ export function KasirQrPosModule({
   }, [discountInput, kasirSubtotal, promoDiscountAmount]);
 
   const kasirDiscount = Math.min(kasirSubtotal, promoDiscountAmount + manualDiscountAmount);
-  const kasirTotal = Math.max(0, kasirSubtotal - kasirDiscount);
+  const kasirTaxableBase = Math.max(0, kasirSubtotal - kasirDiscount);
+  const kasirTaxRate = kasirTaxSettings.enabled
+    ? Math.min(100, Math.max(0, Number(kasirTaxSettings.ratePercent) || 0))
+    : 0;
+  const kasirTaxLabel = (kasirTaxSettings.label || 'PPN').trim();
+  const kasirTaxAmount =
+    kasirTaxRate > 0 ? Math.round(kasirTaxableBase * (kasirTaxRate / 100)) : 0;
+  const kasirTotal = kasirTaxableBase + kasirTaxAmount;
   const cashReceivedNum = Math.max(0, Math.round(Number(cashReceivedInput) || 0));
   const cashChange = paymentMethod === 'Tunai' ? cashReceivedNum - kasirTotal : 0;
+  const isCashShort =
+    paymentMethod === 'Tunai' && kasirTotal > 0 && cashReceivedNum > 0 && cashReceivedNum < kasirTotal;
+
+  const quickCashOptions = useMemo(() => {
+    const opts = new Set<number>();
+    if (kasirTotal > 0) {
+      const up50k = Math.ceil(kasirTotal / 50000) * 50000;
+      const up100k = Math.ceil(kasirTotal / 100000) * 100000;
+      const up500k = Math.ceil(kasirTotal / 500000) * 500000;
+      if (up50k > kasirTotal) opts.add(up50k);
+      if (up100k > kasirTotal) opts.add(up100k);
+      if (up100k + 100000 > kasirTotal && opts.size < 3) opts.add(up100k + 100000);
+      if (up500k > kasirTotal) opts.add(up500k);
+    }
+    for (const nom of [50000, 100000, 200000, 500000]) {
+      if (opts.size >= 4 && kasirTotal > 0) break;
+      opts.add(nom);
+    }
+    return Array.from(opts)
+      .sort((a, b) => a - b)
+      .slice(0, 4);
+  }, [kasirTotal]);
+
+  const handleSaveTaxSettings = () => {
+    const parsedRate = Number(taxRateDraft);
+    if (!Number.isFinite(parsedRate) || parsedRate < 0 || parsedRate > 100) {
+      showToast('Persentase PPN harus di antara 0% hingga 100%');
+      return;
+    }
+    updateKasirTaxSettings({
+      enabled: taxEnabledDraft,
+      ratePercent: Number(parsedRate.toFixed(2)),
+      label: taxLabelDraft.trim() || 'PPN',
+    });
+    setShowTaxSettings(false);
+  };
 
   const handleApplyKasirPromo = (rawCode?: string) => {
     const normalized = (rawCode ?? promoCodeInput).trim().toUpperCase().replace(/\s+/g, '');
@@ -603,6 +658,9 @@ export function KasirQrPosModule({
       promoCode: promoDiscountAmount > 0 ? appliedPromo?.code : undefined,
       promoDiscount: promoDiscountAmount,
       manualDiscount: manualDiscountAmount,
+      taxLabel: kasirTaxLabel,
+      taxRatePercent: kasirTaxRate,
+      taxAmount: kasirTaxAmount,
       notes: kasirNotes.trim() || undefined,
       branchId: activeBranch?.id,
       shoppingBags: selectedShoppingBags,
@@ -639,6 +697,9 @@ export function KasirQrPosModule({
       promoCode: promoDiscountAmount > 0 ? appliedPromo?.code : undefined,
       promoDiscount: promoDiscountAmount > 0 ? promoDiscountAmount : undefined,
       manualDiscount: manualDiscountAmount > 0 ? manualDiscountAmount : undefined,
+      taxLabel: kasirTaxAmount > 0 ? kasirTaxLabel : undefined,
+      taxRatePercent: kasirTaxAmount > 0 ? kasirTaxRate : undefined,
+      taxAmount: kasirTaxAmount > 0 ? kasirTaxAmount : undefined,
       total: kasirTotal,
       cashReceived: effectiveCash,
       changeAmount: paymentMethod === 'Tunai' ? Math.max(0, effectiveCash - kasirTotal) : 0,
@@ -869,10 +930,17 @@ export function KasirQrPosModule({
     const notesMatch = o.proof?.match(/Catatan:\s*([^·]+)/i);
     const promoMatch = o.proof?.match(/Promo\s+([A-Z0-9_-]+)\s+-Rp\s*([\d.]+)/i);
     const manualDiscMatch = o.proof?.match(/Diskon Manual\s+-Rp\s*([\d.]+)/i);
+    const taxMatch = o.proof?.match(/([A-Za-z0-9 ]+?)\s+(\d+(?:[.,]\d+)?)%\s+\+Rp\s*([\d.]+)/i);
+    const cashMatch = o.proof?.match(/Tunai\s+Rp\s*([\d.]+)\s*·\s*Kembali\s+Rp\s*([\d.]+)/i);
     const parsedPromoDisc = promoMatch ? Number(promoMatch[2].replace(/\./g, '')) || 0 : 0;
     const parsedManualDisc = manualDiscMatch
       ? Number(manualDiscMatch[1].replace(/\./g, '')) || 0
       : 0;
+    const parsedTaxLabel = taxMatch?.[1]?.trim();
+    const parsedTaxRate = taxMatch ? Number(taxMatch[2].replace(',', '.')) || 0 : 0;
+    const parsedTaxAmount = taxMatch ? Number(taxMatch[3].replace(/\./g, '')) || 0 : 0;
+    const parsedCashReceived = cashMatch ? Number(cashMatch[1].replace(/\./g, '')) : undefined;
+    const parsedChangeAmount = cashMatch ? Number(cashMatch[2].replace(/\./g, '')) : undefined;
 
     const summary: KasirReceiptSummary = {
       invoiceId: o.id,
@@ -888,11 +956,25 @@ export function KasirQrPosModule({
       items: parsedItems,
       shoppingBags: parsedBags.length > 0 ? parsedBags : undefined,
       subtotal,
-      discount: Math.max(0, subtotal - o.total),
+      discount:
+        parsedPromoDisc + parsedManualDisc > 0
+          ? parsedPromoDisc + parsedManualDisc
+          : Math.max(0, subtotal + parsedTaxAmount - o.total),
       promoCode: promoMatch?.[1] || undefined,
       promoDiscount: parsedPromoDisc > 0 ? parsedPromoDisc : undefined,
       manualDiscount: parsedManualDisc > 0 ? parsedManualDisc : undefined,
+      taxLabel: parsedTaxAmount > 0 ? parsedTaxLabel || 'PPN' : undefined,
+      taxRatePercent: parsedTaxAmount > 0 ? parsedTaxRate : undefined,
+      taxAmount: parsedTaxAmount > 0 ? parsedTaxAmount : undefined,
       total: o.total,
+      cashReceived: resolvedMethod === 'Tunai' ? parsedCashReceived : undefined,
+      changeAmount:
+        resolvedMethod === 'Tunai'
+          ? parsedChangeAmount ??
+            (typeof parsedCashReceived === 'number'
+              ? Math.max(0, parsedCashReceived - o.total)
+              : undefined)
+          : undefined,
       notes: notesMatch?.[1]?.trim() || undefined,
     };
     const qrUrl = await generateQrDataUrl(`${summary.invoiceId}|${summary.total}`, 180).catch(
@@ -1785,29 +1867,48 @@ export function KasirQrPosModule({
                   className="w-full h-10 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-title-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
                 />
                 <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-1.5">
-                  {[50000, 100000, 200000, 500000].map((nom) => (
+                  {quickCashOptions.map((nom) => (
                     <button
                       key={nom}
                       type="button"
                       onClick={() => setCashReceivedInput(String(nom))}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-md bg-light-surface-container-lowest border border-light-outline-variant font-body text-[11px] text-light-on-surface tabular-nums hover:border-light-primary"
+                      className={`min-h-[36px] px-2.5 py-1.5 rounded-md border font-body text-[11px] tabular-nums transition-colors ${
+                        cashReceivedNum === nom
+                          ? 'bg-light-primary text-light-on-primary border-light-primary font-semibold'
+                          : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                      }`}
                     >
                       {formatRp(nom)}
                     </button>
                   ))}
                 </div>
                 {kasirTotal > 0 && cashReceivedNum > 0 && (
-                  <div className="flex items-center justify-between pt-1 border-t border-light-outline-variant/40">
-                    <span className="font-body text-label-sm text-light-on-surface-variant">
-                      {cashChange >= 0 ? 'Kembalian' : 'Kurang Bayar'}
-                    </span>
-                    <span
-                      className={`font-body text-title-md font-semibold tabular-nums ${
-                        cashChange >= 0 ? 'text-light-primary' : 'text-light-error'
-                      }`}
-                    >
-                      {formatRp(Math.abs(cashChange))}
-                    </span>
+                  <div
+                    className={`rounded-lg border px-3 py-2 flex flex-col gap-0.5 ${
+                      cashChange >= 0
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                        : 'bg-light-error-container/70 border-light-error/30 text-light-on-error-container'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-body text-label-sm font-semibold">
+                        {cashChange > 0
+                          ? 'Kembalian Tunai'
+                          : cashChange === 0
+                            ? 'Uang Pas · Kembalian'
+                            : 'Kurang Bayar'}
+                      </span>
+                      <span
+                        className={`font-headline text-title-md font-bold tabular-nums ${
+                          cashChange >= 0 ? 'text-emerald-700' : 'text-light-error'
+                        }`}
+                      >
+                        {formatRp(Math.abs(cashChange))}
+                      </span>
+                    </div>
+                    <p className="font-body text-[11px] opacity-80 tabular-nums">
+                      Diterima {formatRp(cashReceivedNum)} − Total {formatRp(kasirTotal)}
+                    </p>
                   </div>
                 )}
               </div>
@@ -1921,7 +2022,122 @@ export function KasirQrPosModule({
                   <span className="tabular-nums">-{formatRp(manualDiscountAmount)}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between font-body text-title-md text-light-on-surface pt-1">
+
+              {/* PPN Row + Inline Settings Control */}
+              <div className="flex items-center justify-between font-body text-label-sm text-light-on-surface-variant gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="truncate">
+                    {kasirTaxSettings.enabled
+                      ? `${kasirTaxLabel} (${kasirTaxRate}%)`
+                      : `${kasirTaxLabel} (Nonaktif)`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTaxSettings((prev) => !prev)}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/70 text-[10px] font-semibold text-light-primary hover:border-light-primary shrink-0"
+                  >
+                    <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                      tune
+                    </span>
+                    <span>{showTaxSettings ? 'Tutup' : 'Atur PPN'}</span>
+                  </button>
+                </div>
+                <span
+                  className={`tabular-nums shrink-0 ${
+                    kasirTaxAmount > 0 ? 'text-light-on-surface font-medium' : 'opacity-70'
+                  }`}
+                >
+                  {kasirTaxAmount > 0 ? `+${formatRp(kasirTaxAmount)}` : formatRp(0)}
+                </span>
+              </div>
+
+              {showTaxSettings && (
+                <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/80 p-2.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-body text-label-sm font-semibold text-light-on-surface inline-flex items-center gap-1">
+                      <span className="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">
+                        percent
+                      </span>
+                      <span>Pengaturan PPN Kasir</span>
+                    </span>
+                    <label className="inline-flex items-center gap-1.5 font-body text-[11px] text-light-on-surface cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={taxEnabledDraft}
+                        onChange={(e) => setTaxEnabledDraft(e.target.checked)}
+                        className="rounded border-light-outline-variant text-light-primary focus:ring-light-primary"
+                      />
+                      <span>{taxEnabledDraft ? 'Aktif' : 'Nonaktif'}</span>
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="kasir-tax-label" className="font-body text-[10px] text-light-on-surface-variant">
+                        Label Pajak
+                      </label>
+                      <input
+                        id="kasir-tax-label"
+                        type="text"
+                        maxLength={24}
+                        value={taxLabelDraft}
+                        onChange={(e) => setTaxLabelDraft(e.target.value)}
+                        placeholder="PPN"
+                        className="h-9 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 font-body text-label-sm text-light-on-surface focus:border-light-primary focus:outline-none"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label htmlFor="kasir-tax-rate" className="font-body text-[10px] text-light-on-surface-variant">
+                        Tarif (%)
+                      </label>
+                      <input
+                        id="kasir-tax-rate"
+                        type="number"
+                        min={0}
+                        max={100}
+                        step={0.5}
+                        disabled={!taxEnabledDraft}
+                        value={taxRateDraft}
+                        onChange={(e) => setTaxRateDraft(e.target.value)}
+                        placeholder="10"
+                        className="h-9 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 font-body text-label-sm text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none disabled:opacity-50"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {[0, 10, 11, 12].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            setTaxEnabledDraft(preset > 0);
+                            setTaxRateDraft(String(preset));
+                          }}
+                          className={`px-2 py-1 rounded border font-body text-[10px] font-semibold tabular-nums transition-colors ${
+                            (preset === 0 && !taxEnabledDraft) ||
+                            (taxEnabledDraft && Number(taxRateDraft) === preset)
+                              ? 'bg-light-primary text-light-on-primary border-light-primary'
+                              : 'bg-light-surface-container-lowest border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                          }`}
+                        >
+                          {preset}%
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleSaveTaxSettings}
+                      className="px-3 py-1 rounded-md bg-light-primary text-light-on-primary font-body text-[11px] font-semibold hover:bg-light-primary-container transition-colors"
+                    >
+                      Simpan PPN
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between font-body text-title-md text-light-on-surface pt-1 border-t border-light-outline-variant/40">
                 <span>Total Tagihan</span>
                 <span className="font-headline text-headline-md text-light-primary tabular-nums">
                   {formatRp(kasirTotal)}
@@ -1930,14 +2146,18 @@ export function KasirQrPosModule({
 
               <button
                 type="button"
-                disabled={kasirCart.length === 0}
+                disabled={kasirCart.length === 0 || isCashShort}
                 onClick={() => void handleCompleteKasirSale()}
                 className="mt-1.5 min-h-[46px] w-full py-2.5 px-4 rounded-xl bg-light-primary text-light-on-primary font-body text-label-lg font-semibold hover:bg-light-primary-container transition-colors flex items-center justify-center gap-2 disabled:opacity-50 whitespace-nowrap"
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   receipt_long
                 </span>
-                <span>Proses &amp; Cetak Struk Lunas</span>
+                <span>
+                  {isCashShort
+                    ? 'Uang Diterima Kurang'
+                    : 'Proses & Cetak Struk Lunas'}
+                </span>
               </button>
             </div>
           </aside>
@@ -2558,6 +2778,14 @@ export function KasirQrPosModule({
                       <span className="tabular-nums">-{formatRp(activeReceipt.discount)}</span>
                     </div>
                   )
+                )}
+                {(activeReceipt.taxAmount || 0) > 0 && (
+                  <div className="flex justify-between text-neutral-700">
+                    <span>
+                      {activeReceipt.taxLabel || 'PPN'} ({activeReceipt.taxRatePercent ?? 10}%)
+                    </span>
+                    <span className="tabular-nums">+{formatRp(activeReceipt.taxAmount || 0)}</span>
+                  </div>
                 )}
                 <div className="flex justify-between text-sm font-bold text-neutral-900 pt-1">
                   <span>

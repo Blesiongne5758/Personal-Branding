@@ -50,6 +50,9 @@ export interface KasirReceiptSummary {
   promoCode?: string;
   promoDiscount?: number;
   manualDiscount?: number;
+  taxLabel?: string;
+  taxRatePercent?: number;
+  taxAmount?: number;
   total: number;
   cashReceived?: number;
   changeAmount?: number;
@@ -543,6 +546,12 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
     }
   } else if (receipt.discount > 0) {
     drawRow('Diskon', `-${formatRp(receipt.discount)}`);
+  }
+  if ((receipt.taxAmount || 0) > 0) {
+    drawRow(
+      `${receipt.taxLabel || 'PPN'} (${receipt.taxRatePercent ?? 10}%)`,
+      `+${formatRp(receipt.taxAmount || 0)}`
+    );
   }
   drawRow('TOTAL LUNAS', formatRp(receipt.total), true);
   const payGroup = receipt.paymentMethod === 'Tunai' ? 'Tunai' : `Non Tunai · ${receipt.paymentMethod}`;

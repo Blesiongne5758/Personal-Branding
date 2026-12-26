@@ -2,11 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { BranchDetailsPanel } from '../components/BranchDetailsPanel';
 import { BranchesAndCashierPanel } from '../components/BranchesAndCashierPanel';
+import { GlobalSalesReportPanel } from '../components/GlobalSalesReportPanel';
 import { HolidayAnimationOverlay } from '../components/HolidayAnimationOverlay';
 import { HolidayBackdropLayer } from '../components/HolidayBackdropLayer';
 import { KasirQrPosModule } from '../components/KasirQrPosModule';
 import { MarketingManagementPanel } from '../components/MarketingManagementPanel';
+import { MitraManagementPanel } from '../components/MitraManagementPanel';
 import { OpenSourceMap } from '../components/OpenSourceMap';
+import { ShippingManagementPanel } from '../components/ShippingManagementPanel';
 import { useAtelier } from '../context/AtelierContext';
 import { buildAtelierCatalogSummary } from '../lib/buildCatalogSummary';
 import {
@@ -2287,9 +2290,12 @@ export function DasborAdminScreen() {
   const allTabs: { id: AdminTab; label: string; icon: string }[] = [
     { id: 'notifications', label: 'Notifikasi', icon: 'notifications' },
     { id: 'analytics', label: 'Analitik & Log', icon: 'monitoring' },
+    { id: 'sales-report', label: 'Laporan Global', icon: 'assessment' },
     { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
     { id: 'branches', label: 'Cabang & Kasir', icon: 'storefront' },
+    { id: 'shipping', label: 'Ekspedisi', icon: 'local_shipping' },
+    { id: 'mitra', label: 'Mitra & Vendor', icon: 'handshake' },
     { id: 'kasir-qr', label: 'Kasir & QR', icon: 'qr_code_scanner' },
     { id: 'marketing', label: 'Marketing', icon: 'campaign' },
     { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
@@ -3876,6 +3882,9 @@ export function DasborAdminScreen() {
               </section>
             );
           })()}
+
+          {/* TAB 0B: Laporan Penjualan Global (Toko Utama + Kasir POS + Semua Mitra) */}
+          {activeTab === 'sales-report' && <GlobalSalesReportPanel />}
 
           {/* TAB 1: Pesanan, Validasi & Pengaturan Booking Private Fitting */}
           {activeTab === 'orders' && (
@@ -5552,6 +5561,12 @@ export function DasborAdminScreen() {
             onOpenKasir={() => navigate('kasir')}
           />
         )}
+
+        {/* TAB 2A-2: Pengaturan & Manajemen Ekspedisi Pengiriman */}
+        {activeTab === 'shipping' && <ShippingManagementPanel />}
+
+        {/* TAB 2A-3: Manajemen Mitra, Vendor Penyedia & Produk */}
+        {activeTab === 'mitra' && <MitraManagementPanel />}
 
         {/* TAB 2B: Kasir Bunawan Digital (Scan QR) & Pencetak QR Produk */}
         {activeTab === 'kasir-qr' && (

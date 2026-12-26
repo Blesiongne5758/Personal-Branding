@@ -489,6 +489,34 @@ export function HomeShowcaseScreen() {
             </span>
             <span>Booking Private Fitting</span>
           </button>
+          <div className="my-0.5 border-t border-on-glass-surface/15" />
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
+              navigate('mitra-register');
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              how_to_reg
+            </span>
+            <span>Pendaftaran Mitra</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setProfileOpen(false);
+              navigate('mitra-panel');
+            }}
+            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              handshake
+            </span>
+            <span>Panel Mitra</span>
+          </button>
+          <div className="my-0.5 border-t border-on-glass-surface/15" />
           <button
             type="button"
             onClick={() => {
@@ -725,6 +753,32 @@ export function HomeShowcaseScreen() {
               install_mobile
             </span>
             <span>Install App &amp; APK</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('mitra-register');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              how_to_reg
+            </span>
+            <span>Pendaftaran Mitra</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setQuickMenuOpen(false);
+              navigate('mitra-panel');
+            }}
+            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+          >
+            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+              handshake
+            </span>
+            <span>Panel Mitra</span>
           </button>
           <button
             type="button"

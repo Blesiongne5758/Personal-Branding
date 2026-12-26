@@ -57,6 +57,12 @@ const LiveStreamingScreen = lazy(() =>
 const LoginAdminScreen = lazy(() =>
   import('./screens/LoginAdminScreen').then((m) => ({ default: m.LoginAdminScreen }))
 );
+const DaftarMitraScreen = lazy(() =>
+  import('./screens/DaftarMitraScreen').then((m) => ({ default: m.DaftarMitraScreen }))
+);
+const PanelMitraScreen = lazy(() =>
+  import('./screens/PanelMitraScreen').then((m) => ({ default: m.PanelMitraScreen }))
+);
 const MapNavScreen = lazy(() =>
   import('./screens/MapNavScreen').then((m) => ({ default: m.MapNavScreen }))
 );
@@ -214,7 +220,10 @@ function AtelierStage() {
   };
 
   const showDesktopTopNav =
-    screen !== 'admin' && screen !== 'login-admin' && screen !== 'kasir';
+    screen !== 'admin' &&
+    screen !== 'login-admin' &&
+    screen !== 'kasir' &&
+    screen !== 'mitra-panel';
 
   const renderScreen = () => {
     switch (screen) {
@@ -264,6 +273,10 @@ function AtelierStage() {
         return isAdminAuthed ? <DasborAdminScreen /> : <LoginAdminScreen />;
       case 'kasir':
         return isAdminAuthed ? <KasirScreen /> : <LoginAdminScreen />;
+      case 'mitra-register':
+        return <DaftarMitraScreen />;
+      case 'mitra-panel':
+        return <PanelMitraScreen />;
       default:
         return <HomeShowcaseScreen />;
     }

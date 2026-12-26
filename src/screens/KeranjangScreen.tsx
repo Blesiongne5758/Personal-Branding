@@ -13,6 +13,8 @@ export function KeranjangScreen() {
     promoCode,
     promoDiscount,
     shippingFee,
+    shippingCouriers,
+    shippingSettings,
     appHandlingFee,
     cartTotal,
     discountVouchers,
@@ -267,9 +269,17 @@ export function KeranjangScreen() {
                   <span className="tabular-nums">- {formatRp(promoDiscount)}</span>
                 </div>
               )}
-              <div className="flex items-center justify-between font-body text-body-md text-light-on-surface-variant">
-                <span>Estimasi Ongkir</span>
-                <span className="tabular-nums">{formatRp(shippingFee)}</span>
+              <div className="flex items-center justify-between font-body text-body-md text-light-on-surface-variant gap-2">
+                <span className="truncate">
+                  Estimasi Ongkir
+                  {(() => {
+                    const active = shippingCouriers.find((c) => c.id === shippingSettings.defaultCourierId && c.active);
+                    return active ? ` (${active.name})` : '';
+                  })()}
+                </span>
+                <span className={`tabular-nums shrink-0 ${shippingFee === 0 && cartSubtotal > 0 ? 'text-emerald-700 font-semibold' : ''}`}>
+                  {shippingFee === 0 && cartSubtotal > 0 ? 'Gratis' : formatRp(shippingFee)}
+                </span>
               </div>
               <div className="flex items-center justify-between font-body text-body-md text-light-on-surface-variant">
                 <span>Biaya Penanganan Aplikasi</span>

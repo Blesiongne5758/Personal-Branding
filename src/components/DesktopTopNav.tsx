@@ -230,6 +230,55 @@ export function DesktopTopNav() {
                 role="menuitem"
                 onClick={() => {
                   setBrandMenuOpen(false);
+                  navigate('mitra-register');
+                }}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  screen === 'mitra-register'
+                    ? isHome
+                      ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
+                      : 'bg-light-primary text-light-on-primary font-semibold'
+                    : isHome
+                      ? 'hover:bg-on-glass-surface/15'
+                      : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  how_to_reg
+                </span>
+                <span>Pendaftaran Mitra</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
+                  navigate('mitra-panel');
+                }}
+                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                  screen === 'mitra-panel'
+                    ? isHome
+                      ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
+                      : 'bg-light-primary text-light-on-primary font-semibold'
+                    : isHome
+                      ? 'hover:bg-on-glass-surface/15'
+                      : 'hover:bg-light-surface-container-high'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                  handshake
+                </span>
+                <span>Panel Mitra</span>
+              </button>
+              <div
+                className={`my-0.5 border-t ${
+                  isHome ? 'border-on-glass-surface/15' : 'border-light-outline-variant/50'
+                }`}
+              />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setBrandMenuOpen(false);
                   navigate(isAdminAuthed ? 'admin' : 'login-admin');
                 }}
                 className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
