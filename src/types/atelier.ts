@@ -597,6 +597,9 @@ export interface ActivityLogEntry {
   action: string;
   detail: string;
   target?: string;
+  ipAddress?: string;
+  country?: string;
+  countryCode?: string;
   createdAt: string;
   timestamp: number;
 }
@@ -607,6 +610,9 @@ export interface ActiveVisitorSession {
   screenLabel: string;
   deviceType: 'mobile' | 'tablet' | 'desktop';
   browserLabel: string;
+  ipAddress?: string;
+  country?: string;
+  countryCode?: string;
   pagesViewed: number;
   connectedAtLabel: string;
   lastSeenAgoSec: number;
@@ -630,6 +636,9 @@ export interface VisitorVisitEntry {
   detail: string;
   deviceType: 'mobile' | 'tablet' | 'desktop';
   browserLabel: string;
+  ipAddress?: string;
+  country?: string;
+  countryCode?: string;
   createdAt: string;
   timestamp: number;
 }

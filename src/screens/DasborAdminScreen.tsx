@@ -624,6 +624,7 @@ export function DasborAdminScreen() {
   const [showConfPass, setShowConfPass] = useState(false);
   const [passError, setPassError] = useState<string | null>(null);
   const [passSuccess, setPassSuccess] = useState<string | null>(null);
+  const [savingPass, setSavingPass] = useState(false);
 
   // My AI Assistant form state
   const [aiEnabled, setAiEnabled] = useState(aiSettings.enabled);
@@ -1501,21 +1502,38 @@ export function DasborAdminScreen() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingPass) return;
     setPassError(null);
     setPassSuccess(null);
+    if (!currentPass) {
+      setPassError('Masukkan kata sandi saat ini terlebih dahulu.');
+      return;
+    }
+    if (newPass.length < 6) {
+      setPassError('Kata sandi baru minimal 6 karakter.');
+      return;
+    }
     if (newPass !== confirmPass) {
       setPassError('Konfirmasi kata sandi baru tidak cocok.');
       return;
     }
-    const result = await changeAdminPassword(currentPass, newPass);
-    if (!result.ok) {
-      setPassError(result.error || 'Gagal mengganti kata sandi.');
-      return;
+    setSavingPass(true);
+    try {
+      const result = await changeAdminPassword(currentPass, newPass);
+      if (!result.ok) {
+        setPassError(result.error || 'Gagal mengganti kata sandi.');
+        return;
+      }
+      setCurrentPass('');
+      setNewPass('');
+      setConfirmPass('');
+      setPassSuccess('Password baru berhasil disimpan. Mengalihkan ke halaman login...');
+      showToast('Password baru berhasil disimpan. Silakan login kembali.');
+      logoutAdmin();
+      navigate('login-admin');
+    } finally {
+      setSavingPass(false);
     }
-    setCurrentPass('');
-    setNewPass('');
-    setConfirmPass('');
-    setPassSuccess('Kata sandi akun berhasil diperbarui & disimpan ke database.');
   };
 
   const selectJobDeskPreset = (presetKey: Exclude<AdminJobDeskKey, 'owner'>) => {
@@ -2285,7 +2303,7 @@ export function DasborAdminScreen() {
     { id: 'ai', label: 'My AI', icon: 'auto_awesome' },
     { id: 'theme', label: 'Tema Webapp', icon: 'palette' },
     { id: 'team', label: 'Akun & Job Desk', icon: 'group_add' },
-    { id: 'profile', label: 'Profil', icon: 'manage_accounts' },
+    { id: 'profile', label: 'Profil & Password', icon: 'manage_accounts' },
   ];
 
   const tabs = isOwnerSession
@@ -3134,6 +3152,16 @@ export function DasborAdminScreen() {
             const dev = analyticsData?.deviceBreakdown || { mobile: 0, tablet: 0, desktop: 0 };
             const totalDev = Math.max(1, dev.mobile + dev.tablet + dev.desktop);
 
+            const formatCountryLabel = (country?: string, countryCode?: string): string => {
+              const label = (country || '').trim();
+              const code = (countryCode || '').trim().toUpperCase();
+              if (!label && !code) return 'Tidak diketahui';
+              if (/^[A-Z]{2}$/.test(code) && code !== 'XX' && code !== 'ZZ') {
+                return `${label || code} (${code})`;
+              }
+              return label || code;
+            };
+
             const normalizedQuery = logSearchQuery.trim().toLowerCase();
             const filteredLogs = allLogs.filter((entry) => {
               const matchesCategory =
@@ -3149,12 +3177,15 @@ export function DasborAdminScreen() {
                 entry.actorRole.toLowerCase().includes(normalizedQuery) ||
                 entry.action.toLowerCase().includes(normalizedQuery) ||
                 entry.detail.toLowerCase().includes(normalizedQuery) ||
-                (entry.target || '').toLowerCase().includes(normalizedQuery)
+                (entry.target || '').toLowerCase().includes(normalizedQuery) ||
+                (entry.ipAddress || '').toLowerCase().includes(normalizedQuery) ||
+                (entry.country || '').toLowerCase().includes(normalizedQuery) ||
+                (entry.countryCode || '').toLowerCase().includes(normalizedQuery)
               );
             });
 
             const exportLogsCsv = () => {
-              const header = ['Waktu', 'Kategori', 'Aktor', 'Peran', 'Aksi', 'Detail', 'Target'];
+              const header = ['Waktu', 'Kategori', 'Aktor', 'Peran', 'Aksi', 'Detail', 'Target', 'IP Address', 'Negara'];
               const rows = filteredLogs.map((l) => [
                 toSafeCsvCell(l.createdAt),
                 toSafeCsvCell(l.category),
@@ -3163,6 +3194,8 @@ export function DasborAdminScreen() {
                 toSafeCsvCell(l.action),
                 toSafeCsvCell(l.detail),
                 toSafeCsvCell(l.target || ''),
+                toSafeCsvCell(l.ipAddress || ''),
+                toSafeCsvCell(formatCountryLabel(l.country, l.countryCode)),
               ]);
               const csvContent = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
               const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -3531,7 +3564,21 @@ export function DasborAdminScreen() {
                                   {v.deviceType} · {v.browserLabel}
                                 </span>
                               </div>
-                              <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-1">
+                              <div className="flex items-center gap-x-3 gap-y-1 flex-wrap mt-1 text-[11px] text-light-on-surface-variant">
+                                <span className="inline-flex items-center gap-1 font-mono tabular-nums text-light-on-surface">
+                                  <span className="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">
+                                    router
+                                  </span>
+                                  <span>{v.ipAddress || 'Tidak diketahui'}</span>
+                                </span>
+                                <span className="inline-flex items-center gap-1 font-body text-light-on-surface">
+                                  <span className="material-symbols-outlined text-[13px] text-light-primary" aria-hidden="true">
+                                    public
+                                  </span>
+                                  <span>{formatCountryLabel(v.country, v.countryCode)}</span>
+                                </span>
+                              </div>
+                              <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
                                 Masuk {v.connectedAtLabel} WIB · {v.pagesViewed} halaman dibuka
                               </p>
                             </div>
@@ -3641,6 +3688,20 @@ export function DasborAdminScreen() {
                             <p className="font-body text-[11px] text-light-on-surface-variant">
                               {rv.screenLabel} · {rv.deviceType} · {rv.browserLabel}
                             </p>
+                            <div className="flex items-center gap-x-2.5 gap-y-0.5 flex-wrap mt-0.5 text-[11px] text-light-on-surface-variant">
+                              <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                                <span className="material-symbols-outlined text-[12px] text-light-primary" aria-hidden="true">
+                                  router
+                                </span>
+                                <span>{rv.ipAddress || 'Tidak diketahui'}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 font-body">
+                                <span className="material-symbols-outlined text-[12px] text-light-primary" aria-hidden="true">
+                                  public
+                                </span>
+                                <span>{formatCountryLabel(rv.country, rv.countryCode)}</span>
+                              </span>
+                            </div>
                           </div>
                           <span className="font-mono text-[10px] text-light-on-surface-variant shrink-0">
                             {rv.createdAt}
@@ -3745,7 +3806,7 @@ export function DasborAdminScreen() {
                         type="search"
                         value={logSearchQuery}
                         onChange={(e) => setLogSearchQuery(e.target.value)}
-                        placeholder="Cari aktor, aksi, atau detail..."
+                        placeholder="Cari aktor, aksi, IP, atau negara..."
                         className="w-full h-9 pl-9 pr-3 rounded-full bg-light-surface-container-lowest border border-light-outline-variant font-body text-label-sm text-light-on-surface focus:outline-none focus:border-light-primary"
                       />
                     </div>
@@ -3781,9 +3842,27 @@ export function DasborAdminScreen() {
                               <p className="font-body text-label-sm text-light-on-surface mt-0.5">
                                 {log.detail}
                               </p>
-                              <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
-                                {log.actor} · {log.actorRole}
-                              </p>
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mt-0.5 text-[11px] text-light-on-surface-variant">
+                                <span className="font-body">
+                                  {log.actor} · {log.actorRole}
+                                </span>
+                                {(log.ipAddress || log.country) && (
+                                  <>
+                                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-light-on-surface">
+                                      <span className="material-symbols-outlined text-[12px] text-light-primary" aria-hidden="true">
+                                        router
+                                      </span>
+                                      <span>{log.ipAddress || 'Tidak diketahui'}</span>
+                                    </span>
+                                    <span className="inline-flex items-center gap-1 font-body text-light-on-surface">
+                                      <span className="material-symbols-outlined text-[12px] text-light-primary" aria-hidden="true">
+                                        public
+                                      </span>
+                                      <span>{formatCountryLabel(log.country, log.countryCode)}</span>
+                                    </span>
+                                  </>
+                                )}
+                              </div>
                             </div>
                             <span className="font-mono text-[11px] text-light-on-surface-variant shrink-0 tabular-nums">
                               {log.createdAt}
@@ -12524,7 +12603,7 @@ export function DasborAdminScreen() {
               </div>
 
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                Perbarui kata sandi akun Anda secara berkala. Minimal 6 karakter.
+                Perbarui kata sandi akun Anda secara berkala (minimal 6 karakter). Setelah disimpan, Anda akan otomatis logout dan diarahkan ke halaman Login Admin.
               </p>
 
               <div className="flex flex-col gap-1">
@@ -12535,6 +12614,7 @@ export function DasborAdminScreen() {
                   <input
                     id="admin-cur-pass"
                     type={showCurPass ? 'text' : 'password'}
+                    autoComplete="current-password"
                     value={currentPass}
                     onChange={(e) => setCurrentPass(e.target.value)}
                     placeholder="Masukkan password saat ini"
@@ -12561,6 +12641,7 @@ export function DasborAdminScreen() {
                   <input
                     id="admin-new-pass"
                     type={showNewPass ? 'text' : 'password'}
+                    autoComplete="new-password"
                     value={newPass}
                     onChange={(e) => setNewPass(e.target.value)}
                     placeholder="Minimal 6 karakter"
@@ -12587,6 +12668,7 @@ export function DasborAdminScreen() {
                   <input
                     id="admin-conf-pass"
                     type={showConfPass ? 'text' : 'password'}
+                    autoComplete="new-password"
                     value={confirmPass}
                     onChange={(e) => setConfirmPass(e.target.value)}
                     placeholder="Ulangi password baru"
@@ -12619,12 +12701,13 @@ export function DasborAdminScreen() {
 
               <button
                 type="submit"
-                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2"
+                disabled={savingPass}
+                className="w-full py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors inline-flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                   save
                 </span>
-                <span>Simpan Password Baru</span>
+                <span>{savingPass ? 'Menyimpan...' : 'Simpan Password Baru'}</span>
               </button>
             </form>
 

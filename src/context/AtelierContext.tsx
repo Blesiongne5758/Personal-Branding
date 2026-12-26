@@ -4689,7 +4689,6 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             },
           }));
         }
-        showToast('Kata sandi akun berhasil diperbarui & disimpan');
         return { ok: true };
       } catch {
         return { ok: false, error: 'Tidak dapat menghubungi server untuk mengganti kata sandi.' };
@@ -4707,7 +4706,6 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         isDefaultPassword: false,
       },
     }));
-    showToast('Kata sandi admin berhasil diubah');
     return { ok: true };
   };
 

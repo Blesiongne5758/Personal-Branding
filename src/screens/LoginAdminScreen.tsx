@@ -179,6 +179,7 @@ export function LoginAdminScreen() {
               <input
                 id="admin-user"
                 type="text"
+                autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder={
@@ -198,6 +199,7 @@ export function LoginAdminScreen() {
                 <input
                   id="admin-pass"
                   type={showPass ? 'text' : 'password'}
+                  autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan kata sandi"

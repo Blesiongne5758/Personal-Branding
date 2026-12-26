@@ -573,6 +573,8 @@ interface AdminAuthRecord {
   scryptSalt: string;
   scryptHash: string;
   isDefaultPassword: boolean;
+  passwordOverridden?: boolean;
+  tokenVersion?: number;
 }
 
 interface ServerStaffAccount {
@@ -587,6 +589,7 @@ interface ServerStaffAccount {
   active: boolean;
   scryptSalt: string;
   scryptHash: string;
+  tokenVersion?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -601,6 +604,7 @@ interface AdminSessionContext {
   jobDeskSummary: string;
   allowedTabs: ServerAdminTab[];
   assignedBranchId?: string;
+  tokenVersion?: number;
 }
 
 function sanitizeAllowedStaffTabs(rawTabs: unknown): Exclude<ServerAdminTab, 'team'>[] {
@@ -631,6 +635,26 @@ function verifyScryptPassword(password: string, salt: string, expectedHash: stri
   }
 }
 
+function timingSafeEqualString(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function verifyOwnerPasswordMatches(password: string, record: AdminAuthRecord): boolean {
+  if (record.passwordOverridden) {
+    return verifyScryptPassword(password, record.scryptSalt, record.scryptHash);
+  }
+  const envPasscode = process.env.ADMIN_PASSCODE?.trim();
+  if (envPasscode) {
+    return timingSafeEqualString(password, envPasscode);
+  }
+  return verifyScryptPassword(password, record.scryptSalt, record.scryptHash);
+}
+
+let cachedOwnerAuthRecord: { record: AdminAuthRecord; expiresAt: number } | null = null;
+const OWNER_AUTH_CACHE_TTL_MS = 4_000;
+
 function signAdminSessionToken(session: AdminSessionContext): string {
   const payload = Buffer.from(
     JSON.stringify({
@@ -644,6 +668,7 @@ function signAdminSessionToken(session: AdminSessionContext): string {
       jobDeskSummary: session.jobDeskSummary,
       allowedTabs: session.allowedTabs,
       assignedBranchId: session.assignedBranchId,
+      tv: typeof session.tokenVersion === 'number' ? session.tokenVersion : 0,
       exp: Date.now() + 1000 * 60 * 60 * 24,
     })
   ).toString('base64url');
@@ -676,6 +701,7 @@ function verifyAdminSessionToken(token: string): AdminSessionContext | null {
       jobDeskSummary?: string;
       allowedTabs?: ServerAdminTab[];
       assignedBranchId?: string;
+      tv?: number;
       exp?: number;
     };
     if (parsed.role !== 'admin' || !parsed.sub || typeof parsed.exp !== 'number') return null;
@@ -688,6 +714,7 @@ function verifyAdminSessionToken(token: string): AdminSessionContext | null {
       displayName: parsed.displayName || 'Bunawan',
       role: parsed.roleTitle || (isStaff ? 'Tim Atelier' : 'Owner & Kurator Utama'),
       jobDeskKey: parsed.jobDeskKey || (isStaff ? 'custom' : 'owner'),
+      tokenVersion: typeof parsed.tv === 'number' ? parsed.tv : 0,
       jobDeskSummary:
         parsed.jobDeskSummary ||
         (isStaff ? 'Akses terbatas sesuai job desk' : 'Akses penuh seluruh modul & manajemen tim.'),
@@ -733,10 +760,11 @@ async function getOrSeedAdminAuthRecord(): Promise<AdminAuthRecord> {
         upgraded.scryptHash = rehashed.hash;
       }
       await upsertStoreSnapshot('admin_auth', upgraded as unknown as Record<string, unknown>);
+      cachedOwnerAuthRecord = { record: upgraded, expiresAt: Date.now() + OWNER_AUTH_CACHE_TTL_MS };
       return upgraded;
     }
 
-    return {
+    const hydrated: AdminAuthRecord = {
       email: existing.email,
       displayName: existing.displayName || 'Bunawan',
       role: existing.role || 'Owner & Kurator Utama',
@@ -744,7 +772,11 @@ async function getOrSeedAdminAuthRecord(): Promise<AdminAuthRecord> {
       scryptSalt: existing.scryptSalt,
       scryptHash: existing.scryptHash,
       isDefaultPassword: Boolean(existing.isDefaultPassword),
+      passwordOverridden: Boolean(existing.passwordOverridden),
+      tokenVersion: typeof existing.tokenVersion === 'number' ? existing.tokenVersion : 0,
     };
+    cachedOwnerAuthRecord = { record: hydrated, expiresAt: Date.now() + OWNER_AUTH_CACHE_TTL_MS };
+    return hydrated;
   }
   const { salt, hash } = hashScryptPassword(initialRaw);
   const seeded: AdminAuthRecord = {
@@ -755,8 +787,11 @@ async function getOrSeedAdminAuthRecord(): Promise<AdminAuthRecord> {
     scryptSalt: salt,
     scryptHash: hash,
     isDefaultPassword: !process.env.ADMIN_PASSCODE?.trim(),
+    passwordOverridden: false,
+    tokenVersion: 0,
   };
   await upsertStoreSnapshot('admin_auth', seeded as unknown as Record<string, unknown>);
+  cachedOwnerAuthRecord = { record: seeded, expiresAt: Date.now() + OWNER_AUTH_CACHE_TTL_MS };
   return seeded;
 }
 
@@ -796,6 +831,7 @@ async function verifyAdminAuthHeader(authHeader?: string): Promise<AdminSessionC
         (acc) => acc.id === session.staffId || acc.email.toLowerCase() === session.email.toLowerCase()
       );
       if (!found || !found.active) return null;
+      if ((found.tokenVersion ?? 0) !== (session.tokenVersion ?? 0)) return null;
       return {
         accountType: 'staff',
         staffId: found.id,
@@ -806,8 +842,14 @@ async function verifyAdminAuthHeader(authHeader?: string): Promise<AdminSessionC
         jobDeskSummary: found.jobDeskSummary,
         allowedTabs: sanitizeAllowedStaffTabs(found.allowedTabs),
         assignedBranchId: found.assignedBranchId || undefined,
+        tokenVersion: found.tokenVersion ?? 0,
       };
     }
+    const ownerRecord =
+      cachedOwnerAuthRecord && Date.now() < cachedOwnerAuthRecord.expiresAt
+        ? cachedOwnerAuthRecord.record
+        : await getOrSeedAdminAuthRecord();
+    if ((ownerRecord.tokenVersion ?? 0) !== (session.tokenVersion ?? 0)) return null;
     return session;
   }
   try {
@@ -950,6 +992,9 @@ interface ServerActivityLogEntry {
   action: string;
   detail: string;
   target?: string;
+  ipAddress?: string;
+  country?: string;
+  countryCode?: string;
   createdAt: string;
   timestamp: number;
 }
@@ -961,6 +1006,9 @@ interface ServerActiveVisitorEntry {
   screenLabel: string;
   deviceType: 'mobile' | 'tablet' | 'desktop';
   browserLabel: string;
+  ipAddress: string;
+  country: string;
+  countryCode: string;
   pagesViewed: number;
   connectedAt: number;
   connectedAtLabel: string;
@@ -992,6 +1040,9 @@ interface ServerVisitorAnalyticsStore {
     detail: string;
     deviceType: 'mobile' | 'tablet' | 'desktop';
     browserLabel: string;
+    ipAddress?: string;
+    country?: string;
+    countryCode?: string;
     createdAt: string;
     timestamp: number;
   }>;
@@ -1082,6 +1133,223 @@ function sanitizeLogText(raw: unknown, maxLen = 180): string {
   return raw.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLen);
 }
 
+interface ClientGeoInfo {
+  ipAddress: string;
+  country: string;
+  countryCode: string;
+}
+
+const countryDisplayNamesId = (() => {
+  try {
+    return new Intl.DisplayNames(['id'], { type: 'region' });
+  } catch {
+    return null;
+  }
+})();
+
+function normalizeClientIpCandidate(raw: string): string {
+  let candidate = raw.trim();
+  if (!candidate) return '';
+  if (candidate.startsWith('[')) {
+    const closeIdx = candidate.indexOf(']');
+    if (closeIdx > 1) {
+      candidate = candidate.slice(1, closeIdx);
+    }
+  } else if (candidate.includes('.') && candidate.includes(':')) {
+    const lastColon = candidate.lastIndexOf(':');
+    const maybeIp = candidate.slice(0, lastColon);
+    if (net.isIPv4(maybeIp)) {
+      candidate = maybeIp;
+    }
+  }
+  const lower = candidate.toLowerCase();
+  if (lower.startsWith('::ffff:')) {
+    const mapped = lower.slice(7);
+    if (net.isIPv4(mapped)) return mapped;
+  }
+  return net.isIP(candidate) ? candidate : '';
+}
+
+function isPrivateOrLocalClientIp(ip: string): boolean {
+  if (!ip) return true;
+  const lower = ip.toLowerCase();
+  if (net.isIPv4(lower)) {
+    const parts = lower.split('.').map((n) => Number(n));
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true;
+    const [a, b, c] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(lower)) {
+    if (lower === '::' || lower === '::1' || lower === '0:0:0:0:0:0:0:1' || lower === '0:0:0:0:0:0:0:0') return true;
+    if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
+    if (/^fe[89ab]/.test(lower)) return true;
+    if (lower.startsWith('ff')) return true;
+    return false;
+  }
+  return true;
+}
+
+function extractClientIp(req: Request): string {
+  const candidates: string[] = [];
+  const cfIp = req.headers['cf-connecting-ip'];
+  if (typeof cfIp === 'string') candidates.push(cfIp);
+  const realIp = req.headers['x-real-ip'];
+  if (typeof realIp === 'string') candidates.push(realIp);
+  const forwarded = req.headers['x-forwarded-for'];
+  if (typeof forwarded === 'string') {
+    const first = forwarded.split(',')[0];
+    if (first) candidates.push(first);
+  }
+  if (typeof req.ip === 'string') candidates.push(req.ip);
+  if (typeof req.socket?.remoteAddress === 'string') candidates.push(req.socket.remoteAddress);
+
+  for (const raw of candidates) {
+    const normalized = normalizeClientIpCandidate(raw);
+    if (normalized) return normalized;
+  }
+  return '';
+}
+
+function resolveCountryNameFromCode(codeRaw: string): { country: string; countryCode: string } | null {
+  const code = codeRaw.trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code) || code === 'XX' || code === 'T1' || code === 'ZZ') {
+    return null;
+  }
+  try {
+    const name = countryDisplayNamesId?.of(code);
+    if (name && name.toUpperCase() !== code) {
+      return { country: sanitizeLogText(name, 60), countryCode: code };
+    }
+  } catch {
+    // ignore Intl error
+  }
+  return { country: code, countryCode: code };
+}
+
+function readProxyGeoHeader(req: Request): { country: string; countryCode: string } | null {
+  const headerNames = [
+    'cf-ipcountry',
+    'x-appengine-country',
+    'x-vercel-ip-country',
+    'cloudfront-viewer-country',
+    'x-geo-country',
+    'x-country-code',
+  ] as const;
+  for (const header of headerNames) {
+    const val = req.headers[header];
+    if (typeof val === 'string' && val.trim()) {
+      const resolved = resolveCountryNameFromCode(val);
+      if (resolved) return resolved;
+    }
+  }
+  return null;
+}
+
+const ipGeoCache = new Map<string, { country: string; countryCode: string; expiresAt: number }>();
+const ipGeoInFlight = new Map<string, Promise<{ country: string; countryCode: string }>>();
+const IP_GEO_CACHE_MAX = 1000;
+const IP_GEO_TTL_MS = 24 * 60 * 60 * 1000;
+const IP_GEO_NEG_TTL_MS = 30 * 60 * 1000;
+
+function setIpGeoCache(ip: string, value: { country: string; countryCode: string }, ttlMs: number): void {
+  if (ipGeoCache.has(ip)) {
+    ipGeoCache.delete(ip);
+  } else if (ipGeoCache.size >= IP_GEO_CACHE_MAX) {
+    const oldestKey = ipGeoCache.keys().next().value;
+    if (oldestKey) ipGeoCache.delete(oldestKey);
+  }
+  ipGeoCache.set(ip, { ...value, expiresAt: Date.now() + ttlMs });
+}
+
+async function lookupCountryForPublicIp(ip: string): Promise<{ country: string; countryCode: string }> {
+  if (!ip || net.isIP(ip) === 0 || isPrivateOrLocalClientIp(ip)) {
+    return { country: 'Jaringan Lokal', countryCode: 'LOCAL' };
+  }
+  const cached = ipGeoCache.get(ip);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { country: cached.country, countryCode: cached.countryCode };
+  }
+  const pending = ipGeoInFlight.get(ip);
+  if (pending) return pending;
+
+  const task = (async (): Promise<{ country: string; countryCode: string }> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2200);
+    try {
+      const resp = await fetch(`https://get.geojs.io/v1/ip/country/${encodeURIComponent(ip)}.json`, {
+        method: 'GET',
+        signal: controller.signal,
+        headers: { Accept: 'application/json' },
+      });
+      if (!resp.ok) {
+        setIpGeoCache(ip, { country: 'Tidak diketahui', countryCode: '' }, IP_GEO_NEG_TTL_MS);
+        return { country: 'Tidak diketahui', countryCode: '' };
+      }
+      const data = (await resp.json()) as { country?: unknown; name?: unknown };
+      const codeRaw = typeof data?.country === 'string' ? data.country : '';
+      const fromCode = resolveCountryNameFromCode(codeRaw);
+      const fallbackName = typeof data?.name === 'string' ? sanitizeLogText(data.name, 60) : '';
+      if (fromCode) {
+        const result = {
+          country: fromCode.country || fallbackName || fromCode.countryCode,
+          countryCode: fromCode.countryCode,
+        };
+        setIpGeoCache(ip, result, IP_GEO_TTL_MS);
+        return result;
+      }
+      if (fallbackName && fallbackName.toLowerCase() !== 'nil') {
+        const result = { country: fallbackName, countryCode: '' };
+        setIpGeoCache(ip, result, IP_GEO_TTL_MS);
+        return result;
+      }
+      setIpGeoCache(ip, { country: 'Tidak diketahui', countryCode: '' }, IP_GEO_NEG_TTL_MS);
+      return { country: 'Tidak diketahui', countryCode: '' };
+    } catch {
+      setIpGeoCache(ip, { country: 'Tidak diketahui', countryCode: '' }, IP_GEO_NEG_TTL_MS);
+      return { country: 'Tidak diketahui', countryCode: '' };
+    } finally {
+      clearTimeout(timer);
+      ipGeoInFlight.delete(ip);
+    }
+  })();
+
+  ipGeoInFlight.set(ip, task);
+  return task;
+}
+
+async function resolveClientGeo(req: Request, allowRemoteLookup = true): Promise<ClientGeoInfo> {
+  const validIp = extractClientIp(req);
+  const ipAddress = validIp || 'Tidak diketahui';
+  const proxyGeo = readProxyGeoHeader(req);
+  if (proxyGeo) {
+    return { ipAddress, country: proxyGeo.country, countryCode: proxyGeo.countryCode };
+  }
+  if (!validIp) {
+    return { ipAddress, country: 'Tidak diketahui', countryCode: '' };
+  }
+  if (isPrivateOrLocalClientIp(validIp)) {
+    return { ipAddress: validIp, country: 'Jaringan Lokal', countryCode: 'LOCAL' };
+  }
+  const cached = ipGeoCache.get(validIp);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { ipAddress: validIp, country: cached.country, countryCode: cached.countryCode };
+  }
+  if (!allowRemoteLookup) {
+    void lookupCountryForPublicIp(validIp);
+    return { ipAddress: validIp, country: 'Mendeteksi...', countryCode: '' };
+  }
+  const looked = await lookupCountryForPublicIp(validIp);
+  return { ipAddress: validIp, country: looked.country, countryCode: looked.countryCode };
+}
+
 async function listActivityLogs(): Promise<ServerActivityLogEntry[]> {
   const snap = await getStoreSnapshot('admin_activity_logs');
   const raw = snap && Array.isArray(snap.items) ? snap.items : [];
@@ -1104,6 +1372,9 @@ async function appendActivityLogs(
       action: sanitizeLogText(entry.action, 100),
       detail: sanitizeLogText(entry.detail, 260),
       ...(entry.target ? { target: sanitizeLogText(entry.target, 80) } : {}),
+      ...(entry.ipAddress ? { ipAddress: sanitizeLogText(entry.ipAddress, 64) } : {}),
+      ...(entry.country ? { country: sanitizeLogText(entry.country, 60) } : {}),
+      ...(entry.countryCode ? { countryCode: sanitizeLogText(entry.countryCode, 10) } : {}),
       createdAt: label,
       timestamp: nowTs + idx,
     }));
@@ -2781,6 +3052,7 @@ async function startServer() {
           targetTab: 'komentar',
         },
       ]);
+      const commentGeo = await resolveClientGeo(req);
       await appendActivityLogs([
         {
           category: 'visitor',
@@ -2789,6 +3061,9 @@ async function startServer() {
           action: 'Menulis Komentar Showcase',
           detail: `Pada ${showcaseKey}: "${text.slice(0, 120)}"`,
           target: showcaseKey,
+          ipAddress: commentGeo.ipAddress,
+          country: commentGeo.country,
+          countryCode: commentGeo.countryCode,
         },
       ]);
       res.json({ comment: saved });
@@ -2865,6 +3140,7 @@ async function startServer() {
           targetTab: 'komentar',
         },
       ]);
+      const publicCommentGeo = await resolveClientGeo(req);
       await appendActivityLogs([
         {
           category: 'visitor',
@@ -2873,6 +3149,9 @@ async function startServer() {
           action: 'Menulis Komentar Publik',
           detail: `Pada ${showcaseKey}: "${text.slice(0, 120)}"`,
           target: showcaseKey,
+          ipAddress: publicCommentGeo.ipAddress,
+          country: publicCommentGeo.country,
+          countryCode: publicCommentGeo.countryCode,
         },
       ]);
 
@@ -3123,6 +3402,7 @@ async function startServer() {
           targetTab: 'komentar',
         },
       ]);
+      const tripGeo = await resolveClientGeo(req);
       await appendActivityLogs([
         {
           category: 'visitor',
@@ -3131,6 +3411,9 @@ async function startServer() {
           action: 'Memposting Foto & Koordinat Trip',
           detail: `${locationName} (${lat.toFixed(5)}, ${lng.toFixed(5)})`,
           target: postId,
+          ipAddress: tripGeo.ipAddress,
+          country: tripGeo.country,
+          countryCode: tripGeo.countryCode,
         },
       ]);
 
@@ -3487,6 +3770,7 @@ async function startServer() {
         },
       ];
       await appendAdminNotifications(notifEntries);
+      const orderGeo = await resolveClientGeo(req);
       await appendActivityLogs([
         {
           category: 'order',
@@ -3500,6 +3784,9 @@ async function startServer() {
                 : 'Mengirim Pesanan Baru',
           detail: `${firstItem} · ${totalLabel} via ${sanitizedOrder.payment}`,
           target: sanitizedOrder.id,
+          ipAddress: orderGeo.ipAddress,
+          country: orderGeo.country,
+          countryCode: orderGeo.countryCode,
         },
       ]);
 
@@ -3598,6 +3885,7 @@ async function startServer() {
           targetTab: 'apk-apps',
         },
       ]);
+      const appReqGeo = await resolveClientGeo(req);
       await appendActivityLogs([
         {
           category: 'visitor',
@@ -3606,6 +3894,9 @@ async function startServer() {
           action: 'Mengirim Request Pembuatan Aplikasi',
           detail: `${entry.brandName} · ${entry.packageChoice}`,
           target: entry.id,
+          ipAddress: appReqGeo.ipAddress,
+          country: appReqGeo.country,
+          countryCode: appReqGeo.countryCode,
         },
       ]);
 
@@ -3629,13 +3920,11 @@ async function startServer() {
 
     try {
       const record = await getOrSeedAdminAuthRecord();
-      const envPasscode = process.env.ADMIN_PASSCODE?.trim();
       const isOwnerEmail = cleanId === record.email.trim().toLowerCase();
 
       if (isOwnerEmail) {
-        const ownerPassMatches = envPasscode
-          ? password === envPasscode
-          : verifyScryptPassword(password, record.scryptSalt, record.scryptHash);
+        const ownerPassMatches = verifyOwnerPasswordMatches(password, record);
+        const loginGeo = await resolveClientGeo(req);
 
         if (!ownerPassMatches) {
           await appendActivityLogs([
@@ -3645,6 +3934,9 @@ async function startServer() {
               actorRole: 'Percobaan Login',
               action: 'Login Owner Gagal',
               detail: 'Kata sandi yang dimasukkan tidak sesuai.',
+              ipAddress: loginGeo.ipAddress,
+              country: loginGeo.country,
+              countryCode: loginGeo.countryCode,
             },
           ]);
           res.status(401).json({ error: 'Email atau kata sandi admin tidak sesuai.' });
@@ -3659,6 +3951,7 @@ async function startServer() {
           jobDeskKey: 'owner',
           jobDeskSummary: 'Akses penuh seluruh modul manajemen butik & tim.',
           allowedTabs: ALL_OWNER_TABS,
+          tokenVersion: record.tokenVersion ?? 0,
         };
         const token = signAdminSessionToken(ownerSession);
         await appendActivityLogs([
@@ -3668,6 +3961,9 @@ async function startServer() {
             actorRole: record.role || 'Owner',
             action: 'Login Dasbor Admin',
             detail: `Masuk sebagai Owner (${record.email}).`,
+            ipAddress: loginGeo.ipAddress,
+            country: loginGeo.country,
+            countryCode: loginGeo.countryCode,
           },
         ]);
         res.json({
@@ -3702,6 +3998,7 @@ async function startServer() {
         matchedStaff.scryptSalt,
         matchedStaff.scryptHash
       );
+      const staffLoginGeo = await resolveClientGeo(req);
       if (!staffPassMatches) {
         await appendActivityLogs([
           {
@@ -3710,6 +4007,9 @@ async function startServer() {
             actorRole: matchedStaff.jobDeskTitle,
             action: 'Login Tim Gagal',
             detail: `Percobaan login dengan kata sandi salah (${matchedStaff.email}).`,
+            ipAddress: staffLoginGeo.ipAddress,
+            country: staffLoginGeo.country,
+            countryCode: staffLoginGeo.countryCode,
           },
         ]);
         res.status(401).json({ error: 'Email / username atau kata sandi tidak sesuai.' });
@@ -3726,6 +4026,7 @@ async function startServer() {
         jobDeskSummary: matchedStaff.jobDeskSummary,
         allowedTabs: sanitizeAllowedStaffTabs(matchedStaff.allowedTabs),
         assignedBranchId: matchedStaff.assignedBranchId || undefined,
+        tokenVersion: matchedStaff.tokenVersion ?? 0,
       };
       const token = signAdminSessionToken(staffSession);
       await appendActivityLogs([
@@ -3735,6 +4036,9 @@ async function startServer() {
           actorRole: matchedStaff.jobDeskTitle,
           action: 'Login Akun Tim',
           detail: `Masuk ke dasbor tim (${matchedStaff.email}).`,
+          ipAddress: staffLoginGeo.ipAddress,
+          country: staffLoginGeo.country,
+          countryCode: staffLoginGeo.countryCode,
         },
       ]);
       res.json({
@@ -4998,6 +5302,7 @@ async function startServer() {
           : 'desktop';
     const browserLabel = detectBrowserLabel(req.headers['user-agent']);
     const now = Date.now();
+    const clientGeo = await resolveClientGeo(req, eventType !== 'heartbeat');
 
     pruneActiveVisitors(now);
     const existingActive = activeVisitorsMap.get(visitorHash);
@@ -5006,6 +5311,11 @@ async function startServer() {
       existingActive.screenLabel = screenLabel;
       existingActive.deviceType = deviceType;
       existingActive.browserLabel = browserLabel;
+      existingActive.ipAddress = clientGeo.ipAddress;
+      if (clientGeo.country && clientGeo.country !== 'Mendeteksi...') {
+        existingActive.country = clientGeo.country;
+        existingActive.countryCode = clientGeo.countryCode;
+      }
       existingActive.lastSeenAt = now;
       if (eventType === 'pageview') {
         existingActive.pagesViewed += 1;
@@ -5018,6 +5328,9 @@ async function startServer() {
         screenLabel,
         deviceType,
         browserLabel,
+        ipAddress: clientGeo.ipAddress,
+        country: clientGeo.country,
+        countryCode: clientGeo.countryCode,
         pagesViewed: 1,
         connectedAt: now,
         connectedAtLabel: formatTimeLabelServer(),
@@ -5107,6 +5420,9 @@ async function startServer() {
           detail: visitDetail,
           deviceType,
           browserLabel,
+          ipAddress: clientGeo.ipAddress,
+          country: clientGeo.country,
+          countryCode: clientGeo.countryCode,
           createdAt: formatWibLogTimestamp(now),
           timestamp: now,
         },
@@ -5129,6 +5445,9 @@ async function startServer() {
                   : 'Interaksi My AI Stylist',
             detail: visitDetail,
             target: cleanScreen,
+            ipAddress: clientGeo.ipAddress,
+            country: clientGeo.country,
+            countryCode: clientGeo.countryCode,
           },
         ]);
       }
@@ -5213,6 +5532,9 @@ async function startServer() {
           screenLabel: v.screenLabel,
           deviceType: v.deviceType,
           browserLabel: v.browserLabel,
+          ipAddress: v.ipAddress,
+          country: v.country,
+          countryCode: v.countryCode,
           pagesViewed: v.pagesViewed,
           connectedAtLabel: v.connectedAtLabel,
           lastSeenAgoSec: Math.max(0, Math.round((now - v.lastSeenAt) / 1000)),
@@ -5275,6 +5597,7 @@ async function startServer() {
       res.status(400).json({ error: 'Aksi log wajib diisi.' });
       return;
     }
+    const adminLogGeo = await resolveClientGeo(req);
     await appendActivityLogs([
       {
         category,
@@ -5283,6 +5606,9 @@ async function startServer() {
         action,
         detail: detail || action,
         target: body?.target ? sanitizeLogText(body.target, 80) : undefined,
+        ipAddress: adminLogGeo.ipAddress,
+        country: adminLogGeo.country,
+        countryCode: adminLogGeo.countryCode,
       },
     ]);
     res.json({ ok: true });
@@ -5384,19 +5710,35 @@ async function startServer() {
         const { salt, hash } = hashScryptPassword(newPassword);
         const nextList = staffList.map((s) =>
           s.id === target.id
-            ? { ...s, scryptSalt: salt, scryptHash: hash, updatedAt: new Date().toISOString() }
+            ? {
+                ...s,
+                scryptSalt: salt,
+                scryptHash: hash,
+                tokenVersion: (s.tokenVersion ?? 0) + 1,
+                updatedAt: new Date().toISOString(),
+              }
             : s
         );
         await upsertStoreSnapshot('admin_staff_accounts', { accounts: nextList });
-        res.json({ ok: true });
+        const staffPwdGeo = await resolveClientGeo(req);
+        await appendActivityLogs([
+          {
+            category: 'team',
+            actor: target.displayName,
+            actorRole: target.jobDeskTitle,
+            action: 'Perubahan Password Akun',
+            detail: `Kata sandi akun tim (${target.email}) diperbarui; sesi lama diakhiri.`,
+            ipAddress: staffPwdGeo.ipAddress,
+            country: staffPwdGeo.country,
+            countryCode: staffPwdGeo.countryCode,
+          },
+        ]);
+        res.json({ ok: true, requireRelogin: true });
         return;
       }
 
       const record = await getOrSeedAdminAuthRecord();
-      const envPasscode = process.env.ADMIN_PASSCODE?.trim();
-      const matchesCurrent = envPasscode
-        ? currentPassword === envPasscode
-        : verifyScryptPassword(currentPassword, record.scryptSalt, record.scryptHash);
+      const matchesCurrent = verifyOwnerPasswordMatches(currentPassword, record);
 
       if (!matchesCurrent) {
         res.status(403).json({ error: 'Kata sandi saat ini tidak sesuai.' });
@@ -5409,9 +5751,25 @@ async function startServer() {
         scryptSalt: salt,
         scryptHash: hash,
         isDefaultPassword: false,
+        passwordOverridden: true,
+        tokenVersion: (record.tokenVersion ?? 0) + 1,
       };
       await upsertStoreSnapshot('admin_auth', updated as unknown as Record<string, unknown>);
-      res.json({ ok: true });
+      cachedOwnerAuthRecord = { record: updated, expiresAt: Date.now() + OWNER_AUTH_CACHE_TTL_MS };
+      const ownerPwdGeo = await resolveClientGeo(req);
+      await appendActivityLogs([
+        {
+          category: 'admin',
+          actor: record.displayName,
+          actorRole: record.role || 'Owner',
+          action: 'Perubahan Password Admin',
+          detail: 'Kata sandi admin berhasil diperbarui; semua sesi lama diakhiri otomatis.',
+          ipAddress: ownerPwdGeo.ipAddress,
+          country: ownerPwdGeo.country,
+          countryCode: ownerPwdGeo.countryCode,
+        },
+      ]);
+      res.json({ ok: true, requireRelogin: true });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal memperbarui kata sandi admin.';
       res.status(500).json({ error: msg });
