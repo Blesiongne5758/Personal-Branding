@@ -7,12 +7,14 @@ import type {
   JastipTrip,
   MapApiSettings,
   MovieItem,
+  OrderRecord,
   PaymentSettings,
   PrelovedItem,
   Product,
   TvChannelItem,
   WebappThemePreset,
 } from '../types/atelier';
+import { buildSalesContextLines } from '../utils/salesSummary';
 
 interface CatalogSummaryInput {
   includeCatalogContext: boolean;
@@ -24,6 +26,7 @@ interface CatalogSummaryInput {
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
   customMapDestinations?: CustomMapDestination[];
+  orders?: OrderRecord[];
   activeTheme: WebappThemePreset;
   activeHolidayCelebration: ActiveHolidayCelebration | null;
   mapSettings: MapApiSettings;
@@ -31,6 +34,7 @@ interface CatalogSummaryInput {
   paymentSettings: PaymentSettings;
   mapProviderLabel?: string;
   isAdminAuthed?: boolean;
+  activeRoleLabel?: string;
   formatRp: (amount: number) => string;
 }
 
@@ -84,8 +88,16 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
     ? `Tema Perayaan Libur Aktif: ${input.activeHolidayCelebration.holidayName} — ${input.activeHolidayCelebration.theme.fashionStyleName} | Cake: ${input.activeHolidayCelebration.theme.cakeTitle} | Little Pony: ${input.activeHolidayCelebration.theme.ponyTitle}`
     : `Tema Webapp Aktif: ${input.activeTheme.name} (${input.activeTheme.subtitle}) | Cake: ${input.activeTheme.cakeTitle} | Little Pony: ${input.activeTheme.ponyTitle}`;
 
+  const salesLines =
+    input.isAdminAuthed && Array.isArray(input.orders) ? buildSalesContextLines(input.orders) : [];
+
   return [
-    `STATUS SESI SAAT INI: ${input.isAdminAuthed ? 'ADMIN TEROTENTIKASI (Boleh menambahkan video YouTube ke Playlist My Channel & kelola peta)' : 'Pengunjung Publik (Untuk tambah playlist My Channel hanya boleh oleh Admin yang sudah login)'}.`,
+    `STATUS SESI SAAT INI: ${
+      input.isAdminAuthed
+        ? `${input.activeRoleLabel || 'ADMIN / STAF TEROTENTIKASI'} (Boleh mengakses tab admin, staf & mitra sesuai izin, cek total penjualan/pesanan, terima pengingat orderan baru, tambah video YouTube My Channel, dan kelola peta)`
+        : 'Pengunjung Publik (Bisa buka semua halaman publik, kamera perangkat & scan QR; untuk portal Admin/Staf/Mitra & laporan penjualan silakan arahkan ke Login Admin)'
+    }.`,
+    ...(salesLines.length > 0 ? ['', ...salesLines] : []),
     '',
     'PRODUK ETALASE:',
     ...activeProducts,

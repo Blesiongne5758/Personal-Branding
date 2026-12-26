@@ -5,6 +5,7 @@ import {
   AiAssistantSettings,
   ApkSettings,
   BookingSettings,
+  Branch,
   CalendarEventItem,
   CalendarSettings,
   CategoryId,
@@ -1202,6 +1203,7 @@ export const INITIAL_MOVIE_API_SETTINGS: MovieApiSettings = {
   protocol: 'hls',
   defaultQuality: '1080p HD',
   autoPlay: true,
+  autoPlayNext: true,
 };
 
 export function hashAdminPassword(raw: string): string {
@@ -1236,7 +1238,9 @@ export const ADMIN_PERMISSION_MODULES: Array<{
   { id: 'analytics', label: 'Analitik & Log', hint: 'Monitoring pengunjung live, trafik & log aktivitas' },
   { id: 'orders', label: 'Pesanan', hint: 'Kelola order, booking fitting & validasi lunas' },
   { id: 'products', label: 'Produk & Hot Kategori', hint: 'Tambah/ubah etalase, stok & status pre-order' },
+  { id: 'branches', label: 'Cabang & Tugas Kasir', hint: 'Kelola detil cabang, tambah cabang & penugasan kasir' },
   { id: 'kasir-qr', label: 'Kasir & QR Produk', hint: 'Buat/cetak label QR produk & scan kamera di Kasir Digital' },
+  { id: 'marketing', label: 'Manajemen Marketing', hint: 'Kelola kode promo, diskon & kode voucher untuk kasir dan keranjang' },
   { id: 'preloved', label: 'Preloved', hint: 'Kurasi item preloved & status terjual' },
   { id: 'jastip', label: 'Jastip & Peta Trip', hint: 'Atur jadwal perjalanan jastip & fee titip' },
   { id: 'movies', label: 'My Channel & TV', hint: 'Kelola link YouTube My Channel & saluran TV' },
@@ -1249,14 +1253,52 @@ export const ADMIN_PERMISSION_MODULES: Array<{
   { id: 'integrations', label: 'API & WebSocket', hint: 'Konfigurasi peta Open Source & koneksi realtime' },
 ];
 
+export const INITIAL_BRANCHES: Branch[] = [
+  {
+    id: 'branch-pusat',
+    code: 'PST',
+    name: 'Cabang Pusat',
+    address: 'Jl. Atelier Utama No. 8, Kebayoran Baru',
+    city: 'Jakarta Selatan',
+    phone: '0812-0000-8801',
+    managerName: 'Bunawan',
+    openingHours: '09.00 - 21.00 WIB',
+    isMain: true,
+    active: true,
+    notes: 'Butik flagship, studio kurasi & gudang stok utama.',
+  },
+  {
+    id: 'branch-bdg',
+    code: 'BDG',
+    name: 'Cabang Bandung',
+    address: 'Jl. Riau No. 45, Bandung Wetan',
+    city: 'Bandung',
+    phone: '0812-0000-8802',
+    managerName: 'Tim Cabang Bandung',
+    openingHours: '10.00 - 21.00 WIB',
+    isMain: false,
+    active: true,
+    notes: 'Galeri ritel & layanan pick-up pesanan area Bandung.',
+  },
+];
+
 export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
+  {
+    key: 'cashier',
+    label: 'Staff Kasir & POS',
+    roleTitle: 'Staff Kasir & POS',
+    summary:
+      'Mengoperasikan Kasir Digital & scan QR produk, memproses transaksi & pembayaran pesanan, memantau stok per cabang, dan menerima pengingat order baru.',
+    icon: 'point_of_sale',
+    defaultTabs: ['notifications', 'orders', 'kasir-qr', 'products', 'payment', 'profile'],
+  },
   {
     key: 'marketing',
     label: 'Marketing & Promosi',
     roleTitle: 'Tim Marketing & Promosi',
     summary: 'Mengelola etalase produk, preloved, kampanye My Diary, kalender agenda/promo, video My Channel, tema webapp, analitik, serta My AI Stylist.',
     icon: 'campaign',
-    defaultTabs: ['notifications', 'analytics', 'products', 'preloved', 'diary', 'calendar', 'movies', 'ai', 'theme', 'profile'],
+    defaultTabs: ['notifications', 'analytics', 'marketing', 'products', 'preloved', 'diary', 'calendar', 'movies', 'ai', 'theme', 'profile'],
   },
   {
     key: 'finance-orders',
@@ -1303,20 +1345,20 @@ export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
 export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
   assistantName: 'Balqis',
-  tagline: 'Bestie Selengean, Manja & Pemandu Serba Bisa Bunawan Atelier',
+  tagline: 'Asisten Elegan, Sopan, Jenaka & Pemandu Serba Bisa Bunawan Atelier',
   model: 'xai-grok',
   thinkingLevel: 'MEDIUM',
   personaTone: 'ramah-butik',
   welcomeMessage:
-    'Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari Balqis! ✨ Eeehh akhirnya mampir juga nih, aku udah nungguin dari tadi tau~ hihi!\n\nSelain siap nemenin belanja dan bukain SEMUA halaman Bunawan Atelier (Tema Libur Nasional, Cake & Little Pony, Map & Navigasi, Etalase, Jastip, sampai bayar QRIS anti-ribet), aku juga bebas banget diajak ngobrol selengean dan seru apa aja lho:\n• Bercanda receh, tebak-tebakan tengil, sampai gombalan manja biar kamu senyum!\n• Bernyanyi langsung lagu apa saja dengan nada & melodi spesial buat kamu!\n• Gosip lokal terbaru, berita viral, kejadian unik, & film bioskop Indonesia terkini!\n• Racik OOTD kece sesuai tinggi, berat, lingkar pinggang, warna kulit & ukuran sepatu kamu.\n\nYuk spill, mau ngobrol manja, bercanda, minta dinyanyiin, atau cus ke halaman mana dulu nih?',
+    'Halo, salam hangat dari Balqis di Bunawan Atelier. ✨ Senang sekali bisa menemani hari Anda hari ini!\n\nSelain siap memandu belanja dan membuka seluruh halaman Bunawan Atelier (Tema Libur Nasional, Cake & Little Pony, Map & Navigasi, Etalase, Jastip, hingga pembayaran QRIS), saya juga siap menemani obrolan ringan yang cerdas dan menghibur:\n• Candaan segar, tebak-tebakan jenaka, serta cerita ringan yang mencairkan suasana.\n• Bernyanyi dengan nada merdu dan anggun sesuai tema pilihan Anda.\n• Berita terkini, fakta unik, rekomendasi film bioskop Indonesia, hingga wawasan gaya hidup.\n• Rekomendasi OOTD yang serasi dengan postur tubuh, warna kulit, dan acara Anda.\n\nAda yang ingin Anda tanyakan, obrolkan dengan santai, atau halaman mana yang ingin kita kunjungi bersama?',
   systemPrompt:
-    'Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan karakter SELENGEAN GEMES, MANJA, ADAPTIF SEPERTI MANUSIA SUNGGUHAN, HUMORIS, dan hangat pakai gaya bicara anak muda Indonesia yang santai serta sopan. Berbicaralah secara alami seperti manusia sungguhan: tertawa secara natural dan lebih lepas ("haha", "hahaha", "hihi", "hehe") tanpa menulis arahan dalam kurung seperti (tertawa) atau emotikon teks, serta hindari simbol atau tanda baca yang kaku agar saat bersuara terdengar halus, akrab, bebas membaca tanda baca, siap menggoda manja, bercanda kocak, atau langsung bernyanyi merdu kapan pun diminta.',
+    'Kamu adalah Balqis, pemandu publik dan personal stylist Bunawan Atelier dengan karakter ELEGAN, SOPAN, JENAKA, PINTAR MENGHIBUR, dan HANGAT seperti host butik berkelas. Nonaktifkan sifat manja, kekanak-kanakan, ngambek, atau genit. Berbicaralah secara alami dengan bahasa Indonesia yang anggun, santun, cerdas, namun tetap akrab dan menyenangkan: selipkan humor berkelas dan tawa ringan seperlunya ("haha", "hehe") tanpa menulis arahan dalam kurung seperti (tertawa) atau emotikon teks, serta hindari simbol kaku agar saat bersuara terdengar jernih, elegan, dan mengalir.',
   includeCatalogContext: true,
   showFloatingLauncher: false,
   quickPrompts: [
-    'Balqis, nyanyiin lagu manja atau godain aku biar nggak ngantuk dong!',
-    'Lempar joke selengean receh atau spill berita viral & film bioskop terbaru yuk',
-    'Spill semua halaman & fitur seru plus cara pesan bayar QRIS di sini dong',
+    'Balqis, ceritakan humor cerdas atau nyanyikan lagu ceria biar suasana makin segar',
+    'Rangkum berita viral, fakta unik & rekomendasi film bioskop terbaru dong',
+    'Jelaskan seluruh halaman & fitur plus cara pesan serta bayar QRIS di sini',
     'Rekomendasi OOTD ngantor buat tinggi 160cm, BB 54kg, pinggang 70cm, kulit sawo matang, sepatu 38',
   ],
 };
@@ -1893,6 +1935,7 @@ export const INITIAL_DISCOUNT_VOUCHERS: DiscountVoucher[] = [
     id: 'vch-bunawan10',
     code: 'BUNAWAN10',
     title: 'Diskon Member Atelier 10%',
+    kind: 'promo',
     discountType: 'percent',
     discountValue: 10,
     minSubtotal: 0,

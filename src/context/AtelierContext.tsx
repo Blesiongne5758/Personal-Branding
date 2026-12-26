@@ -8,6 +8,7 @@ import {
   INITIAL_AI_ASSISTANT_SETTINGS,
   INITIAL_APK_SETTINGS,
   INITIAL_BOOKING_SETTINGS,
+  INITIAL_BRANCHES,
   INITIAL_CALENDAR_EVENTS,
   INITIAL_CALENDAR_SETTINGS,
   INITIAL_CART,
@@ -40,6 +41,13 @@ import {
   resolveActiveHolidayCelebration,
 } from '../data/holidayThemes';
 import {
+  getNormalizedBranchStocks,
+  getProductBranchStock,
+  resolveMainBranch,
+  sanitizeBranchList,
+  sumBranchStocks,
+} from '../utils/branchStock';
+import {
   ActiveAdminSession,
   ActivityLogCategory,
   AdminJobDeskKey,
@@ -53,6 +61,7 @@ import {
   AppPurchaseRequest,
   AppRequestStatus,
   BookingSettings,
+  Branch,
   CalendarActionTarget,
   CalendarEventCategory,
   CalendarEventItem,
@@ -92,12 +101,14 @@ import {
   TvChannelItem,
   VisitorAnalyticsData,
   VoucherDiscountType,
+  VoucherKind,
   WebappThemeId,
   WebappThemePreset,
   WebSocketSettings,
 } from '../types/atelier';
 import { CommentModerationResult, moderateCommentByBalqis } from '../utils/commentModeration';
 import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
+import { extractYouTubePlaylistId, toYouTubeThumbnailUrl } from '../utils/youtube';
 import { BalqisUniversalAction, dispatchBalqisUiAction } from '../utils/balqisActions';
 import { recoverBalqisSpeechAudio } from '../utils/stylistSpeech';
 
@@ -198,6 +209,7 @@ interface PersistedState {
   bookingSettings: BookingSettings;
   discountVouchers: DiscountVoucher[];
   tiktokLiveSettings: TikTokLiveSettings;
+  branches: Branch[];
 }
 
 const CITY_COORD_FALLBACK: Record<string, { lat: number; lng: number }> = {
@@ -358,7 +370,8 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     cleanWelcome.startsWith('Halo! Saya Balqis, AI Stylist Bunawan Atelier.') ||
     cleanWelcome.startsWith('Assalamu’alaikum & salam hangat manis untuk Anda!') ||
     cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat dulu nih!') ||
-    cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari Balqis!')
+    cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari Balqis!') ||
+    /\bmanja\b/i.test(cleanWelcome)
   ) {
     merged.welcomeMessage = INITIAL_AI_ASSISTANT_SETTINGS.welcomeMessage;
   }
@@ -369,8 +382,9 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     cleanSystem.startsWith('Kamu adalah Balqis, bestie gaya sekaligus pemandu publik Bunawan Atelier dengan nada bicara') ||
     cleanSystem.startsWith('Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan nada suara') ||
     cleanSystem.startsWith(
-      'Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan karakter SELENGEAN GEMES, MANJA, ADAPTIF SEPERTI MANUSIA SUNGGUHAN, HUMORIS, dan hangat pakai bahasa gaul'
-    )
+      'Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan karakter SELENGEAN GEMES, MANJA'
+    ) ||
+    /\bSELENGEAN\b|\bmanja\b/i.test(cleanSystem)
   ) {
     merged.systemPrompt = INITIAL_AI_ASSISTANT_SETTINGS.systemPrompt;
   }
@@ -379,7 +393,9 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     cleanTagline === 'Personal Fit Stylist, Fashion, Pastry, Jewelry, Food & Travelling' ||
     cleanTagline === 'Sahabat Gaya, Panduan Fitur & Pemandu Belanja Bunawan Atelier' ||
     cleanTagline === 'Bestie Gaya Santai, Humoris & Pemandu Belanja Bunawan Atelier' ||
-    cleanTagline === 'Bestie Manja, Humoris & Pemandu Serba Bisa Bunawan Atelier'
+    cleanTagline === 'Bestie Manja, Humoris & Pemandu Serba Bisa Bunawan Atelier' ||
+    cleanTagline === 'Bestie Selengean, Manja & Pemandu Serba Bisa Bunawan Atelier' ||
+    /\bmanja\b|\bselengean\b/i.test(cleanTagline)
   ) {
     merged.tagline = INITIAL_AI_ASSISTANT_SETTINGS.tagline;
   }
@@ -388,7 +404,8 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     merged.quickPrompts.length === 0 ||
     merged.quickPrompts[0] === 'Hai Balqis! Spill semua halaman & fitur seru di sini dong' ||
     merged.quickPrompts[0] === 'Hai Balqis! Spill film-film baru yang lagi tayang di bioskop Indonesia dong' ||
-    merged.quickPrompts[0]?.startsWith('Jelaskan semua halaman')
+    merged.quickPrompts[0]?.startsWith('Jelaskan semua halaman') ||
+    merged.quickPrompts[0]?.includes('lagu manja')
   ) {
     merged.quickPrompts = INITIAL_AI_ASSISTANT_SETTINGS.quickPrompts;
   }
@@ -648,6 +665,7 @@ function loadInitialState(): PersistedState {
                 : INITIAL_TIKTOK_LIVE_SETTINGS.schedules,
             }
           : INITIAL_TIKTOK_LIVE_SETTINGS,
+        branches: sanitizeBranchList(parsed.branches, INITIAL_BRANCHES),
       };
     }
   } catch {
@@ -695,6 +713,7 @@ function loadInitialState(): PersistedState {
     bookingSettings: INITIAL_BOOKING_SETTINGS,
     discountVouchers: INITIAL_DISCOUNT_VOUCHERS,
     tiktokLiveSettings: INITIAL_TIKTOK_LIVE_SETTINGS,
+    branches: INITIAL_BRANCHES,
   };
 }
 
@@ -722,6 +741,7 @@ interface AtelierContextValue {
   appHandlingFee: number;
   cartTotal: number;
   orders: OrderRecord[];
+  branches: Branch[];
   trips: JastipTrip[];
   myTripSettings: MyTripCountrySettings;
   tripPosts: PublicTripPost[];
@@ -832,6 +852,7 @@ interface AtelierContextValue {
     jobDeskTitle: string;
     jobDeskSummary: string;
     allowedTabs: Exclude<AdminTab, 'team'>[];
+    assignedBranchId?: string;
     active: boolean;
   }) => Promise<{ ok: boolean; error?: string }>;
   updateStaffAccount: (
@@ -844,6 +865,7 @@ interface AtelierContextValue {
       jobDeskTitle?: string;
       jobDeskSummary?: string;
       allowedTabs?: Exclude<AdminTab, 'team'>[];
+      assignedBranchId?: string | null;
       active?: boolean;
     }
   ) => Promise<{ ok: boolean; error?: string }>;
@@ -895,6 +917,7 @@ interface AtelierContextValue {
     sku?: string;
     price: number;
     stock: number;
+    branchStocks?: Record<string, number>;
     availability: ProductAvailability;
     desc?: string;
     variants?: string[];
@@ -917,6 +940,7 @@ interface AtelierContextValue {
         | 'sub'
         | 'price'
         | 'stock'
+        | 'branchStocks'
         | 'availability'
         | 'desc'
         | 'variants'
@@ -934,14 +958,28 @@ interface AtelierContextValue {
   toggleProductActive: (id: number) => void;
   toggleProductShowcase: (id: number) => void;
   setProductAvailability: (id: number, availability: ProductAvailability) => void;
-  updateProductStock: (id: number, delta: number) => void;
+  updateProductStock: (id: number, delta: number, branchId?: string) => void;
+  updateProductBranchStock: (
+    productId: number,
+    branchId: string,
+    valueOrDelta: number,
+    mode?: 'set' | 'delta'
+  ) => void;
+  addBranch: (branch: Omit<Branch, 'id'>) => Branch;
+  updateBranch: (id: string, patch: Partial<Omit<Branch, 'id'>>) => void;
+  deleteBranch: (id: string) => void;
   recordKasirSale: (sale: {
     customerName: string;
     customerWa?: string;
-    paymentMethod: 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit/EDC';
+    paymentMethod: 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit/EDC' | 'E-Wallet';
     cashReceived?: number;
     discountAmount?: number;
+    promoCode?: string;
+    promoDiscount?: number;
+    manualDiscount?: number;
     notes?: string;
+    branchId?: string;
+    shoppingBags?: Array<{ label: string; price: number; qty: number }>;
     items: Array<{ productId: number; sku: string; name: string; price: number; qty: number }>;
   }) => OrderRecord;
 
@@ -1082,14 +1120,32 @@ interface AtelierContextValue {
   addDiscountVoucher: (v: {
     code: string;
     title: string;
+    kind?: VoucherKind;
     discountType: VoucherDiscountType;
     discountValue: number;
     minSubtotal?: number;
     maxDiscount?: number;
+    branchIds?: string[];
     expiresAt?: string;
     description?: string;
     active?: boolean;
   }) => DiscountVoucher;
+  updateDiscountVoucher: (
+    id: string,
+    patch: Partial<{
+      code: string;
+      title: string;
+      kind: VoucherKind;
+      discountType: VoucherDiscountType;
+      discountValue: number;
+      minSubtotal: number;
+      maxDiscount: number;
+      branchIds: string[] | undefined;
+      expiresAt: string | undefined;
+      description: string | undefined;
+      active: boolean;
+    }>
+  ) => void;
   toggleDiscountVoucher: (id: string) => void;
   deleteDiscountVoucher: (id: string) => void;
   tiktokLiveSettings: TikTokLiveSettings;
@@ -1107,7 +1163,12 @@ interface AtelierContextValue {
   verifyAdminLogin: (
     identifier: string,
     password: string
-  ) => Promise<{ ok: boolean; error?: string; displayName?: string }>;
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    displayName?: string;
+    jobDeskKey?: AdminJobDeskKey;
+  }>;
   logoutAdmin: () => void;
   saveAllAdminSettings: () => Promise<boolean>;
   resetDemoData: () => void;
@@ -1153,6 +1214,7 @@ function buildSyncPayloads(next: PersistedState) {
     bookingSettings: next.bookingSettings,
     discountVouchers: next.discountVouchers,
     tiktokLiveSettings: next.tiktokLiveSettings,
+    branches: next.branches,
     publicOrders: next.orders.slice(0, 150).map((o) => ({
       id: o.id,
       status: o.status,
@@ -1229,6 +1291,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [activeAdminSession, setActiveAdminSession] = useState<ActiveAdminSession | null>(null);
   const [staffAccounts, setStaffAccounts] = useState<AdminStaffAccount[]>([]);
   const [adminNotifications, setAdminNotifications] = useState<AdminNotificationItem[]>([]);
+  const seenOrderNotifIdsRef = useRef<Set<string> | null>(null);
   const [appRequests, setAppRequests] = useState<AppPurchaseRequest[]>([]);
   const [analyticsData, setAnalyticsData] = useState<VisitorAnalyticsData | null>(null);
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
@@ -1418,6 +1481,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   ): PersistedState => {
     let next = { ...prev };
     if (catalog) {
+      if (Array.isArray(catalog.branches)) {
+        next.branches = sanitizeBranchList(catalog.branches, INITIAL_BRANCHES);
+      }
       if (Array.isArray(catalog.products)) {
         next.products = migrateProducts(catalog.products as Product[], true);
       }
@@ -1752,7 +1818,40 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok) return;
       const data = (await res.json()) as { notifications?: AdminNotificationItem[] };
       if (Array.isArray(data.notifications)) {
-        setAdminNotifications(data.notifications);
+        const incoming = data.notifications;
+        if (seenOrderNotifIdsRef.current === null) {
+          seenOrderNotifIdsRef.current = new Set(incoming.map((n) => n.id));
+        } else {
+          const hasNewOrderNotif = incoming.some(
+            (n) =>
+              !n.read &&
+              (n.type === 'order' || n.type === 'booking') &&
+              !seenOrderNotifIdsRef.current!.has(n.id)
+          );
+          incoming.forEach((n) => seenOrderNotifIdsRef.current!.add(n.id));
+          if (hasNewOrderNotif) {
+            void fetch('/api/admin/bootstrap', {
+              headers: { Authorization: `Bearer ${token}` },
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then(
+                (
+                  boot: {
+                    adminPrivate?: { orders?: OrderRecord[] } | null;
+                  } | null
+                ) => {
+                  const latestOrders = boot?.adminPrivate?.orders;
+                  if (Array.isArray(latestOrders)) {
+                    setState((prev) => ({ ...prev, orders: latestOrders }));
+                  }
+                }
+              )
+              .catch(() => {
+                // Ignore transient order sync errors
+              });
+          }
+        }
+        setAdminNotifications(incoming);
       }
     } catch {
       // Ignore transient poll errors
@@ -1968,7 +2067,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    if (!isAdminAuthed) return;
+    if (!isAdminAuthed) {
+      seenOrderNotifIdsRef.current = null;
+      return;
+    }
     const pollAdminData = (force = false) => {
       if (!force && typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         return;
@@ -1984,7 +2086,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     pollAdminData(true);
     const intervalId = window.setInterval(() => {
       pollAdminData(false);
-    }, 20000);
+    }, 12000);
     const onFocus = () => {
       pollAdminData(false);
     };
@@ -2650,6 +2752,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     sku?: string;
     price: number;
     stock: number;
+    branchStocks?: Record<string, number>;
     availability: ProductAvailability;
     desc?: string;
     variants?: string[];
@@ -2667,6 +2770,20 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       Array.isArray(p.variants) && p.variants.length > 0
         ? p.variants.map((v) => v.trim()).filter(Boolean)
         : ['Signature', 'Champagne'];
+    const currentBranches = stateRef.current.branches || INITIAL_BRANCHES;
+    const mainBranch = resolveMainBranch(currentBranches);
+    const normalizedBranchStocks: Record<string, number> = {};
+    if (p.branchStocks && typeof p.branchStocks === 'object') {
+      for (const b of currentBranches) {
+        normalizedBranchStocks[b.id] = Math.max(0, Math.floor(Number(p.branchStocks[b.id]) || 0));
+      }
+    } else {
+      for (const b of currentBranches) {
+        normalizedBranchStocks[b.id] =
+          mainBranch && b.id === mainBranch.id ? Math.max(0, Math.floor(Number(p.stock) || 0)) : 0;
+      }
+    }
+    const computedTotalStock = sumBranchStocks(normalizedBranchStocks, currentBranches, p.stock);
     const newProd: Product = {
       id: now,
       postedAt: now,
@@ -2676,7 +2793,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       catLabel: p.catLabel,
       sub: p.sub?.trim() || 'Semua',
       price: p.price,
-      stock: p.stock,
+      stock: computedTotalStock,
+      branchStocks: normalizedBranchStocks,
       availability: p.availability,
       active: true,
       showcase: Boolean(p.showcase),
@@ -2722,6 +2840,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         | 'sub'
         | 'price'
         | 'stock'
+        | 'branchStocks'
         | 'availability'
         | 'desc'
         | 'variants'
@@ -2731,6 +2850,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         | 'editionLabel'
         | 'showcase'
         | 'img'
+        | 'photoScaleMode'
       >
     >
   ) => {
@@ -2743,9 +2863,22 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         const nextVariants = patch.variants
           ? patch.variants.map((v) => v.trim()).filter(Boolean)
           : p.variants;
+        const nextBranchStocks = patch.branchStocks
+          ? Object.fromEntries(
+              prev.branches.map((b) => [
+                b.id,
+                Math.max(0, Math.floor(Number(patch.branchStocks?.[b.id]) || 0)),
+              ])
+            )
+          : p.branchStocks;
+        const nextStock = patch.branchStocks
+          ? sumBranchStocks(nextBranchStocks, prev.branches, p.stock)
+          : patch.stock ?? p.stock;
         return {
           ...p,
           ...patch,
+          stock: Math.max(0, Math.floor(Number(nextStock) || 0)),
+          branchStocks: nextBranchStocks,
           catLabel: nextCatLabel,
           catId: nextCatId,
           variants: nextVariants.length > 0 ? nextVariants : p.variants,
@@ -2789,7 +2922,39 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
-  const updateProductStock = (id: number, delta: number) => {
+  const updateProductBranchStock = (
+    productId: number,
+    branchId: string,
+    valueOrDelta: number,
+    mode: 'set' | 'delta' = 'set'
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      products: prev.products.map((p) => {
+        if (p.id !== productId) return p;
+        const normalized = getNormalizedBranchStocks(p, prev.branches);
+        const currentQty = normalized[branchId] ?? 0;
+        const nextQty =
+          mode === 'delta'
+            ? Math.max(0, currentQty + Math.trunc(valueOrDelta))
+            : Math.max(0, Math.floor(Number(valueOrDelta) || 0));
+        const nextBranchStocks = { ...normalized, [branchId]: nextQty };
+        return {
+          ...p,
+          branchStocks: nextBranchStocks,
+          stock: sumBranchStocks(nextBranchStocks, prev.branches, p.stock),
+        };
+      }),
+    }));
+  };
+
+  const updateProductStock = (id: number, delta: number, branchId?: string) => {
+    const targetBranches = stateRef.current.branches || INITIAL_BRANCHES;
+    const resolvedBranchId = branchId || resolveMainBranch(targetBranches)?.id;
+    if (resolvedBranchId && targetBranches.length > 0) {
+      updateProductBranchStock(id, resolvedBranchId, delta, 'delta');
+      return;
+    }
     commitAdminState((prev) => ({
       ...prev,
       products: prev.products.map((p) =>
@@ -2798,16 +2963,123 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
+  const addBranch = (branch: Omit<Branch, 'id'>): Branch => {
+    const cleanCode = (branch.code || branch.name.slice(0, 3) || 'CAB')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .slice(0, 10);
+    const id = `branch-${cleanCode.toLowerCase() || 'cab'}-${Date.now().toString(36).slice(-4)}`;
+    const newBranch: Branch = {
+      id,
+      code: cleanCode || 'CAB',
+      name: branch.name.trim() || 'Cabang Baru',
+      address: branch.address.trim(),
+      city: branch.city.trim(),
+      phone: branch.phone.trim(),
+      managerName: branch.managerName.trim(),
+      openingHours: branch.openingHours.trim() || '09.00 - 21.00 WIB',
+      isMain: Boolean(branch.isMain),
+      active: branch.active !== false,
+      notes: branch.notes?.trim() || undefined,
+      lat: typeof branch.lat === 'number' && Number.isFinite(branch.lat) ? branch.lat : undefined,
+      lng: typeof branch.lng === 'number' && Number.isFinite(branch.lng) ? branch.lng : undefined,
+    };
+    commitAdminState((prev) => {
+      const nextBranches = newBranch.isMain
+        ? [...prev.branches.map((b) => ({ ...b, isMain: false })), newBranch]
+        : [...prev.branches, newBranch];
+      const nextProducts = prev.products.map((p) => {
+        const normalized = getNormalizedBranchStocks(p, prev.branches);
+        return {
+          ...p,
+          branchStocks: { ...normalized, [newBranch.id]: 0 },
+        };
+      });
+      return {
+        ...prev,
+        branches: nextBranches,
+        products: nextProducts,
+      };
+    });
+    showToast(`Cabang ${newBranch.name} berhasil ditambahkan`);
+    return newBranch;
+  };
+
+  const updateBranch = (id: string, patch: Partial<Omit<Branch, 'id'>>) => {
+    commitAdminState((prev) => {
+      const nextBranches = prev.branches.map((b) => {
+        if (b.id === id) {
+          return {
+            ...b,
+            ...patch,
+            code:
+              typeof patch.code === 'string' && patch.code.trim()
+                ? patch.code.trim().toUpperCase().slice(0, 12)
+                : b.code,
+          };
+        }
+        return patch.isMain ? { ...b, isMain: false } : b;
+      });
+      const ensured = nextBranches.some((b) => b.isMain)
+        ? nextBranches
+        : nextBranches.map((b, idx) => (idx === 0 ? { ...b, isMain: true } : b));
+      return {
+        ...prev,
+        branches: ensured,
+      };
+    });
+    showToast('Detil cabang berhasil diperbarui');
+  };
+
+  const deleteBranch = (id: string) => {
+    const current = stateRef.current.branches || INITIAL_BRANCHES;
+    if (current.length <= 1) {
+      showToast('Minimal harus ada 1 cabang aktif di sistem');
+      return;
+    }
+    const target = current.find((b) => b.id === id);
+    commitAdminState((prev) => {
+      const remaining = prev.branches.filter((b) => b.id !== id);
+      const ensured = remaining.some((b) => b.isMain)
+        ? remaining
+        : remaining.map((b, idx) => (idx === 0 ? { ...b, isMain: true } : b));
+      const nextProducts = prev.products.map((p) => {
+        const normalized = getNormalizedBranchStocks(p, prev.branches);
+        delete normalized[id];
+        return {
+          ...p,
+          branchStocks: normalized,
+          stock: sumBranchStocks(normalized, ensured, p.stock),
+        };
+      });
+      return {
+        ...prev,
+        branches: ensured,
+        products: nextProducts,
+      };
+    });
+    showToast(`Cabang ${target?.name || ''} dihapus`);
+  };
+
   const recordKasirSale = (sale: {
     customerName: string;
     customerWa?: string;
-    paymentMethod: 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit/EDC';
+    paymentMethod: 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit/EDC' | 'E-Wallet';
     cashReceived?: number;
     discountAmount?: number;
+    promoCode?: string;
+    promoDiscount?: number;
+    manualDiscount?: number;
     notes?: string;
+    branchId?: string;
+    shoppingBags?: Array<{ label: string; price: number; qty: number }>;
     items: Array<{ productId: number; sku: string; name: string; price: number; qty: number }>;
   }): OrderRecord => {
-    const subtotal = sale.items.reduce((sum, it) => sum + it.price * it.qty, 0);
+    const bags = (sale.shoppingBags || []).filter((b) => b.qty > 0);
+    const itemsSubtotal = sale.items.reduce((sum, it) => sum + it.price * it.qty, 0);
+    const bagsSubtotal = bags.reduce((sum, b) => sum + b.price * b.qty, 0);
+    const subtotal = itemsSubtotal + bagsSubtotal;
     const discount = Math.max(0, Math.min(subtotal, Math.round(sale.discountAmount || 0)));
     const netTotal = Math.max(0, subtotal - discount);
     const now = new Date();
@@ -2828,14 +3100,26 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     sale.items.forEach((it) => {
       qtyByProdId.set(it.productId, (qtyByProdId.get(it.productId) || 0) + it.qty);
     });
+    const currentBranches = stateRef.current.branches || INITIAL_BRANCHES;
+    const activeBranch =
+      currentBranches.find((b) => b.id === sale.branchId) ||
+      currentBranches.find((b) => b.id === activeAdminSession?.assignedBranchId) ||
+      resolveMainBranch(currentBranches);
     const cashierName = activeAdminSession?.displayName || 'Kasir Bunawan';
+    const branchTag = activeBranch ? `${activeBranch.name} (${activeBranch.code})` : 'Butik Utama';
+    const payGroup = sale.paymentMethod === 'Tunai' ? 'Tunai' : 'Non Tunai';
     const changeAmt =
       sale.paymentMethod === 'Tunai' && typeof sale.cashReceived === 'number'
         ? Math.max(0, sale.cashReceived - netTotal)
         : 0;
+    const cleanPromoCode = sale.promoCode?.trim().toUpperCase();
+    const promoDiscAmt = Math.max(0, Math.round(sale.promoDiscount || 0));
+    const manualDiscAmt = Math.max(0, Math.round(sale.manualDiscount || 0));
     const proofParts = [
-      `Struk Kasir Digital (${cashierName})`,
-      discount > 0 ? `Diskon ${formatRp(discount)}` : '',
+      `Nota Kasir (${cashierName} · ${branchTag})`,
+      promoDiscAmt > 0 && cleanPromoCode ? `Promo ${cleanPromoCode} -${formatRp(promoDiscAmt)}` : '',
+      manualDiscAmt > 0 ? `Diskon Manual -${formatRp(manualDiscAmt)}` : '',
+      promoDiscAmt === 0 && manualDiscAmt === 0 && discount > 0 ? `Diskon ${formatRp(discount)}` : '',
       sale.paymentMethod === 'Tunai' && typeof sale.cashReceived === 'number'
         ? `Tunai ${formatRp(sale.cashReceived)} · Kembali ${formatRp(changeAmt)}`
         : '',
@@ -2849,13 +3133,18 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       name: sale.customerName.trim() || 'Pelanggan Walk-In',
       wa: sale.customerWa?.trim() || '-',
       email: 'kasir@bunawanatelier.id',
-      address: 'Transaksi Langsung di Butik (Kasir Bunawan Digital)',
-      payment: `Kasir · ${sale.paymentMethod}`,
+      address: `Transaksi Langsung di ${branchTag}`,
+      payment: `Kasir (${payGroup}) · ${sale.paymentMethod}`,
       proof: proofParts.join(' · '),
       total: netTotal,
-      items: sale.items.map(
-        (it) => `${it.name} [${it.sku}] (${it.qty}x @ ${formatRp(it.price)})`
-      ),
+      items: [
+        ...sale.items.map(
+          (it) => `${it.name} [${it.sku}] (${it.qty}x @ ${formatRp(it.price)})`
+        ),
+        ...bags.map(
+          (b) => `Kantung Belanja: ${b.label} [BAG] (${b.qty}x @ ${formatRp(b.price)})`
+        ),
+      ],
       createdAt: timeLabel,
     };
 
@@ -2865,6 +3154,19 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       products: prev.products.map((p) => {
         const boughtQty = qtyByProdId.get(p.id) || 0;
         if (boughtQty <= 0) return p;
+        if (activeBranch) {
+          const normalized = getNormalizedBranchStocks(p, prev.branches);
+          const currentBranchStock = getProductBranchStock(p, activeBranch.id, prev.branches);
+          const nextBranchStocks = {
+            ...normalized,
+            [activeBranch.id]: Math.max(0, currentBranchStock - boughtQty),
+          };
+          return {
+            ...p,
+            branchStocks: nextBranchStocks,
+            stock: sumBranchStocks(nextBranchStocks, prev.branches, p.stock - boughtQty),
+          };
+        }
         return {
           ...p,
           stock: Math.max(0, p.stock - boughtQty),
@@ -3381,6 +3683,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     poster?: string;
     desc?: string;
   }) => {
+    const resolvedPoster =
+      m.poster || (m.streamUrl ? toYouTubeThumbnailUrl(m.streamUrl) : null) || INITIAL_MOVIES[0].poster;
     const newMovie: MovieItem = {
       id: Date.now(),
       title: m.title,
@@ -3391,12 +3695,25 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       rating: '4.9',
       featured: false,
       published: true,
-      poster: m.poster || INITIAL_MOVIES[0].poster,
+      poster: resolvedPoster,
       streamUrl: m.streamUrl,
-      desc: m.desc?.trim() || `Video streaming YouTube di My Channel Bunawan Atelier: ${m.title}.`,
+      desc: m.desc?.trim() || `Video streaming YouTube di Playlist Bunawan Atelier: ${m.title}.`,
     };
-    commitAdminState((prev) => ({ ...prev, movies: [newMovie, ...prev.movies] }));
-    showToast(`Video "${m.title}" disimpan ke My Channel`);
+    try {
+      localStorage.setItem('bunawan_playlist_autonext_v1', '1');
+    } catch {
+      // ignore storage errors
+    }
+    commitAdminState((prev) => ({
+      ...prev,
+      movies: [newMovie, ...prev.movies],
+      movieApiSettings: {
+        ...prev.movieApiSettings,
+        autoPlay: true,
+        autoPlayNext: true,
+      },
+    }));
+    showToast(`"${m.title}" disimpan ke Playlist (Auto-Play & Auto-Next Aktif)`);
   };
 
   const updateMovie = (
@@ -4012,10 +4329,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const addDiscountVoucher = (v: {
     code: string;
     title: string;
+    kind?: VoucherKind;
     discountType: VoucherDiscountType;
     discountValue: number;
     minSubtotal?: number;
     maxDiscount?: number;
+    branchIds?: string[];
     expiresAt?: string;
     description?: string;
     active?: boolean;
@@ -4026,10 +4345,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       month: 'short',
       year: 'numeric',
     });
+    const cleanBranches = v.branchIds?.filter(Boolean);
     const newVoucher: DiscountVoucher = {
       id: `vch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code,
       title: v.title.trim() || `Promo ${code}`,
+      kind: v.kind || 'voucher',
       discountType: v.discountType,
       discountValue:
         v.discountType === 'percent'
@@ -4037,6 +4358,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           : Math.max(1000, Math.round(v.discountValue)),
       minSubtotal: Math.max(0, Math.round(v.minSubtotal || 0)),
       maxDiscount: Math.max(0, Math.round(v.maxDiscount || 0)),
+      branchIds: cleanBranches && cleanBranches.length > 0 ? cleanBranches : undefined,
       active: v.active ?? true,
       expiresAt: v.expiresAt?.trim() || undefined,
       description: v.description?.trim() || undefined,
@@ -4049,9 +4371,69 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         ...prev.discountVouchers.filter((x) => x.code.toUpperCase() !== code),
       ],
     }));
-    recordAdminActivity('catalog', 'Tambah Voucher Diskon', `Kode ${newVoucher.code}`);
-    showToast(`Voucher diskon "${newVoucher.code}" berhasil dibuat & disimpan`);
+    recordAdminActivity('catalog', 'Tambah Promo/Voucher', `Kode ${newVoucher.code}`);
+    showToast(`Promo/Voucher "${newVoucher.code}" berhasil dibuat & disimpan`);
     return newVoucher;
+  };
+
+  const updateDiscountVoucher = (
+    id: string,
+    patch: Partial<{
+      code: string;
+      title: string;
+      kind: VoucherKind;
+      discountType: VoucherDiscountType;
+      discountValue: number;
+      minSubtotal: number;
+      maxDiscount: number;
+      branchIds: string[] | undefined;
+      expiresAt: string | undefined;
+      description: string | undefined;
+      active: boolean;
+    }>
+  ) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      discountVouchers: prev.discountVouchers.map((v) => {
+        if (v.id !== id) return v;
+        const nextType = patch.discountType ?? v.discountType;
+        const rawVal = patch.discountValue ?? v.discountValue;
+        const nextCode =
+          typeof patch.code === 'string' && patch.code.trim()
+            ? patch.code.trim().toUpperCase().replace(/\s+/g, '')
+            : v.code;
+        const cleanBranches =
+          patch.branchIds === undefined ? v.branchIds : patch.branchIds.filter(Boolean);
+        return {
+          ...v,
+          code: nextCode,
+          title: patch.title !== undefined ? patch.title.trim() || `Promo ${nextCode}` : v.title,
+          kind: patch.kind ?? v.kind ?? 'voucher',
+          discountType: nextType,
+          discountValue:
+            nextType === 'percent'
+              ? Math.max(1, Math.min(100, Math.round(rawVal)))
+              : Math.max(1000, Math.round(rawVal)),
+          minSubtotal:
+            patch.minSubtotal !== undefined
+              ? Math.max(0, Math.round(patch.minSubtotal))
+              : v.minSubtotal,
+          maxDiscount:
+            patch.maxDiscount !== undefined
+              ? Math.max(0, Math.round(patch.maxDiscount))
+              : v.maxDiscount,
+          branchIds: cleanBranches && cleanBranches.length > 0 ? cleanBranches : undefined,
+          active: patch.active !== undefined ? patch.active : v.active,
+          expiresAt:
+            patch.expiresAt !== undefined ? patch.expiresAt?.trim() || undefined : v.expiresAt,
+          description:
+            patch.description !== undefined
+              ? patch.description?.trim() || undefined
+              : v.description,
+        };
+      }),
+    }));
+    showToast('Perubahan promo/voucher berhasil disimpan');
   };
 
   const toggleDiscountVoucher = (id: string) => {
@@ -4227,6 +4609,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     jobDeskTitle: string;
     jobDeskSummary: string;
     allowedTabs: Exclude<AdminTab, 'team'>[];
+    assignedBranchId?: string;
     active: boolean;
   }): Promise<{ ok: boolean; error?: string }> => {
     const token = adminTokenRef.current;
@@ -4264,6 +4647,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       jobDeskTitle?: string;
       jobDeskSummary?: string;
       allowedTabs?: Exclude<AdminTab, 'team'>[];
+      assignedBranchId?: string | null;
       active?: boolean;
     }
   ): Promise<{ ok: boolean; error?: string }> => {
@@ -4317,7 +4701,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const verifyAdminLogin = async (
     identifier: string,
     password: string
-  ): Promise<{ ok: boolean; error?: string; displayName?: string }> => {
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    displayName?: string;
+    jobDeskKey?: AdminJobDeskKey;
+  }> => {
     const cleanId = identifier.trim().toLowerCase();
     if (!cleanId || !password) {
       return { ok: false, error: 'Email / username dan kata sandi wajib diisi.' };
@@ -4429,7 +4818,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         void refreshAnalytics();
       }
 
-      return { ok: true, displayName: resolvedDisplayName };
+      return {
+        ok: true,
+        displayName: resolvedDisplayName,
+        jobDeskKey: activeSessionRef.current?.jobDeskKey || loginSession?.jobDeskKey,
+      };
     } catch {
       const emailMatches = cleanId === state.adminProfile.email.trim().toLowerCase();
       const passMatches = hashAdminPassword(password) === state.adminProfile.passwordHash;
@@ -4448,10 +4841,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           'analytics',
           'orders',
           'products',
+          'branches',
+          'kasir-qr',
+          'marketing',
           'preloved',
           'jastip',
           'movies',
           'diary',
+          'calendar',
           'payment',
           'integrations',
           'apk-apps',
@@ -4464,7 +4861,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       activeSessionRef.current = fallbackOwnerSession;
       setActiveAdminSession(fallbackOwnerSession);
       setIsAdminAuthed(true);
-      return { ok: true, displayName: stateRef.current.adminProfile.displayName };
+      return {
+        ok: true,
+        displayName: stateRef.current.adminProfile.displayName,
+        jobDeskKey: 'owner',
+      };
     }
   };
 
@@ -4925,6 +5326,82 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
 
       case 'play-youtube': {
+        const canPersistServer =
+          isAdminAuthed &&
+          !(
+            activeAdminSession?.accountType === 'staff' &&
+            !activeAdminSession.allowedTabs.includes('movies')
+          );
+
+        const forceAutoPlaylistPref = () => {
+          try {
+            localStorage.setItem('bunawan_playlist_autonext_v1', '1');
+          } catch {
+            // ignore storage errors
+          }
+        };
+
+        const appendPlaylistMovieAndEnableAuto = (m: {
+          title: string;
+          genre: string;
+          duration: string;
+          streamUrl: string;
+          poster?: string;
+          desc?: string;
+        }): MovieItem => {
+          const created: MovieItem = {
+            id: Date.now() + Math.floor(Math.random() * 1000),
+            title: m.title,
+            genre: m.genre,
+            year: '2026',
+            duration: m.duration,
+            totalTime: m.duration || '10:00',
+            rating: '4.9',
+            featured: false,
+            published: true,
+            poster: m.poster || toYouTubeThumbnailUrl(m.streamUrl) || INITIAL_MOVIES[0].poster,
+            streamUrl: m.streamUrl,
+            desc: m.desc?.trim() || `Ditambahkan oleh Balqis AI ke Playlist Bunawan Atelier: ${m.title}.`,
+          };
+          forceAutoPlaylistPref();
+          if (canPersistServer) {
+            commitAdminState((prev) => ({
+              ...prev,
+              movies: [created, ...prev.movies],
+              movieApiSettings: {
+                ...prev.movieApiSettings,
+                autoPlay: true,
+                autoPlayNext: true,
+              },
+            }));
+          } else {
+            setState((prev) => ({
+              ...prev,
+              movies: [created, ...prev.movies],
+              movieApiSettings: {
+                ...prev.movieApiSettings,
+                autoPlay: true,
+                autoPlayNext: true,
+              },
+            }));
+          }
+          return created;
+        };
+
+        const openAndAutoPlayMovie = (movieId: number) => {
+          forceAutoPlaylistPref();
+          navigate('hiburan', { hiburanMode: 'movies', movieId, autoPlay: true });
+          window.setTimeout(() => {
+            dispatchBalqisUiAction({
+              type: 'hiburan-control',
+              mode: 'movies',
+              movieId,
+              movieAction: 'play',
+              autoPlayNext: true,
+            });
+          }, 200);
+        };
+
         const published = snapshot.movies.filter((m) => m.published);
         let chosen: MovieItem | undefined =
           typeof action.movieId === 'number'
@@ -4936,26 +5413,30 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
         if (!chosen && action.streamUrl) {
           const directVid = extractYouTubeVideoId(action.streamUrl);
-          if (directVid) {
-            chosen = published.find((m) => extractYouTubeVideoId(m.streamUrl || '') === directVid);
+          const directPlaylistId = extractYouTubePlaylistId(action.streamUrl);
+          if (directVid || directPlaylistId) {
+            chosen = published.find((m) =>
+              directVid
+                ? extractYouTubeVideoId(m.streamUrl || '') === directVid
+                : extractYouTubePlaylistId(m.streamUrl || '') === directPlaylistId
+            );
             if (!chosen) {
-              const tempVideo = {
-                title: q || `YouTube (${directVid})`,
-                streamUrl: `https://www.youtube.com/watch?v=${directVid}`,
-                poster: `https://i.ytimg.com/vi/${directVid}/hqdefault.jpg`,
-                duration: 'YouTube',
+              const streamUrl = directVid
+                ? `https://www.youtube.com/watch?v=${directVid}`
+                : `https://www.youtube.com/playlist?list=${directPlaylistId}`;
+              const added = appendPlaylistMovieAndEnableAuto({
+                title: q || (directVid ? `YouTube (${directVid})` : `Playlist YouTube (${directPlaylistId})`),
+                streamUrl,
+                poster: directVid ? `https://i.ytimg.com/vi/${directVid}/hqdefault.jpg` : undefined,
+                duration: directVid ? 'YouTube' : 'Playlist',
                 genre: 'Musik / Hiburan',
+              });
+              openAndAutoPlayMovie(added.id);
+              showToast(`"${added.title}" ditambahkan & diputar otomatis`);
+              return {
+                handled: true,
+                feedback: `Menambahkan "${added.title}" ke playlist dan memutar otomatis.`,
               };
-              navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
-              window.setTimeout(() => {
-                dispatchBalqisUiAction({
-                  type: 'hiburan-control',
-                  mode: 'movies',
-                  movieAction: 'play',
-                  tempVideo,
-                });
-              }, 180);
-              return { handled: true, feedback: `Memutar video YouTube.` };
             }
           }
         }
@@ -4968,23 +5449,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
         if (chosen || qLower.length < 2) {
           const fallbackMovie = chosen || published.find((m) => m.featured) || published[0];
-          navigate('hiburan', {
-            hiburanMode: 'movies',
-            movieId: fallbackMovie?.id,
-            autoPlay: true,
-          });
-          window.setTimeout(() => {
-            dispatchBalqisUiAction({
-              type: 'hiburan-control',
-              mode: 'movies',
-              movieId: fallbackMovie?.id,
-              movieAction: 'play',
-            });
-          }, 180);
+          if (fallbackMovie) {
+            openAndAutoPlayMovie(fallbackMovie.id);
+          } else {
+            navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
+          }
           return {
             handled: true,
             feedback: fallbackMovie
-              ? `Memutar ${fallbackMovie.title} di My Channel.`
+              ? `Memutar ${fallbackMovie.title} di Playlist Bunawan Atelier (Auto-Play & Auto-Next Aktif).`
               : 'Membuka playlist My Channel YouTube.',
           };
         }
@@ -5008,24 +5481,27 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
               navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
               return;
             }
-            const tempVideo = {
-              title: first.title,
-              streamUrl: first.watchUrl,
-              poster: first.thumbnail,
-              duration: first.duration || 'YouTube',
-              genre: 'YouTube Search',
-              desc: `Diputar oleh Balqis AI · ${first.channel || 'YouTube'}`,
-            };
-            navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
-            window.setTimeout(() => {
-              dispatchBalqisUiAction({
-                type: 'hiburan-control',
-                mode: 'movies',
-                movieAction: 'play',
-                tempVideo,
+            const existing = stateRef.current.movies.find(
+              (m) =>
+                extractYouTubeVideoId(m.streamUrl || '') === first.videoId ||
+                extractYouTubePlaylistId(m.streamUrl || '') === first.videoId
+            );
+            const targetMovie =
+              existing ||
+              appendPlaylistMovieAndEnableAuto({
+                title: first.title,
+                streamUrl: first.watchUrl,
+                poster: first.thumbnail,
+                duration: first.duration || 'YouTube',
+                genre: 'Musik / Hiburan',
+                desc: `Ditambahkan & diputar oleh Balqis AI · ${first.channel || 'YouTube'}`,
               });
-            }, 220);
-            showToast(`Memutar "${first.title}" di Hiburan`);
+            openAndAutoPlayMovie(targetMovie.id);
+            showToast(
+              existing
+                ? `Memutar "${first.title}" (Auto-Next Aktif)`
+                : `"${first.title}" masuk Playlist Bunawan Atelier & diputar otomatis`
+            );
           } catch {
             showToast('Gagal mencari lagu di YouTube');
             navigate('hiburan', { hiburanMode: 'movies', autoPlay: true });
@@ -5034,7 +5510,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
         return {
           handled: true,
-          feedback: `Sedang mencari "${q}" di YouTube dan memutarnya sekarang.`,
+          feedback: `Sedang mencari "${q}" di YouTube, menambahkan ke playlist, dan memutar otomatis.`,
         };
       }
 
@@ -5046,6 +5522,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             !activeAdminSession.allowedTabs.includes('movies')
           );
 
+        const forceAutoPlaylistPref = () => {
+          try {
+            localStorage.setItem('bunawan_playlist_autonext_v1', '1');
+          } catch {
+            // ignore storage errors
+          }
+        };
+
         const appendPlaylistMovie = (m: {
           title: string;
           genre: string;
@@ -5055,7 +5539,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           desc?: string;
         }): MovieItem => {
           const created: MovieItem = {
-            id: Date.now(),
+            id: Date.now() + Math.floor(Math.random() * 1000),
             title: m.title,
             genre: m.genre,
             year: '2026',
@@ -5064,99 +5548,144 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             rating: '4.9',
             featured: false,
             published: true,
-            poster: m.poster || INITIAL_MOVIES[0].poster,
+            poster: m.poster || toYouTubeThumbnailUrl(m.streamUrl) || INITIAL_MOVIES[0].poster,
             streamUrl: m.streamUrl,
-            desc: m.desc?.trim() || `Video streaming YouTube di My Channel Bunawan Atelier: ${m.title}.`,
+            desc: m.desc?.trim() || `Video streaming YouTube di Playlist Bunawan Atelier: ${m.title}.`,
           };
+          forceAutoPlaylistPref();
           if (canPersistServer) {
-            commitAdminState((prev) => ({ ...prev, movies: [created, ...prev.movies] }));
-            showToast(`"${created.title}" disimpan ke playlist My Channel`);
+            commitAdminState((prev) => ({
+              ...prev,
+              movies: [created, ...prev.movies],
+              movieApiSettings: {
+                ...prev.movieApiSettings,
+                autoPlay: true,
+                autoPlayNext: true,
+              },
+            }));
           } else {
-            setState((prev) => ({ ...prev, movies: [created, ...prev.movies] }));
-            showToast(`"${created.title}" ditambahkan ke playlist sesi Anda`);
+            setState((prev) => ({
+              ...prev,
+              movies: [created, ...prev.movies],
+              movieApiSettings: {
+                ...prev.movieApiSettings,
+                autoPlay: true,
+                autoPlayNext: true,
+              },
+            }));
           }
           return created;
         };
 
         const openAndPlayMovie = (movieId: number) => {
           if (action.openHiburan === false) return;
-          navigate('hiburan', { hiburanMode: 'movies', movieId, autoPlay: true });
+          forceAutoPlaylistPref();
+          navigate('hiburan', { hiburanMode: 'movies', movieId, autoPlay: action.autoPlay !== false });
           window.setTimeout(() => {
             dispatchBalqisUiAction({
               type: 'hiburan-control',
               mode: 'movies',
               movieId,
-              movieAction: 'play',
+              movieAction: action.autoPlay === false ? undefined : 'play',
+              autoPlayNext: true,
             });
           }, 200);
         };
 
         const directVid = action.streamUrl ? extractYouTubeVideoId(action.streamUrl) : null;
-        if (directVid) {
-          const watchUrl = `https://www.youtube.com/watch?v=${directVid}`;
-          const existingMovie = snapshot.movies.find(
-            (m) => extractYouTubeVideoId(m.streamUrl || '') === directVid
+        const directPlaylistId = action.streamUrl ? extractYouTubePlaylistId(action.streamUrl) : null;
+        if (directVid || directPlaylistId) {
+          const watchUrl = directVid
+            ? `https://www.youtube.com/watch?v=${directVid}`
+            : `https://www.youtube.com/playlist?list=${directPlaylistId}`;
+          const existingMovie = snapshot.movies.find((m) =>
+            directVid
+              ? extractYouTubeVideoId(m.streamUrl || '') === directVid
+              : extractYouTubePlaylistId(m.streamUrl || '') === directPlaylistId
           );
           let targetId = existingMovie?.id;
           if (!existingMovie) {
             const added = appendPlaylistMovie({
-              title: action.title || action.query || `Video YouTube (${directVid})`,
+              title:
+                action.title ||
+                action.query ||
+                (directVid ? `Video YouTube (${directVid})` : `Playlist YouTube (${directPlaylistId})`),
               genre: action.genre || 'Musik / Hiburan',
-              duration: action.duration || 'YouTube',
+              duration: action.duration || (directVid ? 'YouTube' : 'Playlist'),
               streamUrl: watchUrl,
-              poster: action.poster || `https://i.ytimg.com/vi/${directVid}/hqdefault.jpg`,
+              poster:
+                action.poster ||
+                (directVid ? `https://i.ytimg.com/vi/${directVid}/hqdefault.jpg` : undefined),
               desc: action.desc,
             });
             targetId = added.id;
+            showToast(`"${added.title}" masuk Playlist (Auto-Play & Auto-Next Aktif)`);
           } else {
-            showToast('Video YouTube ini sudah ada di playlist My Channel');
+            showToast('Video/Playlist YouTube ini sudah ada — Auto-Play & Auto-Next aktif');
           }
           if (targetId) openAndPlayMovie(targetId);
           return {
             handled: true,
-            feedback: `Video YouTube berhasil ditambahkan dan diputar di playlist My Channel.`,
+            feedback: `Berhasil ditambahkan ke Playlist Bunawan Atelier dan diputar otomatis (Auto-Next aktif).`,
           };
         }
 
-        const q = (action.query || action.title || '').trim();
-        if (!q) return { handled: false };
+        const queryList =
+          action.queries && action.queries.length > 0
+            ? action.queries
+            : (action.query || action.title || '').trim()
+              ? [(action.query || action.title || '').trim()]
+              : [];
+        if (queryList.length === 0) return { handled: false };
 
         void (async () => {
           try {
-            const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
-            const data = (await res.json().catch(() => ({}))) as {
-              items?: Array<{
-                videoId: string;
-                title: string;
-                watchUrl: string;
-                thumbnail: string;
-                channel?: string;
-                duration?: string;
-              }>;
-            };
-            const first = data.items?.[0];
-            if (!first) {
-              showToast(`Video YouTube untuk "${q}" belum ditemukan`);
+            let firstTargetId: number | undefined;
+            let addedCount = 0;
+            for (const q of queryList) {
+              const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+              const data = (await res.json().catch(() => ({}))) as {
+                items?: Array<{
+                  videoId: string;
+                  title: string;
+                  watchUrl: string;
+                  thumbnail: string;
+                  channel?: string;
+                  duration?: string;
+                }>;
+              };
+              const first = data.items?.[0];
+              if (!first) continue;
+              const existing = stateRef.current.movies.find(
+                (m) =>
+                  extractYouTubeVideoId(m.streamUrl || '') === first.videoId ||
+                  extractYouTubePlaylistId(m.streamUrl || '') === first.videoId
+              );
+              let targetId = existing?.id;
+              if (!existing) {
+                const added = appendPlaylistMovie({
+                  title: queryList.length === 1 && action.title ? action.title : first.title,
+                  genre: action.genre || 'Musik / Hiburan',
+                  duration: first.duration || 'YouTube',
+                  streamUrl: first.watchUrl,
+                  poster: first.thumbnail,
+                  desc: `Ditambahkan oleh Balqis AI · Channel ${first.channel || 'YouTube'}`,
+                });
+                targetId = added.id;
+                addedCount += 1;
+              }
+              if (!firstTargetId && targetId) firstTargetId = targetId;
+            }
+            if (!firstTargetId) {
+              showToast(`Lagu YouTube untuk "${queryList[0]}" belum ditemukan`);
               return;
             }
-            const existing = stateRef.current.movies.find(
-              (m) => extractYouTubeVideoId(m.streamUrl || '') === first.videoId
+            showToast(
+              addedCount > 0
+                ? `${addedCount} lagu YouTube masuk Playlist Bunawan Atelier (Auto-Play & Auto-Next Aktif)`
+                : 'Lagu sudah ada di Playlist Bunawan Atelier — diputar otomatis'
             );
-            let targetId = existing?.id;
-            if (!existing) {
-              const added = appendPlaylistMovie({
-                title: action.title || first.title,
-                genre: action.genre || 'Musik / Hiburan',
-                duration: first.duration || 'YouTube',
-                streamUrl: first.watchUrl,
-                poster: first.thumbnail,
-                desc: `Ditambahkan oleh Balqis AI · Channel ${first.channel || 'YouTube'}`,
-              });
-              targetId = added.id;
-            } else {
-              showToast(`"${first.title}" sudah ada di playlist My Channel`);
-            }
-            if (targetId) openAndPlayMovie(targetId);
+            openAndPlayMovie(firstTargetId);
           } catch {
             showToast('Gagal mengambil data YouTube dari server');
           }
@@ -5164,7 +5693,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
         return {
           handled: true,
-          feedback: `Sedang mencari "${q}" di YouTube dan menambahkan ke playlist My Channel.`,
+          feedback: `Sedang mencari "${queryList.join(', ')}" di YouTube dan menambahkan ke Playlist Bunawan Atelier.`,
         };
       }
 
@@ -5264,11 +5793,37 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      case 'open-camera': {
+        if (action.close) {
+          dispatchBalqisUiAction({ type: 'camera-control', action: 'close' });
+          return { handled: true, feedback: 'Kamera perangkat ditutup.' };
+        }
+        dispatchBalqisUiAction({
+          type: 'camera-control',
+          action: 'open',
+          mode: action.mode === 'qr' ? 'qr' : 'photo',
+          facing: action.facing === 'user' ? 'user' : 'environment',
+        });
+        return {
+          handled: true,
+          feedback: action.mode === 'qr' ? 'Membuka kamera scan QR produk.' : 'Membuka kamera perangkat.',
+        };
+      }
+
       case 'ui-event': {
-        if (action.event.type === 'admin-control' && !isAdminAuthed) {
-          navigate('login-admin', { adminTab: action.event.tab });
-          showToast('Silakan login admin dulu untuk membuka tab ini');
-          return { handled: true, feedback: 'Silakan login admin dulu ya.' };
+        if (action.event.type === 'admin-control') {
+          if (!isAdminAuthed) {
+            navigate('login-admin', { adminTab: action.event.tab });
+            showToast('Silakan login admin dulu untuk membuka tab ini');
+            return { handled: true, feedback: 'Silakan login admin dulu ya.' };
+          }
+          if (
+            activeAdminSession?.accountType === 'staff' &&
+            !activeAdminSession.allowedTabs.includes(action.event.tab)
+          ) {
+            showToast('Tab ini dibatasi untuk peran akun Anda');
+            return { handled: false, feedback: 'Akses tab tersebut belum aktif untuk akun staf ini.' };
+          }
         }
 
         const targetScreen = action.screen;
@@ -5394,8 +5949,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         deleteProduct,
         toggleProductActive,
         toggleProductShowcase,
+        branches: state.branches,
+        addBranch,
+        updateBranch,
+        deleteBranch,
         setProductAvailability,
         updateProductStock,
+        updateProductBranchStock,
         recordKasirSale,
         addPreloved,
         updatePreloved,
@@ -5446,6 +6006,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         updateBookingSettings,
         discountVouchers: state.discountVouchers,
         addDiscountVoucher,
+        updateDiscountVoucher,
         toggleDiscountVoucher,
         deleteDiscountVoucher,
         tiktokLiveSettings: state.tiktokLiveSettings,

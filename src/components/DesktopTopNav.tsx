@@ -1,10 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
-import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { ScreenId } from '../types/atelier';
 import { AtelierImage } from './AtelierImage';
 import { PWAInstallButton } from './PWAInstallButton';
-import { buildStandbyGreetingText, prefetchBalqisTts } from '../utils/stylistSpeech';
 
 interface DesktopNavLink {
   id: ScreenId;
@@ -43,39 +41,12 @@ export function DesktopTopNav() {
     isAdminAuthed,
     activeAdminSession,
     adminProfile,
-    aiSettings,
-    aiStandbyActive,
-    aiStandbySpeaking,
-    toggleAiStandby,
     tiktokLiveSettings,
   } = useAtelier();
   const [notifOpen, setNotifOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [brandMenuOpen, setBrandMenuOpen] = useState(false);
   const notifContainerRef = useRef<HTMLDivElement | null>(null);
-  const myAiHold = useLongPressStandby({
-    durationMs: 3000,
-    disabled: !aiSettings.enabled,
-    onHoldWarmup: () => {
-      if (!aiStandbyActive) {
-        prefetchBalqisTts({
-          text: buildStandbyGreetingText(aiSettings.assistantName),
-          voiceName: 'Zephyr',
-        });
-      }
-    },
-    onLongPress: toggleAiStandby,
-  });
-  const holdStepWidthClass =
-    myAiHold.holdProgress >= 85
-      ? 'w-full'
-      : myAiHold.holdProgress >= 60
-        ? 'w-3/4'
-        : myAiHold.holdProgress >= 35
-          ? 'w-1/2'
-          : myAiHold.holdProgress > 0
-            ? 'w-1/4'
-            : 'w-0';
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const brandMenuRef = useRef<HTMLDivElement | null>(null);
   const isHome = screen === 'home';
@@ -404,76 +375,8 @@ export function DesktopTopNav() {
           </div>
         </nav>
 
-        {/* Zone 3: Actions (My AI + Cart + Admin Profile) */}
+        {/* Zone 3: Actions (Install + Notifications + Cart + Admin Profile) */}
         <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
-          {aiSettings.enabled && (
-            <button
-              type="button"
-              {...myAiHold.bind}
-              onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
-              aria-label={`${aiSettings.assistantName} — ketuk untuk buka atau tahan 3 detik untuk Standby Suara`}
-              title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara Balqis (ucapkan off/selesai untuk berhenti)"
-              className={`relative overflow-visible select-none touch-none inline-flex items-center gap-1.5 px-2.5 lg:px-3.5 py-1.5 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 border transition-colors ${
-                myAiHold.isHolding
-                  ? 'bg-pink-600/90 text-white border-pink-300 atelier-pink-neon-hold'
-                  : aiStandbyActive && aiStandbySpeaking
-                    ? 'bg-pink-600/95 text-white border-pink-200 atelier-pink-neon-speaking'
-                    : aiStandbyActive
-                      ? 'bg-glass-surface/90 text-pink-200 border-pink-400/80 atelier-pink-neon-standby'
-                      : screen === 'ai-assistant'
-                        ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
-                        : isHome
-                          ? 'bg-on-glass-surface/15 text-champagne-cream border-champagne-cream/50 hover:bg-on-glass-surface/25'
-                          : 'bg-light-surface-container-high text-light-primary border-light-outline-variant/70 hover:border-light-primary'
-              }`}
-            >
-              {(myAiHold.isHolding || (aiStandbyActive && aiStandbySpeaking)) && (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-1 rounded-full border-2 border-pink-400/75 atelier-pink-neon-ring"
-                />
-              )}
-              {myAiHold.isHolding && (
-                <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-full">
-                  <span
-                    aria-hidden="true"
-                    className={`block h-full bg-gradient-to-r from-pink-400/55 to-fuchsia-200/55 transition-all duration-75 ${holdStepWidthClass}`}
-                  />
-                </span>
-              )}
-              <span className="relative z-10 inline-flex items-center gap-1.5">
-                {aiStandbyActive && (
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      aiStandbySpeaking ? 'bg-pink-200 animate-ping' : 'bg-pink-400 animate-pulse'
-                    }`}
-                    aria-hidden="true"
-                  />
-                )}
-                {aiStandbyActive && aiStandbySpeaking ? (
-                  <span className="inline-flex items-end gap-0.5 h-3.5" aria-hidden="true">
-                    <span className="w-0.5 h-2 rounded-full bg-white atelier-pink-voice-bar" />
-                    <span className="w-0.5 h-3.5 rounded-full bg-pink-100 atelier-pink-voice-bar [animation-delay:0.16s]" />
-                    <span className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar [animation-delay:0.32s]" />
-                  </span>
-                ) : (
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
-                  </span>
-                )}
-                <span>
-                  {myAiHold.isHolding
-                    ? `Standby ${Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d...`
-                    : aiStandbyActive && aiStandbySpeaking
-                      ? 'Balqis Bicara'
-                      : aiStandbyActive
-                        ? 'AI Standby'
-                        : 'My AI'}
-                </span>
-              </span>
-            </button>
-          )}
-
           <PWAInstallButton variant="compact" />
 
           {/* Public Notification Bell (Produk Baru & Perjalanan Baru) */}

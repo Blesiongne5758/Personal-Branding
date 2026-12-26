@@ -12,8 +12,36 @@ import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock
 import { YouTubeChannelPlayer } from '../components/YouTubeChannelPlayer';
 import { useAtelier } from '../context/AtelierContext';
 import { MovieItem } from '../types/atelier';
-import { extractYouTubeVideoId, isYouTubeUrl, toYouTubeThumbnailUrl } from '../utils/youtube';
+import {
+  extractYouTubePlaylistId,
+  extractYouTubeVideoId,
+  isYouTubeUrl,
+  toYouTubeThumbnailUrl,
+} from '../utils/youtube';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
+
+const PLAYLIST_AUTONEXT_KEY = 'bunawan_playlist_autonext_v1';
+
+function readAutoPlayNextPref(fallback: boolean): boolean {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(PLAYLIST_AUTONEXT_KEY);
+    if (raw === '0') return false;
+    if (raw === '1') return true;
+  } catch {
+    // ignore storage errors
+  }
+  return fallback;
+}
+
+function writeAutoPlayNextPref(value: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(PLAYLIST_AUTONEXT_KEY, value ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const TV_CATEGORIES = ['Semua', 'Indonesia', 'Hiburan', 'Berita', 'Sains & Edukasi', 'Musik', 'Animasi', 'Lifestyle'] as const;
 const FREE_TV_VPN_NOTICE_KEY = 'bunawan_free_tv_vpn_notice_seen_v1';
@@ -177,11 +205,21 @@ export function HiburanScreen() {
         setActiveGenre('Semua');
         setActiveMovieId(tempId);
         setUserStartedPlayback(true);
+        setAutoPlayNext(true);
+        writeAutoPlayNextPref(true);
       } else if (typeof evt.movieId === 'number' && evt.movieId !== 0) {
         setTempYouTubeVideo(null);
         setActiveGenre('Semua');
         setActiveMovieId(evt.movieId);
         setUserStartedPlayback(true);
+        if (evt.autoPlayNext !== false) {
+          setAutoPlayNext(true);
+          writeAutoPlayNextPref(true);
+        }
+      }
+      if (typeof evt.autoPlayNext === 'boolean') {
+        setAutoPlayNext(evt.autoPlayNext);
+        writeAutoPlayNextPref(evt.autoPlayNext);
       }
       if (evt.movieAction === 'play') setUserStartedPlayback(true);
       else if (evt.movieAction === 'pause') setUserStartedPlayback(false);
@@ -189,8 +227,21 @@ export function HiburanScreen() {
       else if (evt.movieAction === 'prev') handleAdvanceMovie(-1);
     });
   });
-  const [autoPlayNext, setAutoPlayNext] = useState<boolean>(true);
+  const [autoPlayNext, setAutoPlayNext] = useState<boolean>(() =>
+    readAutoPlayNextPref(movieApiSettings.autoPlayNext !== false)
+  );
   const [videoNeedsUnmute, setVideoNeedsUnmute] = useState<boolean>(false);
+  const prevMovieCountRef = useRef<number>(movies.length);
+
+  useEffect(() => {
+    if (movies.length > prevMovieCountRef.current) {
+      // Every newly added YouTube playlist item automatically follows autoplay & auto-next
+      setAutoPlayNext(true);
+      writeAutoPlayNextPref(true);
+      setUserStartedPlayback(true);
+    }
+    prevMovieCountRef.current = movies.length;
+  }, [movies.length]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -316,7 +367,8 @@ export function HiburanScreen() {
     const raw = activeMovie?.streamUrl?.trim();
     if (!raw) return null;
     const ytId = extractYouTubeVideoId(raw);
-    if (ytId) return raw;
+    const ytPlaylistId = extractYouTubePlaylistId(raw);
+    if (ytId || ytPlaylistId) return raw;
     if (raw.startsWith('http://') || raw.startsWith('https://')) return raw;
     const base = movieApiSettings.baseUrl.replace(/\/$/, '');
     const keyParam = movieApiSettings.apiKey
@@ -833,7 +885,13 @@ export function HiburanScreen() {
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={() => setAutoPlayNext((prev) => !prev)}
+                      onClick={() =>
+                        setAutoPlayNext((prev) => {
+                          const next = !prev;
+                          writeAutoPlayNextPref(next);
+                          return next;
+                        })
+                      }
                       aria-pressed={autoPlayNext}
                       className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-body text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                         autoPlayNext

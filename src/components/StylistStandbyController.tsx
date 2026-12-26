@@ -65,6 +65,8 @@ export function StylistStandbyController() {
     apkSettings,
     paymentSettings,
     customMapDestinations,
+    orders,
+    activeAdminSession,
     getAdminAuthHeaders,
     isAdminAuthed,
     screen,
@@ -160,6 +162,7 @@ export function StylistStandbyController() {
         movies,
         tvChannels,
         customMapDestinations,
+        orders,
         activeTheme,
         activeHolidayCelebration,
         mapSettings,
@@ -167,9 +170,11 @@ export function StylistStandbyController() {
         paymentSettings,
         mapProviderLabel: MAP_PROVIDER_PRESETS[mapSettings.provider]?.label,
         isAdminAuthed,
+        activeRoleLabel: activeAdminSession?.role,
         formatRp,
       }),
     [
+      activeAdminSession?.role,
       activeHolidayCelebration,
       activeTheme,
       aiSettings.includeCatalogContext,
@@ -180,6 +185,7 @@ export function StylistStandbyController() {
       isAdminAuthed,
       mapSettings,
       movies,
+      orders,
       paymentSettings,
       preloved,
       products,
@@ -332,6 +338,7 @@ export function StylistStandbyController() {
           tvChannels,
           preloved,
           trips,
+          orders,
           isAdminAuthed,
         });
         if (voiceCmd) {
@@ -477,6 +484,7 @@ export function StylistStandbyController() {
       isAdminAuthed,
       movies,
       navigate,
+      orders,
       preloved,
       products,
       setAiStandbyActive,
@@ -830,12 +838,14 @@ export function StylistStandbyController() {
       aria-label="Status Mode Standby AI Stylist"
       className={`fixed ${
         hasNoBottomNavBar ? 'bottom-4' : 'bottom-[102px]'
-      } md:bottom-5 right-3 left-3 ${
-        isAiAssistantScreen ? 'md:left-5 md:right-auto' : 'md:left-auto md:right-5'
-      } md:w-[360px] lg:w-[400px] z-[60] pointer-events-auto`}
+      } ${
+        isAiAssistantScreen ? 'md:bottom-5 md:left-5 md:right-auto' : 'md:bottom-[76px] md:left-auto md:right-6'
+      } right-3 left-3 md:w-[360px] lg:w-[400px] z-[60] pointer-events-auto`}
     >
       <div
-        className={`rounded-2xl bg-glass-surface/95 text-on-glass-surface border backdrop-blur-lg shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-116px)] md:max-h-[calc(100dvh-96px)] transition-all duration-300 ${
+        className={`rounded-2xl bg-glass-surface/95 text-on-glass-surface border backdrop-blur-lg shadow-2xl overflow-hidden flex flex-col max-h-[calc(100dvh-116px)] ${
+          isAiAssistantScreen ? 'md:max-h-[calc(100dvh-96px)]' : 'md:max-h-[calc(100dvh-156px)]'
+        } transition-all duration-300 ${
           isBalqisSpeaking
             ? 'border-pink-400 atelier-pink-neon-speaking'
             : 'border-pink-400/55 atelier-pink-neon-standby'

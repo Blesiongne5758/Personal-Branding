@@ -175,31 +175,56 @@ export interface BalqisSpeechTelemetry {
 interface AudioAmplitudeEnvelope {
   fps: number;
   peaks: Float32Array;
+  /** Normalized [0..1] cumulative voiced-speech progress mapping pauses to flat plateaus */
+  voicedCum: Float32Array;
   durationSec: number;
+}
+
+interface SpeechVisemeTimeline {
+  visemes: BalqisAnimeViseme[];
+  cumWeights: Float32Array;
+  totalWeight: number;
+  charStartIndices: Int32Array;
+  isWordBoundary: Uint8Array;
+  tokenVowelBias: Float32Array;
 }
 
 let activeAudioAnalyser: AnalyserNode | null = null;
 let activeAnalyserBuf: Float32Array<ArrayBuffer> | null = null;
 let activeHtmlEnvelope: AudioAmplitudeEnvelope | null = null;
-let activeHtmlText = '';
+let activeHtmlTimeline: SpeechVisemeTimeline | null = null;
+let activeWebAudioCtx: AudioContext | null = null;
+let activeWebAudioStartAt = 0;
+let activeWebAudioDurationSec = 0;
+let activeWebAudioEnvelope: AudioAmplitudeEnvelope | null = null;
+let activeWebAudioTimeline: SpeechVisemeTimeline | null = null;
 let activeBrowserSpeechActive = false;
 let activeBrowserSpeechPaused = false;
 let activeBrowserSegmentText = '';
+let activeBrowserTimeline: SpeechVisemeTimeline | null = null;
 let activeBrowserSegmentRate = 0.99;
 let activeBrowserSegmentStartMs = 0;
 let activeBrowserBoundaryMs = 0;
-let activeBrowserCharIdx = 0;
+let activeBrowserBoundaryTokenIdx = 0;
+let activeBrowserHasBoundary = false;
 let smoothedTelemetryLevel = 0;
 let externalAnalyserNode: AnalyserNode | null = null;
 
 function clearVocalTelemetry(): void {
   activeAudioAnalyser = null;
   activeHtmlEnvelope = null;
-  activeHtmlText = '';
+  activeHtmlTimeline = null;
+  activeWebAudioCtx = null;
+  activeWebAudioStartAt = 0;
+  activeWebAudioDurationSec = 0;
+  activeWebAudioEnvelope = null;
+  activeWebAudioTimeline = null;
   activeBrowserSpeechActive = false;
   activeBrowserSpeechPaused = false;
   activeBrowserSegmentText = '';
-  activeBrowserCharIdx = 0;
+  activeBrowserTimeline = null;
+  activeBrowserBoundaryTokenIdx = 0;
+  activeBrowserHasBoundary = false;
   smoothedTelemetryLevel = 0;
 }
 
@@ -209,57 +234,222 @@ export function setExternalBalqisAudioAnalyser(analyser: AnalyserNode | null): v
 
 function getVowelOpenBiasFromChar(ch: string): number {
   const c = ch.toLowerCase();
-  if (c === 'a' || c === 'o') return 0.96;
+  if (c === 'a' || c === 'á' || c === 'o') return 0.96;
   if (c === 'e' || c === 'é' || c === 'è') return 0.72;
-  if (c === 'i' || c === 'u') return 0.56;
-  if (c === 'm' || c === 'b' || c === 'p' || c === 'f' || c === 'v') return 0.14;
-  if (c === ' ' || c === ',' || c === '.' || c === '!' || c === '?') return 0.08;
-  return 0.48;
+  if (c === 'i' || c === 'y' || c === 'u' || c === 'w') return 0.56;
+  if (c === 'm' || c === 'b' || c === 'p' || c === 'f' || c === 'v') return 0.10;
+  if (c === ' ' || c === ',' || c === '.' || c === '!' || c === '?') return 0.06;
+  return 0.44;
 }
 
-function sampleWordBiasAround(text: string, approxIndex: number): number {
-  if (!text) return 0.65;
-  const idx = Math.max(0, Math.min(text.length - 1, Math.floor(approxIndex)));
-  const ch = text[idx] || '';
-  if (/[,.!?;:\n]/.test(ch)) return 0.08;
-  // Blend center char and next vowel for natural coarticulation
-  const b0 = getVowelOpenBiasFromChar(ch);
-  const b1 = getVowelOpenBiasFromChar(text[Math.min(text.length - 1, idx + 1)] || ch);
-  return b0 * 0.62 + b1 * 0.38;
-}
-
-function sampleAnimeVisemeAround(
-  text: string,
-  approxIndex: number,
-  acousticLevel: number,
-  paused: boolean
-): BalqisAnimeViseme {
-  if (paused || acousticLevel < 0.045) return 'rest';
+function buildSpeechVisemeTimeline(rawText: string): SpeechVisemeTimeline {
+  const text = (rawText || '').trim();
   if (!text) {
-    if (acousticLevel >= 0.68) return 'a';
-    if (acousticLevel >= 0.48) return 'o';
-    if (acousticLevel >= 0.28) return 'e';
-    return 'u';
+    return {
+      visemes: ['rest'],
+      cumWeights: new Float32Array([1]),
+      totalWeight: 1,
+      charStartIndices: new Int32Array([0]),
+      isWordBoundary: new Uint8Array([1]),
+      tokenVowelBias: new Float32Array([0.1]),
+    };
   }
-  const idx = Math.max(0, Math.min(text.length - 1, Math.floor(approxIndex)));
-  const cur = (text[idx] || '').toLowerCase();
-  if (/[,.!?;:\n]/.test(cur)) return 'rest';
-  if (cur === ' ') {
-    return acousticLevel < 0.12 ? 'rest' : 'mbp';
+
+  const visemes: BalqisAnimeViseme[] = [];
+  const weights: number[] = [];
+  const charStarts: number[] = [];
+  const boundaries: number[] = [];
+  const biases: number[] = [];
+
+  const pushToken = (
+    viseme: BalqisAnimeViseme,
+    weight: number,
+    charIdx: number,
+    isBoundary: number,
+    bias: number
+  ) => {
+    visemes.push(viseme);
+    weights.push(weight);
+    charStarts.push(charIdx);
+    boundaries.push(isBoundary);
+    biases.push(bias);
+  };
+
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    const c = ch.toLowerCase();
+    const next = (text[i + 1] || '').toLowerCase();
+
+    if (/[.!?;:\n]/.test(ch)) {
+      pushToken('rest', 3.1, i, 1, 0.06);
+      while (i + 1 < text.length && /[.!?;:\s\n]/.test(text[i + 1])) i++;
+      i++;
+      continue;
+    }
+    if (ch === ',' || ch === '—' || ch === '–' || ch === '(' || ch === ')') {
+      pushToken('rest', 1.85, i, 1, 0.06);
+      while (i + 1 < text.length && /[,\s—–]/.test(text[i + 1])) i++;
+      i++;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      pushToken('rest', 0.42, i, 1, 0.08);
+      while (i + 1 < text.length && /\s/.test(text[i + 1])) i++;
+      i++;
+      continue;
+    }
+
+    // Indonesian digraphs & diphthongs
+    if ((c === 'n' && next === 'g') || (c === 'n' && next === 'y')) {
+      pushToken('e', 0.52, i, 0, 0.42);
+      i += 2;
+      continue;
+    }
+    if (c === 's' && next === 'y') {
+      pushToken('i', 0.52, i, 0, 0.48);
+      i += 2;
+      continue;
+    }
+    if (c === 'a' && next === 'i') {
+      pushToken('a', 0.92, i, 0, 0.96);
+      pushToken('i', 0.72, i + 1, 0, 0.58);
+      i += 2;
+      continue;
+    }
+    if (c === 'a' && next === 'u') {
+      pushToken('a', 0.92, i, 0, 0.96);
+      pushToken('u', 0.76, i + 1, 0, 0.56);
+      i += 2;
+      continue;
+    }
+    if (c === 'o' && next === 'i') {
+      pushToken('o', 0.88, i, 0, 0.94);
+      pushToken('i', 0.68, i + 1, 0, 0.58);
+      i += 2;
+      continue;
+    }
+
+    if (c === 'm' || c === 'b' || c === 'p' || c === 'f' || c === 'v') {
+      pushToken('mbp', 0.68, i, 0, 0.08);
+    } else if (c === 'a' || c === 'á' || c === 'à') {
+      pushToken('a', 1.28, i, 0, 0.98);
+    } else if (c === 'i' || c === 'y') {
+      pushToken('i', 1.08, i, 0, 0.58);
+    } else if (c === 'u' || c === 'w') {
+      pushToken('u', 1.12, i, 0, 0.56);
+    } else if (c === 'e' || c === 'é' || c === 'è') {
+      pushToken('e', 1.10, i, 0, 0.74);
+    } else if (c === 'o') {
+      pushToken('o', 1.22, i, 0, 0.94);
+    } else if (/[0-9]/.test(c)) {
+      pushToken('a', 0.85, i, 0, 0.75);
+      pushToken('u', 0.65, i, 0, 0.55);
+    } else if (/[a-z]/.test(c)) {
+      // Open consonants coarticulate slightly toward the upcoming vowel so lips never stutter awkwardly
+      let coart: BalqisAnimeViseme = 'e';
+      for (let k = i + 1; k < Math.min(text.length, i + 3); k++) {
+        const lk = text[k].toLowerCase();
+        if (lk === 'a') { coart = 'e'; break; }
+        if (lk === 'o' || lk === 'u' || lk === 'w') { coart = 'u'; break; }
+        if (lk === 'i' || lk === 'y') { coart = 'i'; break; }
+        if (lk === 'e') { coart = 'e'; break; }
+      }
+      pushToken(coart, 0.42, i, 0, getVowelOpenBiasFromChar(c));
+    }
+    i++;
   }
-  if (cur === 'm' || cur === 'b' || cur === 'p' || cur === 'f' || cur === 'v') {
-    return 'mbp';
+
+  if (visemes.length === 0) {
+    pushToken('rest', 1, 0, 1, 0.08);
   }
-  const lookAhead = `${cur}${text[idx + 1] || ''}${text[idx + 2] || ''}`.toLowerCase();
-  for (let k = 0; k < lookAhead.length; k++) {
-    const c = lookAhead[k];
-    if (c === 'a' || c === 'á') return 'a';
-    if (c === 'i' || c === 'y') return 'i';
-    if (c === 'u' || c === 'w') return 'u';
-    if (c === 'e' || c === 'é' || c === 'è') return 'e';
-    if (c === 'o') return 'o';
+
+  const cumWeights = new Float32Array(weights.length);
+  let acc = 0;
+  for (let k = 0; k < weights.length; k++) {
+    acc += weights[k];
+    cumWeights[k] = acc;
   }
-  return acousticLevel > 0.55 ? 'a' : 'e';
+
+  return {
+    visemes,
+    cumWeights,
+    totalWeight: Math.max(0.001, acc),
+    charStartIndices: Int32Array.from(charStarts),
+    isWordBoundary: Uint8Array.from(boundaries),
+    tokenVowelBias: Float32Array.from(biases),
+  };
+}
+
+function sampleTimelineAtProgress(
+  timeline: SpeechVisemeTimeline,
+  normProgress: number
+): { viseme: BalqisAnimeViseme; vowelBias: number; tokenIdx: number } {
+  const p = clampNumber(normProgress, 0, 1);
+  const target = p * timeline.totalWeight;
+  const cw = timeline.cumWeights;
+  // Binary search cumulative weight
+  let lo = 0;
+  let hi = cw.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (cw[mid] < target) lo = mid + 1;
+    else hi = mid;
+  }
+  return {
+    viseme: timeline.visemes[lo],
+    vowelBias: timeline.tokenVowelBias[lo],
+    tokenIdx: lo,
+  };
+}
+
+function findTokenIndexForChar(timeline: SpeechVisemeTimeline, charIdx: number): number {
+  const arr = timeline.charStartIndices;
+  let lo = 0;
+  let hi = arr.length - 1;
+  let best = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid] <= charIdx) {
+      best = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+function computeVoicedCumulative(peaks: Float32Array): Float32Array {
+  const n = peaks.length;
+  const cum = new Float32Array(n);
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    // Only voiced frames above noise floor advance text progress; dead silences stay flat
+    const active = peaks[i] > 0.055 ? 0.25 + peaks[i] * 0.75 : 0.03;
+    total += active;
+    cum[i] = total;
+  }
+  const denom = Math.max(0.0001, total);
+  for (let i = 0; i < n; i++) {
+    cum[i] /= denom;
+  }
+  return cum;
+}
+
+function sampleEnvelopeAtTime(
+  env: AudioAmplitudeEnvelope,
+  tSec: number
+): { level: number; voicedProgress: number } {
+  const pos = tSec * env.fps;
+  const maxIdx = env.peaks.length - 1;
+  const i0 = Math.max(0, Math.min(maxIdx, Math.floor(pos)));
+  const i1 = Math.min(maxIdx, i0 + 1);
+  const frac = Math.max(0, Math.min(1, pos - i0));
+  return {
+    level: env.peaks[i0] * (1 - frac) + env.peaks[i1] * frac,
+    voicedProgress: env.voicedCum[i0] * (1 - frac) + env.voicedCum[i1] * frac,
+  };
 }
 
 function visemeFromAcousticFallback(level: number, vowelBias: number): BalqisAnimeViseme {
@@ -319,29 +509,44 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
     paused = rawLevel < 0.035;
     syllablePulse = clampNumber((rawLevel - smoothedTelemetryLevel) * 2.2, 0, 1);
     vowelBias = clampNumber(0.42 + rawLevel * 0.56, 0.3, 1);
-    viseme = visemeFromAcousticFallback(rawLevel, vowelBias);
+
+    if (
+      activeAudioAnalyser === analyser &&
+      activeWebAudioCtx &&
+      activeWebAudioTimeline &&
+      activeWebAudioDurationSec > 0
+    ) {
+      const elapsedSec = Math.max(0, activeWebAudioCtx.currentTime - activeWebAudioStartAt);
+      const progress = activeWebAudioEnvelope
+        ? sampleEnvelopeAtTime(activeWebAudioEnvelope, elapsedSec).voicedProgress
+        : clampNumber(elapsedSec / activeWebAudioDurationSec, 0, 1);
+      const tok = sampleTimelineAtProgress(activeWebAudioTimeline, progress);
+      vowelBias = tok.vowelBias;
+      viseme = paused ? 'rest' : tok.viseme;
+    } else {
+      viseme = visemeFromAcousticFallback(rawLevel, vowelBias);
+    }
   } else if (activeGeminiAudio && !activeGeminiAudio.paused && !activeGeminiAudio.ended) {
     const t = activeGeminiAudio.currentTime || 0;
     const dur = Number.isFinite(activeGeminiAudio.duration) && activeGeminiAudio.duration > 0
       ? activeGeminiAudio.duration
       : activeHtmlEnvelope?.durationSec || 0;
+    let voicedProgress = dur > 0 ? clampNumber(t / dur, 0, 1) : 0;
     if (activeHtmlEnvelope && activeHtmlEnvelope.peaks.length > 0) {
-      const pos = t * activeHtmlEnvelope.fps;
-      const i0 = Math.max(0, Math.min(activeHtmlEnvelope.peaks.length - 1, Math.floor(pos)));
-      const i1 = Math.min(activeHtmlEnvelope.peaks.length - 1, i0 + 1);
-      const frac = pos - i0;
-      rawLevel = activeHtmlEnvelope.peaks[i0] * (1 - frac) + activeHtmlEnvelope.peaks[i1] * frac;
+      const sample = sampleEnvelopeAtTime(activeHtmlEnvelope, t);
+      rawLevel = sample.level;
+      voicedProgress = sample.voicedProgress;
       paused = rawLevel < 0.04;
       syllablePulse = clampNumber((rawLevel - smoothedTelemetryLevel) * 2.1, 0, 1);
     } else if (t > 0.02) {
       // Smooth fallback cadence gated cleanly to real playback progress
-      const cad = 0.42 + 0.32 * Math.sin(t * 17.5) + 0.16 * Math.sin(t * 9.2);
+      const cad = 0.46 + 0.32 * Math.sin(t * 17.5) + 0.16 * Math.sin(t * 9.2);
       rawLevel = clampNumber(cad, 0.08, 0.88);
     }
-    if (activeHtmlText && dur > 0) {
-      const approxIdx = (t / dur) * activeHtmlText.length;
-      vowelBias = sampleWordBiasAround(activeHtmlText, approxIdx);
-      viseme = sampleAnimeVisemeAround(activeHtmlText, approxIdx, rawLevel, paused);
+    if (activeHtmlTimeline && dur > 0) {
+      const tok = sampleTimelineAtProgress(activeHtmlTimeline, voicedProgress);
+      vowelBias = tok.vowelBias;
+      viseme = paused ? 'rest' : tok.viseme;
     } else {
       viseme = visemeFromAcousticFallback(rawLevel, vowelBias);
     }
@@ -349,35 +554,66 @@ export function getBalqisSpeechTelemetry(): BalqisSpeechTelemetry {
     if (activeBrowserSpeechPaused) {
       rawLevel = 0;
       paused = true;
-      vowelBias = 0.12;
+      vowelBias = 0.08;
       viseme = 'rest';
     } else {
       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
       const sinceBoundary = Math.max(0, now - activeBrowserBoundaryMs);
       const sinceStart = Math.max(0, now - activeBrowserSegmentStartMs);
-      const rate = activeBrowserSegmentRate || 1;
-      const textLen = Math.max(1, activeBrowserSegmentText.length);
-      const estCharPos =
-        activeBrowserCharIdx > 0
-          ? activeBrowserCharIdx + Math.min(8, (sinceBoundary / 1000) * 12 * rate)
-          : (sinceStart / 1000) * 12.5 * rate;
-      vowelBias = sampleWordBiasAround(activeBrowserSegmentText, estCharPos);
+      const rate = Math.max(0.6, activeBrowserSegmentRate || 1);
+      const timeline = activeBrowserTimeline;
 
-      // Syllable rhythm envelope synchronized to word boundary impulses
-      const beatSec = sinceBoundary / 1000;
-      const syllableWave =
-        0.52 +
-        0.34 * Math.sin(beatSec * 19.5 * rate) +
-        0.16 * Math.cos(beatSec * 11.2 * rate);
-      const boundaryBoost = sinceBoundary < 140 ? Math.sin((sinceBoundary / 140) * Math.PI) * 0.25 : 0;
-      // Gently settle if browser keeps speaking event stale after estimated text duration
-      const estTotalMs = Math.max(1200, (textLen / (11.5 * rate)) * 1000 + 600);
-      const tailFade = sinceStart > estTotalMs ? Math.max(0.18, 1 - (sinceStart - estTotalMs) / 1400) : 1;
+      if (timeline && timeline.visemes.length > 0) {
+        let tokenIdx = 0;
+        if (activeBrowserHasBoundary) {
+          // Anchor directly to real onboundary word index & walk ONLY inside that word so lips never skip ahead
+          const startIdx = Math.max(0, Math.min(timeline.visemes.length - 1, activeBrowserBoundaryTokenIdx));
+          let wordEndIdx = startIdx;
+          while (wordEndIdx + 1 < timeline.visemes.length && timeline.isWordBoundary[wordEndIdx + 1] === 0) {
+            wordEndIdx++;
+          }
+          const tokensPerSec = 10.5 * rate;
+          const offset = Math.floor((sinceBoundary / 1000) * tokensPerSec);
+          tokenIdx = Math.min(wordEndIdx, startIdx + offset);
+        } else {
+          // Safari / Android fallback without onboundary: weighted Indonesian syllable pacing
+          const textLen = Math.max(1, activeBrowserSegmentText.length);
+          const estTotalMs = Math.max(850, (textLen / (11.8 * rate)) * 1000 + 260);
+          const normProg = clampNumber(sinceStart / estTotalMs, 0, 1);
+          tokenIdx = sampleTimelineAtProgress(timeline, normProg).tokenIdx;
+        }
+        viseme = timeline.visemes[tokenIdx];
+        vowelBias = timeline.tokenVowelBias[tokenIdx];
 
-      rawLevel = clampNumber((syllableWave * 0.68 + boundaryBoost) * (0.45 + vowelBias * 0.65) * tailFade, 0.04, 0.92);
-      syllablePulse = clampNumber(boundaryBoost * 2.4, 0, 1);
-      paused = rawLevel < 0.08;
-      viseme = sampleAnimeVisemeAround(activeBrowserSegmentText, estCharPos, rawLevel, paused);
+        const beatSec = (activeBrowserHasBoundary ? sinceBoundary : sinceStart) / 1000;
+        const syllableWave =
+          0.62 +
+          0.26 * Math.sin(beatSec * 18.5 * rate) +
+          0.14 * Math.cos(beatSec * 10.6 * rate);
+        const boundaryBoost = sinceBoundary < 130 ? Math.sin((sinceBoundary / 130) * Math.PI) * 0.24 : 0;
+        const estTotalMs = Math.max(1100, (Math.max(1, activeBrowserSegmentText.length) / (11.5 * rate)) * 1000 + 550);
+        const tailFade = sinceStart > estTotalMs ? Math.max(0.22, 1 - (sinceStart - estTotalMs) / 1200) : 1;
+
+        if (viseme === 'rest') {
+          rawLevel = 0.03;
+          paused = true;
+        } else if (viseme === 'mbp') {
+          rawLevel = 0.14;
+          paused = false;
+        } else {
+          rawLevel = clampNumber(
+            (syllableWave * 0.72 + boundaryBoost) * (0.48 + vowelBias * 0.60) * tailFade,
+            0.22,
+            0.96
+          );
+          paused = false;
+        }
+        syllablePulse = clampNumber(boundaryBoost * 2.5, 0, 1);
+      } else {
+        rawLevel = 0.4;
+        paused = false;
+        viseme = visemeFromAcousticFallback(rawLevel, vowelBias);
+      }
     }
   } else {
     // External live speaking without registered analyser yet
@@ -1188,8 +1424,8 @@ export function buildDynamicSpeechSegments(
   if (chunks.length === 0) return [];
 
   const melodicContour = [1.13, 1.21, 1.27, 1.18, 1.24, 1.15, 1.22, 1.10];
-  let prevRate = isSinging ? Math.min(baseRate, 0.92) : mood === 'flirting' ? baseRate - 0.04 : baseRate;
-  let prevPitch = isSinging ? 1.16 : mood === 'joking' ? 1.15 : 1.12;
+  let prevRate = isSinging ? Math.min(baseRate, 0.92) : baseRate;
+  let prevPitch = isSinging ? 1.14 : mood === 'joking' ? 1.12 : 1.09;
 
   return chunks.map((chunk, idx) => {
     const lower = chunk.toLowerCase();
@@ -1229,60 +1465,56 @@ export function buildDynamicSpeechSegments(
     }
 
     const isGreetingOrWarm =
-      /\b(hai+|halo+|assalamu|bestie|sayang|manis|selamat|mampir|peluk|gemes|makasih|sama-sama)\b/i.test(
+      /\b(hai+|halo+|assalamu|selamat|mampir|terima\s+kasih|makasih|sama-sama|senang)\b/i.test(
         lower
       );
-    const isFlirtyLine = FLIRTING_OR_TEASING_REGEX.test(lower);
-    const isTeasingOrHumor = JOKING_OR_HUMOR_REGEX.test(lower);
-    const isSpontaneousReaction = /\b(ee+h+|waduh+|aduh+|ih+|cie+|yaampun|masa\s+sih)\b/i.test(lower);
+    const isTeasingOrHumor = JOKING_OR_HUMOR_REGEX.test(lower) || FLIRTING_OR_TEASING_REGEX.test(lower);
+    const isSpontaneousReaction = /\b(wah+|oh+|nah+|ya\s+ampun|menarik|luar\s+biasa)\b/i.test(lower);
     const isQuestion = /\?\s*$/.test(chunk);
     const isExcited = /!\s*$/.test(chunk) && !isGreetingOrWarm;
 
     let targetRate = baseRate;
-    let targetPitch = 1.11;
+    let targetPitch = 1.09;
 
-    const melodicWave = Math.sin(idx * 1.15) * 0.025;
+    const melodicWave = Math.sin(idx * 1.1) * 0.018;
 
     if (isSpontaneousReaction) {
-      targetRate = baseRate - 0.02;
-      targetPitch = 1.18 + Math.sin(idx) * 0.025;
-    } else if (isFlirtyLine || mood === 'flirting') {
-      targetRate = baseRate - 0.045 + melodicWave * 0.4;
-      targetPitch = isQuestion ? 1.18 : 1.13 + Math.sin(idx * 1.3) * 0.03;
-    } else if (isGreetingOrWarm && idx === 0) {
-      targetRate = baseRate - 0.03;
-      targetPitch = 1.16;
-    } else if (isTeasingOrHumor || mood === 'joking') {
-      targetRate = baseRate + (isExcited ? 0.045 : -0.015) + melodicWave * 0.5;
-      targetPitch = 1.15 + Math.cos(idx * 1.2) * 0.03;
-    } else if (isQuestion) {
       targetRate = baseRate - 0.015;
-      targetPitch = 1.17;
+      targetPitch = 1.13 + Math.sin(idx) * 0.02;
+    } else if (isGreetingOrWarm && idx === 0) {
+      targetRate = baseRate - 0.02;
+      targetPitch = 1.12;
+    } else if (isTeasingOrHumor || mood === 'joking' || mood === 'flirting') {
+      targetRate = baseRate + (isExcited ? 0.035 : -0.01) + melodicWave * 0.4;
+      targetPitch = 1.12 + Math.cos(idx * 1.15) * 0.02;
+    } else if (isQuestion) {
+      targetRate = baseRate - 0.01;
+      targetPitch = 1.13;
     } else if (isExcited) {
-      targetRate = baseRate + 0.05;
-      targetPitch = 1.15;
+      targetRate = baseRate + 0.035;
+      targetPitch = 1.12;
     } else {
       targetRate = baseRate + melodicWave;
-      targetPitch = 1.10 + Math.cos(idx * 0.95) * 0.025;
+      targetPitch = 1.08 + Math.cos(idx * 0.9) * 0.018;
     }
 
     if (isEnding && idx > 0) {
-      targetRate = Math.min(targetRate, baseRate - 0.025);
-      targetPitch = isQuestion ? 1.16 : isFlirtyLine ? 1.12 : 1.10;
+      targetRate = Math.min(targetRate, baseRate - 0.02);
+      targetPitch = isQuestion ? 1.12 : 1.08;
     }
 
-    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.87, 1.14);
-    const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.03, 1.25);
+    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.88, 1.12);
+    const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.02, 1.2);
     prevRate = blendedRate;
     prevPitch = blendedPitch;
 
     let pauseAfterMs = 42;
     if (/[!?]\s*$/.test(chunk)) {
-      pauseAfterMs = 100;
+      pauseAfterMs = 96;
     } else if (/\.\s*$/.test(chunk)) {
       pauseAfterMs = 82;
     } else if (/,\s*$/.test(chunk)) {
-      pauseAfterMs = isFlirtyLine ? 70 : 48;
+      pauseAfterMs = 52;
     }
     if (isEnding) {
       pauseAfterMs = 0;
@@ -1382,7 +1614,7 @@ function getOrCreateUnlockedAudioEl(): HTMLAudioElement | null {
 
 export function buildStandbyGreetingText(assistantName = 'Balqis'): string {
   const cleanName = (assistantName || 'Balqis').trim() || 'Balqis';
-  return `Haiii bestie! Salam manja dari ${cleanName} nih~ Ih seneng banget ditemenin kamu! Mau bercanda, nyanyi, atau belanja? Aku standby ya, bilang off kalau selesai!`;
+  return `Halo, salam hangat dari ${cleanName}. Ada yang bisa saya bantu? Mulai dari rekomendasi gaya, hiburan musik, hingga cerita ringan yang menghibur, saya siap menemani. Cukup katakan off atau selesai jika sudah cukup.`;
 }
 
 function base64DataUriToArrayBuffer(dataUri: string): ArrayBuffer | null {
@@ -1462,7 +1694,43 @@ function extractWavAmplitudeEnvelope(dataUri: string): AudioAmplitudeEnvelope | 
     return {
       fps,
       peaks,
+      voicedCum: computeVoicedCumulative(peaks),
       durationSec: totalFrames / sampleRate,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function buildEnvelopeFromAudioBuffer(buffer: AudioBuffer): AudioAmplitudeEnvelope | null {
+  try {
+    const channelData = buffer.getChannelData(0);
+    const totalFrames = channelData.length;
+    if (totalFrames <= 0 || buffer.sampleRate <= 0) return null;
+    const fps = 50;
+    const samplesPerBin = Math.max(1, Math.floor(buffer.sampleRate / fps));
+    const numBins = Math.max(1, Math.ceil(totalFrames / samplesPerBin));
+    const peaks = new Float32Array(numBins);
+
+    for (let b = 0; b < numBins; b++) {
+      const startFrame = b * samplesPerBin;
+      const endFrame = Math.min(totalFrames, startFrame + samplesPerBin);
+      let sumSq = 0;
+      let count = 0;
+      for (let f = startFrame; f < endFrame; f += 4) {
+        const s = channelData[f];
+        sumSq += s * s;
+        count += 1;
+      }
+      const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+      peaks[b] = clampNumber((rms - 0.012) * 5.8, 0, 1);
+    }
+
+    return {
+      fps,
+      peaks,
+      voicedCum: computeVoicedCumulative(peaks),
+      durationSec: buffer.duration || totalFrames / buffer.sampleRate,
     };
   } catch {
     return null;
@@ -1566,7 +1834,12 @@ function startSingingAccompaniment(): () => void {
 function stopActiveGeminiAudio(): void {
   activeAudioAnalyser = null;
   activeHtmlEnvelope = null;
-  activeHtmlText = '';
+  activeHtmlTimeline = null;
+  activeWebAudioCtx = null;
+  activeWebAudioStartAt = 0;
+  activeWebAudioDurationSec = 0;
+  activeWebAudioEnvelope = null;
+  activeWebAudioTimeline = null;
   if (activeGeminiSource) {
     try {
       activeGeminiSource.onended = null;
@@ -1759,6 +2032,9 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     activeBrowserSpeechActive = false;
     activeBrowserSpeechPaused = false;
     activeBrowserSegmentText = '';
+    activeBrowserTimeline = null;
+    activeBrowserBoundaryTokenIdx = 0;
+    activeBrowserHasBoundary = false;
     stopBacking?.();
     stopBacking = null;
     updateBalqisMediaSession(false);
@@ -1774,6 +2050,9 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
     activeBrowserSpeechActive = false;
     activeBrowserSpeechPaused = false;
     activeBrowserSegmentText = '';
+    activeBrowserTimeline = null;
+    activeBrowserBoundaryTokenIdx = 0;
+    activeBrowserHasBoundary = false;
     stopBacking?.();
     stopBacking = null;
     updateBalqisMediaSession(false);
@@ -1862,10 +2141,12 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
           activeBrowserSpeechActive = true;
           activeBrowserSpeechPaused = false;
           activeBrowserSegmentText = segment.text;
+          activeBrowserTimeline = buildSpeechVisemeTimeline(segment.text);
           activeBrowserSegmentRate = segment.rate;
           activeBrowserSegmentStartMs = nowMs;
           activeBrowserBoundaryMs = nowMs;
-          activeBrowserCharIdx = 0;
+          activeBrowserBoundaryTokenIdx = 0;
+          activeBrowserHasBoundary = false;
 
           if (!anySegmentStarted) {
             anySegmentStarted = true;
@@ -1883,8 +2164,9 @@ export function speakWithBrowserSpeech(options: SpeakBrowserOptions): SpeakBrows
         utter.onboundary = (evt) => {
           if (cancelled || sessionId !== activeSpeechSession) return;
           activeBrowserBoundaryMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-          if (typeof evt.charIndex === 'number') {
-            activeBrowserCharIdx = evt.charIndex;
+          if (typeof evt.charIndex === 'number' && activeBrowserTimeline) {
+            activeBrowserHasBoundary = true;
+            activeBrowserBoundaryTokenIdx = findTokenIndexForChar(activeBrowserTimeline, evt.charIndex);
           }
         };
         utter.onend = finishSegment;
@@ -2182,7 +2464,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
     activeGeminiAudio = audio;
     activeHtmlEnvelope = extractWavAmplitudeEnvelope(dataUri);
-    activeHtmlText = clean;
+    activeHtmlTimeline = buildSpeechVisemeTimeline(ttsSnippet);
     let ended = false;
     let startFired = false;
     let safetyTimer: number | null = null;
@@ -2211,7 +2493,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       if (ended) return;
       ended = true;
       activeHtmlEnvelope = null;
-      activeHtmlText = '';
+      activeHtmlTimeline = null;
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -2235,7 +2517,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       clearSafety();
       if (ended || cancelled || sessionId !== activeSpeechSession) return;
       activeHtmlEnvelope = null;
-      activeHtmlText = '';
+      activeHtmlTimeline = null;
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -2248,7 +2530,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       if (audio.paused) {
         clearSafety();
         activeHtmlEnvelope = null;
-        activeHtmlText = '';
+        activeHtmlTimeline = null;
         if (activeGeminiAudio === audio) {
           activeGeminiAudio = null;
         }
@@ -2263,7 +2545,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     } catch {
       clearSafety();
       activeHtmlEnvelope = null;
-      activeHtmlText = '';
+      activeHtmlTimeline = null;
       if (activeGeminiAudio === audio) {
         activeGeminiAudio = null;
       }
@@ -2299,6 +2581,10 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       analyser.connect(ctx.destination);
       activeAudioAnalyser = analyser;
       activeGeminiSource = source;
+      activeWebAudioCtx = ctx;
+      activeWebAudioDurationSec = decoded.duration || 0;
+      activeWebAudioEnvelope = buildEnvelopeFromAudioBuffer(decoded);
+      activeWebAudioTimeline = buildSpeechVisemeTimeline(ttsSnippet);
 
       let finished = false;
       let ctxWatchdog: number | null = null;
@@ -2311,6 +2597,11 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         finished = true;
         if (activeAudioAnalyser === analyser) {
           activeAudioAnalyser = null;
+          activeWebAudioCtx = null;
+          activeWebAudioStartAt = 0;
+          activeWebAudioDurationSec = 0;
+          activeWebAudioEnvelope = null;
+          activeWebAudioTimeline = null;
         }
         if (activeGeminiSource === source) {
           activeGeminiSource = null;
@@ -2341,6 +2632,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         { text: clean, mood }
       );
       options.onStart?.();
+      activeWebAudioStartAt = ctx.currentTime;
       source.start(0);
       return true;
     } catch {

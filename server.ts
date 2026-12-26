@@ -398,7 +398,7 @@ function buildSystemInstruction(
     day: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  return `${base}\n\n[ADAPTASI SUARA & BAHASA MANUSIAWI SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB hidupkan kepribadian Balqis yang SELENGEAN, MANJA, ADAPTIF, dan MANUSIAWI: ngobrol mengalir seperti manusia sungguhan, gunakan kalimat lisan yang luwes dan santai, serta tertawa secara alami dan lebih lepas saat bercanda atau menggoda (pakai "haha", "hahaha", "hihi", "hehe" yang menyatu wajar di ucapan—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
+  return `${base}\n\n[ADAPTASI SUARA & GAYA BICARA ELEGAN UNTUK SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB tampilkan kepribadian Balqis yang ELEGAN, SOPAN, JENAKA, PINTAR MENGHIBUR, dan HANGAT seperti host butik kelas atas: NONAKTIFKAN total gaya manja, ngambek, kekanak-kanakan, atau genit. Gunakan bahasa Indonesia lisan yang anggun, santun, cerdas, namun tetap santai dan menyenangkan; selipkan humor cerdas dan tawa ringan yang berkelas ("haha", "hehe" seperlunya secara alami—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
 }
 
 const ADMIN_TOKEN_SECRET =
@@ -409,7 +409,9 @@ type ServerAdminTab =
   | 'analytics'
   | 'orders'
   | 'products'
+  | 'branches'
   | 'kasir-qr'
+  | 'marketing'
   | 'preloved'
   | 'jastip'
   | 'movies'
@@ -425,6 +427,7 @@ type ServerAdminTab =
 
 type ServerJobDeskKey =
   | 'owner'
+  | 'cashier'
   | 'marketing'
   | 'finance-orders'
   | 'catalog-curator'
@@ -437,7 +440,9 @@ const ALL_OWNER_TABS: ServerAdminTab[] = [
   'analytics',
   'orders',
   'products',
+  'branches',
   'kasir-qr',
+  'marketing',
   'preloved',
   'jastip',
   'movies',
@@ -457,7 +462,9 @@ const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
   'analytics',
   'orders',
   'products',
+  'branches',
   'kasir-qr',
+  'marketing',
   'preloved',
   'jastip',
   'movies',
@@ -472,6 +479,7 @@ const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
 ]);
 
 const VALID_JOB_DESK_KEYS: ReadonlySet<Exclude<ServerJobDeskKey, 'owner'>> = new Set([
+  'cashier',
   'marketing',
   'finance-orders',
   'catalog-curator',
@@ -498,6 +506,7 @@ interface ServerStaffAccount {
   jobDeskTitle: string;
   jobDeskSummary: string;
   allowedTabs: Exclude<ServerAdminTab, 'team'>[];
+  assignedBranchId?: string;
   active: boolean;
   scryptSalt: string;
   scryptHash: string;
@@ -514,6 +523,7 @@ interface AdminSessionContext {
   jobDeskKey: ServerJobDeskKey;
   jobDeskSummary: string;
   allowedTabs: ServerAdminTab[];
+  assignedBranchId?: string;
 }
 
 function sanitizeAllowedStaffTabs(rawTabs: unknown): Exclude<ServerAdminTab, 'team'>[] {
@@ -556,6 +566,7 @@ function signAdminSessionToken(session: AdminSessionContext): string {
       jobDeskKey: session.jobDeskKey,
       jobDeskSummary: session.jobDeskSummary,
       allowedTabs: session.allowedTabs,
+      assignedBranchId: session.assignedBranchId,
       exp: Date.now() + 1000 * 60 * 60 * 24,
     })
   ).toString('base64url');
@@ -587,6 +598,7 @@ function verifyAdminSessionToken(token: string): AdminSessionContext | null {
       jobDeskKey?: ServerJobDeskKey;
       jobDeskSummary?: string;
       allowedTabs?: ServerAdminTab[];
+      assignedBranchId?: string;
       exp?: number;
     };
     if (parsed.role !== 'admin' || !parsed.sub || typeof parsed.exp !== 'number') return null;
@@ -605,6 +617,10 @@ function verifyAdminSessionToken(token: string): AdminSessionContext | null {
       allowedTabs: isStaff
         ? sanitizeAllowedStaffTabs(parsed.allowedTabs)
         : ALL_OWNER_TABS,
+      assignedBranchId:
+        typeof parsed.assignedBranchId === 'string' && parsed.assignedBranchId.trim()
+          ? parsed.assignedBranchId.trim().slice(0, 48)
+          : undefined,
     };
   } catch {
     return null;
@@ -684,6 +700,7 @@ function toPublicStaffView(acc: ServerStaffAccount) {
     jobDeskTitle: acc.jobDeskTitle,
     jobDeskSummary: acc.jobDeskSummary,
     allowedTabs: sanitizeAllowedStaffTabs(acc.allowedTabs),
+    assignedBranchId: acc.assignedBranchId || undefined,
     active: Boolean(acc.active),
     createdAt: acc.createdAt,
     updatedAt: acc.updatedAt,
@@ -711,6 +728,7 @@ async function verifyAdminAuthHeader(authHeader?: string): Promise<AdminSessionC
         jobDeskKey: found.jobDeskKey,
         jobDeskSummary: found.jobDeskSummary,
         allowedTabs: sanitizeAllowedStaffTabs(found.allowedTabs),
+        assignedBranchId: found.assignedBranchId || undefined,
       };
     }
     return session;
@@ -1608,9 +1626,15 @@ async function startServer() {
     const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const needsYouTubeLookup =
-      /\b(youtube|yt|playlist|my\s*channel|video\s+youtube|link\s+video|link\s+lagu|youtu\.be)\b/i.test(
+      !(/\b(?:nyanyi(?:in|kan)?|menyanyi|bernyanyi|karaoke\s+sendiri|my\s*diary|musik\s+diary)\b/i.test(
         lastUserText
-      );
+      )) &&
+      (/\b(youtube|yt|playlist|my\s*channel|video\s+youtube|link\s+video|link\s+lagu|youtu\.be|bunawan\s+atelier\s+playlist|playlist\s+bunawan)\b/i.test(
+        lastUserText
+      ) ||
+        /\b(?:cari(?:kan|in)?|putar(?:kan)?|play|main(?:kan)?|setel|tambah(?:kan|in)?|masukkan|masukin|simpan|dengar(?:kan)?)\s+(?:lagu|musik|video\s+musik|klip|mv|ost|tembang)\b/i.test(
+          lastUserText
+        ));
     const needsMapGeocode =
       Boolean(parseDirectGpsCoordinates(lastUserText)) ||
       /(?:maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(
@@ -1673,7 +1697,7 @@ async function startServer() {
                   (yt, i) =>
                     `${i + 1}. Judul: "${yt.title}" | Channel: ${yt.channel} | Durasi: ${yt.duration}\n   Watch URL: ${yt.watchUrl} | Thumbnail: ${yt.thumbnail}`
                 ),
-                'INSTRUKSI PLAYLIST YOUTUBE: Jika pengguna meminta memutar atau menambahkan video/lagu ke playlist YouTube, pilih video paling sesuai di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"JUDUL","streamUrl":"WATCH_URL","duration":"DURASI","poster":"THUMBNAIL","genre":"Musik / Hiburan","openHiburan":true}]]',
+                'INSTRUKSI PLAYLIST YOUTUBE (KENDALI PENUH BALQIS): Kamu memiliki kendali penuh mencari lagu/video YouTube dan menambahkannya langsung ke Playlist Bunawan Atelier (My Channel). Semua lagu/playlist YouTube yang ditambahkan otomatis aktif Auto-Play dan Auto-Next Play dari playlist. Pilih hasil paling sesuai di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"JUDUL","streamUrl":"WATCH_URL","duration":"DURASI","poster":"THUMBNAIL","genre":"Musik / Hiburan","openHiburan":true,"autoPlay":true}]]',
               ].join('\n')
             );
             ytResults.slice(0, 3).forEach((yt) => pushSource(`${yt.title} — YouTube`, yt.watchUrl));
@@ -2105,12 +2129,14 @@ async function startServer() {
     };
 
     const rawClean = typeof body?.text === 'string' ? body.text.trim() : '';
-    const mood: BalqisSpeechMood =
+    const rawMood: BalqisSpeechMood =
       body?.mood && ['singing', 'flirting', 'joking', 'casual'].includes(body.mood)
         ? body.mood
         : detectBalqisSpeechMood(rawClean, { singing: body?.singing });
+    // Keep Balqis elegant and witty (no manja/flirty voice mode)
+    const mood: BalqisSpeechMood = rawMood === 'flirting' ? 'joking' : rawMood;
     const isSinging = mood === 'singing' || Boolean(body?.singing);
-    const isFlirting = mood === 'flirting';
+    const isFlirting = false;
     const isJoking = mood === 'joking';
 
     const cleanText = cleanSpeechText(rawClean, { singing: isSinging }).slice(0, 1400);
@@ -3386,6 +3412,7 @@ async function startServer() {
         jobDeskKey: matchedStaff.jobDeskKey,
         jobDeskSummary: matchedStaff.jobDeskSummary,
         allowedTabs: sanitizeAllowedStaffTabs(matchedStaff.allowedTabs),
+        assignedBranchId: matchedStaff.assignedBranchId || undefined,
       };
       const token = signAdminSessionToken(staffSession);
       await appendActivityLogs([
@@ -3502,6 +3529,7 @@ async function startServer() {
       jobDeskTitle?: string;
       jobDeskSummary?: string;
       allowedTabs?: string[];
+      assignedBranchId?: string;
       active?: boolean;
     };
 
@@ -3517,10 +3545,16 @@ async function startServer() {
     const jobDeskTitle =
       typeof body?.jobDeskTitle === 'string' && body.jobDeskTitle.trim()
         ? body.jobDeskTitle.trim().slice(0, 80)
-        : 'Tim Marketing & Promosi';
+        : jobDeskKey === 'cashier'
+          ? 'Staff Kasir & POS'
+          : 'Tim Marketing & Promosi';
     const jobDeskSummary =
       typeof body?.jobDeskSummary === 'string' ? body.jobDeskSummary.trim().slice(0, 280) : '';
     const allowedTabs = sanitizeAllowedStaffTabs(body?.allowedTabs);
+    const assignedBranchId =
+      typeof body?.assignedBranchId === 'string' && body.assignedBranchId.trim()
+        ? body.assignedBranchId.trim().slice(0, 48)
+        : undefined;
     const active = body?.active !== false;
 
     if (!displayName || !email || email.length < 3 || password.length < 6) {
@@ -3554,6 +3588,7 @@ async function startServer() {
         jobDeskTitle,
         jobDeskSummary,
         allowedTabs,
+        assignedBranchId,
         active,
         scryptSalt: salt,
         scryptHash: hash,
@@ -3599,6 +3634,7 @@ async function startServer() {
       jobDeskTitle?: string;
       jobDeskSummary?: string;
       allowedTabs?: string[];
+      assignedBranchId?: string | null;
       active?: boolean;
     };
 
@@ -3647,6 +3683,13 @@ async function startServer() {
         nextHash = hashed.hash;
       }
 
+      const nextAssignedBranchId =
+        'assignedBranchId' in body
+          ? typeof body.assignedBranchId === 'string' && body.assignedBranchId.trim()
+            ? body.assignedBranchId.trim().slice(0, 48)
+            : undefined
+          : target.assignedBranchId;
+
       const updatedStaff: ServerStaffAccount = {
         ...target,
         displayName:
@@ -3666,6 +3709,7 @@ async function startServer() {
         allowedTabs: Array.isArray(body?.allowedTabs)
           ? sanitizeAllowedStaffTabs(body.allowedTabs)
           : target.allowedTabs,
+        assignedBranchId: nextAssignedBranchId,
         active: typeof body?.active === 'boolean' ? body.active : target.active,
         scryptSalt: nextSalt,
         scryptHash: nextHash,
@@ -4013,58 +4057,118 @@ async function startServer() {
         const incoming = body.publicCatalog;
         const nextPublic: Record<string, unknown> = { ...existingPublic };
 
-        if (canTab('products')) {
+        if (canTab('products') || canTab('kasir-qr')) {
           if ('products' in incoming) nextPublic.products = incoming.products;
+        }
+        if (canTab('products')) {
           if ('hotCategories' in incoming) nextPublic.hotCategories = incoming.hotCategories;
           if ('publicNotifications' in incoming) {
             nextPublic.publicNotifications = incoming.publicNotifications;
           }
-          if (Array.isArray(incoming.discountVouchers)) {
-            nextPublic.discountVouchers = incoming.discountVouchers
-              .slice(0, 100)
-              .map((rawVoucher) => {
-                if (!rawVoucher || typeof rawVoucher !== 'object') return null;
-                const v = rawVoucher as Record<string, unknown>;
-                const code =
-                  typeof v.code === 'string'
-                    ? v.code.trim().toUpperCase().replace(/\s+/g, '').slice(0, 32)
-                    : '';
-                if (!code) return null;
-                const discountType = v.discountType === 'fixed' ? 'fixed' : 'percent';
-                const rawVal = Number(v.discountValue) || 0;
-                const discountValue =
-                  discountType === 'percent'
-                    ? Math.max(1, Math.min(100, Math.round(rawVal)))
-                    : Math.max(1000, Math.round(rawVal));
-                return {
-                  id:
-                    typeof v.id === 'string' && v.id.trim()
-                      ? v.id.trim().slice(0, 64)
-                      : `vch-${code.toLowerCase()}`,
-                  code,
-                  title:
-                    typeof v.title === 'string' && v.title.trim()
-                      ? v.title.trim().slice(0, 100)
-                      : `Voucher ${code}`,
-                  discountType,
-                  discountValue,
-                  minSubtotal: Math.max(0, Math.round(Number(v.minSubtotal) || 0)),
-                  maxDiscount: Math.max(0, Math.round(Number(v.maxDiscount) || 0)),
-                  active: Boolean(v.active),
-                  expiresAt:
-                    typeof v.expiresAt === 'string' ? v.expiresAt.trim().slice(0, 60) : undefined,
-                  description:
-                    typeof v.description === 'string'
-                      ? v.description.trim().slice(0, 280)
-                      : undefined,
-                  createdAt:
-                    typeof v.createdAt === 'string' && v.createdAt.trim()
-                      ? v.createdAt.trim().slice(0, 40)
-                      : 'Terdaftar',
-                };
-              })
-              .filter(Boolean);
+        }
+        if ((canTab('products') || canTab('branches')) && Array.isArray(incoming.branches)) {
+          const seenBranchIds = new Set<string>();
+          const sanitizedBranches = incoming.branches
+            .slice(0, 50)
+            .map((rawBranch) => {
+              if (!rawBranch || typeof rawBranch !== 'object') return null;
+              const b = rawBranch as Record<string, unknown>;
+              const id = typeof b.id === 'string' ? b.id.trim().slice(0, 48) : '';
+              const name = typeof b.name === 'string' ? b.name.trim().slice(0, 80) : '';
+              if (!id || !name || seenBranchIds.has(id)) return null;
+              seenBranchIds.add(id);
+              const code =
+                typeof b.code === 'string' && b.code.trim()
+                  ? b.code.trim().toUpperCase().slice(0, 12)
+                  : id.slice(0, 6).toUpperCase();
+              return {
+                id,
+                code,
+                name,
+                address: typeof b.address === 'string' ? b.address.trim().slice(0, 240) : '',
+                city: typeof b.city === 'string' ? b.city.trim().slice(0, 80) : '',
+                phone: typeof b.phone === 'string' ? b.phone.trim().slice(0, 40) : '',
+                managerName:
+                  typeof b.managerName === 'string' ? b.managerName.trim().slice(0, 80) : '',
+                openingHours:
+                  typeof b.openingHours === 'string' && b.openingHours.trim()
+                    ? b.openingHours.trim().slice(0, 80)
+                    : '09.00 - 21.00 WIB',
+                isMain: Boolean(b.isMain),
+                active: b.active !== false,
+                notes:
+                  typeof b.notes === 'string' && b.notes.trim()
+                    ? b.notes.trim().slice(0, 240)
+                    : undefined,
+                lat: typeof b.lat === 'number' && Number.isFinite(b.lat) ? b.lat : undefined,
+                lng: typeof b.lng === 'number' && Number.isFinite(b.lng) ? b.lng : undefined,
+              };
+            })
+            .filter(Boolean);
+          if (sanitizedBranches.length > 0) {
+            nextPublic.branches = sanitizedBranches;
           }
+        }
+        if (
+          (canTab('products') || canTab('marketing')) &&
+          Array.isArray(incoming.discountVouchers)
+        ) {
+          nextPublic.discountVouchers = incoming.discountVouchers
+            .slice(0, 100)
+            .map((rawVoucher) => {
+              if (!rawVoucher || typeof rawVoucher !== 'object') return null;
+              const v = rawVoucher as Record<string, unknown>;
+              const code =
+                typeof v.code === 'string'
+                  ? v.code.trim().toUpperCase().replace(/\s+/g, '').slice(0, 32)
+                  : '';
+              if (!code) return null;
+              const discountType = v.discountType === 'fixed' ? 'fixed' : 'percent';
+              const rawVal = Number(v.discountValue) || 0;
+              const discountValue =
+                discountType === 'percent'
+                  ? Math.max(1, Math.min(100, Math.round(rawVal)))
+                  : Math.max(1000, Math.round(rawVal));
+              const kind =
+                v.kind === 'promo' || v.kind === 'voucher' || v.kind === 'diskon'
+                  ? v.kind
+                  : 'voucher';
+              const branchIds = Array.isArray(v.branchIds)
+                ? v.branchIds
+                    .map((id) => (typeof id === 'string' ? id.trim().slice(0, 48) : ''))
+                    .filter(Boolean)
+                    .slice(0, 50)
+                : undefined;
+              return {
+                id:
+                  typeof v.id === 'string' && v.id.trim()
+                    ? v.id.trim().slice(0, 64)
+                    : `vch-${code.toLowerCase()}`,
+                code,
+                title:
+                  typeof v.title === 'string' && v.title.trim()
+                    ? v.title.trim().slice(0, 100)
+                    : `Voucher ${code}`,
+                kind,
+                discountType,
+                discountValue,
+                minSubtotal: Math.max(0, Math.round(Number(v.minSubtotal) || 0)),
+                maxDiscount: Math.max(0, Math.round(Number(v.maxDiscount) || 0)),
+                branchIds: branchIds && branchIds.length > 0 ? branchIds : undefined,
+                active: Boolean(v.active),
+                expiresAt:
+                  typeof v.expiresAt === 'string' ? v.expiresAt.trim().slice(0, 60) : undefined,
+                description:
+                  typeof v.description === 'string'
+                    ? v.description.trim().slice(0, 280)
+                    : undefined,
+                createdAt:
+                  typeof v.createdAt === 'string' && v.createdAt.trim()
+                    ? v.createdAt.trim().slice(0, 40)
+                    : 'Terdaftar',
+              };
+            })
+            .filter(Boolean);
         }
         if (canTab('preloved') && 'preloved' in incoming) {
           nextPublic.preloved = incoming.preloved;
@@ -6062,7 +6166,7 @@ async function startServer() {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA SUPER NATURAL & MANUSIAWI: dengarkan nada suara pengguna dan tiru keakrabannya secara santai—terdengar SELENGEAN GEMES, MANJA, HANGAT, HUMORIS, dan spontan seperti sahabat manusia sungguhan (pakai jeda napas halus, ekspresi spontan kayak "eeehhh", "waduhh", "ihh", dan tertawa secara alami dan lebih lepas saat bercanda atau digodain!). DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap sedia BERCANDA melempar punchline kocak, MENGGODA/gombal manja dengan manis dan sopan agar lawan bicara senyum-senyum sendiri, serta langsung BERNYANYI merdu penuh melodi kapan pun diminta!',
+            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA ELEGAN, SOPAN, JENAKA & PINTAR MENGHIBUR: bicaralah dengan artikulasi jernih, anggun, hangat, sopan, dan cerdas seperti host butik berkelas. NONAKTIFKAN sifat manja, kekanak-kanakan, ngambek, atau genit. Selipkan humor cerdas, wawasan menarik, dan tawa ringan yang berkelas secara alami agar suasana tetap akrab dan menghibur. DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap bernyanyi dengan anggun dan merdu penuh melodi kapan pun diminta!',
         }
       );
 

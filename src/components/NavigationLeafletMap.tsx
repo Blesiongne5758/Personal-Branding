@@ -14,6 +14,14 @@ export interface NavMapDestinationPin {
   accentHex?: string;
 }
 
+export interface NavMapAlternativeRoute {
+  id: string;
+  label: string;
+  points: Array<[number, number]>;
+  distanceMeters: number;
+  durationSeconds: number;
+}
+
 interface NavigationLeafletMapProps {
   destinations: NavMapDestinationPin[];
   selectedDestinationId: string | null;
@@ -26,6 +34,8 @@ interface NavigationLeafletMapProps {
   isMoving?: boolean;
   routePoints?: Array<[number, number]>;
   passedRoutePoints?: Array<[number, number]>;
+  alternativeRoutes?: NavMapAlternativeRoute[];
+  onSelectAlternativeRoute?: (id: string) => void;
   isRouteLocked?: boolean;
   gpsAccuracyMeters?: number | null;
   customPinCoords?: { lat: number; lng: number } | null;
@@ -70,11 +80,12 @@ function shortestAngleDelta(fromDeg: number, toDeg: number): number {
 
 function computeVehicleNavigationZoom(speedKmh: number, isMoving: boolean): number {
   if (isMoving || speedKmh >= 2.5) {
-    if (speedKmh <= 22) return 18.25;
-    if (speedKmh <= 50) return 17.5;
-    return 16.75;
+    if (speedKmh <= 22) return 18.5;
+    if (speedKmh <= 45) return 18.0;
+    if (speedKmh <= 70) return 17.5;
+    return 17.0;
   }
-  return 16.75;
+  return 18.25;
 }
 
 export function NavigationLeafletMap({
@@ -89,6 +100,8 @@ export function NavigationLeafletMap({
   isMoving = false,
   routePoints = [],
   passedRoutePoints = [],
+  alternativeRoutes = [],
+  onSelectAlternativeRoute,
   isRouteLocked = false,
   gpsAccuracyMeters = null,
   customPinCoords = null,
@@ -115,13 +128,16 @@ export function NavigationLeafletMap({
 
   const continuousRotationRef = useRef<number>(0);
   const manualZoomHoldUntilRef = useRef<number>(0);
+  const hasEnteredNavViewRef = useRef<boolean>(false);
 
   const onSelectDestRef = useRef(onSelectDestination);
   const onPickRef = useRef(onPickMapPoint);
   const onUserPanRef = useRef(onUserPanMap);
+  const onSelectAltRouteRef = useRef(onSelectAlternativeRoute);
   onSelectDestRef.current = onSelectDestination;
   onPickRef.current = onPickMapPoint;
   onUserPanRef.current = onUserPanMap;
+  onSelectAltRouteRef.current = onSelectAlternativeRoute;
 
   const rotateForHeadingUp = Boolean(headingUp && followUser && Number.isFinite(userHeadingDeg));
   const targetCompassRot = rotateForHeadingUp
@@ -249,11 +265,42 @@ export function NavigationLeafletMap({
     tileRef.current = layer;
   }, [mapStyle, mapSettings.provider, mapSettings.tileUrl, mapSettings.apiKey, mapSettings.attribution]);
 
-  // Animated route polyline + traversed trail behind vehicle (kept separate from pin markers)
+  // Animated primary route polyline + clickable alternative routes + traversed trail behind vehicle
   useEffect(() => {
     const routeGroup = routeLayerRef.current;
     if (!routeGroup) return;
     routeGroup.clearLayers();
+
+    // Draw alternative routes underneath primary guide line so driver can tap to switch
+    alternativeRoutes.forEach((alt) => {
+      if (!alt.points || alt.points.length < 2) return;
+      const altCasing = L.polyline(alt.points, {
+        color: isNavigating ? '#1E293B' : '#475569',
+        weight: isNavigating ? 9 : 6,
+        opacity: 0.45,
+        lineJoin: 'round',
+        lineCap: 'round',
+        interactive: true,
+      });
+      const altLine = L.polyline(alt.points, {
+        color: isNavigating ? '#93C5FD' : '#64748B',
+        weight: isNavigating ? 5 : 3.5,
+        opacity: 0.78,
+        dashArray: '8 8',
+        lineJoin: 'round',
+        lineCap: 'round',
+        interactive: true,
+      });
+      const handlePickAlt = (evt: L.LeafletMouseEvent) => {
+        L.DomEvent.stopPropagation(evt);
+        onSelectAltRouteRef.current?.(alt.id);
+      };
+      altCasing.on('click', handlePickAlt);
+      altLine.on('click', handlePickAlt);
+      altLine.bindTooltip(escapeHtml(alt.label), { sticky: true });
+      altCasing.addTo(routeGroup);
+      altLine.addTo(routeGroup);
+    });
 
     if (passedRoutePoints.length >= 2) {
       L.polyline(passedRoutePoints, {
@@ -270,7 +317,7 @@ export function NavigationLeafletMap({
       L.polyline(routePoints, {
         color: isNavigating ? '#064E3B' : '#5A1134',
         weight: isNavigating ? 12 : 7,
-        opacity: 0.52,
+        opacity: 0.56,
         lineJoin: 'round',
         lineCap: 'round',
       }).addTo(routeGroup);
@@ -278,8 +325,8 @@ export function NavigationLeafletMap({
       // Core route path
       L.polyline(routePoints, {
         color: isNavigating ? '#10B981' : '#981652',
-        weight: isNavigating ? 7 : 4,
-        opacity: 0.96,
+        weight: isNavigating ? 7.5 : 4.5,
+        opacity: 0.98,
         lineJoin: 'round',
         lineCap: 'round',
       }).addTo(routeGroup);
@@ -294,7 +341,7 @@ export function NavigationLeafletMap({
         className: isNavigating ? 'atelier-nav-route-flow' : 'atelier-nav-route-preview-flow',
       }).addTo(routeGroup);
     }
-  }, [routePoints, passedRoutePoints, isNavigating]);
+  }, [routePoints, passedRoutePoints, alternativeRoutes, isNavigating]);
 
   // Destination & custom pin rendering
   useEffect(() => {
@@ -433,14 +480,14 @@ export function NavigationLeafletMap({
       markerAnimRafRef.current = null;
     }
 
-    if (jumpMeters < 0.35 || jumpMeters > 350) {
+    if ((isRouteLocked && jumpMeters > 24) || jumpMeters < 0.3 || jumpMeters > 350) {
       userMarkerRef.current.setLatLng([to.lat, to.lng]);
       renderedCoordsRef.current = { lat: to.lat, lng: to.lng };
       return;
     }
 
     const startTime = performance.now();
-    const durationMs = 220;
+    const durationMs = 190;
     const tick = (now: number) => {
       const progress = Math.min(1, (now - startTime) / durationMs);
       const lat = from.lat + (to.lat - from.lat) * progress;
@@ -466,7 +513,7 @@ export function NavigationLeafletMap({
     return () => window.cancelAnimationFrame(raf);
   }, [rotateForHeadingUp, isNavigating]);
 
-  // Auto-follow user linearly & dynamically zoom in when vehicle is moving
+  // Auto-follow user & maintain zoomed-in street-level view throughout the entire trip
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !followUser || !userCoords) return;
@@ -474,28 +521,37 @@ export function NavigationLeafletMap({
     const shouldFollowAndZoom = isNavigating || isMoving || vehicleSpeedKmh >= 2.5 || headingUp;
     if (!shouldFollowAndZoom) return;
 
-    const hasManualZoomOverride = Date.now() < manualZoomHoldUntilRef.current;
+    const enteringNav = isNavigating && !hasEnteredNavViewRef.current;
+    hasEnteredNavViewRef.current = isNavigating;
+
+    const hasManualZoomOverride = !enteringNav && Date.now() < manualZoomHoldUntilRef.current;
     const currentZoom = map.getZoom();
     const targetAutoZoom = computeVehicleNavigationZoom(vehicleSpeedKmh, isMoving);
     const nextZoom = hasManualZoomOverride
-      ? currentZoom
-      : isMoving || vehicleSpeedKmh >= 2.5
+      ? isNavigating
+        ? Math.max(17.0, currentZoom)
+        : currentZoom
+      : isNavigating
         ? targetAutoZoom
-        : isNavigating
-          ? Math.max(currentZoom, 16.75)
-          : Math.max(currentZoom, 16.25);
+        : isMoving || vehicleSpeedKmh >= 2.5
+          ? targetAutoZoom
+          : Math.max(currentZoom, 17.0);
 
     map.setView([userCoords.lat, userCoords.lng], nextZoom, {
-      animate: true,
-      duration: 0.24,
+      animate: !enteringNav,
+      duration: 0.22,
       easeLinearity: 0.95,
     });
   }, [isNavigating, followUser, headingUp, userCoords?.lat, userCoords?.lng, vehicleSpeedKmh, isMoving]);
 
-  // Fit bounds when destination or route overview is explicitly triggered
+  // Fit bounds ONLY outside active turn-by-turn navigation so map never zooms out mid-journey
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+
+    if (isNavigating && followUser) {
+      return;
+    }
 
     if (routePoints.length >= 2) {
       const bounds = L.latLngBounds(routePoints);
@@ -525,17 +581,17 @@ export function NavigationLeafletMap({
     }
   }, [selectedDestinationId, fitRouteSignal]);
 
-  // Handle explicit zoom button triggers
+  // Handle explicit zoom button triggers (restores zoomed-in auto-scale briefly afterwards)
   useEffect(() => {
     const map = mapRef.current;
     if (!map || zoomControlSignal === 0) return;
-    manualZoomHoldUntilRef.current = Date.now() + 8000;
+    manualZoomHoldUntilRef.current = Date.now() + (isNavigating ? 4000 : 8000);
     if (zoomDelta > 0) {
       map.zoomIn();
     } else if (zoomDelta < 0) {
       map.zoomOut();
     }
-  }, [zoomControlSignal, zoomDelta]);
+  }, [zoomControlSignal, zoomDelta, isNavigating]);
 
   const mapContainerStyle: React.CSSProperties | undefined = rotateForHeadingUp
     ? ({
@@ -543,7 +599,7 @@ export function NavigationLeafletMap({
         height: '176vmax',
         position: 'absolute',
         left: '50%',
-        top: isNavigating ? '60%' : '56%',
+        top: isNavigating ? '64%' : '56%',
         transform: `translate(-50%, -50%) rotate(${-activeMapRotationDeg}deg)`,
         transition: 'transform 0.2s linear',
         '--atelier-map-counter-rot': `${activeMapRotationDeg}deg`,

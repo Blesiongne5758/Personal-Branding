@@ -1,11 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { BranchDetailsPanel } from '../components/BranchDetailsPanel';
+import { BranchesAndCashierPanel } from '../components/BranchesAndCashierPanel';
 import { HolidayAnimationOverlay } from '../components/HolidayAnimationOverlay';
 import { HolidayBackdropLayer } from '../components/HolidayBackdropLayer';
 import { KasirQrPosModule } from '../components/KasirQrPosModule';
+import { MarketingManagementPanel } from '../components/MarketingManagementPanel';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
 import { buildAtelierCatalogSummary } from '../lib/buildCatalogSummary';
+import {
+  buildBranchLabel,
+  getNormalizedBranchStocks,
+  getProductBranchStock,
+  sumBranchStocks,
+} from '../utils/branchStock';
 import {
   findNextIndonesianHoliday,
   HOLIDAY_ANIMATION_THEME_IDS,
@@ -160,6 +169,7 @@ export function DasborAdminScreen() {
     params,
     orders,
     products,
+    branches,
     preloved,
     hotCategories,
     trips,
@@ -200,6 +210,7 @@ export function DasborAdminScreen() {
     toggleProductShowcase,
     setProductAvailability,
     updateProductStock,
+    updateProductBranchStock,
     addPreloved,
     updatePreloved,
     deletePreloved,
@@ -301,9 +312,16 @@ export function DasborAdminScreen() {
   useEffect(() => {
     return subscribeBalqisUiAction((evt) => {
       if (evt.type !== 'admin-control') return;
+      if (
+        activeAdminSession?.accountType === 'staff' &&
+        !activeAdminSession.allowedTabs.includes(evt.tab)
+      ) {
+        showToast('Akses tab ini dibatasi sesuai job desk akun staf Anda');
+        return;
+      }
       setActiveTab(evt.tab);
     });
-  }, []);
+  }, [activeAdminSession, showToast]);
   const [qrPreselectProdId, setQrPreselectProdId] = useState<number | null>(null);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
   const [expandedOrderMapId, setExpandedOrderMapId] = useState<string | null>(null);
@@ -340,9 +358,16 @@ export function DasborAdminScreen() {
     'profile',
   ]);
   const [staffActive, setStaffActive] = useState(true);
+  const [staffAssignedBranchId, setStaffAssignedBranchId] = useState('');
   const [staffSubmitting, setStaffSubmitting] = useState(false);
   const [staffError, setStaffError] = useState<string | null>(null);
   const [staffSuccess, setStaffSuccess] = useState<string | null>(null);
+
+  // Branch & per-branch stock management UI state
+  const [productSubView, setProductSubView] = useState<'products' | 'branches'>('products');
+  const [stockBranchFilter, setStockBranchFilter] = useState<string>('all');
+  const [newProdBranchStocks, setNewProdBranchStocks] = useState<Record<string, string>>({});
+  const [editProdBranchStocks, setEditProdBranchStocks] = useState<Record<string, string>>({});
 
   // Inline edit product state
   const [editingProdId, setEditingProdId] = useState<number | null>(null);
@@ -576,6 +601,7 @@ export function DasborAdminScreen() {
     movieApiSettings.defaultQuality
   );
   const [movieAutoPlay, setMovieAutoPlay] = useState(movieApiSettings.autoPlay);
+  const [movieAutoPlayNext, setMovieAutoPlayNext] = useState(movieApiSettings.autoPlayNext !== false);
   const [importingM3u, setImportingM3u] = useState(false);
   const [m3uUploadFeedback, setM3uUploadFeedback] = useState<string | null>(null);
   const [mapSaved, setMapSaved] = useState(false);
@@ -845,6 +871,7 @@ export function DasborAdminScreen() {
     setMovieProtocol(movieApiSettings.protocol);
     setMovieQuality(movieApiSettings.defaultQuality);
     setMovieAutoPlay(movieApiSettings.autoPlay);
+    setMovieAutoPlayNext(movieApiSettings.autoPlayNext !== false);
   }, [movieApiSettings]);
 
   useEffect(() => {
@@ -1076,13 +1103,24 @@ export function DasborAdminScreen() {
   };
 
   const handleAddProduct = () => {
+    const hasBranchInput = branches.some((b) => (newProdBranchStocks[b.id] || '').trim() !== '');
+    const parsedBranchStocks: Record<string, number> | undefined = hasBranchInput
+      ? Object.fromEntries(
+          branches.map((b) => [b.id, Math.max(0, Math.floor(Number(newProdBranchStocks[b.id]) || 0))])
+        )
+      : undefined;
+    const totalFromBranches = parsedBranchStocks
+      ? sumBranchStocks(parsedBranchStocks, branches, Number(newProdStock) || 0)
+      : Number(newProdStock) || 10;
+
     addProduct({
       name: newProdName.trim() || 'Produk Baru Bunawan',
       catLabel: newProdCat,
       sub: newProdSub || 'Semua',
       sku: newProdSku.trim() || undefined,
       price: Number(newProdPrice) || 299000,
-      stock: Number(newProdStock) || 10,
+      stock: totalFromBranches,
+      branchStocks: parsedBranchStocks,
       availability: newProdAvail,
       desc: newProdDesc.trim() || undefined,
       variants: parseVariantsInput(newProdVariants),
@@ -1099,6 +1137,7 @@ export function DasborAdminScreen() {
     setNewProdSku('');
     setNewProdPrice('');
     setNewProdStock('');
+    setNewProdBranchStocks({});
     setNewProdAvail('ready');
     setNewProdVariants('Signature, Champagne');
     setNewProdMaterial('');
@@ -1301,6 +1340,8 @@ export function DasborAdminScreen() {
         poster: resolvedPoster,
         desc: descVal,
       });
+      setMovieAutoPlay(true);
+      setMovieAutoPlayNext(true);
     }
     resetMovieForm();
   };
@@ -1402,6 +1443,7 @@ export function DasborAdminScreen() {
       protocol: movieProtocol,
       defaultQuality: movieQuality,
       autoPlay: movieAutoPlay,
+      autoPlayNext: movieAutoPlayNext,
     });
     setStreamSaved(true);
     window.setTimeout(() => setStreamSaved(false), 2500);
@@ -1485,17 +1527,19 @@ export function DasborAdminScreen() {
     setStaffAllowedTabs([...preset.defaultTabs]);
     if (!editingStaffId && !staffEmail.trim()) {
       const slug =
-        preset.key === 'marketing'
-          ? 'marketing'
-          : preset.key === 'finance-orders'
-            ? 'keuangan'
-            : preset.key === 'catalog-curator'
-              ? 'kurator'
-              : preset.key === 'content-media'
-                ? 'konten'
-                : preset.key === 'jastip-ops'
-                  ? 'jastip'
-                  : 'staf';
+        preset.key === 'cashier'
+          ? 'kasir'
+          : preset.key === 'marketing'
+            ? 'marketing'
+            : preset.key === 'finance-orders'
+              ? 'keuangan'
+              : preset.key === 'catalog-curator'
+                ? 'kurator'
+                : preset.key === 'content-media'
+                  ? 'konten'
+                  : preset.key === 'jastip-ops'
+                    ? 'jastip'
+                    : 'staf';
       setStaffEmail(`${slug}@bunawanatelier.id`);
     }
   };
@@ -1528,8 +1572,9 @@ export function DasborAdminScreen() {
     setStaffPassword('');
     setShowStaffPass(false);
     setStaffActive(true);
+    setStaffAssignedBranchId('');
     setStaffError(null);
-    selectJobDeskPreset('marketing');
+    selectJobDeskPreset('cashier');
   };
 
   const startEditStaff = (acc: AdminStaffAccount) => {
@@ -1542,6 +1587,7 @@ export function DasborAdminScreen() {
     setStaffJobDeskTitle(acc.jobDeskTitle);
     setStaffJobDeskSummary(acc.jobDeskSummary);
     setStaffAllowedTabs(acc.allowedTabs);
+    setStaffAssignedBranchId(acc.assignedBranchId || '');
     setStaffActive(acc.active);
     setStaffError(null);
     setStaffSuccess(null);
@@ -1581,6 +1627,7 @@ export function DasborAdminScreen() {
           jobDeskTitle: staffJobDeskTitle.trim() || 'Staf Atelier',
           jobDeskSummary: staffJobDeskSummary.trim(),
           allowedTabs: normalizedTabs,
+          assignedBranchId: staffAssignedBranchId || null,
           active: staffActive,
         });
         if (!res.ok) {
@@ -1595,9 +1642,10 @@ export function DasborAdminScreen() {
           email: staffEmail.trim().toLowerCase(),
           password: staffPassword,
           jobDeskKey: staffJobDeskKey,
-          jobDeskTitle: staffJobDeskTitle.trim() || 'Tim Marketing & Promosi',
+          jobDeskTitle: staffJobDeskTitle.trim() || 'Staff Kasir & POS',
           jobDeskSummary: staffJobDeskSummary.trim(),
           allowedTabs: normalizedTabs,
+          assignedBranchId: staffAssignedBranchId || undefined,
           active: staffActive,
         });
         if (!res.ok) {
@@ -1677,6 +1725,8 @@ export function DasborAdminScreen() {
         paymentSettings,
         mapProviderLabel: MAP_PROVIDER_PRESETS[mapSettings.provider]?.label,
         isAdminAuthed,
+        orders,
+        activeRoleLabel: activeAdminSession?.role,
         formatRp,
       });
 
@@ -2213,7 +2263,9 @@ export function DasborAdminScreen() {
     { id: 'analytics', label: 'Analitik & Log', icon: 'monitoring' },
     { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
     { id: 'products', label: 'Produk', icon: 'inventory_2' },
+    { id: 'branches', label: 'Cabang & Kasir', icon: 'storefront' },
     { id: 'kasir-qr', label: 'Kasir & QR', icon: 'qr_code_scanner' },
+    { id: 'marketing', label: 'Marketing', icon: 'campaign' },
     { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
     { id: 'jastip', label: 'Jastip & My Trip', icon: 'flight_takeoff' },
     { id: 'movies', label: 'Channel & TV', icon: 'smart_display' },
@@ -4197,6 +4249,47 @@ export function DasborAdminScreen() {
         {/* TAB 2: Manajemen Produk & Pengaturan Hot Categories */}
         {activeTab === 'products' && (
           <section className="flex flex-col gap-3">
+            {/* Switcher Produk & Stok vs Detil Cabang */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-2">
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-light-surface-container-high">
+                <button
+                  type="button"
+                  onClick={() => setProductSubView('products')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-body text-label-sm font-semibold transition-colors ${
+                    productSubView === 'products'
+                      ? 'bg-light-primary text-light-on-primary shadow-sm'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    inventory_2
+                  </span>
+                  <span>Produk &amp; Stok Cabang</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProductSubView('branches')}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-body text-label-sm font-semibold transition-colors ${
+                    productSubView === 'branches'
+                      ? 'bg-light-primary text-light-on-primary shadow-sm'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    storefront
+                  </span>
+                  <span>Detil Cabang ({branches.length})</span>
+                </button>
+              </div>
+              <span className="font-body text-[11px] text-light-on-surface-variant px-1">
+                {branches.filter((b) => b.active).length} cabang aktif · Total stok tersinkron otomatis
+              </span>
+            </div>
+
+            {productSubView === 'branches' ? (
+              <BranchDetailsPanel />
+            ) : (
+            <>
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-body text-title-md text-light-on-surface">
@@ -4234,9 +4327,20 @@ export function DasborAdminScreen() {
                     Buat kode voucher diskon persentase atau potongan Rp yang bisa langsung dipakai pelanggan di Keranjang.
                   </p>
                 </div>
-                <span className="font-body text-label-sm text-light-primary tabular-nums">
-                  {discountVouchers.filter((v) => v.active).length} Aktif / {discountVouchers.length} Total
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  {canAccessTab('marketing') && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('marketing')}
+                      className="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-[11px] font-semibold hover:opacity-90"
+                    >
+                      Buka Manajemen Marketing
+                    </button>
+                  )}
+                  <span className="font-body text-label-sm text-light-primary tabular-nums">
+                    {discountVouchers.filter((v) => v.active).length} Aktif / {discountVouchers.length} Total
+                  </span>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -4498,6 +4602,52 @@ export function DasborAdminScreen() {
                   />
                 </div>
 
+                {/* Alokasi Stok Awal per Cabang */}
+                {branches.length > 0 && (
+                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/80 p-2.5 flex flex-col gap-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-body text-label-sm font-semibold text-light-primary inline-flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          storefront
+                        </span>
+                        <span>Stok per Cabang (Opsional)</span>
+                      </p>
+                      <span className="font-body text-[11px] text-light-on-surface-variant tabular-nums">
+                        Total:{' '}
+                        {branches.some((b) => (newProdBranchStocks[b.id] || '').trim() !== '')
+                          ? branches.reduce(
+                              (sum, b) => sum + Math.max(0, Math.floor(Number(newProdBranchStocks[b.id]) || 0)),
+                              0
+                            )
+                          : Number(newProdStock) || 10}{' '}
+                        pcs
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {branches.map((b) => (
+                        <label key={b.id} className="flex flex-col gap-0.5">
+                          <span className="font-body text-[10px] text-light-on-surface-variant truncate">
+                            {b.name} ({b.code})
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            value={newProdBranchStocks[b.id] ?? ''}
+                            onChange={(e) =>
+                              setNewProdBranchStocks((prev) => ({
+                                ...prev,
+                                [b.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={b.isMain ? newProdStock || '10' : '0'}
+                            className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Detail Produk Lengkap */}
                 <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/80 p-2.5 flex flex-col gap-2">
                   <p className="font-body text-label-sm font-semibold text-light-primary">
@@ -4692,9 +4842,24 @@ export function DasborAdminScreen() {
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <h3 className="font-body text-title-md text-light-on-surface">
-                Semua Produk ({products.length})
-              </h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="font-body text-title-md text-light-on-surface">
+                  Semua Produk ({products.length})
+                </h3>
+                <select
+                  value={stockBranchFilter}
+                  onChange={(e) => setStockBranchFilter(e.target.value)}
+                  aria-label="Filter tampilan stok cabang"
+                  className="rounded-full bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1 font-body text-[11px] text-light-on-surface focus:border-light-primary focus:outline-none"
+                >
+                  <option value="all">Stok: Semua Cabang</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="flex items-center gap-2">
                 {canAccessTab('kasir-qr') && (
                   <button
@@ -4708,9 +4873,16 @@ export function DasborAdminScreen() {
                     <span>Kasir &amp; Cetak QR</span>
                   </button>
                 )}
-                <span className="font-body text-label-sm text-light-on-surface-variant">
-                  Ready / Pre-order &amp; Stok
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setProductSubView('branches')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-surface-container-high text-light-on-surface font-body text-[11px] hover:opacity-90 whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    storefront
+                  </span>
+                  <span>Kelola Cabang</span>
+                </button>
               </div>
             </div>
 
@@ -4771,7 +4943,13 @@ export function DasborAdminScreen() {
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => updateProductStock(p.id, -1)}
+                              onClick={() =>
+                                updateProductStock(
+                                  p.id,
+                                  -1,
+                                  stockBranchFilter !== 'all' ? stockBranchFilter : undefined
+                                )
+                              }
                               aria-label="Kurangi stok"
                               className="w-6 h-6 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface"
                             >
@@ -4780,11 +4958,19 @@ export function DasborAdminScreen() {
                               </span>
                             </button>
                             <span className="font-body text-label-sm tabular-nums px-1">
-                              Stok: {p.stock}
+                              {stockBranchFilter === 'all'
+                                ? `Total: ${p.stock}`
+                                : `Stok: ${getProductBranchStock(p, stockBranchFilter, branches)}`}
                             </span>
                             <button
                               type="button"
-                              onClick={() => updateProductStock(p.id, 1)}
+                              onClick={() =>
+                                updateProductStock(
+                                  p.id,
+                                  1,
+                                  stockBranchFilter !== 'all' ? stockBranchFilter : undefined
+                                )
+                              }
                               aria-label="Tambah stok"
                               className="w-6 h-6 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center"
                             >
@@ -4796,6 +4982,63 @@ export function DasborAdminScreen() {
                         </div>
                       </div>
                     </div>
+
+                    {/* Rincian Stok per Cabang */}
+                    {branches.length > 0 && !isEditing && (
+                      <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-light-outline-variant/40">
+                        {(stockBranchFilter === 'all'
+                          ? branches
+                          : branches.filter((b) => b.id === stockBranchFilter)
+                        ).map((b) => {
+                          const qty = getProductBranchStock(p, b.id, branches);
+                          return (
+                            <div
+                              key={b.id}
+                              className={`rounded-md px-2 py-1 border flex items-center justify-between gap-1 ${
+                                qty === 0
+                                  ? 'bg-light-error-container/35 border-light-error/30'
+                                  : 'bg-light-surface-container-low border-light-outline-variant/50'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="font-body text-[10px] font-semibold text-light-on-surface truncate">
+                                  {b.code} · {b.name}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => updateProductBranchStock(p.id, b.id, -1, 'delta')}
+                                  aria-label={`Kurangi stok ${p.name} di ${b.name}`}
+                                  className="w-5 h-5 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface"
+                                >
+                                  <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                                    remove
+                                  </span>
+                                </button>
+                                <span
+                                  className={`font-mono text-[11px] font-semibold tabular-nums min-w-[1.4rem] text-center ${
+                                    qty === 0 ? 'text-light-error' : 'text-light-on-surface'
+                                  }`}
+                                >
+                                  {qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => updateProductBranchStock(p.id, b.id, 1, 'delta')}
+                                  aria-label={`Tambah stok ${p.name} di ${b.name}`}
+                                  className="w-5 h-5 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center"
+                                >
+                                  <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                                    add
+                                  </span>
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {isEditing && (
                       <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 flex flex-col gap-2">
@@ -4859,6 +5102,47 @@ export function DasborAdminScreen() {
                             className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2 py-1 font-mono text-label-sm text-light-on-surface"
                           />
                         </div>
+                        {branches.length > 0 && (
+                          <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/70 p-2 flex flex-col gap-1.5">
+                            <p className="font-body text-[10px] font-semibold text-light-primary">
+                              Edit Stok per Cabang (Total Otomatis:{' '}
+                              {branches.reduce(
+                                (sum, b) =>
+                                  sum + Math.max(0, Math.floor(Number(editProdBranchStocks[b.id]) || 0)),
+                                0
+                              )}{' '}
+                              pcs)
+                            </p>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                              {branches.map((b) => (
+                                <label key={b.id} className="flex flex-col gap-0.5">
+                                  <span className="font-body text-[10px] text-light-on-surface-variant truncate">
+                                    {b.name} ({b.code})
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={editProdBranchStocks[b.id] ?? '0'}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setEditProdBranchStocks((prev) => {
+                                        const next = { ...prev, [b.id]: val };
+                                        const sum = branches.reduce(
+                                          (acc, br) =>
+                                            acc + Math.max(0, Math.floor(Number(next[br.id]) || 0)),
+                                          0
+                                        );
+                                        setEditProdStock(String(sum));
+                                        return next;
+                                      });
+                                    }}
+                                    className="rounded-md bg-light-surface-container-low border border-light-outline-variant px-2 py-1 font-body text-label-sm text-light-on-surface tabular-nums"
+                                  />
+                                </label>
+                              ))}
+                            </div>
+                          </div>
+                        )}
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                           <input
                             type="text"
@@ -4935,13 +5219,24 @@ export function DasborAdminScreen() {
                             <button
                               type="button"
                               onClick={() => {
+                                const updatedBranchStocks = Object.fromEntries(
+                                  branches.map((b) => [
+                                    b.id,
+                                    Math.max(0, Math.floor(Number(editProdBranchStocks[b.id]) || 0)),
+                                  ])
+                                );
                                 updateProduct(p.id, {
                                   name: editProdName.trim() || p.name,
                                   catLabel: editProdCat,
                                   sub: editProdSub || 'Semua',
                                   sku: editProdSku.trim() || p.sku,
                                   price: Math.max(0, Number(editProdPrice) || p.price),
-                                  stock: Math.max(0, Number(editProdStock) || 0),
+                                  stock: sumBranchStocks(
+                                    updatedBranchStocks,
+                                    branches,
+                                    Math.max(0, Number(editProdStock) || 0)
+                                  ),
+                                  branchStocks: updatedBranchStocks,
                                   variants: parseVariantsInput(editProdVariants),
                                   material: editProdMaterial.trim() || undefined,
                                   dimensions: editProdDimensions.trim() || undefined,
@@ -5099,7 +5394,13 @@ export function DasborAdminScreen() {
                               setEditProdSub(p.sub || 'Semua');
                               setEditProdSku(p.sku || '');
                               setEditProdPrice(String(p.price));
-                              setEditProdStock(String(p.stock));
+                              const normStocks = getNormalizedBranchStocks(p, branches);
+                              setEditProdBranchStocks(
+                                Object.fromEntries(
+                                  Object.entries(normStocks).map(([k, v]) => [k, String(v)])
+                                )
+                              );
+                              setEditProdStock(String(sumBranchStocks(normStocks, branches, p.stock)));
                               setEditProdVariants((p.variants || ['Signature', 'Champagne']).join(', '));
                               setEditProdMaterial(p.material || '');
                               setEditProdDimensions(p.dimensions || '');
@@ -5152,7 +5453,17 @@ export function DasborAdminScreen() {
                 );
               })}
             </div>
+            </>
+            )}
           </section>
+        )}
+
+        {/* TAB 2A: Pengaturan Cabang & Tugas Kasir */}
+        {activeTab === 'branches' && (
+          <BranchesAndCashierPanel
+            isOwnerSession={isOwnerSession}
+            onOpenKasir={() => navigate('kasir')}
+          />
         )}
 
         {/* TAB 2B: Kasir Bunawan Digital (Scan QR) & Pencetak QR Produk */}
@@ -5163,6 +5474,9 @@ export function DasborAdminScreen() {
             onConsumePreselect={() => setQrPreselectProdId(null)}
           />
         )}
+
+        {/* TAB 2C: Manajemen Marketing (Kode Promo, Diskon & Voucher) */}
+        {activeTab === 'marketing' && <MarketingManagementPanel />}
 
         {/* TAB 3: Manajemen Produk Preloved */}
         {activeTab === 'preloved' && (
@@ -6337,6 +6651,19 @@ export function DasborAdminScreen() {
                         className="rounded text-light-primary focus:ring-light-primary"
                       />
                       <span>Auto-Play Video YouTube</span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 font-body text-label-sm text-light-on-surface cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={movieAutoPlayNext}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setMovieAutoPlayNext(checked);
+                          updateMovieApiSettings({ ...movieApiSettings, autoPlayNext: checked });
+                        }}
+                        className="rounded text-light-primary focus:ring-light-primary"
+                      />
+                      <span>Auto-Next Play dari Playlist</span>
                     </label>
                   </div>
                   <button
@@ -10468,7 +10795,7 @@ export function DasborAdminScreen() {
               </div>
 
               <p className="font-body text-label-sm text-light-on-surface-variant">
-                Buat akun login khusus untuk tim Marketing, Keuangan, Kurator Produk, Admin Konten, atau Jastip dengan kredensial dan batas job desk tertentu.
+                Buat akun login khusus untuk Staff Kasir &amp; POS, Marketing, Keuangan, Kurator Produk, Admin Konten, atau Jastip dengan kredensial, cabang tugas, dan batas job desk tertentu.
               </p>
 
               {/* Pilihan Preset Job Desk */}
@@ -10598,6 +10925,26 @@ export function DasborAdminScreen() {
                     />
                   </label>
                 </div>
+              </div>
+
+              {/* Penugasan Cabang (Ideal untuk Staff Kasir & Operasional Cabang) */}
+              <div className="flex flex-col gap-1">
+                <label htmlFor="staff-branch" className="font-body text-label-sm text-light-on-surface-variant">
+                  Cabang Tugas (Default Kasir &amp; Filter Stok)
+                </label>
+                <select
+                  id="staff-branch"
+                  value={staffAssignedBranchId}
+                  onChange={(e) => setStaffAssignedBranchId(e.target.value)}
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                >
+                  <option value="">Semua Cabang (Lintas Cabang)</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name} ({b.code}){b.city ? ` · ${b.city}` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="flex flex-col gap-1">
@@ -10741,6 +11088,14 @@ export function DasborAdminScreen() {
                             <p className="font-body text-label-sm text-light-on-surface mt-0.5">
                               {acc.jobDeskTitle}
                             </p>
+                            {acc.assignedBranchId && (
+                              <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-light-surface-container-high text-light-primary font-body text-[10px] font-semibold">
+                                <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                                  storefront
+                                </span>
+                                <span>{buildBranchLabel(branches, acc.assignedBranchId)}</span>
+                              </span>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">

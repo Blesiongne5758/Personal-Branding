@@ -4,6 +4,7 @@ import {
   CategoryId,
   JastipTrip,
   MovieItem,
+  OrderRecord,
   PrelovedItem,
   Product,
   ScreenId,
@@ -12,7 +13,9 @@ import {
   WebappThemeId,
 } from '../types/atelier';
 import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
+import { extractYouTubePlaylistId } from './youtube';
 import { BalqisUniversalAction, HiburanGameId } from './balqisActions';
+import { buildSalesReportReply } from './salesSummary';
 
 export type StylistVoiceCommand =
   | {
@@ -72,6 +75,7 @@ interface ParseVoiceCommandContext {
   tvChannels?: TvChannelItem[];
   preloved: PrelovedItem[];
   trips: JastipTrip[];
+  orders?: OrderRecord[];
   isAdminAuthed?: boolean;
 }
 
@@ -236,23 +240,23 @@ function detectThemeTarget(lowerText: string): { id: WebappThemeId; name: string
 }
 
 const ADMIN_TAB_MATCHERS: Array<{ tab: AdminTab; label: string; pattern: RegExp }> = [
-  { tab: 'notifications', label: 'Notifikasi Admin', pattern: /\b(notifikasi\s*admin|notif\s*admin|inbox\s*admin)\b/i },
-  { tab: 'analytics', label: 'Analitik Pengunjung', pattern: /\b(analitik|statistik|pengunjung|traffic)\b/i },
-  { tab: 'orders', label: 'Pesanan Masuk', pattern: /\b(pesanan\s*admin|order\s*admin|daftar\s*order)\b/i },
-  { tab: 'products', label: 'Kelola Produk', pattern: /\b(produk\s*admin|kelola\s*produk|tambah\s*produk)\b/i },
-  { tab: 'kasir-qr', label: 'Kasir QR POS', pattern: /\b(kasir|pos|kasir\s*qr)\b/i },
-  { tab: 'preloved', label: 'Kelola Preloved', pattern: /\b(preloved\s*admin|kelola\s*preloved)\b/i },
-  { tab: 'jastip', label: 'Kelola Trip & Jastip', pattern: /\b(jastip\s*admin|trip\s*admin)\b/i },
-  { tab: 'movies', label: 'Kelola Hiburan & TV', pattern: /\b(tv\s*admin|film\s*admin|hiburan\s*admin)\b/i },
+  { tab: 'notifications', label: 'Notifikasi Admin & Staf', pattern: /\b(notifikasi\s*(?:admin|staf|staff|mitra)|notif\s*(?:admin|staf|staff|mitra)|inbox\s*(?:admin|staf|staff)|pengingat\s*order)\b/i },
+  { tab: 'analytics', label: 'Analitik & Laporan Penjualan', pattern: /\b(analitik|statistik|pengunjung|traffic|laporan\s*penjualan|grafik\s*penjualan)\b/i },
+  { tab: 'orders', label: 'Pesanan Masuk', pattern: /\b(pesanan\s*(?:admin|staf|staff|masuk)|order\s*(?:admin|staf|staff|masuk)|daftar\s*order|validasi\s*pesanan|orderan\s*baru)\b/i },
+  { tab: 'products', label: 'Kelola Produk', pattern: /\b(produk\s*(?:admin|staf|staff|mitra)|kelola\s*produk|tambah\s*produk|katalog\s*(?:admin|staf|mitra))\b/i },
+  { tab: 'kasir-qr', label: 'Kasir QR POS', pattern: /\b(kasir|pos|kasir\s*qr|kasir\s*digital|cetak\s*qr)\b/i },
+  { tab: 'preloved', label: 'Kelola Preloved', pattern: /\b(preloved\s*(?:admin|staf|staff)|kelola\s*preloved)\b/i },
+  { tab: 'jastip', label: 'Kelola Trip & Jastip', pattern: /\b(jastip\s*(?:admin|staf|staff|mitra)|trip\s*(?:admin|staf|staff)|kelola\s*jastip|kelola\s*trip)\b/i },
+  { tab: 'movies', label: 'Kelola Hiburan & TV', pattern: /\b(tv\s*admin|film\s*admin|hiburan\s*admin|kelola\s*(?:tv|channel|hiburan))\b/i },
   { tab: 'diary', label: 'Kelola My Diary', pattern: /\b(diary\s*admin|kelola\s*diary)\b/i },
   { tab: 'calendar', label: 'Kelola Kalender', pattern: /\b(kalender\s*admin|kelola\s*kalender)\b/i },
-  { tab: 'payment', label: 'Pembayaran & QRIS', pattern: /\b(rekening\s*admin|setting\s*qris|pembayaran\s*admin)\b/i },
+  { tab: 'payment', label: 'Pembayaran & QRIS', pattern: /\b(rekening\s*(?:admin|butik)|setting\s*qris|pembayaran\s*admin|kelola\s*qris)\b/i },
   { tab: 'integrations', label: 'Integrasi Peta & WS', pattern: /\b(integrasi|setting\s*peta|websocket)\b/i },
-  { tab: 'apk-apps', label: 'APK & Branding Apps', pattern: /\b(apk\s*admin|upload\s*apk)\b/i },
-  { tab: 'ai', label: 'Pengaturan Balqis AI', pattern: /\b(setting\s*ai|pengaturan\s*balqis|setting\s*balqis)\b/i },
-  { tab: 'theme', label: 'Tema & Libur Nasional', pattern: /\b(tema\s*admin|tema\s*libur|animasi\s*libur)\b/i },
-  { tab: 'team', label: 'Tim & Akses Staf', pattern: /\b(tim\s*admin|staf|karyawan|akun\s*tim)\b/i },
-  { tab: 'profile', label: 'Profil & Sandi Admin', pattern: /\b(profil\s*admin|ganti\s*sandi)\b/i },
+  { tab: 'apk-apps', label: 'Mitra, Klien & Branding Apps', pattern: /\b(apk\s*admin|upload\s*apk|halaman\s*mitra|fitur\s*mitra|data\s*mitra|portal\s*mitra|mitra\s*app|klien\s*app|permintaan\s*(?:mitra|klien|aplikasi))\b/i },
+  { tab: 'ai', label: 'Pengaturan Balqis AI', pattern: /\b(setting\s*ai|pengaturan\s*balqis|setting\s*balqis|kelola\s*balqis)\b/i },
+  { tab: 'theme', label: 'Tema & Libur Nasional', pattern: /\b(tema\s*admin|tema\s*libur|animasi\s*libur|kelola\s*tema)\b/i },
+  { tab: 'team', label: 'Tim, Staf & Akses Mitra', pattern: /\b(tim\s*(?:admin|staf|staff)|halaman\s*(?:staf|staff)|fitur\s*(?:staf|staff)|portal\s*(?:staf|staff)|akun\s*(?:tim|staf|staff|mitra)|kelola\s*(?:tim|staf|staff|karyawan)|\bkaryawan\b|\bstaf\b|\bstaff\b)\b/i },
+  { tab: 'profile', label: 'Profil & Sandi Admin', pattern: /\b(profil\s*(?:admin|staf|staff|mitra)|ganti\s*sandi)\b/i },
 ];
 
 function findMatchingProductOrPreloved(
@@ -339,18 +343,27 @@ function resolveScreenTarget(
       label: 'Buka Halaman Balqis AI',
     };
   }
-  if (/\b(login\s*admin|dasbor\s*admin|dashboard\s*admin|portal\s*admin|panel\s*admin|halaman\s*admin|menu\s*admin|\badmin\b)\b/i.test(lowerText)) {
-    const adminTabHit = ADMIN_TAB_MATCHERS.find((m) => m.pattern.test(lowerText));
+  const adminTabHit = ADMIN_TAB_MATCHERS.find((m) => m.pattern.test(lowerText));
+  if (
+    adminTabHit ||
+    /\b(login\s*(?:admin|staf|staff|mitra)|dasbor\s*(?:admin|staf|staff|mitra)|dashboard\s*(?:admin|staf|staff|mitra)|portal\s*(?:admin|staf|staff|mitra)|panel\s*(?:admin|staf|staff|mitra)|halaman\s*(?:admin|staf|staff|mitra)|fitur\s*(?:admin|staf|staff|mitra)|menu\s*(?:admin|staf|staff|mitra)|\badmin\b|\bmitra\b|\bstaf\b|\bstaff\b)\b/i.test(
+      lowerText
+    )
+  ) {
+    const resolvedTab: AdminTab | undefined =
+      adminTabHit?.tab || (/\bmitra\b/i.test(lowerText) ? 'apk-apps' : /\bstaf|staff\b/i.test(lowerText) ? 'team' : undefined);
+    const resolvedLabel =
+      adminTabHit?.label || (resolvedTab === 'apk-apps' ? 'Mitra & Aplikasi Klien' : resolvedTab === 'team' ? 'Tim & Staf' : 'Dasbor Admin');
     return ctx.isAdminAuthed
       ? {
           screen: 'admin',
-          params: adminTabHit ? { adminTab: adminTabHit.tab } : undefined,
-          label: adminTabHit ? `Buka Admin · ${adminTabHit.label}` : 'Buka Dasbor Admin',
+          params: resolvedTab ? { adminTab: resolvedTab } : undefined,
+          label: `Buka ${resolvedLabel}`,
         }
       : {
           screen: 'login-admin',
-          params: adminTabHit ? { adminTab: adminTabHit.tab } : undefined,
-          label: 'Buka Login Admin',
+          params: resolvedTab ? { adminTab: resolvedTab } : undefined,
+          label: `Login Admin / Staf (${resolvedLabel})`,
         };
   }
   if (/\b(keranjang|cart|tas\s*belanja|promo\s*bunawan10|kode\s*promo)\b/i.test(lowerText)) {
@@ -551,9 +564,82 @@ export function parseStylistVoiceCommand(
     };
   }
 
+  // 0a. Kontrol Kamera Perangkat & Scan QR Kamera
+  if (/\b(tutup|matikan|hentikan|stop|nonaktifkan)\s+(?:kamera|camera)\b/i.test(normalizedLower)) {
+    return {
+      kind: 'app-action',
+      screen: 'home',
+      stayOnCurrentScreen: true,
+      appAction: { type: 'open-camera', close: true },
+      actionLabel: 'Tutup Kamera',
+      replyText: 'Oke bestie, kamera perangkat sudah Balqis tutup ya!',
+    };
+  }
+  if (
+    /\b(?:buka(?:kan)?|nyalakan|aktifkan|hidupkan|akses|pakai|jalankan|mulai|open)\b.*\b(?:kamera|camera|selfie|scan\s*qr|pindai\s*qr)\b/i.test(
+      normalizedLower
+    ) ||
+    /^(?:kamera|camera|scan\s*qr|pindai\s*qr)$/i.test(normalizedLower)
+  ) {
+    const wantsQr = /\b(qr|barcode|scan|pindai)\b/i.test(normalizedLower);
+    const wantsFront = /\b(depan|selfie|front)\b/i.test(normalizedLower);
+    return {
+      kind: 'app-action',
+      screen: 'home',
+      stayOnCurrentScreen: true,
+      appAction: {
+        type: 'open-camera',
+        mode: wantsQr ? 'qr' : 'photo',
+        facing: wantsFront ? 'user' : 'environment',
+      },
+      actionLabel: wantsQr ? 'Buka Kamera Scan QR' : 'Buka Kamera Perangkat',
+      replyText: wantsQr
+        ? 'Siap bestie! Kamera **Scan QR Produk** langsung Balqis nyalain—arahkan ke kode QR produk ya!'
+        : wantsFront
+          ? 'Say cheese! **Kamera depan** perangkat langsung Balqis buka nih!'
+          : 'Siap! **Kamera perangkat** langsung Balqis buka buat kamu sekarang!',
+    };
+  }
+
+  // 0b. Hitung Total Penjualan & Pesanan Live (Khusus Admin & Staf terotentikasi)
+  const salesCalcIntent =
+    /\b(?:hitung(?:kan)?|total|jumlah|rekap|laporan|cek|berapa)\b.*\b(?:penjualan|omzet|omset|pendapatan|revenue|pesanan|order|orderan|transaksi)\b/i.test(
+      normalizedLower
+    ) ||
+    /\b(?:penjualan|omzet|omset|pendapatan)\s+(?:hari\s*ini|semua|total|bulan\s*ini|lunas|booking)\b/i.test(
+      normalizedLower
+    );
+  if (salesCalcIntent) {
+    if (!ctx.isAdminAuthed) {
+      return {
+        kind: 'navigate',
+        screen: 'login-admin',
+        params: { adminTab: 'orders' },
+        actionLabel: 'Login Admin untuk Cek Penjualan',
+        replyText:
+          'Untuk menghitung **total penjualan dan pesanan live**, silakan masuk dulu sebagai **Owner Admin atau Staf** ya! Aku langsung anter ke halaman Login Admin nih.',
+      };
+    }
+    const focus = /\bhari\s*ini|terbaru\b/i.test(normalizedLower)
+      ? 'today'
+      : /\blunas\b/i.test(normalizedLower)
+        ? 'lunas'
+        : /\bbooking|menunggu|belum\s*lunas\b/i.test(normalizedLower)
+          ? 'booking'
+          : 'all';
+    const reportText = buildSalesReportReply(ctx.orders || [], focus);
+    return {
+      kind: 'navigate',
+      screen: 'admin',
+      params: { adminTab: 'orders' },
+      actionLabel: 'Buka Rekap Pesanan & Penjualan',
+      replyText: reportText,
+    };
+  }
+
   // If the user is clearly asking "how to use / explain / what is", DO NOT hijack unless they gave an explicit action command
   const isExplicitActionOrOpen =
-    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|main(?:kan)?|nyalakan|tambahkan|masukkan|masukkin|cemplungkan|pakai|gunakan|klaim|unduh|download|simpan|ganti|ubah|set|kembali|balik|berhenti|stop|matikan|bisukan|izinkan|tes|cek\s+izin|salin|copy|cari(?:kan)?)\b/i.test(
+    /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|main(?:kan)?|nyalakan|tambahkan|masukkan|masukkin|cemplungkan|pakai|gunakan|klaim|unduh|download|simpan|ganti|ubah|set|kembali|balik|berhenti|stop|matikan|bisukan|izinkan|tes|cek\s+izin|salin|copy|cari(?:kan)?|hitung(?:kan)?|scan|pindai)\b/i.test(
       normalizedLower
     );
   if (HOW_TO_QUESTION_PATTERN.test(lower) && !isExplicitActionOrOpen) {
@@ -684,7 +770,7 @@ export function parseStylistVoiceCommand(
       stayOnCurrentScreen: false,
       appAction: { type: 'apply-promo', code, openCart: true },
       actionLabel: `Terapkan Promo ${code}`,
-      replyText: `Asik dapet diskon manja! Kode promo **${code}** udah langsung Balqis aktifin di **Keranjang Belanja** buat kamu bestie!`,
+      replyText: `Kabar baik! Kode promo **${code}** sudah langsung Balqis aktifkan di **Keranjang Belanja** untuk Anda.`,
     };
   }
 
@@ -1146,53 +1232,77 @@ export function parseStylistVoiceCommand(
     }
   }
 
-  // O. Cari link YouTube & Tambahkan ke Playlist My Channel (Admin tersimpan permanen, Pengunjung langsung main di sesi)
-  const addYoutubePlaylistIntent =
-    /\b(?:tambah(?:kan)?|masukkan|masukin|simpan)\b.*\b(?:youtube|yt|youtu\.be|playlist|my\s*channel)\b/i.test(
+  // O. Kendali Penuh Balqis: Cari lagu/link/playlist YouTube & Tambahkan ke Playlist Bunawan Atelier (Auto-Play & Auto-Next otomatis aktif)
+  const isSingingOrDiaryRequest =
+    /\b(?:nyanyi(?:in|kan)?|menyanyi|bernyanyi|karaoke\s+sendiri|my\s*diary|musik\s+diary|lagu\s+diary)\b/i.test(
       normalizedLower
-    ) && !/\b(?:komentar|keranjang|map|peta|alamat|gps)\b/i.test(normalizedLower);
+    );
+  const addYoutubePlaylistIntent =
+    !isSingingOrDiaryRequest &&
+    !/\b(?:komentar|keranjang|map|peta|alamat|gps)\b/i.test(normalizedLower) &&
+    (/\b(?:tambah(?:kan|in)?|masukkan|masukin|simpan|masuk)\b.*\b(?:youtube|yt|youtu\.be|playlist|my\s*channel|bunawan\s*atelier|lagu|musik|video)\b/i.test(
+      normalizedLower
+    ) ||
+      /\b(?:cari(?:kan|in)?|temukan)\b.*\b(?:lagu|musik|video\s+musik|mv|ost|tembang|youtube|playlist)\b/i.test(
+        normalizedLower
+      ));
 
   if (addYoutubePlaylistIntent) {
     const directVid = extractYouTubeVideoId(clean);
+    const directPlaylistId = extractYouTubePlaylistId(clean);
     const ytQuery = clean
       .replace(/https?:\/\/\S+/gi, ' ')
+      .replace(/\bbunawan\s+atelier\b/gi, ' ')
       .replace(
-        /\b(tolong|coba|silakan|mohon|balqis|admin|cari(?:kan)?|dan|lalu|tambah(?:kan)?|masukkan|masukin|simpan|link|url|tautan|video|lagu|musik|youtube|yt|ke\s+dalam|ke|di|playlist|my\s*channel|hiburan|dong|ya)\b/gi,
+        /\b(tolong|coba|silakan|mohon|balqis|admin|cari(?:kan|in)?|temukan|dan|lalu|tambah(?:kan|in)?|masukkan|masukin|masuk|simpan|link|url|tautan|video|lagu|musik|youtube|yt|ke\s+dalam|ke|di|dalam|playlist|my\s*channel|hiburan|bunawan|atelier|dong|ya|otomatis|autoplay|auto\s*next)\b/gi,
         ' '
       )
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (directVid || ytQuery.length >= 2) {
+    if (directVid || directPlaylistId || ytQuery.length >= 2) {
+      const directUrl = directVid
+        ? `https://www.youtube.com/watch?v=${directVid}`
+        : directPlaylistId
+          ? `https://www.youtube.com/playlist?list=${directPlaylistId}`
+          : undefined;
       return {
         kind: 'app-action',
         screen: 'hiburan',
         params: { hiburanMode: 'movies', autoPlay: true },
         appAction: {
           type: 'add-youtube-playlist',
-          query: ytQuery || directVid || undefined,
-          streamUrl: directVid ? `https://www.youtube.com/watch?v=${directVid}` : undefined,
+          query: ytQuery || directVid || directPlaylistId || undefined,
+          streamUrl: directUrl,
           openHiburan: true,
+          autoPlay: true,
         },
         actionLabel: 'Buka & Putar Playlist YouTube',
-        replyText: directVid
-          ? 'Asik! Link YouTube itu langsung Balqis tambahin ke playlist **My Channel** dan puter sekarang ya!'
-          : `Sat-set bestie! Lagi Balqis cari **"${ytQuery}"** di YouTube terus langsung aku tambahin ke playlist **My Channel** biar bisa diputer!`,
+        replyText: directPlaylistId
+          ? 'Asik! Playlist YouTube itu langsung Balqis tambahin ke **Playlist Bunawan Atelier** dengan **Auto-Play & Auto-Next** otomatis aktif!'
+          : directVid
+            ? 'Asik! Link YouTube itu langsung Balqis tambahin ke **Playlist Bunawan Atelier** dan puter otomatis sekarang ya!'
+            : `Sat-set bestie! Lagi Balqis cari lagu **"${ytQuery}"** di YouTube terus langsung aku tambahin ke **Playlist Bunawan Atelier** dengan Auto-Play & Auto-Next otomatis!`,
       };
     }
   }
 
   // 1. Memutar Lagu / Playlist YouTube pada Halaman Hiburan
   const playYoutubeIntent =
-    /\b(?:putar(?:kan)?|play|main(?:kan)?|nyalakan|tonton|buka(?:kan)?|jalankan|lanjut(?:kan)?|dengar(?:kan)?)\b.*\b(?:youtube|playlist|my\s*channel|video\s+hiburan|musik\s+youtube|lagu|musik)\b/i.test(
+    !isSingingOrDiaryRequest &&
+    (/\b(?:putar(?:kan)?|play|main(?:kan)?|nyalakan|setel|tonton|buka(?:kan)?|jalankan|lanjut(?:kan)?|dengar(?:kan)?)\b.*\b(?:youtube|playlist|my\s*channel|video\s+hiburan|musik\s+youtube|lagu|musik)\b/i.test(
       normalizedLower
-    ) || /^(?:putar(?:kan)?|play|main(?:kan)?)\s+(?:playlist|video|youtube|lagu|musik)/i.test(normalizedLower);
+    ) ||
+      /^(?:putar(?:kan)?|play|main(?:kan)?|setel)\s+(?:playlist|video|youtube|lagu|musik)/i.test(
+        normalizedLower
+      ));
 
   if (playYoutubeIntent) {
     const publishedMovies = ctx.movies.filter((m) => m.published);
     const cleanedMovieQuery = clean
+      .replace(/\bbunawan\s+atelier\b/gi, ' ')
       .replace(
-        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|putar(?:kan)?|play|main(?:kan)?|nyalakan|tonton|jalankan|dengar(?:kan)?|halaman|menu|fitur|hiburan|playlist|youtube|my\s*channel|video|lagu|musik|di|dong|ya)\b/gi,
+        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|putar(?:kan)?|play|main(?:kan)?|nyalakan|setel|tonton|jalankan|dengar(?:kan)?|halaman|menu|fitur|hiburan|playlist|youtube|my\s*channel|bunawan|atelier|video|lagu|musik|di|dong|ya)\b/gi,
         ' '
       )
       .replace(/\s+/g, ' ')

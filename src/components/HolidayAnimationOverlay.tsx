@@ -551,7 +551,7 @@ export function HolidayAnimationOverlay({
         <aside
           aria-label={greetingText}
           style={{ backgroundColor: theme.badgeBg, color: theme.badgeText }}
-          className="fixed bottom-20 left-1/2 -translate-x-1/2 md:bottom-5 md:left-auto md:right-5 md:translate-x-0 z-40 max-w-[calc(100vw-24px)] md:max-w-sm rounded-full pl-3.5 pr-2 py-1.5 shadow-xl border border-white/20 backdrop-blur-md flex items-center gap-2"
+          className="fixed bottom-20 left-1/2 -translate-x-1/2 md:bottom-[78px] md:left-auto md:right-6 md:translate-x-0 z-40 max-w-[calc(100vw-24px)] md:max-w-sm rounded-full pl-3.5 pr-2 py-1.5 shadow-xl border border-white/20 backdrop-blur-md flex items-center gap-2"
         >
           <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">
             {theme.bannerIcon}

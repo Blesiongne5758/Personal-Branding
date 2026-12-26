@@ -20,7 +20,8 @@ export type ScreenId =
   | 'map-nav'
   | 'live-streaming'
   | 'login-admin'
-  | 'admin';
+  | 'admin'
+  | 'kasir';
 
 export interface ScreenParams {
   cat?: string;
@@ -56,6 +57,22 @@ export type CategoryId =
 
 export type ProductAvailability = 'ready' | 'preorder';
 
+export interface Branch {
+  id: string;
+  code: string;
+  name: string;
+  address: string;
+  city: string;
+  phone: string;
+  managerName: string;
+  openingHours: string;
+  isMain?: boolean;
+  active: boolean;
+  notes?: string;
+  lat?: number;
+  lng?: number;
+}
+
 export interface Product {
   id: number;
   sku: string;
@@ -65,6 +82,7 @@ export interface Product {
   sub: string;
   price: number;
   stock: number;
+  branchStocks?: Record<string, number>;
   availability: ProductAvailability;
   active: boolean;
   showcase: boolean;
@@ -301,6 +319,7 @@ export interface MovieApiSettings {
   protocol: StreamProtocol;
   defaultQuality: '1080p HD' | '720p HD' | 'Auto';
   autoPlay: boolean;
+  autoPlayNext?: boolean;
 }
 
 export interface AdminProfileSettings {
@@ -317,7 +336,9 @@ export type AdminTab =
   | 'analytics'
   | 'orders'
   | 'products'
+  | 'branches'
   | 'kasir-qr'
+  | 'marketing'
   | 'preloved'
   | 'jastip'
   | 'movies'
@@ -333,6 +354,7 @@ export type AdminTab =
 
 export type AdminJobDeskKey =
   | 'owner'
+  | 'cashier'
   | 'marketing'
   | 'finance-orders'
   | 'catalog-curator'
@@ -357,6 +379,7 @@ export interface AdminStaffAccount {
   jobDeskTitle: string;
   jobDeskSummary: string;
   allowedTabs: Exclude<AdminTab, 'team'>[];
+  assignedBranchId?: string;
   active: boolean;
   createdAt: string;
   updatedAt: string;
@@ -371,6 +394,7 @@ export interface ActiveAdminSession {
   jobDeskKey: AdminJobDeskKey;
   jobDeskSummary: string;
   allowedTabs: AdminTab[];
+  assignedBranchId?: string;
 }
 
 export type AiAssistantModel =
@@ -745,14 +769,18 @@ export interface BookingSettings {
 
 export type VoucherDiscountType = 'percent' | 'fixed';
 
+export type VoucherKind = 'promo' | 'voucher' | 'diskon';
+
 export interface DiscountVoucher {
   id: string;
   code: string;
   title: string;
+  kind?: VoucherKind;
   discountType: VoucherDiscountType;
   discountValue: number;
   minSubtotal: number;
   maxDiscount?: number;
+  branchIds?: string[];
   active: boolean;
   expiresAt?: string;
   description?: string;

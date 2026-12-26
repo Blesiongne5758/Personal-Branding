@@ -74,9 +74,9 @@ interface LiveTranscriptItem {
 }
 
 const VOICE_OPTIONS: { id: LiveVoiceName; label: string }[] = [
-  { id: 'Zephyr', label: 'Zephyr (Manja, Humoris & Gaul — Bestie)' },
+  { id: 'Zephyr', label: 'Zephyr (Elegan, Sopan, Jenaka & Menghibur)' },
   { id: 'Puck', label: 'Puck (Ceria, Lincah & Tukang Bercanda)' },
-  { id: 'Kore', label: 'Kore (Manis, Lembut & Manja)' },
+  { id: 'Kore', label: 'Kore (Anggun, Hangat & Berkelas)' },
   { id: 'Charon', label: 'Charon (Kalem & Chill)' },
   { id: 'Fenrir', label: 'Fenrir (Jelas & Enerjik)' },
 ];
@@ -144,6 +144,8 @@ export function MyAiAssistantScreen() {
     executeBalqisAction,
     params,
     isAdminAuthed,
+    activeAdminSession,
+    orders,
     aiSettings,
     products,
     preloved,
@@ -570,6 +572,8 @@ export function MyAiAssistantScreen() {
         paymentSettings,
         mapProviderLabel: MAP_PROVIDER_PRESETS[mapSettings.provider]?.label,
         isAdminAuthed,
+        orders,
+        activeRoleLabel: activeAdminSession?.role,
         formatRp,
       }),
     [
@@ -588,6 +592,8 @@ export function MyAiAssistantScreen() {
       apkSettings,
       paymentSettings,
       isAdminAuthed,
+      orders,
+      activeAdminSession?.role,
     ]
   );
 
@@ -619,6 +625,7 @@ export function MyAiAssistantScreen() {
       preloved,
       trips,
       isAdminAuthed,
+      orders,
     });
 
     if (voiceCommand) {
@@ -1255,6 +1262,7 @@ export function MyAiAssistantScreen() {
         preloved,
         trips,
         isAdminAuthed,
+        orders,
       });
       if (voiceCmd) {
         if (voiceCmd.kind === 'add-comment') {
@@ -1659,7 +1667,7 @@ export function MyAiAssistantScreen() {
     setLiveStatus('connected');
     setLiveMatchedProducts([]);
     setLiveSuggestedAction(null);
-    const welcomeVoice = `Haiii bestie! Salam hangat manja dari ${aiSettings.assistantName} nih! Aduh seneng banget ditelfon kamu, jadi semangat nih! Yuk curhat atau gibah santai aja—mau bahas gosip lokal terbaru, berita yang lagi viral, kejadian unik buat joke, film baru yang lagi tayang di bioskop Indonesia, atau jalan-jalan belanja QRIS di Bunawan Atelier? Tinggal ngomong aja ya bestie!`;
+    const welcomeVoice = `Halo, salam hangat dari ${aiSettings.assistantName} di Bunawan Atelier. Senang sekali bisa berbincang langsung dengan Anda! Ada yang bisa saya bantu hari ini—mulai dari berita terkini, humor segar yang menghibur, rekomendasi film bioskop terbaru, memutar lagu pilihan Anda, atau menjelajahi koleksi Bunawan Atelier? Silakan berbicara saja ya.`;
     appendLiveTranscript('assistant', welcomeVoice);
     speakInteractiveCallReply(welcomeVoice, startInteractiveBrowserVoiceLoop);
   };

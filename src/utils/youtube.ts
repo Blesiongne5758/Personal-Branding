@@ -47,8 +47,37 @@ export function extractYouTubeVideoId(rawInput?: string | null): string | null {
   return null;
 }
 
+export function extractYouTubePlaylistId(rawInput?: string | null): string | null {
+  if (!rawInput) return null;
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+
+  try {
+    const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const url = new URL(withProtocol);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    if (
+      host === 'youtube.com' ||
+      host === 'm.youtube.com' ||
+      host === 'music.youtube.com' ||
+      host === 'youtube-nocookie.com' ||
+      host === 'youtu.be'
+    ) {
+      const listParam = url.searchParams.get('list')?.trim();
+      if (listParam && /^[a-zA-Z0-9_-]{10,80}$/.test(listParam)) {
+        return listParam;
+      }
+    }
+  } catch {
+    const m = trimmed.match(/[?&]list=([a-zA-Z0-9_-]{10,80})/);
+    if (m?.[1]) return m[1];
+  }
+
+  return null;
+}
+
 export function isYouTubeUrl(rawInput?: string | null): boolean {
-  return Boolean(extractYouTubeVideoId(rawInput));
+  return Boolean(extractYouTubeVideoId(rawInput) || extractYouTubePlaylistId(rawInput));
 }
 
 export function toYouTubeEmbedUrl(
@@ -57,7 +86,8 @@ export function toYouTubeEmbedUrl(
   mute = false
 ): string | null {
   const id = extractYouTubeVideoId(rawInput);
-  if (!id) return null;
+  const playlistId = extractYouTubePlaylistId(rawInput);
+  if (!id && !playlistId) return null;
   const params = new URLSearchParams({
     rel: '0',
     modestbranding: '1',
@@ -72,10 +102,20 @@ export function toYouTubeEmbedUrl(
   } else {
     params.set('mute', '0');
   }
+  if (playlistId && !id) {
+    params.set('listType', 'playlist');
+    params.set('list', playlistId);
+    params.set('loop', '1');
+  } else if (playlistId) {
+    params.set('list', playlistId);
+  }
   if (typeof window !== 'undefined' && window.location?.origin) {
     params.set('origin', window.location.origin);
   }
-  return `https://www.youtube.com/embed/${id}?${params.toString()}`;
+  const basePath = id
+    ? `https://www.youtube.com/embed/${id}`
+    : 'https://www.youtube.com/embed/videoseries';
+  return `${basePath}?${params.toString()}`;
 }
 
 export function toYouTubeThumbnailUrl(rawInput?: string | null): string | null {

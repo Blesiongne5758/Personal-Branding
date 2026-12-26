@@ -19,16 +19,37 @@ export interface KasirReceiptItem {
   qty: number;
 }
 
+export interface KasirShoppingBagItem {
+  label: string;
+  price: number;
+  qty: number;
+}
+
+export type KasirPaymentMethod =
+  | 'Tunai'
+  | 'QRIS'
+  | 'Transfer Bank'
+  | 'Kartu Debit/EDC'
+  | 'E-Wallet';
+
 export interface KasirReceiptSummary {
   invoiceId: string;
   createdAt: string;
   cashierName: string;
+  branchName?: string;
+  branchCode?: string;
+  branchAddress?: string;
+  branchPhone?: string;
   customerName: string;
   customerWa?: string;
-  paymentMethod: 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit/EDC';
+  paymentMethod: KasirPaymentMethod;
   items: KasirReceiptItem[];
+  shoppingBags?: KasirShoppingBagItem[];
   subtotal: number;
   discount: number;
+  promoCode?: string;
+  promoDiscount?: number;
+  manualDiscount?: number;
   total: number;
   cashReceived?: number;
   changeAmount?: number;
@@ -366,10 +387,18 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
   const qrUrl = await generateQrDataUrl(qrPayload, 200);
   const qrImg = await loadImage(qrUrl);
 
+  const bags = receipt.shoppingBags || [];
   const width = 680;
   const lineHeight = 34;
-  const itemsBlockHeight = Math.max(1, receipt.items.length) * 58;
-  const height = 560 + itemsBlockHeight;
+  const branchExtra =
+    (receipt.branchName ? 26 : 0) +
+    (receipt.branchAddress ? 24 : 0) +
+    (receipt.branchPhone ? 24 : 0);
+  const itemsBlockHeight = Math.max(1, receipt.items.length + bags.length) * 58;
+  const discountRowsExtra =
+    ((receipt.promoDiscount || 0) > 0 ? 32 : 0) + ((receipt.manualDiscount || 0) > 0 ? 32 : 0);
+  const notesExtra = receipt.notes ? 32 : 0;
+  const height = 580 + branchExtra + itemsBlockHeight + discountRowsExtra + notesExtra;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -386,25 +415,51 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
   ctx.textAlign = 'center';
   ctx.fillStyle = '#111827';
   ctx.font = '700 28px system-ui, -apple-system, sans-serif';
-  ctx.fillText('BUNAWAN ATELIER', width / 2, 66);
+  ctx.fillText('BUNAWAN ATELIER', width / 2, 62);
 
   ctx.fillStyle = '#6B7280';
   ctx.font = '500 18px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Kasir Bunawan Digital · Struk Pembelian Resmi', width / 2, 98);
+  ctx.fillText('Nota Pembelian Resmi · Kasir Digital', width / 2, 92);
+
+  let headerY = 120;
+  if (receipt.branchName) {
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 17px system-ui, sans-serif';
+    drawTruncatedText(
+      ctx,
+      `${receipt.branchName}${receipt.branchCode ? ` (${receipt.branchCode})` : ''}`,
+      width / 2,
+      headerY,
+      width - 80
+    );
+    headerY += 24;
+  }
+  if (receipt.branchAddress) {
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '400 15px system-ui, sans-serif';
+    drawTruncatedText(ctx, receipt.branchAddress, width / 2, headerY, width - 80);
+    headerY += 22;
+  }
+  if (receipt.branchPhone) {
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '400 15px system-ui, sans-serif';
+    ctx.fillText(`Telp / WA: ${receipt.branchPhone}`, width / 2, headerY);
+    headerY += 22;
+  }
 
   ctx.strokeStyle = '#E5E7EB';
   ctx.lineWidth = 2;
   ctx.setLineDash([6, 6]);
   ctx.beginPath();
-  ctx.moveTo(40, 126);
-  ctx.lineTo(width - 40, 126);
+  ctx.moveTo(40, headerY + 4);
+  ctx.lineTo(width - 40, headerY + 4);
   ctx.stroke();
 
-  let y = 162;
+  let y = headerY + 38;
   ctx.textAlign = 'left';
   ctx.fillStyle = '#374151';
   ctx.font = '600 18px monospace';
-  ctx.fillText(`No. Struk : ${receipt.invoiceId}`, 44, y);
+  ctx.fillText(`No. Nota  : ${receipt.invoiceId}`, 44, y);
   y += 28;
   ctx.font = '400 17px system-ui, sans-serif';
   ctx.fillText(`Waktu     : ${receipt.createdAt}`, 44, y);
@@ -438,6 +493,24 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
     y += lineHeight;
   });
 
+  bags.forEach((bag) => {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 18px system-ui, sans-serif';
+    drawTruncatedText(ctx, `Kantung Belanja: ${bag.label}`, 44, y, width - 88);
+    y += 24;
+
+    ctx.fillStyle = '#6B7280';
+    ctx.font = '400 16px monospace';
+    ctx.fillText(`${bag.qty}x @ ${formatRp(bag.price)}`, 44, y);
+
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 18px system-ui, sans-serif';
+    ctx.fillText(formatRp(bag.price * bag.qty), width - 44, y);
+    y += lineHeight;
+  });
+
   ctx.beginPath();
   ctx.moveTo(40, y);
   ctx.lineTo(width - 40, y);
@@ -458,13 +531,31 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
   };
 
   drawRow('Subtotal', formatRp(receipt.subtotal));
-  if (receipt.discount > 0) {
+  if ((receipt.promoDiscount || 0) > 0 || (receipt.manualDiscount || 0) > 0) {
+    if ((receipt.promoDiscount || 0) > 0) {
+      drawRow(
+        receipt.promoCode ? `Promo/Voucher (${receipt.promoCode})` : 'Promo/Voucher',
+        `-${formatRp(receipt.promoDiscount || 0)}`
+      );
+    }
+    if ((receipt.manualDiscount || 0) > 0) {
+      drawRow('Diskon Manual', `-${formatRp(receipt.manualDiscount || 0)}`);
+    }
+  } else if (receipt.discount > 0) {
     drawRow('Diskon', `-${formatRp(receipt.discount)}`);
   }
   drawRow('TOTAL LUNAS', formatRp(receipt.total), true);
-  drawRow(`Pembayaran (${receipt.paymentMethod})`, formatRp(receipt.cashReceived ?? receipt.total));
+  const payGroup = receipt.paymentMethod === 'Tunai' ? 'Tunai' : `Non Tunai · ${receipt.paymentMethod}`;
+  drawRow(`Pembayaran (${payGroup})`, formatRp(receipt.cashReceived ?? receipt.total));
   if (receipt.paymentMethod === 'Tunai' && typeof receipt.changeAmount === 'number') {
     drawRow('Kembalian', formatRp(receipt.changeAmount));
+  }
+  if (receipt.notes) {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#6B7280';
+    ctx.font = 'italic 16px system-ui, sans-serif';
+    drawTruncatedText(ctx, `Catatan: ${receipt.notes}`, 44, y + 4, width - 88);
+    y += 28;
   }
 
   ctx.setLineDash([]);
@@ -474,5 +565,5 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
   ctx.font = '400 15px system-ui, sans-serif';
   ctx.fillText('Terima kasih telah berbelanja di Bunawan Atelier', width / 2, y + 162);
 
-  triggerDownload(canvas.toDataURL('image/png'), `Struk_${receipt.invoiceId}.png`);
+  triggerDownload(canvas.toDataURL('image/png'), `Nota_${receipt.invoiceId}.png`);
 }

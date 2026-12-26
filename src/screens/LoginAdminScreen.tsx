@@ -54,7 +54,11 @@ export function LoginAdminScreen() {
       setErrorMsg(null);
       setIsAdminAuthed(true);
       showToast(`Selamat datang, ${res.displayName || adminProfile.displayName}`);
-      navigate('admin');
+      if (res.jobDeskKey === 'cashier') {
+        navigate('kasir');
+      } else {
+        navigate('admin');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -107,7 +111,7 @@ export function LoginAdminScreen() {
               Bunawan Atelier Admin
             </h2>
             <p className="font-body text-body-md text-on-glass-surface/85 text-pretty max-w-xs">
-              Portal masuk terpadu untuk Owner, Tim Marketing, Keuangan, Kurator Produk, Admin Konten, dan Koordinator Jastip.
+              Portal masuk terpadu untuk Owner, Staff Kasir &amp; POS, Tim Marketing, Keuangan, Kurator Produk, Admin Konten, dan Koordinator Jastip.
             </p>
             <div className="pt-2 border-t border-on-glass-surface/15 w-full max-w-xs flex flex-col gap-1.5">
               <p className="font-body text-label-sm text-champagne-cream">
@@ -163,9 +167,7 @@ export function LoginAdminScreen() {
                   campaign
                 </span>
                 <p className="font-body text-label-sm text-light-on-surface-variant">
-                  Masuk menggunakan email/username &amp; kata sandi akun{' '}
-                  <strong className="text-light-on-surface">Marketing</strong> atau divisi tugas yang dibuat Owner di tab{' '}
-                  <strong className="text-light-on-surface">Akun &amp; Job Desk</strong>.
+                  Masuk menggunakan akun <strong className="text-light-on-surface">Staff Kasir</strong> (otomatis masuk halaman Kasir), <strong className="text-light-on-surface">Marketing</strong>, atau divisi tugas yang dibuat Owner.
                 </p>
               </div>
             )}

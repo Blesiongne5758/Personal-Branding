@@ -504,11 +504,29 @@ export function extractYouTubeVideoId(raw: string): string | null {
   return null;
 }
 
+function extractYouTubePlaylistIdFromRaw(raw: string): string | null {
+  const clean = raw.trim();
+  if (!clean) return null;
+  try {
+    const u = new URL(clean);
+    const host = u.hostname.toLowerCase();
+    if (host.includes('youtube.com') || host.includes('youtu.be')) {
+      const list = u.searchParams.get('list')?.trim();
+      if (list && /^[A-Za-z0-9_-]{10,80}$/.test(list)) return list;
+    }
+  } catch {
+    const m = clean.match(/[?&]list=([A-Za-z0-9_-]{10,80})/);
+    if (m?.[1]) return m[1];
+  }
+  return null;
+}
+
 function cleanYouTubeSearchPhrase(rawQuery: string): string {
   return rawQuery
     .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/\bbunawan\s+atelier\b/gi, ' ')
     .replace(
-      /\b(tolong|coba|silakan|mohon|balqis|admin|cari(?:kan|in)?|temukan|berikan|kasih|tambahkan|tambah|masukkan|masukin|simpan|putar(?:kan)?|link|url|tautan|youtube|yt|ke\s+dalam|ke|di|dalam|playlist|my\s*channel|hiburan|dong|ya|sekarang|tolongin)\b/gi,
+      /\b(tolong|coba|silakan|mohon|balqis|admin|cari(?:kan|in)?|temukan|berikan|kasih|tambahkan|tambah(?:in)?|masukkan|masukin|simpan|putar(?:kan)?|setel|main(?:kan)?|play|link|url|tautan|youtube|yt|ke\s+dalam|ke|di|dalam|playlist|my\s*channel|hiburan|bunawan|atelier|dong|ya|sekarang|tolongin|otomatis|autoplay|auto\s*next|dan|lalu)\b/gi,
       ' '
     )
     .replace(/\s+/g, ' ')
@@ -602,6 +620,48 @@ export async function searchExternalYouTube(rawQuery: string): Promise<YouTubeVi
         thumbnail: `https://i.ytimg.com/vi/${directVideoId}/hqdefault.jpg`,
         channel: 'YouTube',
         duration: 'YouTube',
+      },
+    ];
+  }
+
+  const directPlaylistId = extractYouTubePlaylistIdFromRaw(rawQuery);
+  if (directPlaylistId && !directVideoId) {
+    const playlistUrl = `https://www.youtube.com/playlist?list=${directPlaylistId}`;
+    try {
+      const oembedRes = await fetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(playlistUrl)}&format=json`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (oembedRes.ok) {
+        const meta = (await oembedRes.json()) as {
+          title?: string;
+          author_name?: string;
+          thumbnail_url?: string;
+        };
+        return [
+          {
+            videoId: directPlaylistId,
+            title: meta.title?.trim() || `Playlist YouTube ${directPlaylistId}`,
+            watchUrl: playlistUrl,
+            embedUrl: `https://www.youtube.com/embed/videoseries?list=${directPlaylistId}`,
+            thumbnail: meta.thumbnail_url || '',
+            channel: meta.author_name?.trim() || 'YouTube Playlist',
+            duration: 'Playlist',
+          },
+        ];
+      }
+    } catch {
+      // fall through
+    }
+    return [
+      {
+        videoId: directPlaylistId,
+        title: `Playlist YouTube ${directPlaylistId}`,
+        watchUrl: playlistUrl,
+        embedUrl: `https://www.youtube.com/embed/videoseries?list=${directPlaylistId}`,
+        thumbnail: '',
+        channel: 'YouTube Playlist',
+        duration: 'Playlist',
       },
     ];
   }
@@ -1051,7 +1111,7 @@ export async function fetchExternalFashionResearch(
 
   const contextText = [
     `[HASIL PENCARIAN & PENARIKAN DATA EKSTERNAL LIVE — Kata Kunci: "${queries.join(' | ')}"]`,
-    'Gunakan data faktual eksternal terbaru di bawah ini untuk menjawab pertanyaan pengguna secara akurat, segar, adaptif, dan tetap selengean manja khas Balqis:',
+    'Gunakan data faktual eksternal terbaru di bawah ini untuk menjawab pertanyaan pengguna secara akurat, segar, elegan, sopan, dan tetap jenaka menghibur khas Balqis:',
     ...lines,
   ].join('\n');
 

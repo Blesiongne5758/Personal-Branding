@@ -1,5 +1,8 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
+import { BalqisCameraModal } from './components/BalqisCameraModal';
+import { BalqisOrderReminderOverlay } from './components/BalqisOrderReminderOverlay';
 import { BalqisSpeakingAvatar } from './components/BalqisSpeakingAvatar';
+import { DesktopMyAiButton } from './components/DesktopMyAiButton';
 import { DesktopTopNav } from './components/DesktopTopNav';
 import { HolidayAnimationOverlay } from './components/HolidayAnimationOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -38,6 +41,9 @@ const InfoDataPemesanScreen = lazy(() =>
 );
 const KalenderScreen = lazy(() =>
   import('./screens/KalenderScreen').then((m) => ({ default: m.KalenderScreen }))
+);
+const KasirScreen = lazy(() =>
+  import('./screens/KasirScreen').then((m) => ({ default: m.KasirScreen }))
 );
 const KeranjangScreen = lazy(() =>
   import('./screens/KeranjangScreen').then((m) => ({ default: m.KeranjangScreen }))
@@ -207,7 +213,8 @@ function AtelierStage() {
     }
   };
 
-  const showDesktopTopNav = screen !== 'admin' && screen !== 'login-admin';
+  const showDesktopTopNav =
+    screen !== 'admin' && screen !== 'login-admin' && screen !== 'kasir';
 
   const renderScreen = () => {
     switch (screen) {
@@ -255,6 +262,8 @@ function AtelierStage() {
         return <LoginAdminScreen />;
       case 'admin':
         return isAdminAuthed ? <DasborAdminScreen /> : <LoginAdminScreen />;
+      case 'kasir':
+        return isAdminAuthed ? <KasirScreen /> : <LoginAdminScreen />;
       default:
         return <HomeShowcaseScreen />;
     }
@@ -301,7 +310,10 @@ function AtelierStage() {
         )}
 
         {aiStandbyActive && <StylistStandbyController />}
+        <DesktopMyAiButton />
         <BalqisSpeakingAvatar />
+        <BalqisCameraModal />
+        <BalqisOrderReminderOverlay />
         <HolidayAnimationOverlay />
         <OfflineIndicator />
         {showTermsModal && (

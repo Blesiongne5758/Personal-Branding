@@ -23,7 +23,7 @@ export interface BalqisTempYouTubeVideo {
 }
 
 export type BalqisUiEventType =
-  | { type: 'hiburan-control'; mode?: 'movies' | 'tv' | 'games'; gameId?: HiburanGameId; tvCategory?: string; tvChannelId?: number; movieId?: number; tempVideo?: BalqisTempYouTubeVideo; movieAction?: 'play' | 'pause' | 'next' | 'prev' }
+  | { type: 'hiburan-control'; mode?: 'movies' | 'tv' | 'games'; gameId?: HiburanGameId; tvCategory?: string; tvChannelId?: number; movieId?: number; tempVideo?: BalqisTempYouTubeVideo; movieAction?: 'play' | 'pause' | 'next' | 'prev'; autoPlayNext?: boolean }
   | { type: 'checkout-control'; payMode?: 'bank' | 'qris'; downloadQris?: boolean; copyRek?: boolean; captureGps?: boolean; submitOrder?: boolean }
   | { type: 'cart-control'; applyPromo?: string; openCheckout?: boolean }
   | { type: 'detail-control'; addToCart?: boolean; qty?: number; toggleFavorite?: boolean }
@@ -36,6 +36,7 @@ export type BalqisUiEventType =
   | { type: 'download-apk-control'; action: 'request-all-permissions' | 'copy-apk-link' | 'copy-ios-link' }
   | { type: 'home-control'; objectKey?: 'wanita' | 'cake' | 'pony'; labelsVisible?: boolean }
   | { type: 'admin-control'; tab: AdminTab }
+  | { type: 'camera-control'; action: 'open' | 'close'; mode?: 'photo' | 'qr'; facing?: 'user' | 'environment' }
   | { type: 'ai-control'; action: 'clear-chat' };
 
 export type BalqisUniversalAction =
@@ -103,6 +104,7 @@ export type BalqisUniversalAction =
   | {
       type: 'add-youtube-playlist';
       query?: string;
+      queries?: string[];
       title?: string;
       streamUrl?: string;
       genre?: string;
@@ -110,6 +112,7 @@ export type BalqisUniversalAction =
       poster?: string;
       desc?: string;
       openHiburan?: boolean;
+      autoPlay?: boolean;
     }
   | {
       type: 'add-map-destination';
@@ -120,6 +123,12 @@ export type BalqisUniversalAction =
       lng?: number;
       openMap?: boolean;
       startNav?: boolean;
+    }
+  | {
+      type: 'open-camera';
+      mode?: 'photo' | 'qr';
+      facing?: 'user' | 'environment';
+      close?: boolean;
     }
   | {
       type: 'ui-event';
@@ -395,10 +404,17 @@ function convertJsonToBalqisAction(
           : undefined;
     const title = typeof obj.title === 'string' ? obj.title.trim() : undefined;
     const query = typeof obj.query === 'string' ? obj.query.trim() : title;
-    if (!streamUrl && !query) return null;
+    const queries = Array.isArray(obj.queries)
+      ? obj.queries
+          .filter((item): item is string => typeof item === 'string' && item.trim().length >= 2)
+          .map((item) => item.trim())
+          .slice(0, 5)
+      : undefined;
+    if (!streamUrl && !query && (!queries || queries.length === 0)) return null;
     return {
       type: 'add-youtube-playlist',
       query,
+      queries: queries && queries.length > 0 ? queries : undefined,
       title,
       streamUrl,
       genre: typeof obj.genre === 'string' ? obj.genre.trim() : 'Musik / Hiburan',
@@ -406,6 +422,7 @@ function convertJsonToBalqisAction(
       poster: typeof obj.poster === 'string' ? obj.poster.trim() : undefined,
       desc: typeof obj.desc === 'string' ? obj.desc.trim() : undefined,
       openHiburan: obj.openHiburan !== false,
+      autoPlay: obj.autoPlay !== false,
     };
   }
 
@@ -462,6 +479,31 @@ function convertJsonToBalqisAction(
       type: 'switch-ai-engine',
       preferredModel,
       reason: obj.reason === 'user-request' ? 'user-request' : 'voice-inaudible',
+    };
+  }
+
+  if (kind === 'open_camera' || kind === 'camera') {
+    const mode: 'photo' | 'qr' = obj.mode === 'qr' ? 'qr' : 'photo';
+    const facing: 'user' | 'environment' = obj.facing === 'user' ? 'user' : 'environment';
+    return {
+      type: 'open-camera',
+      mode,
+      facing,
+      close: Boolean(obj.close),
+    };
+  }
+
+  if (kind === 'close_camera') {
+    return { type: 'open-camera', close: true };
+  }
+
+  if (kind === 'admin_tab' || kind === 'open_admin_tab' || kind === 'open_staff' || kind === 'open_mitra') {
+    const rawTab = String(obj.tab || obj.adminTab || 'orders').trim() as AdminTab;
+    return {
+      type: 'ui-event',
+      screen: 'admin',
+      params: { adminTab: rawTab },
+      event: { type: 'admin-control', tab: rawTab },
     };
   }
 

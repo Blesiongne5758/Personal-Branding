@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import balqisAnimePortraitImg from '../assets/images/balqis_anime_portrait_1797622211474.jpg';
+import balqisAnimePortraitImg from '../assets/images/balqis_anime_redlips_1798025915686.jpg';
 import { useAtelier } from '../context/AtelierContext';
 import {
   BalqisAnimeViseme,
@@ -35,7 +35,11 @@ interface CalibratedAnimeRig {
   skinRight: string;
   skinLower: string;
   lipTint: string;
+  lipShadow: string;
+  lipDarkLine: string;
   chinPatch: HTMLCanvasElement | null;
+  leftCheekPatch: HTMLCanvasElement | null;
+  rightCheekPatch: HTMLCanvasElement | null;
 }
 
 interface VisemeTargets {
@@ -48,13 +52,13 @@ interface VisemeTargets {
 }
 
 const VISEME_TARGETS: Record<BalqisAnimeViseme, VisemeTargets> = {
-  rest: { openY: 0, widthScale: 0.96, roundness: 0.0, cornerLift: 0.16, teeth: 0.0, tongue: 0.0 },
-  mbp: { openY: 0.05, widthScale: 0.86, roundness: 0.0, cornerLift: 0.03, teeth: 0.0, tongue: 0.0 },
-  a: { openY: 1.0, widthScale: 0.92, roundness: 0.54, cornerLift: -0.04, teeth: 0.58, tongue: 0.85 },
-  i: { openY: 0.42, widthScale: 1.18, roundness: 0.14, cornerLift: 0.24, teeth: 0.96, tongue: 0.25 },
-  u: { openY: 0.46, widthScale: 0.48, roundness: 0.95, cornerLift: 0.0, teeth: 0.10, tongue: 0.45 },
-  e: { openY: 0.62, widthScale: 1.06, roundness: 0.28, cornerLift: 0.15, teeth: 0.74, tongue: 0.56 },
-  o: { openY: 0.84, widthScale: 0.62, roundness: 0.92, cornerLift: -0.02, teeth: 0.26, tongue: 0.68 },
+  rest: { openY: 0, widthScale: 0.98, roundness: 0.0, cornerLift: 0.34, teeth: 0.0, tongue: 0.0 },
+  mbp: { openY: 0.04, widthScale: 0.90, roundness: 0.0, cornerLift: 0.24, teeth: 0.0, tongue: 0.0 },
+  a: { openY: 0.90, widthScale: 0.96, roundness: 0.44, cornerLift: 0.22, teeth: 0.50, tongue: 0.78 },
+  i: { openY: 0.38, widthScale: 1.14, roundness: 0.10, cornerLift: 0.44, teeth: 0.90, tongue: 0.20 },
+  u: { openY: 0.40, widthScale: 0.52, roundness: 0.90, cornerLift: 0.16, teeth: 0.08, tongue: 0.40 },
+  e: { openY: 0.54, widthScale: 1.05, roundness: 0.22, cornerLift: 0.36, teeth: 0.68, tongue: 0.48 },
+  o: { openY: 0.72, widthScale: 0.66, roundness: 0.86, cornerLift: 0.18, teeth: 0.20, tongue: 0.60 },
 };
 
 function rgbTupleToCss(r: number, g: number, b: number, a = 1): string {
@@ -96,10 +100,10 @@ function buildFeatheredChinPatch(
   partingY: number
 ): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  const normX = Math.max(0.36, mouthCx - 0.088);
-  const normY = Math.min(0.495, partingY + 0.017);
-  const normW = 0.176;
-  const normH = 0.072;
+  const normX = Math.max(0.35, mouthCx - 0.095);
+  const normY = Math.min(0.518, partingY + 0.020);
+  const normW = 0.19;
+  const normH = 0.076;
 
   const sx = Math.round(img.naturalWidth * normX);
   const sy = Math.round(img.naturalHeight * normY);
@@ -132,17 +136,95 @@ function buildFeatheredChinPatch(
   return off;
 }
 
+function buildFeatheredCheekPatch(
+  img: HTMLImageElement,
+  normCx: number,
+  normCy: number,
+  normW = 0.135,
+  normH = 0.105
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const sx = Math.max(0, Math.round(img.naturalWidth * (normCx - normW * 0.5)));
+  const sy = Math.max(0, Math.round(img.naturalHeight * (normCy - normH * 0.5)));
+  const sw = Math.min(img.naturalWidth - sx, Math.round(img.naturalWidth * normW));
+  const sh = Math.min(img.naturalHeight - sy, Math.round(img.naturalHeight * normH));
+  if (sw <= 4 || sh <= 4) return null;
+
+  const off = document.createElement('canvas');
+  off.width = sw;
+  off.height = sh;
+  const ctx = off.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+  ctx.globalCompositeOperation = 'destination-in';
+  const maskGrad = ctx.createRadialGradient(
+    sw * 0.5,
+    sh * 0.5,
+    Math.min(sw, sh) * 0.10,
+    sw * 0.5,
+    sh * 0.5,
+    Math.max(sw, sh) * 0.48
+  );
+  maskGrad.addColorStop(0, 'rgba(0,0,0,0.92)');
+  maskGrad.addColorStop(0.58, 'rgba(0,0,0,0.55)');
+  maskGrad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = maskGrad;
+  ctx.fillRect(0, 0, sw, sh);
+  ctx.globalCompositeOperation = 'source-over';
+  return off;
+}
+
+function sampleCleanSkinRgb(
+  data: Uint8ClampedArray,
+  w: number,
+  h: number,
+  candidates: Array<[number, number]>,
+  fallback: string
+): string {
+  for (const [nx, ny] of candidates) {
+    const cx = Math.max(2, Math.min(w - 3, Math.round(nx * w)));
+    const cy = Math.max(2, Math.min(h - 3, Math.round(ny * h)));
+    let rs = 0;
+    let gs = 0;
+    let bs = 0;
+    let count = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const idx = ((cy + dy) * w + (cx + dx)) * 4;
+        rs += data[idx];
+        gs += data[idx + 1];
+        bs += data[idx + 2];
+        count += 1;
+      }
+    }
+    const r = rs / count;
+    const g = gs / count;
+    const b = bs / count;
+    const lum = r * 0.3 + g * 0.5 + b * 0.2;
+    // Skip eyebrows/hairlines/dark lashes so eyelid blink fill always matches warm skin
+    if (lum >= 165 && r > g && g >= b - 8) {
+      return rgbTupleToCss(r, g, b);
+    }
+  }
+  return fallback;
+}
+
 function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
   const defaults: CalibratedAnimeRig = {
-    leftEye: { cx: 0.402, cy: 0.327, rx: 0.052, ry: 0.025, lidColor: 'rgb(236,195,168)' },
-    rightEye: { cx: 0.598, cy: 0.327, rx: 0.052, ry: 0.025, lidColor: 'rgb(236,195,168)' },
-    mouth: { cx: 0.500, leftX: 0.435, rightX: 0.563, partingY: 0.455 },
-    skinUpper: 'rgb(236,194,167)',
-    skinLeft: 'rgb(235,191,164)',
-    skinRight: 'rgb(235,191,164)',
-    skinLower: 'rgb(231,186,158)',
-    lipTint: 'rgb(228,136,118)',
+    leftEye: { cx: 0.392, cy: 0.356, rx: 0.056, ry: 0.024, lidColor: 'rgb(243,182,135)' },
+    rightEye: { cx: 0.608, cy: 0.356, rx: 0.056, ry: 0.024, lidColor: 'rgb(243,182,135)' },
+    mouth: { cx: 0.499, leftX: 0.427, rightX: 0.570, partingY: 0.494 },
+    skinUpper: 'rgb(237,181,132)',
+    skinLeft: 'rgb(237,180,129)',
+    skinRight: 'rgb(237,180,129)',
+    skinLower: 'rgb(236,179,132)',
+    lipTint: 'rgb(198,24,42)',
+    lipShadow: 'rgb(142,14,28)',
+    lipDarkLine: 'rgb(74,9,18)',
     chinPatch: null,
+    leftCheekPatch: null,
+    rightCheekPatch: null,
   };
 
   if (typeof document === 'undefined' || !img.naturalWidth || !img.naturalHeight) {
@@ -161,14 +243,47 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
     sctx.drawImage(img, 0, 0, sw, sh);
     const { data } = sctx.getImageData(0, 0, sw, sh);
 
-    // 1. Locate exact mouth parting dark lineart near vertical center (y = 0.432..0.475)
-    const midX = Math.round(sw * 0.5);
-    let bestY = Math.round(sh * 0.455);
+    // 1. Locate exact red-lipstick pixels & mouth parting line near vertical center (y = 0.468..0.520)
+    let redMinX = sw;
+    let redMaxX = 0;
+    let redMinY = sh;
+    let redMaxY = 0;
+    let redCount = 0;
+    let lipRSum = 0;
+    let lipGSum = 0;
+    let lipBSum = 0;
+
+    for (let y = Math.round(sh * 0.468); y <= Math.round(sh * 0.522); y++) {
+      for (let x = Math.round(sw * 0.405); x <= Math.round(sw * 0.595); x++) {
+        const idx = (y * sw + x) * 4;
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const chromaRed = r - Math.max(g, b);
+        if (r >= 98 && chromaRed >= 46 && g <= 105 && b <= 115) {
+          redCount += 1;
+          lipRSum += r;
+          lipGSum += g;
+          lipBSum += b;
+          if (x < redMinX) redMinX = x;
+          if (x > redMaxX) redMaxX = x;
+          if (y < redMinY) redMinY = y;
+          if (y > redMaxY) redMaxY = y;
+        }
+      }
+    }
+
+    const midX = redCount >= 20 ? Math.round((redMinX + redMaxX) * 0.5) : Math.round(sw * 0.5);
+    const yPartStart = redCount >= 20 ? Math.max(Math.round(sh * 0.470), redMinY) : Math.round(sh * 0.478);
+    const yPartEnd = redCount >= 20 ? Math.min(Math.round(sh * 0.518), redMaxY) : Math.round(sh * 0.510);
+
+    let bestY = redCount >= 20 ? Math.round(redMinY + (redMaxY - redMinY) * 0.46) : Math.round(sh * 0.494);
     let darkestScore = Infinity;
-    for (let y = Math.round(sh * 0.432); y <= Math.round(sh * 0.475); y++) {
+    for (let y = yPartStart; y <= yPartEnd; y++) {
       let rowLum = 0;
-      for (let dx = -3; dx <= 3; dx++) {
-        const idx = (y * sw + (midX + dx)) * 4;
+      for (let dx = -4; dx <= 4; dx++) {
+        const px = Math.max(0, Math.min(sw - 1, midX + dx));
+        const idx = (y * sw + px) * 4;
         rowLum += data[idx] * 0.3 + data[idx + 1] * 0.5 + data[idx + 2] * 0.2;
       }
       if (rowLum < darkestScore) {
@@ -176,19 +291,22 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
         bestY = y;
       }
     }
-    const partingY = Math.max(0.436, Math.min(0.470, bestY / sh));
+    const partingY = Math.max(0.478, Math.min(0.508, bestY / sh));
 
-    // Scan horizontally along partingY ± 2px to detect left/right mouth corners
-    let minMouthX = Math.round(sw * 0.435);
-    let maxMouthX = Math.round(sw * 0.563);
-    const yScan0 = Math.max(0, bestY - 2);
+    // Scan horizontally along partingY ± 3px to detect left/right mouth corners
+    let minMouthX = redCount >= 20 ? redMinX : Math.round(sw * 0.427);
+    let maxMouthX = redCount >= 20 ? redMaxX : Math.round(sw * 0.570);
+    const yScan0 = Math.max(0, bestY - 3);
     const yScan1 = Math.min(sh - 1, bestY + 2);
     let foundLeft = false;
-    for (let x = Math.round(sw * 0.422); x <= Math.round(sw * 0.485); x++) {
+    for (let x = Math.round(sw * 0.408); x <= Math.round(sw * 0.482); x++) {
       for (let y = yScan0; y <= yScan1; y++) {
         const idx = (y * sw + x) * 4;
-        const lum = (data[idx] + data[idx + 1] + data[idx + 2]) / 3;
-        if (lum < 140) {
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const lum = (r + g + b) / 3;
+        if (lum < 125 || (r - Math.max(g, b) >= 48 && g <= 105)) {
           minMouthX = x;
           foundLeft = true;
           break;
@@ -197,11 +315,14 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
       if (foundLeft) break;
     }
     let foundRight = false;
-    for (let x = Math.round(sw * 0.578); x >= Math.round(sw * 0.515); x--) {
+    for (let x = Math.round(sw * 0.592); x >= Math.round(sw * 0.518); x--) {
       for (let y = yScan0; y <= yScan1; y++) {
         const idx = (y * sw + x) * 4;
-        const lum = (data[idx] + data[idx + 1] + data[idx + 2]) / 3;
-        if (lum < 140) {
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const lum = (r + g + b) / 3;
+        if (lum < 125 || (r - Math.max(g, b) >= 48 && g <= 105)) {
           maxMouthX = x;
           foundRight = true;
           break;
@@ -210,16 +331,35 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
       if (foundRight) break;
     }
 
-    const leftX = Math.max(0.422, Math.min(0.465, minMouthX / sw));
-    const rightX = Math.max(0.535, Math.min(0.578, maxMouthX / sw));
+    const leftX = Math.max(0.415, Math.min(0.460, minMouthX / sw));
+    const rightX = Math.max(0.540, Math.min(0.585, maxMouthX / sw));
     const mouthCx = (leftX + rightX) * 0.5;
 
-    // 2. Locate exact upper/lower bounds of each anime eye (strictly below eyebrow gap at y=0.300)
+    const sampledLipR = redCount >= 20 ? lipRSum / redCount : 198;
+    const sampledLipG = redCount >= 20 ? lipGSum / redCount : 24;
+    const sampledLipB = redCount >= 20 ? lipBSum / redCount : 42;
+    const detectedRedLip = rgbTupleToCss(
+      Math.max(168, Math.min(220, sampledLipR * 1.06)),
+      Math.max(16, Math.min(46, sampledLipG * 0.85)),
+      Math.max(28, Math.min(60, sampledLipB * 0.90))
+    );
+    const detectedRedShadow = rgbTupleToCss(
+      Math.max(110, sampledLipR * 0.72),
+      Math.max(8, sampledLipG * 0.55),
+      Math.max(18, sampledLipB * 0.65)
+    );
+    const detectedLipDarkLine = rgbTupleToCss(
+      Math.max(58, sampledLipR * 0.36),
+      Math.max(6, sampledLipG * 0.32),
+      Math.max(14, sampledLipB * 0.42)
+    );
+
+    // 2. Locate exact upper/lower bounds of each anime eye (strictly below eyebrow at y=0.336, inside hair bounds)
     const scanEye = (xMin: number, xMax: number, fallbackCx: number): AnimeEyeMetric => {
       const px0 = Math.round(sw * xMin);
       const px1 = Math.round(sw * xMax);
-      const py0 = Math.round(sh * 0.300);
-      const py1 = Math.round(sh * 0.356);
+      const py0 = Math.round(sh * 0.337);
+      const py1 = Math.round(sh * 0.376);
 
       let sumX = 0;
       let darkCount = 0;
@@ -232,7 +372,7 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
         for (let x = px0; x <= px1; x++) {
           const idx = (y * sw + x) * 4;
           const lum = (data[idx] + data[idx + 1] + data[idx + 2]) / 3;
-          if (lum < 125) {
+          if (lum < 115) {
             sumX += x;
             darkCount += 1;
             if (y < topDarkY) topDarkY = y;
@@ -243,33 +383,39 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
         }
       }
 
-      if (darkCount < 16) {
-        return {
-          cx: fallbackCx,
-          cy: 0.327,
-          rx: 0.052,
-          ry: 0.025,
-          lidColor: sampleRegionAverageRgb(data, sw, sh, fallbackCx, 0.296, 2),
-        };
+      const lidColor = sampleCleanSkinRgb(
+        data,
+        sw,
+        sh,
+        [
+          [fallbackCx, 0.325],
+          [fallbackCx + (fallbackCx < 0.5 ? 0.032 : -0.032), 0.325],
+          [fallbackCx, 0.382],
+        ],
+        'rgb(243,182,135)'
+      );
+
+      if (darkCount < 18) {
+        return { cx: fallbackCx, cy: 0.356, rx: 0.056, ry: 0.024, lidColor };
       }
 
-      const cx = Math.max(xMin + 0.02, Math.min(xMax - 0.02, sumX / darkCount / sw));
-      const cy = Math.max(0.312, Math.min(0.338, ((topDarkY + bottomDarkY) * 0.5) / sh));
-      const rx = Math.max(0.044, Math.min(0.058, ((rightDarkX - leftDarkX) * 0.52) / sw));
-      const ry = Math.max(0.021, Math.min(0.029, ((bottomDarkY - topDarkY) * 0.54) / sh));
-      const lidSampleY = Math.max(0.294, Math.min(0.304, topDarkY / sh - 0.008));
-      const lidColor = sampleRegionAverageRgb(data, sw, sh, cx, lidSampleY, 2);
+      const cx = Math.max(xMin + 0.03, Math.min(xMax - 0.03, sumX / darkCount / sw));
+      const cy = Math.max(0.348, Math.min(0.365, ((topDarkY + bottomDarkY) * 0.5) / sh));
+      const rx = Math.max(0.048, Math.min(0.062, ((rightDarkX - leftDarkX) * 0.54) / sw));
+      const ry = Math.max(0.021, Math.min(0.028, ((bottomDarkY - topDarkY) * 0.56) / sh));
       return { cx, cy, rx, ry, lidColor };
     };
 
-    const leftEye = scanEye(0.342, 0.460, 0.402);
-    const rightEye = scanEye(0.540, 0.658, 0.598);
+    const leftEye = scanEye(0.335, 0.445, 0.392);
+    const rightEye = scanEye(0.555, 0.665, 0.608);
 
-    const skinUpper = sampleRegionAverageRgb(data, sw, sh, mouthCx, partingY - 0.016, 2);
-    const skinLeft = sampleRegionAverageRgb(data, sw, sh, leftX - 0.014, partingY + 0.002, 2);
-    const skinRight = sampleRegionAverageRgb(data, sw, sh, rightX + 0.014, partingY + 0.002, 2);
-    const skinLower = sampleRegionAverageRgb(data, sw, sh, mouthCx, partingY + 0.022, 2);
-    const lipTint = sampleRegionAverageRgb(data, sw, sh, mouthCx, partingY + 0.006, 1);
+    const skinUpper = sampleRegionAverageRgb(data, sw, sh, mouthCx, partingY - 0.022, 2);
+    const skinLeft = sampleRegionAverageRgb(data, sw, sh, leftX - 0.018, partingY + 0.002, 2);
+    const skinRight = sampleRegionAverageRgb(data, sw, sh, rightX + 0.018, partingY + 0.002, 2);
+    const skinLower = sampleRegionAverageRgb(data, sw, sh, mouthCx, partingY + 0.044, 2);
+    const lipTint = redCount >= 20 ? detectedRedLip : 'rgb(198,24,42)';
+    const lipShadow = redCount >= 20 ? detectedRedShadow : 'rgb(142,14,28)';
+    const lipDarkLine = redCount >= 20 ? detectedLipDarkLine : 'rgb(74,9,18)';
 
     return {
       leftEye,
@@ -280,7 +426,11 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
       skinRight,
       skinLower,
       lipTint,
+      lipShadow,
+      lipDarkLine,
       chinPatch: buildFeatheredChinPatch(img, mouthCx, partingY),
+      leftCheekPatch: buildFeatheredCheekPatch(img, Math.max(0.35, leftEye.cx - 0.015), partingY - 0.056),
+      rightCheekPatch: buildFeatheredCheekPatch(img, Math.min(0.65, rightEye.cx + 0.015), partingY - 0.056),
     };
   } catch {
     return defaults;
@@ -387,6 +537,8 @@ export function BalqisSpeakingAvatar() {
 
     let rafId = 0;
     const curMouth: VisemeTargets = { ...VISEME_TARGETS.rest };
+    let mouthRigBlend = 0;
+    let smileAmount = 0;
     let nextBlinkAt = performance.now() + 1400 + Math.random() * 1900;
     let doubleBlinkQueued = false;
 
@@ -436,24 +588,34 @@ export function BalqisSpeakingAvatar() {
 
       const gain =
         telemetry.speaking && !telemetry.paused
-          ? Math.min(1.12, 0.58 + telemetry.level * (isSinging ? 0.62 : 0.48) + telemetry.syllablePulse * 0.14)
+          ? Math.min(1.14, 0.68 + telemetry.level * (isSinging ? 0.56 : 0.44) + telemetry.syllablePulse * 0.14)
           : 0;
 
       const targetOpen = activeViseme === 'rest' ? 0 : Math.min(1.08, goal.openY * gain);
-      const speed = targetOpen > curMouth.openY ? 0.54 : 0.36;
+      const openSpeed = targetOpen > curMouth.openY ? 0.62 : 0.48;
 
-      curMouth.openY += (targetOpen - curMouth.openY) * speed;
-      curMouth.widthScale += (goal.widthScale - curMouth.widthScale) * 0.42;
-      curMouth.roundness += (goal.roundness - curMouth.roundness) * 0.42;
-      curMouth.cornerLift += (goal.cornerLift - curMouth.cornerLift) * 0.38;
-      curMouth.teeth += ((activeViseme === 'rest' ? 0 : goal.teeth) - curMouth.teeth) * 0.45;
-      curMouth.tongue += ((activeViseme === 'rest' ? 0 : goal.tongue) - curMouth.tongue) * 0.42;
+      curMouth.openY += (targetOpen - curMouth.openY) * openSpeed;
+      curMouth.widthScale += (goal.widthScale - curMouth.widthScale) * 0.50;
+      curMouth.roundness += (goal.roundness - curMouth.roundness) * 0.50;
+      curMouth.cornerLift += (goal.cornerLift - curMouth.cornerLift) * 0.46;
+      curMouth.teeth += ((activeViseme === 'rest' ? 0 : goal.teeth) - curMouth.teeth) * 0.52;
+      curMouth.tongue += ((activeViseme === 'rest' ? 0 : goal.tongue) - curMouth.tongue) * 0.48;
+
+      // Keep mouth rig continuously engaged during active speech turns so every word (incl. M/B/P closures) articulates cleanly
+      const targetBlend = telemetry.speaking ? 1 : curMouth.openY > 0.04 ? Math.min(1, curMouth.openY * 4) : 0;
+      mouthRigBlend += (targetBlend - mouthRigBlend) * (targetBlend > mouthRigBlend ? 0.42 : 0.24);
+
+      // Gentle speaking smile + expressive cheek lift (warmer on I/E/A smiling syllables)
+      const smileTarget = telemetry.speaking
+        ? Math.min(1, 0.50 + Math.max(0, curMouth.cornerLift) * 0.85 + telemetry.level * 0.14)
+        : 0.18;
+      smileAmount += (smileTarget - smileAmount) * (smileTarget > smileAmount ? 0.22 : 0.14);
 
       // Subtle animated breathing & expressive head sway synchronized with speech cadence
       const breatheY = Math.sin(tSec * 1.85) * drawH * 0.0022;
       const headSway =
         (Math.sin(tSec * (isSinging ? 1.55 : 0.95)) * 0.008 + Math.cos(tSec * 0.55) * 0.004) *
-        (telemetry.speaking ? 1 + curMouth.openY * 0.45 : 0.4);
+        (telemetry.speaking ? 1 + curMouth.openY * 0.42 : 0.4);
       const subtleZoom = 1.014 + Math.sin(tSec * 1.4) * 0.003;
 
       ctx.save();
@@ -467,30 +629,78 @@ export function BalqisSpeakingAvatar() {
       // 1. Master Anime Portrait
       ctx.drawImage(img, drawX, drawY, drawW, drawH);
 
-      // 2. Cel-Shaded Anime Lip-Sync Mouth & Responsive Chin Shift
-      const blendOverlay = Math.min(1, curMouth.openY * 5.2 + (activeViseme === 'mbp' ? 0.85 : 0));
+      // 1b. Dynamic Cheek Movement & Soft Warm Blush Bloom when smiling while speaking
+      if (smileAmount > 0.05) {
+        const cheekLiftY = -smileAmount * drawH * 0.0082 - curMouth.openY * drawH * 0.0014;
+        const cheekShiftX = smileAmount * drawW * 0.0042;
+        const cheekScaleX = 1 + smileAmount * 0.028;
+        const cheekScaleY = 1 - smileAmount * 0.016;
+        const cheekW = drawW * 0.135;
+        const cheekH = drawH * 0.105;
+        const leftCheekCx = drawX + drawW * Math.max(0.35, rig.leftEye.cx - 0.015);
+        const rightCheekCx = drawX + drawW * Math.min(0.65, rig.rightEye.cx + 0.015);
+        const cheekCy = drawY + drawH * (rig.mouth.partingY - 0.056);
+
+        const renderAnimatedCheek = (patch: HTMLCanvasElement | null, cx: number, side: -1 | 1) => {
+          const targetCx = cx + side * cheekShiftX;
+          const targetCy = cheekCy + cheekLiftY;
+          if (patch) {
+            ctx.save();
+            ctx.globalAlpha = Math.min(0.92, smileAmount * 0.90);
+            ctx.translate(targetCx, targetCy);
+            ctx.scale(cheekScaleX, cheekScaleY);
+            ctx.drawImage(patch, -cheekW * 0.5, -cheekH * 0.5, cheekW, cheekH);
+            ctx.restore();
+          }
+
+          // Subtle warm rose-peach blush bloom lifting softly with smile
+          ctx.save();
+          const blushRx = drawW * 0.056;
+          const blushRy = drawH * 0.024;
+          ctx.translate(targetCx, targetCy - drawH * 0.006);
+          ctx.scale(1, blushRy / blushRx);
+          const blushGrad = ctx.createRadialGradient(0, 0, blushRx * 0.08, 0, 0, blushRx);
+          const blushAlpha = Math.min(0.18, 0.05 + smileAmount * 0.12);
+          blushGrad.addColorStop(0, `rgba(244, 128, 118, ${blushAlpha.toFixed(3)})`);
+          blushGrad.addColorStop(0.6, `rgba(246, 152, 138, ${(blushAlpha * 0.42).toFixed(3)})`);
+          blushGrad.addColorStop(1, 'rgba(246, 152, 138, 0)');
+          ctx.fillStyle = blushGrad;
+          ctx.beginPath();
+          ctx.arc(0, 0, blushRx, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        };
+
+        renderAnimatedCheek(rig.leftCheekPatch, leftCheekCx, -1);
+        renderAnimatedCheek(rig.rightCheekPatch, rightCheekCx, 1);
+      }
+
+      // 2. Cel-Shaded Glossy Red-Lipstick Anime Lips, Cupid's Bow, Cavity, Teeth & Responsive Chin Shift
+      const blendOverlay = Math.min(1, mouthRigBlend);
       if (blendOverlay > 0.03) {
         const mCx = drawX + drawW * rig.mouth.cx;
         const partingY = drawY + drawH * rig.mouth.partingY;
         const baseHalfW = drawW * (rig.mouth.rightX - rig.mouth.leftX) * 0.5;
-        const mouthHalfW = baseHalfW * curMouth.widthScale;
-        const maxOpenPx = drawH * (isSinging ? 0.029 : 0.024);
-        const openPx = Math.max(drawH * 0.0018, curMouth.openY * maxOpenPx);
-        const jawShiftPx = curMouth.openY * drawH * 0.0068;
+        const mouthHalfW = baseHalfW * (curMouth.widthScale + smileAmount * 0.05);
+        const maxOpenPx = drawH * (isSinging ? 0.029 : 0.023);
+        const openPx = Math.max(drawH * 0.0012, curMouth.openY * maxOpenPx);
+        const jawShiftPx = curMouth.openY * drawH * 0.0060;
+        const upperLipThickness = drawH * (0.0068 - curMouth.roundness * 0.0005);
+        const lowerLipThickness = drawH * (0.0094 + curMouth.roundness * 0.0010);
 
         // Slight anime chin movement on wider vowels so the jaw looks truly articulated
         if (rig.chinPatch && jawShiftPx > 0.25) {
-          const cpX = drawX + drawW * Math.max(0.36, rig.mouth.cx - 0.088);
-          const cpY = drawY + drawH * Math.min(0.495, rig.mouth.partingY + 0.017) + jawShiftPx;
-          ctx.drawImage(rig.chinPatch, cpX, cpY, drawW * 0.176, drawH * 0.072);
+          const cpX = drawX + drawW * Math.max(0.35, rig.mouth.cx - 0.095);
+          const cpY = drawY + drawH * Math.min(0.518, rig.mouth.partingY + 0.020) + jawShiftPx;
+          ctx.drawImage(rig.chinPatch, cpX, cpY, drawW * 0.19, drawH * 0.076);
         }
 
-        // Smooth skin-matched backing oval erasing static closed smile underneath animated viseme
-        const eraseHalfW = Math.max(baseHalfW * 1.18, mouthHalfW * 1.16);
-        const eraseTopY = partingY - drawH * 0.013;
-        const eraseBotY = partingY + Math.max(drawH * 0.021, openPx + drawH * 0.015);
+        // Smooth skin-matched backing oval erasing the static red lipstick smile underneath animated viseme
+        const eraseHalfW = Math.max(baseHalfW * 1.24, mouthHalfW * 1.22);
+        const eraseTopY = partingY - drawH * 0.020;
+        const eraseBotY = partingY + Math.max(drawH * 0.034, openPx + drawH * 0.025);
         const eraseMidY = (eraseTopY + eraseBotY) * 0.5;
-        const eraseRx = eraseHalfW * 1.12;
+        const eraseRx = eraseHalfW * 1.14;
         const eraseRy = (eraseBotY - eraseTopY) * 0.52;
 
         ctx.save();
@@ -501,16 +711,15 @@ export function BalqisSpeakingAvatar() {
 
         const skinGrad = ctx.createLinearGradient(mCx, eraseTopY, mCx, eraseBotY);
         skinGrad.addColorStop(0, rig.skinUpper);
-        skinGrad.addColorStop(0.55, rig.skinLeft);
+        skinGrad.addColorStop(0.52, rig.skinLeft);
         skinGrad.addColorStop(1, rig.skinLower);
         ctx.fillStyle = skinGrad;
         ctx.fillRect(mCx - eraseRx - 2, eraseTopY - 2, eraseRx * 2 + 4, eraseRy * 2 + 4);
 
-        // Soft feathered horizontal cheek blend on left & right corners
         const edgeGrad = ctx.createRadialGradient(
           mCx,
           eraseMidY,
-          eraseRx * 0.45,
+          eraseRx * 0.44,
           mCx,
           eraseMidY,
           eraseRx
@@ -521,82 +730,131 @@ export function BalqisSpeakingAvatar() {
         ctx.fillRect(mCx - eraseRx, eraseTopY, eraseRx * 2, eraseRy * 2);
         ctx.restore();
 
-        // Draw crisp anime cel-shaded mouth contour, cavity, upper teeth & tongue
-        const topBowY = partingY - drawH * 0.0028 - curMouth.openY * drawH * 0.0014;
-        const cornerY = partingY - curMouth.cornerLift * drawH * 0.0055;
-        const botApexY = topBowY + openPx + drawH * 0.0032;
+        // Shared anatomical anchor geometry matching Balqis's anime red-lipstick portrait
+        const smileCornerLiftPx = (curMouth.cornerLift * 0.78 + smileAmount * 0.55) * drawH * 0.0072;
+        const topInnerY = partingY - drawH * 0.0014 - curMouth.openY * drawH * 0.0010;
+        const cornerY = partingY - smileCornerLiftPx;
+        const isClosed = curMouth.openY <= 0.075;
+        const botInnerY = isClosed ? topInnerY + drawH * 0.0016 : topInnerY + openPx + drawH * 0.0016;
+        const round = curMouth.roundness;
+        const topCtrlX = mouthHalfW * (0.52 + round * 0.24);
+        const botCtrlX = mouthHalfW * (0.56 + round * 0.30);
+
+        const bowDipY = topInnerY - upperLipThickness * 0.72;
+        const bowPeakY = topInnerY - upperLipThickness * 1.18 - round * drawH * 0.0012;
+        const lowerOuterY = botInnerY + lowerLipThickness * 1.12;
 
         ctx.save();
         ctx.globalAlpha = blendOverlay;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        if (curMouth.openY <= 0.08) {
-          // Bilabial M/B/P compressed anime lip line
-          ctx.strokeStyle = '#3C1B19';
-          ctx.lineWidth = Math.max(1.2, drawW * 0.0046);
+        // Helper: painted red upper lip with sculpted cupid's bow
+        const traceUpperLip = () => {
           ctx.beginPath();
-          ctx.moveTo(mCx - mouthHalfW, cornerY);
-          ctx.quadraticCurveTo(mCx, partingY + drawH * 0.0015, mCx + mouthHalfW, cornerY);
-          ctx.stroke();
-        } else {
-          // Build anime mouth silhouette blending rounded (U/O) & wide parted (A/I/E)
-          const round = curMouth.roundness;
-          const topCtrlX = mouthHalfW * (0.58 + round * 0.25);
-          const botCtrlX = mouthHalfW * (0.62 + round * 0.34);
+          ctx.moveTo(mCx - mouthHalfW * 0.96, cornerY);
+          ctx.bezierCurveTo(
+            mCx - mouthHalfW * 0.56,
+            bowPeakY - drawH * 0.0005,
+            mCx - mouthHalfW * 0.24,
+            bowPeakY,
+            mCx,
+            bowDipY
+          );
+          ctx.bezierCurveTo(
+            mCx + mouthHalfW * 0.24,
+            bowPeakY,
+            mCx + mouthHalfW * 0.56,
+            bowPeakY - drawH * 0.0005,
+            mCx + mouthHalfW * 0.96,
+            cornerY
+          );
+          ctx.bezierCurveTo(
+            mCx + topCtrlX,
+            topInnerY - round * openPx * 0.10,
+            mCx - topCtrlX,
+            topInnerY - round * openPx * 0.10,
+            mCx - mouthHalfW * 0.96,
+            cornerY
+          );
+          ctx.closePath();
+        };
 
+        // Helper: painted glossy red lower lip tracking jaw opening
+        const traceLowerLip = () => {
           ctx.beginPath();
-          ctx.moveTo(mCx - mouthHalfW, cornerY);
+          ctx.moveTo(mCx - mouthHalfW * 0.92, cornerY);
+          ctx.bezierCurveTo(
+            mCx - botCtrlX,
+            botInnerY,
+            mCx + botCtrlX,
+            botInnerY,
+            mCx + mouthHalfW * 0.92,
+            cornerY
+          );
+          ctx.bezierCurveTo(
+            mCx + mouthHalfW * 0.62,
+            lowerOuterY,
+            mCx - mouthHalfW * 0.62,
+            lowerOuterY,
+            mCx - mouthHalfW * 0.92,
+            cornerY
+          );
+          ctx.closePath();
+        };
+
+        // 2a. Open oral cavity, anime tongue & clean upper teeth (when speaking open vowels)
+        if (!isClosed) {
+          ctx.beginPath();
+          ctx.moveTo(mCx - mouthHalfW * 0.95, cornerY);
           ctx.bezierCurveTo(
             mCx - topCtrlX,
-            topBowY - round * openPx * 0.14,
+            topInnerY - round * openPx * 0.10,
             mCx + topCtrlX,
-            topBowY - round * openPx * 0.14,
-            mCx + mouthHalfW,
+            topInnerY - round * openPx * 0.10,
+            mCx + mouthHalfW * 0.95,
             cornerY
           );
           ctx.bezierCurveTo(
             mCx + botCtrlX,
-            botApexY,
+            botInnerY,
             mCx - botCtrlX,
-            botApexY,
-            mCx - mouthHalfW,
+            botInnerY,
+            mCx - mouthHalfW * 0.95,
             cornerY
           );
           ctx.closePath();
 
-          // Deep cel-shaded oral cavity
           ctx.save();
           ctx.clip();
-          const cavityGrad = ctx.createLinearGradient(mCx, topBowY, mCx, botApexY);
-          cavityGrad.addColorStop(0, '#46151E');
-          cavityGrad.addColorStop(0.55, '#68212C');
-          cavityGrad.addColorStop(1, '#8F3442');
+          const cavityGrad = ctx.createLinearGradient(mCx, topInnerY, mCx, botInnerY);
+          cavityGrad.addColorStop(0, '#3C0A14');
+          cavityGrad.addColorStop(0.52, '#5F1422');
+          cavityGrad.addColorStop(1, '#842232');
           ctx.fillStyle = cavityGrad;
-          ctx.fillRect(mCx - mouthHalfW - 2, topBowY - 4, mouthHalfW * 2 + 4, openPx + 12);
+          ctx.fillRect(mCx - mouthHalfW - 2, topInnerY - 4, mouthHalfW * 2 + 4, openPx + 12);
 
-          // Crisp anime tongue arch at lower interior
-          if (curMouth.tongue > 0.08 && openPx > drawH * 0.0065) {
-            ctx.fillStyle = '#E06E7B';
+          if (curMouth.tongue > 0.08 && openPx > drawH * 0.0052) {
+            ctx.fillStyle = '#E06678';
             ctx.beginPath();
             ctx.ellipse(
               mCx,
-              botApexY + drawH * 0.0015,
-              mouthHalfW * 0.68,
-              Math.max(drawH * 0.0045, openPx * 0.44 * curMouth.tongue),
+              botInnerY + drawH * 0.0010,
+              mouthHalfW * 0.62,
+              Math.max(drawH * 0.0038, openPx * 0.42 * curMouth.tongue),
               0,
               Math.PI,
               Math.PI * 2
             );
             ctx.fill();
 
-            ctx.fillStyle = 'rgba(255, 198, 204, 0.32)';
+            ctx.fillStyle = 'rgba(255, 206, 214, 0.30)';
             ctx.beginPath();
             ctx.ellipse(
               mCx,
-              botApexY - openPx * 0.18 * curMouth.tongue,
-              mouthHalfW * 0.32,
-              drawH * 0.0022,
+              botInnerY - openPx * 0.16 * curMouth.tongue,
+              mouthHalfW * 0.26,
+              drawH * 0.0018,
               0,
               0,
               Math.PI * 2
@@ -604,73 +862,125 @@ export function BalqisSpeakingAvatar() {
             ctx.fill();
           }
 
-          // Clean anime upper teeth band (white with subtle top gum shadow)
-          if (curMouth.teeth > 0.12 && openPx > drawH * 0.0042) {
-            const teethDrop = Math.min(openPx * 0.38, drawH * 0.0062) * curMouth.teeth;
+          if (curMouth.teeth > 0.12 && openPx > drawH * 0.0036) {
+            const teethDrop = Math.min(openPx * 0.36, drawH * 0.0056) * curMouth.teeth;
             ctx.fillStyle = '#FFFDF9';
             ctx.beginPath();
-            ctx.moveTo(mCx - mouthHalfW * 0.88, topBowY - 1);
-            ctx.lineTo(mCx + mouthHalfW * 0.88, topBowY - 1);
+            ctx.moveTo(mCx - mouthHalfW * 0.80, topInnerY - 1);
+            ctx.lineTo(mCx + mouthHalfW * 0.80, topInnerY - 1);
             ctx.quadraticCurveTo(
               mCx,
-              topBowY + teethDrop * 1.12,
-              mCx - mouthHalfW * 0.88,
-              topBowY + teethDrop * 0.72
+              topInnerY + teethDrop * 1.12,
+              mCx - mouthHalfW * 0.80,
+              topInnerY + teethDrop * 0.70
             );
             ctx.closePath();
             ctx.fill();
           }
           ctx.restore();
+        }
 
-          // Clean dark anime mouth ink lineart around cavity (thicker top lash rim, delicate bottom arc)
-          ctx.strokeStyle = '#3B1A19';
-          ctx.lineWidth = Math.max(1.3, drawW * 0.0045);
+        // 2b. Painted glossy red UPPER lip (darker ruby cel-shade matching portrait)
+        const upperLipGrad = ctx.createLinearGradient(mCx, bowPeakY, mCx, topInnerY);
+        upperLipGrad.addColorStop(0, rig.lipTint);
+        upperLipGrad.addColorStop(0.55, rig.lipShadow);
+        upperLipGrad.addColorStop(1, '#780B1A');
+        ctx.fillStyle = upperLipGrad;
+        traceUpperLip();
+        ctx.fill();
+
+        // Subtle cupid's bow highlight sheen
+        ctx.strokeStyle = 'rgba(255, 210, 216, 0.42)';
+        ctx.lineWidth = Math.max(0.7, drawW * 0.0022);
+        ctx.beginPath();
+        ctx.moveTo(mCx - mouthHalfW * 0.34, bowPeakY + drawH * 0.0016);
+        ctx.quadraticCurveTo(mCx, bowDipY + drawH * 0.0014, mCx + mouthHalfW * 0.34, bowPeakY + drawH * 0.0016);
+        ctx.stroke();
+
+        // 2c. Painted glossy crimson-red LOWER lip (rich red fill + specular shine)
+        const lowerLipGrad = ctx.createLinearGradient(mCx, botInnerY, mCx, lowerOuterY);
+        lowerLipGrad.addColorStop(0, '#9E0E22');
+        lowerLipGrad.addColorStop(0.32, rig.lipTint);
+        lowerLipGrad.addColorStop(0.84, '#D92338');
+        lowerLipGrad.addColorStop(1, rig.lipShadow);
+        ctx.fillStyle = lowerLipGrad;
+        traceLowerLip();
+        ctx.fill();
+
+        // Crisp anime satin-gloss white-pink specular highlights on red lower lip
+        ctx.fillStyle = 'rgba(255, 236, 239, 0.88)';
+        ctx.beginPath();
+        ctx.ellipse(
+          mCx - mouthHalfW * 0.14,
+          botInnerY + lowerLipThickness * 0.50,
+          Math.max(1.8, mouthHalfW * 0.24),
+          Math.max(0.9, lowerLipThickness * 0.19),
+          -0.06,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(255, 244, 246, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(
+          mCx + mouthHalfW * 0.24,
+          botInnerY + lowerLipThickness * 0.44,
+          Math.max(1.1, mouthHalfW * 0.09),
+          Math.max(0.7, lowerLipThickness * 0.14),
+          0.1,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+
+        // 2d. Fine crisp dark burgundy-black anime ink contours around lips
+        ctx.strokeStyle = rig.lipDarkLine;
+        ctx.lineWidth = Math.max(0.9, drawW * 0.0028);
+        traceUpperLip();
+        ctx.stroke();
+
+        ctx.lineWidth = Math.max(0.85, drawW * 0.0025);
+        traceLowerLip();
+        ctx.stroke();
+
+        // Soft inner parting smile stroke (M/B/P closure clarity)
+        if (isClosed) {
+          ctx.strokeStyle = '#3B0812';
+          ctx.lineWidth = Math.max(1.1, drawW * 0.0036);
           ctx.beginPath();
           ctx.moveTo(mCx - mouthHalfW, cornerY);
-          ctx.bezierCurveTo(
-            mCx - topCtrlX,
-            topBowY - round * openPx * 0.14,
-            mCx + topCtrlX,
-            topBowY - round * openPx * 0.14,
-            mCx + mouthHalfW,
-            cornerY
-          );
+          ctx.quadraticCurveTo(mCx, partingY + drawH * 0.0018, mCx + mouthHalfW, cornerY);
           ctx.stroke();
+        }
 
-          ctx.lineWidth = Math.max(1.0, drawW * 0.0033);
+        // Delicate upturned smiling corner dimples when Balqis speaks with a smile
+        if (smileAmount > 0.30) {
+          const dimpleAlpha = Math.min(0.24, (smileAmount - 0.30) * 0.34) * blendOverlay;
+          ctx.strokeStyle = `rgba(148, 74, 68, ${dimpleAlpha.toFixed(3)})`;
+          ctx.lineWidth = Math.max(0.7, drawW * 0.0020);
           ctx.beginPath();
-          ctx.moveTo(mCx - mouthHalfW * 0.94, cornerY);
-          ctx.bezierCurveTo(
-            mCx - botCtrlX,
-            botApexY,
-            mCx + botCtrlX,
-            botApexY,
-            mCx + mouthHalfW * 0.94,
-            cornerY
+          ctx.moveTo(mCx - mouthHalfW - drawW * 0.0025, cornerY - drawH * 0.0005);
+          ctx.quadraticCurveTo(
+            mCx - mouthHalfW - drawW * 0.0085,
+            cornerY - drawH * 0.0035,
+            mCx - mouthHalfW - drawW * 0.006,
+            cornerY - drawH * 0.0075
+          );
+          ctx.moveTo(mCx + mouthHalfW + drawW * 0.0025, cornerY - drawH * 0.0005);
+          ctx.quadraticCurveTo(
+            mCx + mouthHalfW + drawW * 0.0085,
+            cornerY - drawH * 0.0035,
+            mCx + mouthHalfW + drawW * 0.006,
+            cornerY - drawH * 0.0075
           );
           ctx.stroke();
         }
 
-        // Delicate anime coral lower-lip gloss highlight + tiny under-lip cel shadow
-        ctx.strokeStyle = rig.lipTint;
-        ctx.globalAlpha = blendOverlay * 0.55;
-        ctx.lineWidth = Math.max(1.2, drawW * 0.0048);
-        ctx.beginPath();
-        ctx.moveTo(mCx - mouthHalfW * 0.42, botApexY + drawH * 0.0035);
-        ctx.quadraticCurveTo(mCx, botApexY + drawH * 0.0055, mCx + mouthHalfW * 0.42, botApexY + drawH * 0.0035);
-        ctx.stroke();
-
-        ctx.strokeStyle = 'rgba(255, 240, 232, 0.55)';
-        ctx.lineWidth = Math.max(0.9, drawW * 0.0028);
-        ctx.beginPath();
-        ctx.moveTo(mCx - mouthHalfW * 0.22, botApexY + drawH * 0.0042);
-        ctx.lineTo(mCx + mouthHalfW * 0.22, botApexY + drawH * 0.0042);
-        ctx.stroke();
-
         ctx.restore();
       }
 
-      // 3. Natural Anime Eye Blinks (upper eyelid skin sweep + expressive arched anime eyelash stroke)
+      // 3. Natural Anime Eye Blinks + subtle happy lower-cheek push when smiling
       let blinkAmount = 0;
       const blinkElapsed = now - nextBlinkAt;
       const BLINK_DURATION = 148;
@@ -688,6 +998,36 @@ export function BalqisSpeakingAvatar() {
           doubleBlinkQueued = false;
           nextBlinkAt = now + 2600 + Math.random() * 2600;
         }
+      }
+
+      const happyEyeLift = smileAmount > 0.35 ? (smileAmount - 0.35) * 0.16 : 0;
+      if (happyEyeLift > 0.01 && blinkAmount < 0.25) {
+        const renderHappyLowerCheek = (eye: AnimeEyeMetric) => {
+          const ecx = drawX + drawW * eye.cx;
+          const ecy = drawY + drawH * eye.cy;
+          const erx = drawW * eye.rx;
+          const ery = drawH * eye.ry;
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(ecx, ecy + ery * 0.92, erx * 0.95, ery * 0.48, 0, 0, Math.PI * 2);
+          ctx.clip();
+          ctx.fillStyle = eye.lidColor;
+          ctx.globalAlpha = Math.min(0.68, happyEyeLift * 3.8);
+          ctx.beginPath();
+          ctx.ellipse(
+            ecx,
+            ecy + ery * (1.28 - happyEyeLift * 1.15),
+            erx * 0.92,
+            ery * 0.46,
+            0,
+            Math.PI,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+        };
+        renderHappyLowerCheek(rig.leftEye);
+        renderHappyLowerCheek(rig.rightEye);
       }
 
       if (blinkAmount > 0.03) {
@@ -801,14 +1141,23 @@ export function BalqisSpeakingAvatar() {
                 </linearGradient>
               </defs>
               <rect width="240" height="320" fill="url(#animeFallbackBg)" />
-              <path d="M48 320 Q58 218 120 218 Q182 218 192 320 Z" fill="#8C2B4D" stroke="#2D0B18" strokeWidth="3" />
-              <ellipse cx="120" cy="126" rx="64" ry="82" fill="#EBD0A4" stroke="#3C2318" strokeWidth="3" />
-              <ellipse cx="120" cy="134" rx="44" ry="54" fill="#F0C7A8" stroke="#3C2318" strokeWidth="2.5" />
-              <circle cx="101" cy="126" r="7" fill="#5D3218" />
-              <circle cx="139" cy="126" r="7" fill="#5D3218" />
-              <circle cx="99" cy="123" r="2.2" fill="#FFFFFF" />
-              <circle cx="137" cy="123" r="2.2" fill="#FFFFFF" />
-              <path d="M108 158 Q120 168 132 158" stroke="#3B1A19" strokeWidth="2.5" fill="#7D2430" />
+              {/* Wavy dark chestnut hair (non-hijab stylist) */}
+              <path d="M56 122 Q54 44 120 42 Q186 44 184 122 Q196 186 176 226 L64 226 Q44 186 56 122 Z" fill="#3B231A" stroke="#1E0E0A" strokeWidth="3" />
+              <path d="M48 320 Q58 218 120 218 Q182 218 192 320 Z" fill="#7D2443" stroke="#2D0B18" strokeWidth="3" />
+              <path d="M98 220 L120 278 L142 220 Z" fill="#F2DEC6" stroke="#2D0B18" strokeWidth="2" />
+              <ellipse cx="120" cy="142" rx="44" ry="54" fill="#F0C7A8" stroke="#3C2318" strokeWidth="2.5" />
+              {/* Soft curtain bangs */}
+              <path d="M74 124 Q84 74 120 74 Q112 108 82 132 Z" fill="#4A2D22" stroke="#1E0E0A" strokeWidth="2" />
+              <path d="M166 124 Q156 74 120 74 Q128 108 158 132 Z" fill="#4A2D22" stroke="#1E0E0A" strokeWidth="2" />
+              <circle cx="77" cy="150" r="4.5" fill="#FFFDF9" stroke="#3C2318" strokeWidth="1.2" />
+              <circle cx="163" cy="150" r="4.5" fill="#FFFDF9" stroke="#3C2318" strokeWidth="1.2" />
+              <circle cx="100" cy="136" r="7" fill="#5D3218" />
+              <circle cx="140" cy="136" r="7" fill="#5D3218" />
+              <circle cx="98" cy="133" r="2.2" fill="#FFFFFF" />
+              <circle cx="138" cy="133" r="2.2" fill="#FFFFFF" />
+              <path d="M107 168 Q120 179 133 168 Q120 172 107 168 Z" fill="#C81D31" stroke="#4A0912" strokeWidth="1.6" />
+              <path d="M107 168 Q120 163 133 168" stroke="#8F1022" strokeWidth="2.4" fill="#A91427" />
+              <ellipse cx="117" cy="172.5" rx="3.5" ry="1.1" fill="rgba(255,238,240,0.85)" />
             </svg>
           )}
 

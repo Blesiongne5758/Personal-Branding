@@ -5,11 +5,13 @@ import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
+import { getProductBranchStock } from '../utils/branchStock';
 
 export function DetailProdukScreen() {
   const {
     params,
     products,
+    branches,
     goBack,
     navigate,
     cartCount,
@@ -288,6 +290,61 @@ export function DetailProdukScreen() {
               )}
             </dl>
           </div>
+
+          {/* Ketersediaan Stok & Lokasi per Cabang */}
+          {branches.filter((b) => b.active).length > 0 && (
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                    storefront
+                  </span>
+                  <h3 className="font-body text-label-lg text-light-on-surface">
+                    Ketersediaan Stok per Cabang
+                  </h3>
+                </div>
+                <span className="font-body text-[11px] text-light-on-surface-variant tabular-nums">
+                  Total: {product.stock} pcs
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {branches
+                  .filter((b) => b.active)
+                  .map((b) => {
+                    const qty = getProductBranchStock(product, b.id, branches);
+                    return (
+                      <div
+                        key={b.id}
+                        className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant/60 px-2.5 py-2 flex items-start justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-body text-label-sm font-semibold text-light-on-surface truncate">
+                            {b.name} ({b.code})
+                          </p>
+                          <p className="font-body text-[10px] text-light-on-surface-variant truncate">
+                            {b.city || b.address}
+                          </p>
+                          {b.openingHours && (
+                            <p className="font-body text-[10px] text-light-on-surface-variant">
+                              {b.openingHours}
+                            </p>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 px-2 py-0.5 rounded-full font-body text-[10px] font-semibold tabular-nums ${
+                            qty > 0
+                              ? 'bg-champagne-cream text-on-champagne-cream'
+                              : 'bg-light-error-container text-light-on-error-container'
+                          }`}
+                        >
+                          {qty > 0 ? `${qty} ready` : 'Habis'}
+                        </span>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Variant Selector */}

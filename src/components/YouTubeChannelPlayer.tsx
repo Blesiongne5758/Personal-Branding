@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { extractYouTubeVideoId } from '../utils/youtube';
+import { extractYouTubePlaylistId, extractYouTubeVideoId } from '../utils/youtube';
 
 interface YTPlayerInstance {
   destroy: () => void;
   loadVideoById: (videoId: string) => void;
   cueVideoById: (videoId: string) => void;
+  loadPlaylist: (config: { listType: 'playlist'; list: string; index?: number; startSeconds?: number }) => void;
+  cuePlaylist: (config: { listType: 'playlist'; list: string; index?: number; startSeconds?: number }) => void;
   playVideo: () => void;
   unMute: () => void;
   isMuted: () => boolean;
@@ -16,7 +18,7 @@ interface YTNamespace {
   Player: new (
     elementId: string | HTMLElement,
     options: {
-      videoId: string;
+      videoId?: string;
       width?: string | number;
       height?: string | number;
       playerVars?: Record<string, string | number>;
@@ -114,10 +116,12 @@ export function YouTubeChannelPlayer({
   onError,
 }: YouTubeChannelPlayerProps) {
   const videoId = extractYouTubeVideoId(videoUrlOrId) || '';
+  const playlistId = extractYouTubePlaylistId(videoUrlOrId) || '';
+  const mediaKey = videoId ? `v:${videoId}` : playlistId ? `p:${playlistId}` : '';
   const reactId = useId().replace(/:/g, '');
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayerInstance | null>(null);
-  const currentVideoIdRef = useRef<string>(videoId);
+  const currentMediaKeyRef = useRef<string>(mediaKey);
   const onPlayingRef = useRef(onPlaying);
   const onEndedRef = useRef(onEnded);
   const onErrorRef = useRef(onError);
@@ -135,14 +139,14 @@ export function YouTubeChannelPlayer({
   useEffect(() => {
     endedTriggeredForRef.current = null;
     setNeedsAudioTap(false);
-    currentVideoIdRef.current = videoId;
+    currentMediaKeyRef.current = mediaKey;
 
     if (playbackCheckTimerRef.current !== null) {
       window.clearTimeout(playbackCheckTimerRef.current);
       playbackCheckTimerRef.current = null;
     }
 
-    if (!videoId || !containerRef.current) return;
+    if ((!videoId && !playlistId) || !containerRef.current) return;
 
     let cancelled = false;
 
@@ -183,11 +187,20 @@ export function YouTubeChannelPlayer({
       try {
         playerRef.current.unMute();
         playerRef.current.setVolume(100);
-        if (autoPlayRef.current) {
-          playerRef.current.loadVideoById(videoId);
-          schedulePlaybackVerification(playerRef.current);
-        } else {
-          playerRef.current.cueVideoById(videoId);
+        if (videoId) {
+          if (autoPlayRef.current) {
+            playerRef.current.loadVideoById(videoId);
+            schedulePlaybackVerification(playerRef.current);
+          } else {
+            playerRef.current.cueVideoById(videoId);
+          }
+        } else if (playlistId) {
+          if (autoPlayRef.current) {
+            playerRef.current.loadPlaylist({ listType: 'playlist', list: playlistId, index: 0 });
+            schedulePlaybackVerification(playerRef.current);
+          } else {
+            playerRef.current.cuePlaylist({ listType: 'playlist', list: playlistId, index: 0 });
+          }
         }
         return () => {
           cancelled = true;
@@ -224,19 +237,25 @@ export function YouTubeChannelPlayer({
             ? window.location.origin
             : undefined;
 
+        const playerVars: Record<string, string | number> = {
+          autoplay: autoPlayRef.current ? 1 : 0,
+          mute: 0,
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          enablejsapi: 1,
+          ...(origin ? { origin } : {}),
+        };
+        if (!videoId && playlistId) {
+          playerVars.listType = 'playlist';
+          playerVars.list = playlistId;
+        }
+
         const player = new YT.Player(mountEl, {
-          videoId: currentVideoIdRef.current,
+          ...(videoId ? { videoId } : {}),
           width: '100%',
           height: '100%',
-          playerVars: {
-            autoplay: autoPlayRef.current ? 1 : 0,
-            mute: 0,
-            rel: 0,
-            modestbranding: 1,
-            playsinline: 1,
-            enablejsapi: 1,
-            ...(origin ? { origin } : {}),
-          },
+          playerVars,
           events: {
             onReady: (event) => {
               if (cancelled) return;
@@ -279,9 +298,9 @@ export function YouTubeChannelPlayer({
                   // ignore
                 }
               } else if (event.data === 0) {
-                const finishedId = currentVideoIdRef.current;
-                if (endedTriggeredForRef.current !== finishedId) {
-                  endedTriggeredForRef.current = finishedId;
+                const finishedKey = currentMediaKeyRef.current;
+                if (endedTriggeredForRef.current !== finishedKey) {
+                  endedTriggeredForRef.current = finishedKey;
                   onEndedRef.current?.();
                 }
               }
@@ -309,7 +328,21 @@ export function YouTubeChannelPlayer({
         playbackCheckTimerRef.current = null;
       }
     };
-  }, [videoId, reactId]);
+  }, [mediaKey, videoId, playlistId, reactId]);
+
+  useEffect(() => {
+    if (!autoPlay || !playerRef.current) return;
+    try {
+      const st = playerRef.current.getPlayerState();
+      if (st !== 1 && st !== 3) {
+        playerRef.current.unMute();
+        playerRef.current.setVolume(100);
+        playerRef.current.playVideo();
+      }
+    } catch {
+      // ignore
+    }
+  }, [autoPlay]);
 
   useEffect(() => {
     return () => {
