@@ -1730,25 +1730,33 @@ export function DasborAdminScreen() {
         formatRp,
       });
 
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAdminAuthHeaders(),
-        },
-        body: JSON.stringify({
-          messages: [{ role: 'user', text: clean }],
-          settings: {
-            assistantName: cfg.assistantName,
-            model: cfg.model,
-            thinkingLevel: cfg.thinkingLevel,
-            personaTone: cfg.personaTone,
-            systemPrompt: cfg.systemPrompt,
-            includeCatalogContext: cfg.includeCatalogContext,
+      const adminChatCtrl = new AbortController();
+      const adminChatTimer = window.setTimeout(() => adminChatCtrl.abort(), 15_000);
+      let res: Response;
+      try {
+        res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAdminAuthHeaders(),
           },
-          catalogSummary: summary,
-        }),
-      });
+          signal: adminChatCtrl.signal,
+          body: JSON.stringify({
+            messages: [{ role: 'user', text: clean }],
+            settings: {
+              assistantName: cfg.assistantName,
+              model: cfg.model,
+              thinkingLevel: cfg.thinkingLevel,
+              personaTone: cfg.personaTone,
+              systemPrompt: cfg.systemPrompt,
+              includeCatalogContext: cfg.includeCatalogContext,
+            },
+            catalogSummary: summary,
+          }),
+        });
+      } finally {
+        window.clearTimeout(adminChatTimer);
+      }
       const data = (await res.json()) as {
         reply?: string;
         modelUsed?: string;

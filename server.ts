@@ -212,9 +212,55 @@ function getGeminiClient(): {
 let geminiChatQuotaCooldownUntil = 0;
 let geminiTtsQuotaCooldownUntil = 0;
 let geminiFlashTtsCooldownUntil = 0;
-const GEMINI_CHAT_QUOTA_COOLDOWN_MS = 12_000;
-const GEMINI_TTS_QUOTA_COOLDOWN_MS = 15_000;
+const GEMINI_CHAT_QUOTA_COOLDOWN_MS = 18_000;
+const GEMINI_TTS_QUOTA_COOLDOWN_MS = 18_000;
 const GEMINI_FLASH_TTS_COOLDOWN_MS = 10 * 60_000;
+
+const EXTERNAL_MODEL_COOLDOWN_MAP = new Map<string, number>();
+const EXTERNAL_PROVIDER_QUOTA_COOLDOWN_MS = 45_000;
+const EXTERNAL_PROVIDER_AUTH_COOLDOWN_MS = 5 * 60_000;
+
+interface ServerTtsCacheEntry {
+  audioBase64: string;
+  mimeType: string;
+  modelUsed: string;
+  voiceName: string;
+  ts: number;
+}
+const SERVER_TTS_CACHE = new Map<string, ServerTtsCacheEntry>();
+const SERVER_TTS_CACHE_MAX = 64;
+const SERVER_TTS_CACHE_TTL_MS = 20 * 60_000;
+const SERVER_INFLIGHT_TTS = new Map<string, Promise<ServerTtsCacheEntry>>();
+
+let cachedFallbackCatalog: { snapshot: PublicCatalogSnapshot | null; expiresAt: number } | null = null;
+const FALLBACK_CATALOG_TTL_MS = 15_000;
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`DEADLINE_EXCEEDED: ${label} timed out after ${ms}ms`));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function getCachedPublicCatalogSnapshot(): Promise<PublicCatalogSnapshot | null> {
+  if (cachedFallbackCatalog && Date.now() < cachedFallbackCatalog.expiresAt) {
+    return cachedFallbackCatalog.snapshot;
+  }
+  const snapshot = (await getStoreSnapshot('public_catalog').catch(
+    () => null
+  )) as PublicCatalogSnapshot | null;
+  cachedFallbackCatalog = { snapshot, expiresAt: Date.now() + FALLBACK_CATALOG_TTL_MS };
+  return snapshot;
+}
 
 function isGeminiStrictQuotaError(message: string): boolean {
   const lower = message.toLowerCase();
@@ -250,7 +296,7 @@ function isTransientGeminiError(message: string): boolean {
   return isGeminiQuotaOrTransientError(message);
 }
 
-async function withGeminiRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise<T> {
+async function withGeminiRetry<T>(fn: () => Promise<T>, maxRetries = 1): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
@@ -261,7 +307,7 @@ async function withGeminiRetry<T>(fn: () => Promise<T>, maxRetries = 2): Promise
       if (attempt >= maxRetries || !isTransientGeminiError(msg)) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
+      await new Promise((resolve) => setTimeout(resolve, 200 * (attempt + 1)));
     }
   }
   throw lastErr;
@@ -284,7 +330,7 @@ function mapGeminiErrorStatus(message: string): { status: number; userMessage: s
     return {
       status: 429,
       userMessage:
-        'Batas kuota gratis Gemini lagi padat nih, bestie! Tambahkan OPENROUTER_API_KEY, XAI_API_KEY (Grok), atau GROQ_API_KEY di Settings > Secrets untuk backup otomatis, atau tunggu beberapa detik lalu coba lagi.',
+        'Layanan suara dan AI sedang cukup padat. Mohon tunggu beberapa detik lalu coba kembali.',
     };
   }
   if (lower.includes('not_found') || lower.includes('404')) {
@@ -331,9 +377,22 @@ async function callOpenAiCompatibleChatProvider(params: {
   systemInstruction: string;
   messages: IncomingChatMessage[];
   extraHeaders?: Record<string, string>;
+  timeoutMs?: number;
+  maxModels?: number;
 }): Promise<ExternalProviderCallResult | null> {
   const uniqueModels = Array.from(new Set(params.models.map((m) => m.trim()).filter(Boolean)));
-  for (const model of uniqueModels) {
+  const candidates = uniqueModels.slice(0, params.maxModels ?? 3);
+  const now = Date.now();
+  const providerCooldownKey = `provider:${params.engineTier}`;
+  if ((EXTERNAL_MODEL_COOLDOWN_MAP.get(providerCooldownKey) || 0) > now) {
+    return null;
+  }
+
+  for (const model of candidates) {
+    const modelCooldownKey = `${params.engineTier}:${model}`;
+    if ((EXTERNAL_MODEL_COOLDOWN_MAP.get(modelCooldownKey) || 0) > Date.now()) {
+      continue;
+    }
     try {
       const apiRes = await fetch(params.endpoint, {
         method: 'POST',
@@ -342,16 +401,16 @@ async function callOpenAiCompatibleChatProvider(params: {
           Authorization: `Bearer ${params.apiKey}`,
           ...(params.extraHeaders || {}),
         },
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(params.timeoutMs ?? 7_500),
         body: JSON.stringify({
           model,
-          temperature: 0.84,
-          max_tokens: 1500,
+          temperature: 0.8,
+          max_tokens: 900,
           messages: [
             { role: 'system', content: params.systemInstruction },
             ...params.messages.map((m) => ({
               role: m.role,
-              content: m.text.trim().slice(0, 2000),
+              content: m.text.trim().slice(0, 1800),
             })),
           ],
         }),
@@ -364,6 +423,8 @@ async function callOpenAiCompatibleChatProvider(params: {
       };
       const reply = extractOpenAiReplyText(json?.choices?.[0]);
       if (apiRes.ok && reply) {
+        EXTERNAL_MODEL_COOLDOWN_MAP.delete(modelCooldownKey);
+        EXTERNAL_MODEL_COOLDOWN_MAP.delete(providerCooldownKey);
         return {
           reply,
           modelUsed: model,
@@ -375,8 +436,24 @@ async function callOpenAiCompatibleChatProvider(params: {
         `[AI Stylist][${params.providerLabel}:${model}] HTTP ${apiRes.status}:`,
         json?.error?.message || 'empty response'
       );
-      if (apiRes.status === 401 || apiRes.status === 403) break;
+      if (apiRes.status === 401 || apiRes.status === 403) {
+        EXTERNAL_MODEL_COOLDOWN_MAP.set(
+          providerCooldownKey,
+          Date.now() + EXTERNAL_PROVIDER_AUTH_COOLDOWN_MS
+        );
+        break;
+      }
+      if (apiRes.status === 429 || apiRes.status === 404 || apiRes.status >= 500) {
+        EXTERNAL_MODEL_COOLDOWN_MAP.set(
+          modelCooldownKey,
+          Date.now() + EXTERNAL_PROVIDER_QUOTA_COOLDOWN_MS
+        );
+      }
     } catch (err: unknown) {
+      EXTERNAL_MODEL_COOLDOWN_MAP.set(
+        modelCooldownKey,
+        Date.now() + EXTERNAL_PROVIDER_QUOTA_COOLDOWN_MS
+      );
       console.warn(
         `[AI Stylist][${params.providerLabel}:${model}] network error:`,
         err instanceof Error ? err.message : 'unknown'
@@ -1786,7 +1863,7 @@ async function startServer() {
           typeof m.text === 'string' &&
           m.text.trim().length > 0
       )
-      .slice(-16);
+      .slice(-10);
 
     if (cleanedMessages.length === 0) {
       res.status(400).json({ error: 'Pesan tidak boleh kosong.' });
@@ -1845,10 +1922,22 @@ async function startServer() {
         externalBundlePromise = (async () => {
           const [extRes, ytResults, geoResults] = await Promise.all([
             needsExternalSearch
-              ? fetchExternalFashionResearch(lastUserText)
+              ? withTimeout(
+                  fetchExternalFashionResearch(lastUserText),
+                  4_800,
+                  'external-research'
+                ).catch(() => ({ triggered: false, query: '', sources: [], contextText: '' }))
               : Promise.resolve({ triggered: false, query: '', sources: [], contextText: '' }),
-            needsYouTubeLookup ? searchExternalYouTube(lastUserText) : Promise.resolve([]),
-            needsMapGeocode ? searchExternalGeocode(lastUserText) : Promise.resolve([]),
+            needsYouTubeLookup
+              ? withTimeout(searchExternalYouTube(lastUserText), 4_800, 'youtube-search').catch(
+                  () => []
+                )
+              : Promise.resolve([]),
+            needsMapGeocode
+              ? withTimeout(searchExternalGeocode(lastUserText), 4_800, 'map-geocode').catch(
+                  () => []
+                )
+              : Promise.resolve([]),
           ]);
 
           const sections: string[] = [];
@@ -1932,11 +2021,10 @@ async function startServer() {
         models: [
           process.env.XAI_MODEL || '',
           'grok-3-mini-fast',
-          'grok-3-mini',
           'grok-3-fast',
-          'grok-3-latest',
-          'grok-2-latest',
         ],
+        maxModels: 2,
+        timeoutMs: 7_500,
         systemInstruction: enrichedPrompt,
         messages: cleanedMessages,
       });
@@ -1967,10 +2055,9 @@ async function startServer() {
           'openrouter/free',
           'google/gemini-2.0-flash-exp:free',
           'meta-llama/llama-3.3-70b-instruct:free',
-          'qwen/qwen-2.5-72b-instruct:free',
-          'google/gemma-3-27b-it:free',
-          'mistralai/mistral-small-3.1-24b-instruct:free',
         ],
+        maxModels: 2,
+        timeoutMs: 7_500,
         systemInstruction: enrichedPrompt,
         messages: cleanedMessages,
         extraHeaders: {
@@ -2016,12 +2103,10 @@ async function startServer() {
       ) => {
         const cfg: {
           systemInstruction: string;
-          temperature?: number;
           thinkingConfig?: { thinkingLevel: ThinkingLevel };
           tools?: Array<{ googleSearch: Record<string, never> }>;
         } = {
           systemInstruction: geminiInstruction,
-          temperature: 0.85,
         };
 
         if (enableSearchTool) {
@@ -2034,8 +2119,6 @@ async function startServer() {
             cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.XHIGH };
           } else if (level === 'HIGH') {
             cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.HIGH };
-          } else if (level === 'MEDIUM' && needsExternalSearch) {
-            cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.MEDIUM };
           } else {
             cfg.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
           }
@@ -2045,16 +2128,21 @@ async function startServer() {
 
       const callGeminiChat = async (
         targetModel: 'gemini-4-hydrogen' | 'gemini-3.5-flash-lite',
-        retries = 1,
+        retries = 0,
         enableSearchTool = needsExternalSearch
       ) => {
+        const timeoutMs = enableSearchTool ? 12_500 : 9_000;
         const response = await withGeminiRetry(
           () =>
-            ai.models.generateContent({
-              model: targetModel,
-              contents,
-              config: buildModelConfig(targetModel, enableSearchTool),
-            }),
+            withTimeout(
+              ai.models.generateContent({
+                model: targetModel,
+                contents,
+                config: buildModelConfig(targetModel, enableSearchTool),
+              }),
+              timeoutMs,
+              `gemini-chat:${targetModel}`
+            ),
           retries
         );
         return { response, usedModel: targetModel };
@@ -2063,7 +2151,7 @@ async function startServer() {
       try {
         let result: Awaited<ReturnType<typeof callGeminiChat>>;
         try {
-          result = await callGeminiChat(primaryModel, 1, needsExternalSearch);
+          result = await callGeminiChat(primaryModel, 0, needsExternalSearch);
         } catch (primaryErr: unknown) {
           const primaryMsg = primaryErr instanceof Error ? primaryErr.message : '';
           if (isTransientGeminiError(primaryMsg) || primaryMsg.toLowerCase().includes('404')) {
@@ -2148,7 +2236,9 @@ async function startServer() {
         engineTier: 'groq',
         endpoint: 'https://api.groq.com/openai/v1/chat/completions',
         apiKey: groqKey,
-        models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
+        models: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'],
+        maxModels: 2,
+        timeoutMs: 6_500,
         systemInstruction: enrichedPrompt,
         messages: cleanedMessages,
       });
@@ -2193,7 +2283,7 @@ async function startServer() {
     const routedFromGemini = Boolean(geminiQuotaError);
 
     try {
-      const publicCatalog = (await getStoreSnapshot('public_catalog').catch(() => null)) as PublicCatalogSnapshot | null;
+      const publicCatalog = await getCachedPublicCatalogSnapshot();
       const reply = generateBuiltinFreeStylistReply({
         messages: cleanedMessages,
         catalogSnapshot: publicCatalog,
@@ -2252,22 +2342,26 @@ async function startServer() {
     }
 
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-3.5-transcribe',
-        contents: {
-          parts: [
-            {
-              inlineData: {
-                mimeType,
-                data: audioBase64,
+      const response = await withTimeout(
+        ai.models.generateContent({
+          model: 'gemini-3.5-transcribe',
+          contents: {
+            parts: [
+              {
+                inlineData: {
+                  mimeType,
+                  data: audioBase64,
+                },
               },
-            },
-            {
-              text: 'Transkripsikan ucapan audio ini secara akurat dalam bahasa Indonesia (atau bahasa asli pembicara). Kembalikan hanya teks transkrip tanpa komentar tambahan.',
-            },
-          ],
-        },
-      });
+              {
+                text: 'Transkripsikan ucapan audio ini secara akurat dalam bahasa Indonesia (atau bahasa asli pembicara). Kembalikan hanya teks transkrip tanpa komentar tambahan.',
+              },
+            ],
+          },
+        }),
+        8_000,
+        'gemini-transcribe'
+      );
 
       const transcript = (response.text || '').trim();
       if (!transcript) {
@@ -2355,81 +2449,119 @@ async function startServer() {
         ? body.style.trim().slice(0, 520)
         : getTtsStyleForMood(mood);
 
+    const ttsCacheKey = `${voiceName}:${mood}:${cleanText}`;
+    const cachedTts = SERVER_TTS_CACHE.get(ttsCacheKey);
+    if (cachedTts && Date.now() - cachedTts.ts < SERVER_TTS_CACHE_TTL_MS) {
+      res.json({
+        audioBase64: cachedTts.audioBase64,
+        mimeType: cachedTts.mimeType,
+        modelUsed: cachedTts.modelUsed,
+        voiceName: cachedTts.voiceName,
+        cached: true,
+      });
+      return;
+    }
+
     const synthesizeWithModel = async (ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
       const targetText = ttsModel === 'gemini-3.8-flash-tts' ? expressiveText : cleanText;
-      return ai.interactions.create({
-        model: ttsModel,
-        input: [
-          {
-            type: 'text',
-            text: targetText,
-            annotations: [
+      const timeoutMs = ttsModel === 'gemini-3.8-flash-tts' ? 8_500 : 6_800;
+      return withTimeout(
+        ai.interactions.create({
+          model: ttsModel,
+          input: [
+            {
+              type: 'text',
+              text: targetText,
+              annotations: [
+                {
+                  type: 'speech_metadata',
+                  style,
+                },
+              ],
+            },
+          ],
+          response_format: { type: 'audio' },
+          generation_config: {
+            speech_config: [
               {
-                type: 'speech_metadata',
-                style,
+                language: 'id-ID',
+                voice: voiceName,
               },
             ],
           },
-        ],
-        response_format: { type: 'audio' },
-        generation_config: {
-          speech_config: [
-            {
-              language: 'id-ID',
-              voice: voiceName,
-            },
-          ],
-        },
-        store: false,
-      });
+          store: false,
+        }),
+        timeoutMs,
+        `gemini-tts:${ttsModel}`
+      );
     };
 
     try {
-      const flashInCooldown = Date.now() < geminiFlashTtsCooldownUntil;
-      const preferFlashFirst = !flashInCooldown && isSinging;
+      let inflight = SERVER_INFLIGHT_TTS.get(ttsCacheKey);
+      if (!inflight) {
+        inflight = (async (): Promise<ServerTtsCacheEntry> => {
+          const flashInCooldown = Date.now() < geminiFlashTtsCooldownUntil;
+          const preferFlashFirst = !flashInCooldown && isSinging;
 
-      const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferFlashFirst
-        ? 'gemini-3.8-flash-tts'
-        : 'gemini-3.8-flash-lite-tts';
-      const secondaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = preferFlashFirst
-        ? 'gemini-3.8-flash-lite-tts'
-        : 'gemini-3.8-flash-tts';
+          const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
+            preferFlashFirst ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
+          const secondaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
+            preferFlashFirst ? 'gemini-3.8-flash-lite-tts' : 'gemini-3.8-flash-tts';
 
-      let usedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = primaryTtsModel;
-      let interaction;
-      try {
-        interaction = await synthesizeWithModel(primaryTtsModel);
-      } catch (errPrimary: unknown) {
-        const msg = errPrimary instanceof Error ? errPrimary.message : '';
-        if (primaryTtsModel === 'gemini-3.8-flash-tts' && isGeminiQuotaOrTransientError(msg)) {
-          geminiFlashTtsCooldownUntil = Date.now() + GEMINI_FLASH_TTS_COOLDOWN_MS;
-        }
-        const canTrySecondary =
-          secondaryTtsModel === 'gemini-3.8-flash-lite-tts' ||
-          Date.now() >= geminiFlashTtsCooldownUntil;
-        if (canTrySecondary) {
-          usedTtsModel = secondaryTtsModel;
-          interaction = await synthesizeWithModel(secondaryTtsModel);
-        } else {
-          throw errPrimary;
-        }
+          let usedTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' = primaryTtsModel;
+          let interaction;
+          try {
+            interaction = await synthesizeWithModel(primaryTtsModel);
+          } catch (errPrimary: unknown) {
+            const msg = errPrimary instanceof Error ? errPrimary.message : '';
+            if (primaryTtsModel === 'gemini-3.8-flash-tts' && isGeminiQuotaOrTransientError(msg)) {
+              geminiFlashTtsCooldownUntil = Date.now() + GEMINI_FLASH_TTS_COOLDOWN_MS;
+            }
+            const canTrySecondary =
+              secondaryTtsModel === 'gemini-3.8-flash-lite-tts' ||
+              Date.now() >= geminiFlashTtsCooldownUntil;
+            if (canTrySecondary) {
+              usedTtsModel = secondaryTtsModel;
+              interaction = await synthesizeWithModel(secondaryTtsModel);
+            } else {
+              throw errPrimary;
+            }
+          }
+
+          const base64Audio = interaction?.output_audio?.data;
+          if (!base64Audio) {
+            throw new Error('EMPTY_TTS_AUDIO');
+          }
+
+          geminiTtsQuotaCooldownUntil = 0;
+          if (usedTtsModel === 'gemini-3.8-flash-tts') {
+            geminiFlashTtsCooldownUntil = 0;
+          }
+          const entry: ServerTtsCacheEntry = {
+            audioBase64: base64Audio,
+            mimeType: interaction?.output_audio?.mime_type || 'audio/wav',
+            modelUsed: usedTtsModel,
+            voiceName,
+            ts: Date.now(),
+          };
+          if (SERVER_TTS_CACHE.size >= SERVER_TTS_CACHE_MAX) {
+            const oldestKey = SERVER_TTS_CACHE.keys().next().value;
+            if (oldestKey) SERVER_TTS_CACHE.delete(oldestKey);
+          }
+          SERVER_TTS_CACHE.set(ttsCacheKey, entry);
+          return entry;
+        })().finally(() => {
+          SERVER_INFLIGHT_TTS.delete(ttsCacheKey);
+        });
+        SERVER_INFLIGHT_TTS.set(ttsCacheKey, inflight);
       }
 
-      const base64Audio = interaction?.output_audio?.data;
-      if (!base64Audio) {
-        res.status(502).json({ error: 'Audio suara gagal dihasilkan.' });
-        return;
-      }
-
-      geminiTtsQuotaCooldownUntil = 0;
-      if (usedTtsModel === 'gemini-3.8-flash-tts') {
-        geminiFlashTtsCooldownUntil = 0;
-      }
+      const result = await inflight;
       res.json({
-        audioBase64: base64Audio,
-        mimeType: interaction?.output_audio?.mime_type || 'audio/wav',
-        modelUsed: usedTtsModel,
-        voiceName,
+        audioBase64: result.audioBase64,
+        mimeType: result.mimeType,
+        modelUsed: result.modelUsed,
+        voiceName: result.voiceName,
       });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Gagal menghasilkan audio TTS.';
@@ -6355,6 +6487,7 @@ async function startServer() {
         model: 'gemini-4-live',
         config: {
           responseModalities: [Modality.AUDIO],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
           speechConfig: {
             voiceConfig: {
               prebuiltVoiceConfig: { voiceName },

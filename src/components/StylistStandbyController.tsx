@@ -382,7 +382,7 @@ export function StylistStandbyController() {
         ) {
           const wakeReply =
             screen === 'hiburan'
-              ? `Iya, saya ${assistantDisplayName} siap membantu! Lagu atau video YouTube apa yang ingin Anda putar dan masukkan ke playlist publik? Atau sebutkan saja lagu berikutnya.`
+              ? 'Anda ingin lagu apa? Tinggal sebutkan saja ya.'
               : `Iya, ada yang bisa ${assistantDisplayName} bantu? Silakan sampaikan pertanyaan, permintaan lagu, atau halaman yang ingin Anda buka.`;
           setMatchedProducts([]);
           setLastSources([]);
@@ -458,25 +458,33 @@ export function StylistStandbyController() {
         const profileCtx = formatStyleProfileContext(loadSavedStyleProfile());
         const effectiveSystemPrompt = [aiSettings.systemPrompt, profileCtx].filter(Boolean).join('\n');
 
-        const res = await fetch('/api/ai/chat', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...getAdminAuthHeaders(),
-          },
-          body: JSON.stringify({
-            messages: [...historyRef.current.slice(-6), { role: 'user', text: commandText }],
-            settings: {
-              assistantName: aiSettings.assistantName,
-              model: aiSettings.model,
-              thinkingLevel: aiSettings.thinkingLevel,
-              personaTone: aiSettings.personaTone,
-              systemPrompt: effectiveSystemPrompt,
-              includeCatalogContext: aiSettings.includeCatalogContext,
+        const chatCtrl = new AbortController();
+        const chatTimer = window.setTimeout(() => chatCtrl.abort(), 14_000);
+        let res: Response;
+        try {
+          res = await fetch('/api/ai/chat', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...getAdminAuthHeaders(),
             },
-            catalogSummary,
-          }),
-        });
+            signal: chatCtrl.signal,
+            body: JSON.stringify({
+              messages: [...historyRef.current.slice(-6), { role: 'user', text: commandText }],
+              settings: {
+                assistantName: aiSettings.assistantName,
+                model: aiSettings.model,
+                thinkingLevel: aiSettings.thinkingLevel,
+                personaTone: aiSettings.personaTone,
+                systemPrompt: effectiveSystemPrompt,
+                includeCatalogContext: aiSettings.includeCatalogContext,
+              },
+              catalogSummary,
+            }),
+          });
+        } finally {
+          window.clearTimeout(chatTimer);
+        }
 
         const data = (await res.json().catch(() => ({}))) as {
           reply?: string;
@@ -594,8 +602,8 @@ export function StylistStandbyController() {
 
     vadHandleRef.current = createVadVoiceTurnCapture({
       preferredDeviceId: getAudioRouteState().selectedInputDeviceId,
-      silenceStopMs: 1250,
-      maxTurnMs: 16000,
+      silenceStopMs: 780,
+      maxTurnMs: 14000,
       onSpeechDetected: () => {
         if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current) return;
         setWaitingUserFinish(true);
@@ -701,7 +709,7 @@ export function StylistStandbyController() {
           const isQuickPhrase =
             STOP_STANDBY_PATTERN.test(accumulated) ||
             buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(accumulated);
-          const waitMs = isQuickPhrase ? 220 : getPatientTurnWaitMs(accumulated);
+          const waitMs = isQuickPhrase ? 160 : getPatientTurnWaitMs(accumulated);
           utteranceCommitTimerRef.current = window.setTimeout(() => {
             utteranceCommitTimerRef.current = null;
             flushPendingUtteranceNow();
@@ -716,7 +724,7 @@ export function StylistStandbyController() {
           if (activeRef.current && !isSpeakingRef.current && !isProcessingRef.current) {
             restartTimerRef.current = window.setTimeout(() => {
               startRecognitionRef.current();
-            }, getRecommendedMicRestartDelayMs() + 340);
+            }, getRecommendedMicRestartDelayMs() + 180);
           }
           return;
         }
@@ -762,8 +770,8 @@ export function StylistStandbyController() {
               STOP_STANDBY_PATTERN.test(pendingText) ||
               buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(pendingText);
             const waitMs = isQuickPhrase
-              ? 180
-              : Math.min(820, getPatientTurnWaitMs(pendingText));
+              ? 120
+              : Math.min(580, getPatientTurnWaitMs(pendingText));
             utteranceCommitTimerRef.current = window.setTimeout(() => {
               utteranceCommitTimerRef.current = null;
               flushPendingUtteranceNow();
@@ -771,7 +779,7 @@ export function StylistStandbyController() {
           }
           restartTimerRef.current = window.setTimeout(() => {
             startRecognitionRef.current();
-          }, getRecommendedMicRestartDelayMs() + 80);
+          }, getRecommendedMicRestartDelayMs() + 40);
         }
       };
 

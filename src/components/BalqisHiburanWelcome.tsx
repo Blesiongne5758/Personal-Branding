@@ -30,8 +30,7 @@ interface BalqisHiburanWelcomeProps {
   onVideoAddedAndPlay: (item: MovieItem) => void;
 }
 
-const WELCOME_SPEECH_TEXT =
-  'Halo, selamat datang di Ruang Hiburan Bunawan Atelier. Saya Balqis. Lagu atau video YouTube apa yang ingin Anda putar? Sebutkan atau ketik judulnya, akan saya masukkan ke playlist publik dan putar otomatis bersama lagu berikutnya.';
+const WELCOME_SPEECH_TEXT = 'Anda ingin lagu apa? Tinggal sebutkan saja ya.';
 
 export function BalqisHiburanWelcome({
   open,
@@ -56,6 +55,14 @@ export function BalqisHiburanWelcome({
   const speakHandleRef = useRef<SpeakBrowserHandle | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const greetedForOpenRef = useRef(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const startStandbyListeningRef = useRef<() => void>(() => {});
+  const handleSearchRef = useRef<(rawInput?: string, autoPickFirst?: boolean) => Promise<void>>(
+    async () => {}
+  );
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const stopGreetingSpeech = () => {
     speakHandleRef.current?.cancel();
@@ -63,24 +70,124 @@ export function BalqisHiburanWelcome({
     setSpeakingGreeting(false);
   };
 
-  const playGreetingSpeech = () => {
+  const stopListeningOnly = () => {
+    if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    setListening(false);
+  };
+
+  const startStandbyListening = () => {
+    if (!openRef.current || aiStandbyActive || recognitionRef.current) return;
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+
+    setErrorMsg(null);
+    const rec = new Ctor();
+    rec.lang = 'id-ID';
+    rec.continuous = true;
+    rec.interimResults = true;
+    recognitionRef.current = rec;
+    setListening(true);
+
+    let finalText = '';
+    let handled = false;
+    const commitSpoken = (raw: string) => {
+      if (handled || !openRef.current) return;
+      const spoken = raw.trim();
+      if (spoken.length < 2) return;
+      handled = true;
+      stopListeningOnly();
+      if (/^(?:tutup|batal|selesai|keluar|close|cancel|off)\b/i.test(spoken)) {
+        stopGreetingSpeech();
+        onCloseRef.current();
+        return;
+      }
+      const cleaned = spoken
+        .replace(
+          /^(?:hai|halo|balqis|balkis|permisi|tolong|carikan|cari|putarkan|putar|mainkan|play|setel|mau|ingin|lagu|video)\s+/i,
+          ''
+        )
+        .replace(/^(?:lagu|video|musik)\s+/i, '')
+        .trim();
+      const searchTerm = cleaned.length >= 2 ? cleaned : spoken;
+      setQuery(searchTerm);
+      void handleSearchRef.current(searchTerm, true);
+    };
+
+    rec.onresult = (evt) => {
+      let combined = '';
+      for (let i = 0; i < evt.results.length; i++) {
+        const t = evt.results[i]?.[0]?.transcript || '';
+        combined += ` ${t}`;
+        if (evt.results[i]?.isFinal) finalText = combined.trim();
+      }
+      setQuery(combined.trim());
+      if (finalText.trim().length >= 2) {
+        commitSpoken(finalText);
+      }
+    };
+    rec.onerror = (evt) => {
+      recognitionRef.current = null;
+      setListening(false);
+      if (evt.error === 'not-allowed' || evt.error === 'service-not-allowed') {
+        setErrorMsg('Izin mikrofon belum aktif. Ketuk ikon mikrofon atau ketik judul lagu.');
+      }
+    };
+    rec.onend = () => {
+      recognitionRef.current = null;
+      setListening(false);
+      if (!handled && openRef.current && finalText.trim().length >= 2) {
+        commitSpoken(finalText);
+      }
+    };
+    try {
+      rec.start();
+    } catch {
+      recognitionRef.current = null;
+      setListening(false);
+    }
+  };
+  startStandbyListeningRef.current = startStandbyListening;
+
+  const playGreetingSpeech = (autoListenAfter = false) => {
     if (aiStandbyActive) return;
     stopGreetingSpeech();
+    stopListeningOnly();
     const handle = speakWithGeminiOrBrowser({
       text: WELCOME_SPEECH_TEXT,
       voiceName: 'Zephyr',
-      rate: 0.98,
+      rate: 1.0,
       onStart: () => setSpeakingGreeting(true),
       onEnd: () => {
         speakHandleRef.current = null;
         setSpeakingGreeting(false);
+        if (autoListenAfter && openRef.current && !aiStandbyActive) {
+          window.setTimeout(() => {
+            startStandbyListeningRef.current();
+          }, 120);
+        }
       },
       onPlaybackBlocked: () => {
         setSpeakingGreeting(false);
+        if (autoListenAfter && openRef.current && !aiStandbyActive) {
+          startStandbyListeningRef.current();
+        }
       },
     });
     if (handle.supported) {
       speakHandleRef.current = handle;
+    } else if (autoListenAfter && openRef.current && !aiStandbyActive) {
+      startStandbyListeningRef.current();
     }
   };
 
@@ -88,23 +195,15 @@ export function BalqisHiburanWelcome({
     if (!open) {
       greetedForOpenRef.current = false;
       stopGreetingSpeech();
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // ignore
-        }
-        recognitionRef.current = null;
-      }
-      setListening(false);
+      stopListeningOnly();
       return;
     }
 
     if (!greetedForOpenRef.current && !aiStandbyActive) {
       greetedForOpenRef.current = true;
       const timer = window.setTimeout(() => {
-        playGreetingSpeech();
-      }, 280);
+        playGreetingSpeech(true);
+      }, 150);
       return () => {
         window.clearTimeout(timer);
       };
@@ -114,14 +213,8 @@ export function BalqisHiburanWelcome({
   useEffect(() => {
     return () => {
       stopGreetingSpeech();
+      stopListeningOnly();
       cancelAllBrowserSpeech();
-      if (recognitionRef.current) {
-        try {
-          recognitionRef.current.stop();
-        } catch {
-          // ignore
-        }
-      }
     };
   }, []);
 
@@ -211,6 +304,8 @@ export function BalqisHiburanWelcome({
     }
   };
 
+  handleSearchRef.current = handleSearch;
+
   const handleVoicePick = () => {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
@@ -220,57 +315,11 @@ export function BalqisHiburanWelcome({
 
     stopGreetingSpeech();
     if (listening && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-      setListening(false);
+      stopListeningOnly();
       return;
     }
 
-    setErrorMsg(null);
-    const rec = new Ctor();
-    rec.lang = 'id-ID';
-    rec.continuous = false;
-    rec.interimResults = true;
-    recognitionRef.current = rec;
-    setListening(true);
-
-    let finalText = '';
-    rec.onresult = (evt) => {
-      let combined = '';
-      for (let i = 0; i < evt.results.length; i++) {
-        const t = evt.results[i]?.[0]?.transcript || '';
-        combined += ` ${t}`;
-        if (evt.results[i]?.isFinal) finalText = combined.trim();
-      }
-      setQuery(combined.trim());
-    };
-    rec.onerror = () => {
-      setListening(false);
-      recognitionRef.current = null;
-      setErrorMsg('Izin mikrofon belum aktif atau suara belum terdengar jelas.');
-    };
-    rec.onend = () => {
-      setListening(false);
-      recognitionRef.current = null;
-      const spoken = finalText.trim();
-      if (spoken.length >= 2) {
-        const cleaned = spoken
-          .replace(/^(?:hai|halo|balqis|permisi|tolong|carikan|cari|putarkan|putar|mainkan|play)\s+/i, '')
-          .trim();
-        const searchTerm = cleaned.length >= 2 ? cleaned : spoken;
-        setQuery(searchTerm);
-        void handleSearch(searchTerm, true);
-      }
-    };
-    try {
-      rec.start();
-    } catch {
-      setListening(false);
-      recognitionRef.current = null;
-    }
+    startStandbyListening();
   };
 
   if (!open) return null;
@@ -312,10 +361,14 @@ export function BalqisHiburanWelcome({
               Selamat Datang di Ruang Hiburan
             </h2>
             <p className="mt-1 font-body text-label-sm text-on-glass-surface/90 leading-relaxed">
-              Video YouTube apa yang ingin Anda putar? Saya akan memasukkannya ke{' '}
-              <span className="text-champagne-cream font-semibold">playlist publik</span>, langsung memutarnya, dan
-              melanjutkan lagu berikutnya secara otomatis.
+              &ldquo;{WELCOME_SPEECH_TEXT}&rdquo;
             </p>
+            {(listening || aiStandbyActive) && (
+              <p className="mt-1.5 inline-flex items-center gap-1.5 font-body text-[11px] text-emerald-300 font-medium">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" aria-hidden="true" />
+                <span>Mode standby mendengarkan perintah...</span>
+              </p>
+            )}
           </div>
 
           <button
@@ -396,7 +449,7 @@ export function BalqisHiburanWelcome({
 
               <button
                 type="button"
-                onClick={() => (speakingGreeting ? stopGreetingSpeech() : playGreetingSpeech())}
+                onClick={() => (speakingGreeting ? stopGreetingSpeech() : playGreetingSpeech(true))}
                 aria-label={speakingGreeting ? 'Hentikan suara sambutan' : 'Dengarkan sapaan Balqis'}
                 className="w-10 h-10 rounded-xl bg-light-surface-container-high text-light-primary border border-light-outline-variant flex items-center justify-center hover:bg-light-primary-container transition-colors"
               >

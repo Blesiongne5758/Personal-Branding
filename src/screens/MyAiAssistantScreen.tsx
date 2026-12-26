@@ -745,30 +745,39 @@ export function MyAiAssistantScreen() {
     try {
       const apiMessages = nextMessages
         .filter((m) => m.id !== 'welcome-msg' && !m.error)
+        .slice(-10)
         .map((m) => ({ role: m.role, text: m.text }));
 
       const profileContext = formatStyleProfileContext(fitProfile);
       const effectiveSystemPrompt = [aiSettings.systemPrompt, profileContext].filter(Boolean).join('\n');
 
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAdminAuthHeaders(),
-        },
-        body: JSON.stringify({
-          messages: apiMessages,
-          settings: {
-            assistantName: aiSettings.assistantName,
-            model: aiSettings.model,
-            thinkingLevel: aiSettings.thinkingLevel,
-            personaTone: aiSettings.personaTone,
-            systemPrompt: effectiveSystemPrompt,
-            includeCatalogContext: aiSettings.includeCatalogContext,
+      const chatCtrl = new AbortController();
+      const chatTimer = window.setTimeout(() => chatCtrl.abort(), 15_000);
+      let res: Response;
+      try {
+        res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAdminAuthHeaders(),
           },
-          catalogSummary,
-        }),
-      });
+          signal: chatCtrl.signal,
+          body: JSON.stringify({
+            messages: apiMessages,
+            settings: {
+              assistantName: aiSettings.assistantName,
+              model: aiSettings.model,
+              thinkingLevel: aiSettings.thinkingLevel,
+              personaTone: aiSettings.personaTone,
+              systemPrompt: effectiveSystemPrompt,
+              includeCatalogContext: aiSettings.includeCatalogContext,
+            },
+            catalogSummary,
+          }),
+        });
+      } finally {
+        window.clearTimeout(chatTimer);
+      }
 
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
@@ -859,7 +868,7 @@ export function MyAiAssistantScreen() {
       if (aiActions.length > 0) {
         window.setTimeout(() => {
           aiActions.forEach((act) => executeBalqisAction(act));
-        }, willNavigateAway ? 650 : 60);
+        }, willNavigateAway ? 220 : 30);
       }
     } catch (err: unknown) {
       const errText =
@@ -1335,25 +1344,33 @@ export function MyAiAssistantScreen() {
         .filter(Boolean)
         .join('\n');
 
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAdminAuthHeaders(),
-        },
-        body: JSON.stringify({
-          messages: [...recentHistory, { role: 'user', text: trimmed }],
-          settings: {
-            assistantName: aiSettings.assistantName,
-            model: aiSettings.model,
-            thinkingLevel: aiSettings.thinkingLevel,
-            personaTone: aiSettings.personaTone,
-            systemPrompt: effectiveSystemPrompt,
-            includeCatalogContext: aiSettings.includeCatalogContext,
+      const liveChatCtrl = new AbortController();
+      const liveChatTimer = window.setTimeout(() => liveChatCtrl.abort(), 14_000);
+      let res: Response;
+      try {
+        res = await fetch('/api/ai/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...getAdminAuthHeaders(),
           },
-          catalogSummary,
-        }),
-      });
+          signal: liveChatCtrl.signal,
+          body: JSON.stringify({
+            messages: [...recentHistory, { role: 'user', text: trimmed }],
+            settings: {
+              assistantName: aiSettings.assistantName,
+              model: aiSettings.model,
+              thinkingLevel: aiSettings.thinkingLevel,
+              personaTone: aiSettings.personaTone,
+              systemPrompt: effectiveSystemPrompt,
+              includeCatalogContext: aiSettings.includeCatalogContext,
+            },
+            catalogSummary,
+          }),
+        });
+      } finally {
+        window.clearTimeout(liveChatTimer);
+      }
 
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
@@ -1431,8 +1448,8 @@ export function MyAiAssistantScreen() {
 
     liveVadHandleRef.current = createVadVoiceTurnCapture({
       preferredDeviceId: audioRoute.selectedInputDeviceId,
-      silenceStopMs: 1250,
-      maxTurnMs: 18000,
+      silenceStopMs: 780,
+      maxTurnMs: 15000,
       onSpeechDetected: () => {
         if (!liveActiveRef.current || liveSpeakingRef.current) return;
         setLiveInterimText('Mendengarkan suara Anda...');
@@ -1580,7 +1597,7 @@ export function MyAiAssistantScreen() {
           if (liveActiveRef.current && !liveSpeakingRef.current && !liveMutedRef.current) {
             liveSpeechRestartRef.current = window.setTimeout(() => {
               startInteractiveBrowserVoiceLoop();
-            }, getRecommendedMicRestartDelayMs() + 340);
+            }, getRecommendedMicRestartDelayMs() + 180);
           }
           return;
         }
@@ -1633,7 +1650,7 @@ export function MyAiAssistantScreen() {
         ) {
           liveSpeechRestartRef.current = window.setTimeout(() => {
             startInteractiveBrowserVoiceLoop();
-          }, getRecommendedMicRestartDelayMs() + 60);
+          }, getRecommendedMicRestartDelayMs() + 30);
         }
       };
 

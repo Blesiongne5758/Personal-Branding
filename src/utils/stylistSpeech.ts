@@ -798,7 +798,7 @@ export function getAudioRouteState(): AudioRouteState {
 }
 
 export function getRecommendedMicRestartDelayMs(): number {
-  return cachedAudioRoute.isBluetooth ? 440 : 210;
+  return cachedAudioRoute.isBluetooth ? 280 : 110;
 }
 
 export function setPreferredAudioInputDevice(deviceId: string | null): void {
@@ -2329,7 +2329,7 @@ async function fetchOrReuseTtsDataUri(params: {
       }
       geminiTtsCooldownUntil = 0;
       const dataUri = `data:${data.mimeType || 'audio/wav'};base64,${data.audioBase64}`;
-      if (TTS_AUDIO_CACHE.size >= 24) {
+      if (TTS_AUDIO_CACHE.size >= 40) {
         const firstKey = TTS_AUDIO_CACHE.keys().next().value;
         if (firstKey) TTS_AUDIO_CACHE.delete(firstKey);
       }
@@ -2372,7 +2372,7 @@ export function prefetchBalqisTts(options: {
     isSinging,
     mood,
     style: getTtsStyleForMood(mood),
-    timeoutMs: isSinging ? 11500 : 9500,
+    timeoutMs: isSinging ? 9000 : 7000,
   });
 }
 
@@ -2684,7 +2684,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     isSinging,
     mood,
     style: options.style || getTtsStyleForMood(mood),
-    timeoutMs: isSinging ? 11500 : 9500,
+    timeoutMs: isSinging ? 9000 : 7000,
     signal: abortController.signal,
   }).then(({ dataUri }) => {
     if (cancelled || sessionId !== activeSpeechSession) return;
@@ -2757,12 +2757,16 @@ const TRAILING_CONTINUATION_REGEX =
  */
 export function getPatientTurnWaitMs(text: string): number {
   const clean = text.trim();
-  if (!clean) return 1050;
+  if (!clean) return 600;
+  if (/[?!]\s*$/.test(clean)) return 460;
   const words = clean.split(/\s+/).filter(Boolean);
-  if (words.length <= 2 || TRAILING_CONTINUATION_REGEX.test(clean)) {
-    return 1450;
+  if (TRAILING_CONTINUATION_REGEX.test(clean)) {
+    return 920;
   }
-  return 980;
+  if (words.length <= 2) {
+    return 720;
+  }
+  return 540;
 }
 
 export interface VadTurnCaptureOptions {
@@ -2871,8 +2875,8 @@ export function createVadVoiceTurnCapture(options: VadTurnCaptureOptions): VadTu
       let speechStarted = false;
       let lastSpeechAt = 0;
       const startedAt = Date.now();
-      const silenceMs = options.silenceStopMs ?? 1250;
-      const maxMs = options.maxTurnMs ?? 16000;
+      const silenceMs = options.silenceStopMs ?? 780;
+      const maxMs = options.maxTurnMs ?? 15000;
 
       rec.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) {
@@ -2888,6 +2892,8 @@ export function createVadVoiceTurnCapture(options: VadTurnCaptureOptions): VadTu
           options.onEmpty?.();
           return;
         }
+        const txCtrl = new AbortController();
+        const txTimer = window.setTimeout(() => txCtrl.abort(), 9000);
         try {
           const buf = await blob.arrayBuffer();
           if (stopped) return;
@@ -2895,6 +2901,7 @@ export function createVadVoiceTurnCapture(options: VadTurnCaptureOptions): VadTu
           const res = await fetch('/api/ai/transcribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
+            signal: txCtrl.signal,
             body: JSON.stringify({ audioBase64, mimeType: effectiveMime }),
           });
           if (stopped) return;
@@ -2914,6 +2921,8 @@ export function createVadVoiceTurnCapture(options: VadTurnCaptureOptions): VadTu
           if (!stopped) {
             options.onEmpty?.();
           }
+        } finally {
+          window.clearTimeout(txTimer);
         }
       };
 
@@ -2950,7 +2959,7 @@ export function createVadVoiceTurnCapture(options: VadTurnCaptureOptions): VadTu
             } catch {
               cleanupResources();
             }
-          } else if (!speechStarted && now - startedAt >= 8500) {
+          } else if (!speechStarted && now - startedAt >= 6500) {
             // Cycle silently to avoid unbounded memory buffers when room is silent
             try {
               rec.stop();
