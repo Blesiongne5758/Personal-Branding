@@ -450,6 +450,8 @@ export type AiAssistantTone = 'ramah-butik' | 'profesional' | 'playful-kawaii' |
 
 export type AiAssistantThinking = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
 
+export type AiAssistantVoiceName = 'Zephyr' | 'Kore' | 'Puck' | 'Charon' | 'Fenrir';
+
 export interface AiAssistantSettings {
   enabled: boolean;
   assistantName: string;
@@ -457,6 +459,7 @@ export interface AiAssistantSettings {
   model: AiAssistantModel;
   thinkingLevel: AiAssistantThinking;
   personaTone: AiAssistantTone;
+  voiceName?: AiAssistantVoiceName;
   welcomeMessage: string;
   systemPrompt: string;
   includeCatalogContext: boolean;

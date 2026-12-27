@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { BranchDetailsPanel } from '../components/BranchDetailsPanel';
 import { BranchesAndCashierPanel } from '../components/BranchesAndCashierPanel';
@@ -57,6 +57,7 @@ import {
   AiAssistantModel,
   AiAssistantThinking,
   AiAssistantTone,
+  AiAssistantVoiceName,
   AiChatSource,
   AppRequestStatus,
   BookingDateOption,
@@ -103,6 +104,81 @@ import { extractBalqisActionsFromReply, subscribeBalqisUiAction } from '../utils
 type OrderFilter = 'Semua' | 'Booking' | 'Lunas';
 type NotifFilter = 'all' | AdminNotificationType;
 type LogFilterCategory = 'all' | 'admin_team' | 'order' | 'catalog' | 'visitor';
+
+interface AdminTabItem {
+  id: AdminTab;
+  label: string;
+  icon: string;
+}
+
+interface AdminTabGroup {
+  id: string;
+  title: string;
+  items: AdminTabItem[];
+}
+
+const ADMIN_TAB_GROUPS: AdminTabGroup[] = [
+  {
+    id: 'summary',
+    title: 'Ringkasan & Laporan',
+    items: [
+      { id: 'notifications', label: 'Notifikasi', icon: 'notifications' },
+      { id: 'analytics', label: 'Analitik & Log', icon: 'monitoring' },
+      { id: 'sales-report', label: 'Laporan Global', icon: 'assessment' },
+    ],
+  },
+  {
+    id: 'operations',
+    title: 'Penjualan & Operasional',
+    items: [
+      { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
+      { id: 'kasir-qr', label: 'Kasir & QR', icon: 'qr_code_scanner' },
+      { id: 'branches', label: 'Cabang & Kasir', icon: 'storefront' },
+      { id: 'shipping', label: 'Ekspedisi', icon: 'local_shipping' },
+      { id: 'marketing', label: 'Marketing', icon: 'campaign' },
+      { id: 'payment', label: 'QRIS & Rekening', icon: 'qr_code_2' },
+    ],
+  },
+  {
+    id: 'catalog',
+    title: 'Katalog & Kemitraan',
+    items: [
+      { id: 'products', label: 'Produk Etalase', icon: 'inventory_2' },
+      { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
+      { id: 'jastip', label: 'Jastip & My Trip', icon: 'flight_takeoff' },
+      { id: 'mitra', label: 'Mitra & Vendor', icon: 'handshake' },
+    ],
+  },
+  {
+    id: 'content',
+    title: 'Konten & Media',
+    items: [
+      { id: 'diary', label: 'My Diary', icon: 'auto_stories' },
+      { id: 'calendar', label: 'Kalender & Agenda', icon: 'event_note' },
+      { id: 'movies', label: 'Channel & TV', icon: 'smart_display' },
+    ],
+  },
+  {
+    id: 'system',
+    title: 'Tampilan, AI & Sistem',
+    items: [
+      { id: 'ai', label: 'My AI (Balqis)', icon: 'auto_awesome' },
+      { id: 'theme', label: 'Tema Webapp', icon: 'palette' },
+      { id: 'apk-apps', label: 'APK & Klien', icon: 'android' },
+      { id: 'integrations', label: 'API & WebSocket', icon: 'hub' },
+      { id: 'team', label: 'Akun & Job Desk', icon: 'group_add' },
+      { id: 'profile', label: 'Profil & Password', icon: 'manage_accounts' },
+    ],
+  },
+];
+
+const BALQIS_VOICE_OPTIONS: { id: AiAssistantVoiceName; label: string }[] = [
+  { id: 'Zephyr', label: 'Zephyr (Elegan, Sopan, Jenaka & Menghibur)' },
+  { id: 'Puck', label: 'Puck (Ceria, Lincah & Tukang Bercanda)' },
+  { id: 'Kore', label: 'Kore (Anggun, Hangat & Berkelas)' },
+  { id: 'Charon', label: 'Charon (Kalem & Chill)' },
+  { id: 'Fenrir', label: 'Fenrir (Jelas & Enerjik)' },
+];
 
 function toSafeCsvCell(raw: unknown): string {
   const str = String(raw ?? '').replace(/\r?\n/g, ' ');
@@ -325,6 +401,7 @@ export function DasborAdminScreen() {
       setActiveTab(evt.tab);
     });
   }, [activeAdminSession, showToast]);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [qrPreselectProdId, setQrPreselectProdId] = useState<number | null>(null);
   const [orderFilter, setOrderFilter] = useState<OrderFilter>('Semua');
   const [expandedOrderMapId, setExpandedOrderMapId] = useState<string | null>(null);
@@ -636,6 +713,9 @@ export function DasborAdminScreen() {
   const [aiModel, setAiModel] = useState<AiAssistantModel>(aiSettings.model);
   const [aiThinking, setAiThinking] = useState<AiAssistantThinking>(aiSettings.thinkingLevel);
   const [aiTone, setAiTone] = useState<AiAssistantTone>(aiSettings.personaTone);
+  const [aiVoiceName, setAiVoiceName] = useState<AiAssistantVoiceName>(
+    aiSettings.voiceName || 'Zephyr'
+  );
   const [aiWelcome, setAiWelcome] = useState(aiSettings.welcomeMessage);
   const [aiSystemPrompt, setAiSystemPrompt] = useState(aiSettings.systemPrompt);
   const [aiIncludeCatalog, setAiIncludeCatalog] = useState(aiSettings.includeCatalogContext);
@@ -789,6 +869,7 @@ export function DasborAdminScreen() {
     void refreshAnalytics();
     if (!autoRefreshAnalytics) return;
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void refreshAnalytics();
     }, 15000);
     return () => window.clearInterval(timer);
@@ -1011,6 +1092,7 @@ export function DasborAdminScreen() {
     setAiModel(aiSettings.model);
     setAiThinking(aiSettings.thinkingLevel);
     setAiTone(aiSettings.personaTone);
+    setAiVoiceName(aiSettings.voiceName || 'Zephyr');
     setAiWelcome(aiSettings.welcomeMessage);
     setAiSystemPrompt(aiSettings.systemPrompt);
     setAiIncludeCatalog(aiSettings.includeCatalogContext);
@@ -1078,10 +1160,18 @@ export function DasborAdminScreen() {
     }
   }, [activeTab]);
 
-  const bookingCount = orders.filter((o) => o.status === 'Booking').length;
-  const lunasCount = orders.filter((o) => o.status === 'Lunas').length;
-  const filteredOrders =
-    orderFilter === 'Semua' ? orders : orders.filter((o) => o.status === orderFilter);
+  const bookingCount = useMemo(
+    () => orders.filter((o) => o.status === 'Booking').length,
+    [orders]
+  );
+  const lunasCount = useMemo(
+    () => orders.filter((o) => o.status === 'Lunas').length,
+    [orders]
+  );
+  const filteredOrders = useMemo(
+    () => (orderFilter === 'Semua' ? orders : orders.filter((o) => o.status === orderFilter)),
+    [orders, orderFilter]
+  );
 
   const ADMIN_CAT_LABEL_TO_ID: Record<string, CategoryId> = {
     'Aksesoris Lainnya': 'aksesori-kepala',
@@ -1688,6 +1778,7 @@ export function DasborAdminScreen() {
     model: aiModel,
     thinkingLevel: aiThinking,
     personaTone: aiTone,
+    voiceName: aiVoiceName,
     welcomeMessage:
       aiWelcome.trim() ||
       'Halo! Saya Balqis, AI Stylist dari Bunawan Atelier. Ada yang bisa saya bantu?',
@@ -2287,36 +2378,19 @@ export function DasborAdminScreen() {
     window.setTimeout(() => setCalSettingsSaved(false), 2400);
   };
 
-  const allTabs: { id: AdminTab; label: string; icon: string }[] = [
-    { id: 'notifications', label: 'Notifikasi', icon: 'notifications' },
-    { id: 'analytics', label: 'Analitik & Log', icon: 'monitoring' },
-    { id: 'sales-report', label: 'Laporan Global', icon: 'assessment' },
-    { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
-    { id: 'products', label: 'Produk', icon: 'inventory_2' },
-    { id: 'branches', label: 'Cabang & Kasir', icon: 'storefront' },
-    { id: 'shipping', label: 'Ekspedisi', icon: 'local_shipping' },
-    { id: 'mitra', label: 'Mitra & Vendor', icon: 'handshake' },
-    { id: 'kasir-qr', label: 'Kasir & QR', icon: 'qr_code_scanner' },
-    { id: 'marketing', label: 'Marketing', icon: 'campaign' },
-    { id: 'preloved', label: 'Preloved', icon: 'loyalty' },
-    { id: 'jastip', label: 'Jastip & My Trip', icon: 'flight_takeoff' },
-    { id: 'movies', label: 'Channel & TV', icon: 'smart_display' },
-    { id: 'diary', label: 'My Diary', icon: 'auto_stories' },
-    { id: 'calendar', label: 'Kalender', icon: 'event_note' },
-    { id: 'payment', label: 'QRIS/Rek', icon: 'qr_code_2' },
-    { id: 'integrations', label: 'API & WS', icon: 'hub' },
-    { id: 'apk-apps', label: 'APK & Klien', icon: 'android' },
-    { id: 'ai', label: 'My AI', icon: 'auto_awesome' },
-    { id: 'theme', label: 'Tema Webapp', icon: 'palette' },
-    { id: 'team', label: 'Akun & Job Desk', icon: 'group_add' },
-    { id: 'profile', label: 'Profil & Password', icon: 'manage_accounts' },
-  ];
+  const groupedTabs = useMemo(() => {
+    const allowedSet = activeAdminSession?.allowedTabs
+      ? new Set(activeAdminSession.allowedTabs)
+      : new Set<AdminTab>(['profile']);
+    return ADMIN_TAB_GROUPS.map((group) => ({
+      ...group,
+      items: isOwnerSession
+        ? group.items
+        : group.items.filter((t) => t.id !== 'team' && allowedSet.has(t.id)),
+    })).filter((group) => group.items.length > 0);
+  }, [isOwnerSession, activeAdminSession?.allowedTabs]);
 
-  const tabs = isOwnerSession
-    ? allTabs
-    : allTabs.filter(
-        (t) => t.id !== 'team' && (activeAdminSession?.allowedTabs || ['profile']).includes(t.id)
-      );
+  const tabs = useMemo(() => groupedTabs.flatMap((g) => g.items), [groupedTabs]);
 
   useEffect(() => {
     if (tabs.length > 0 && !tabs.some((t) => t.id === activeTab)) {
@@ -2329,30 +2403,54 @@ export function DasborAdminScreen() {
     if (activeBtn && typeof activeBtn.scrollIntoView === 'function') {
       activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     }
+    if (typeof window !== 'undefined' && window.scrollY > 120) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, [activeTab]);
+
+  const selectAdminTab = (tabId: AdminTab) => {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
+  };
 
   const canAccessTab = (tabId: AdminTab) => tabs.some((t) => t.id === tabId);
 
-  const filteredAdminNotifs =
-    notifFilter === 'all'
-      ? adminNotifications
-      : adminNotifications.filter((n) => n.type === notifFilter);
-
-  const notifCountsByType: Record<NotifFilter, number> = {
-    all: adminNotifications.length,
-    order: adminNotifications.filter((n) => n.type === 'order').length,
-    comment: adminNotifications.filter((n) => n.type === 'comment').length,
-    payment: adminNotifications.filter((n) => n.type === 'payment').length,
-    booking: adminNotifications.filter((n) => n.type === 'booking').length,
-    app_request: adminNotifications.filter((n) => n.type === 'app_request').length,
-  };
-
-  const freeMapPresets = (Object.keys(MAP_PROVIDER_PRESETS) as MapProviderPreset[]).filter(
-    (k) => MAP_PROVIDER_PRESETS[k].group === 'Open-Source Free Map'
+  const filteredAdminNotifs = useMemo(
+    () =>
+      notifFilter === 'all'
+        ? adminNotifications
+        : adminNotifications.filter((n) => n.type === notifFilter),
+    [adminNotifications, notifFilter]
   );
-  const otherMapPresets = (Object.keys(MAP_PROVIDER_PRESETS) as MapProviderPreset[]).filter(
-    (k) => MAP_PROVIDER_PRESETS[k].group === 'Pilihan Map Lainnya'
-  );
+
+  const notifCountsByType = useMemo<Record<NotifFilter, number>>(() => {
+    const counts: Record<NotifFilter, number> = {
+      all: adminNotifications.length,
+      order: 0,
+      comment: 0,
+      payment: 0,
+      booking: 0,
+      app_request: 0,
+    };
+    for (const n of adminNotifications) {
+      if (n.type in counts) {
+        counts[n.type] += 1;
+      }
+    }
+    return counts;
+  }, [adminNotifications]);
+
+  const { freeMapPresets, otherMapPresets } = useMemo(() => {
+    const keys = Object.keys(MAP_PROVIDER_PRESETS) as MapProviderPreset[];
+    return {
+      freeMapPresets: keys.filter(
+        (k) => MAP_PROVIDER_PRESETS[k].group === 'Open-Source Free Map'
+      ),
+      otherMapPresets: keys.filter(
+        (k) => MAP_PROVIDER_PRESETS[k].group === 'Pilihan Map Lainnya'
+      ),
+    };
+  }, []);
 
   const wsBadgeLabel =
     wsStatus === 'connected'
@@ -2363,105 +2461,118 @@ export function DasborAdminScreen() {
           ? 'Gagal'
           : 'Nonaktif';
 
+  const activeTabGroup = useMemo(
+    () => groupedTabs.find((g) => g.items.some((t) => t.id === activeTab)) || groupedTabs[0],
+    [groupedTabs, activeTab]
+  );
+
   const activeTabLabel = tabs.find((t) => t.id === activeTab)?.label || 'Dasbor Admin';
+  const activeTabCategory = activeTabGroup?.title || 'Dasbor Admin';
+
+  const renderTabBadge = (tabId: AdminTab, variant: 'sidebar' | 'mobile' = 'sidebar') => {
+    if (tabId === 'notifications' && unreadAdminNotifCount > 0) {
+      return (
+        <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums shrink-0">
+          {unreadAdminNotifCount}
+        </span>
+      );
+    }
+    if (tabId === 'analytics' && (analyticsData?.summary.activeVisitorsNow || 0) > 0) {
+      return (
+        <span
+          className={`px-1.5 py-0.5 rounded-full ${
+            variant === 'sidebar' ? 'bg-emerald-500' : 'bg-emerald-600'
+          } text-white font-mono text-[10px] leading-none tabular-nums shrink-0`}
+        >
+          {analyticsData?.summary.activeVisitorsNow}
+        </span>
+      );
+    }
+    if (tabId === 'apk-apps' && newAppRequestCount > 0) {
+      return (
+        <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-mono text-[10px] leading-none tabular-nums shrink-0">
+          {newAppRequestCount}
+        </span>
+      );
+    }
+    return null;
+  };
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col lg:flex-row">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-64 shrink-0 bg-glass-surface text-on-glass-surface sticky top-0 h-screen flex-col justify-between p-5 border-r border-on-glass-surface/10">
-        <div className="flex flex-col gap-5 min-h-0">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="font-display italic text-xl text-champagne-cream leading-tight">
-                Bunawan Atelier
-              </p>
-              <p className="font-body text-label-sm text-on-glass-surface/70">Admin Console</p>
-            </div>
+      <aside className="hidden lg:flex w-64 shrink-0 bg-glass-surface text-on-glass-surface sticky top-0 h-screen flex-col justify-between p-4 border-r border-on-glass-surface/10">
+        <div className="flex flex-col gap-4 min-h-0 flex-1">
+          <div className="px-1">
+            <p className="font-display italic text-xl text-champagne-cream leading-tight">
+              Bunawan Atelier
+            </p>
+            <p className="font-body text-label-sm text-on-glass-surface/70">Admin Console</p>
           </div>
 
-          {/* Clickable Admin Profile Summary Card */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('profile')}
-            className={`w-full text-left rounded-xl p-2.5 border transition-colors flex items-center gap-2.5 ${
-              activeTab === 'profile'
-                ? 'bg-light-primary-container/80 border-champagne-cream'
-                : 'bg-on-glass-surface/10 border-on-glass-surface/15 hover:bg-on-glass-surface/15'
-            }`}
-          >
+          {/* Display-only Admin Identity Card */}
+          <div className="w-full rounded-xl p-2.5 border bg-on-glass-surface/10 border-on-glass-surface/15 flex items-center gap-2.5">
             <AtelierImage
               src={adminProfile.avatarUrl}
               alt={sessionDisplayName}
-              className="w-10 h-10 rounded-full object-cover border-2 border-champagne-cream shrink-0"
+              className="w-9 h-9 rounded-full object-cover border-2 border-champagne-cream shrink-0"
             />
             <div className="min-w-0 flex-1">
               <p className="font-body text-label-lg text-on-glass-surface truncate">
                 {sessionDisplayName}
               </p>
-              <p className="font-body text-label-sm text-champagne-cream truncate">
+              <p className="font-body text-[11px] text-champagne-cream truncate">
                 {sessionRoleLabel}
               </p>
             </div>
-          </button>
+          </div>
 
-          {/* Desktop Sidebar Navigation */}
-          <nav aria-label="Navigasi Sidebar Admin" className="flex flex-col gap-1 overflow-y-auto no-scrollbar">
-            {tabs.map((tab) => {
-              const isActive = activeTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`w-full px-3 py-2 rounded-lg font-body text-label-lg flex items-center justify-between gap-2 transition-colors ${
-                    isActive
-                      ? 'bg-champagne-cream text-on-champagne-cream shadow-sm'
-                      : 'text-on-glass-surface/85 hover:bg-on-glass-surface/10 hover:text-on-glass-surface'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <span className="material-symbols-outlined text-[18px] shrink-0" aria-hidden="true">
-                      {tab.icon}
-                    </span>
-                    <span className="truncate">{tab.label}</span>
-                  </span>
-                  {tab.id === 'notifications' && unreadAdminNotifCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums shrink-0">
-                      {unreadAdminNotifCount}
-                    </span>
-                  )}
-                  {tab.id === 'analytics' && (analyticsData?.summary.activeVisitorsNow || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-500 text-white font-mono text-[10px] leading-none tabular-nums shrink-0">
-                      {analyticsData?.summary.activeVisitorsNow}
-                    </span>
-                  )}
-                  {tab.id === 'apk-apps' && newAppRequestCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-mono text-[10px] leading-none tabular-nums shrink-0">
-                      {newAppRequestCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+          {/* Categorized Desktop Sidebar Navigation */}
+          <nav
+            aria-label="Navigasi Kategori Admin"
+            className="flex flex-col gap-3.5 overflow-y-auto no-scrollbar pr-0.5 flex-1 pb-2"
+          >
+            {groupedTabs.map((group) => (
+              <div key={group.id} className="flex flex-col gap-1">
+                <p className="px-2.5 font-body text-[10px] font-semibold uppercase tracking-wider text-champagne-cream/75">
+                  {group.title}
+                </p>
+                {group.items.map((tab) => {
+                  const isActive = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => selectAdminTab(tab.id)}
+                      className={`w-full px-3 py-1.5 rounded-lg font-body text-label-md flex items-center justify-between gap-2 transition-colors ${
+                        isActive
+                          ? 'bg-champagne-cream text-on-champagne-cream shadow-sm font-semibold'
+                          : 'text-on-glass-surface/85 hover:bg-on-glass-surface/10 hover:text-on-glass-surface'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="material-symbols-outlined text-[18px] shrink-0"
+                          aria-hidden="true"
+                        >
+                          {tab.icon}
+                        </span>
+                        <span className="truncate">{tab.label}</span>
+                      </span>
+                      {renderTabBadge(tab.id, 'sidebar')}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
         </div>
 
-        <div className="flex flex-col gap-2 pt-3 border-t border-on-glass-surface/15">
-          <button
-            type="button"
-            disabled={isSyncingAdmin}
-            onClick={() => void saveAllAdminSettings()}
-            className="w-full px-3 py-2 rounded-lg bg-champagne-cream text-on-champagne-cream hover:opacity-90 font-body text-label-lg flex items-center justify-center gap-2 transition-opacity disabled:opacity-60"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              save
-            </span>
-            <span>{isSyncingAdmin ? 'Menyimpan...' : 'Simpan Semua'}</span>
-          </button>
+        <div className="flex flex-col gap-1.5 pt-3 border-t border-on-glass-surface/15 shrink-0">
           <button
             type="button"
             onClick={() => navigate('home')}
-            className="w-full px-3 py-2 rounded-lg bg-on-glass-surface/10 text-on-glass-surface hover:bg-on-glass-surface/20 font-body text-label-lg flex items-center gap-2 transition-colors"
+            className="w-full px-3 py-2 rounded-lg bg-on-glass-surface/10 text-on-glass-surface hover:bg-on-glass-surface/20 font-body text-label-md flex items-center gap-2 transition-colors"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               storefront
@@ -2474,7 +2585,7 @@ export function DasborAdminScreen() {
               logoutAdmin();
               navigate('login-admin');
             }}
-            className="w-full px-3 py-2 rounded-lg bg-light-error-container/90 text-light-on-error-container hover:opacity-90 font-body text-label-lg flex items-center gap-2 transition-opacity"
+            className="w-full px-3 py-2 rounded-lg bg-light-error-container/90 text-light-on-error-container hover:opacity-90 font-body text-label-md flex items-center gap-2 transition-opacity"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               logout
@@ -2484,10 +2595,120 @@ export function DasborAdminScreen() {
         </div>
       </aside>
 
+      {/* Mobile Categorized Menu Drawer */}
+      {mobileMenuOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu Kategori Admin"
+        >
+          <button
+            type="button"
+            aria-label="Tutup menu admin"
+            onClick={() => setMobileMenuOpen(false)}
+            className="absolute inset-0 bg-black/55 backdrop-blur-[2px]"
+          />
+          <aside className="relative z-10 w-[82vw] max-w-[320px] h-full bg-glass-surface text-on-glass-surface flex flex-col justify-between p-4 shadow-2xl border-r border-champagne-cream/20">
+            <div className="flex flex-col gap-3.5 min-h-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-display italic text-lg text-champagne-cream leading-tight truncate">
+                    Bunawan Atelier
+                  </p>
+                  <p className="font-body text-[11px] text-on-glass-surface/75 truncate">
+                    {sessionDisplayName} · {sessionRoleLabel}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Tutup daftar menu"
+                  className="w-9 h-9 rounded-full bg-on-glass-surface/15 flex items-center justify-center text-on-glass-surface shrink-0 hover:bg-on-glass-surface/25 transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                    close
+                  </span>
+                </button>
+              </div>
+
+              <nav
+                aria-label="Daftar Menu Kategori Admin"
+                className="flex flex-col gap-3.5 overflow-y-auto no-scrollbar flex-1 pb-2"
+              >
+                {groupedTabs.map((group) => (
+                  <div key={group.id} className="flex flex-col gap-1">
+                    <p className="px-2.5 font-body text-[10px] font-semibold uppercase tracking-wider text-champagne-cream/75">
+                      {group.title}
+                    </p>
+                    {group.items.map((tab) => {
+                      const isActive = activeTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => selectAdminTab(tab.id)}
+                          className={`w-full px-3 py-2 rounded-lg font-body text-label-md flex items-center justify-between gap-2 transition-colors ${
+                            isActive
+                              ? 'bg-champagne-cream text-on-champagne-cream shadow-sm font-semibold'
+                              : 'text-on-glass-surface/85 hover:bg-on-glass-surface/10 hover:text-on-glass-surface'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              className="material-symbols-outlined text-[18px] shrink-0"
+                              aria-hidden="true"
+                            >
+                              {tab.icon}
+                            </span>
+                            <span className="truncate">{tab.label}</span>
+                          </span>
+                          {renderTabBadge(tab.id, 'sidebar')}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </nav>
+            </div>
+
+            <div className="flex flex-col gap-1.5 pt-3 border-t border-on-glass-surface/15 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  navigate('home');
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-on-glass-surface/10 text-on-glass-surface hover:bg-on-glass-surface/20 font-body text-label-md flex items-center gap-2 transition-colors"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  storefront
+                </span>
+                <span>Lihat Web Toko</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  logoutAdmin();
+                  navigate('login-admin');
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-light-error-container/90 text-light-on-error-container hover:opacity-90 font-body text-label-md flex items-center gap-2 transition-opacity"
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  logout
+                </span>
+                <span>Keluar Sesi</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
       {/* Main Column */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile & Tablet Floating Admin Header */}
-        <header className="lg:hidden sticky top-2.5 z-40 mx-3 md:mx-4 mt-2.5 rounded-2xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/35 text-on-glass-surface px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-xl">
+        {/* Streamlined Mobile & Tablet Floating Admin Header */}
+        <header className="lg:hidden sticky top-2.5 z-40 mx-3 md:mx-4 mt-2.5 rounded-2xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/35 text-on-glass-surface px-3 py-2.5 flex items-center justify-between gap-2 shadow-xl">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -2500,143 +2721,74 @@ export function DasborAdminScreen() {
               </span>
             </button>
             <div className="min-w-0">
-              <p className="font-body text-label-sm text-champagne-cream truncate">
-                {sessionDisplayName} · {sessionRoleLabel}
+              <p className="font-body text-[11px] text-champagne-cream truncate leading-tight">
+                {activeTabCategory}
               </p>
-              <h1 className="font-headline text-headline-md text-on-glass-surface truncate">
+              <h1 className="font-headline text-title-md text-on-glass-surface truncate leading-tight">
                 {activeTabLabel}
               </h1>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {canAccessTab('notifications') && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('notifications')}
-                aria-label="Pusat Notifikasi Admin"
-                className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors shrink-0 ${
-                  activeTab === 'notifications'
-                    ? 'bg-champagne-cream text-on-champagne-cream'
-                    : 'bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  notifications
-                </span>
-                {unreadAdminNotifCount > 0 && (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-[10px] flex items-center justify-center tabular-nums">
-                    {unreadAdminNotifCount}
-                  </span>
-                )}
-              </button>
-            )}
             <button
               type="button"
               disabled={isSyncingAdmin}
               onClick={() => void saveAllAdminSettings()}
-              title="Simpan semua ke Cloud SQL"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shrink-0 hover:bg-light-primary-container transition-colors disabled:opacity-60"
+              title="Simpan semua ke database"
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shrink-0 hover:bg-light-primary-container transition-colors disabled:opacity-60"
             >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                 save
               </span>
               <span>{isSyncingAdmin ? '...' : 'Simpan'}</span>
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab('profile')}
-              aria-label="Pengaturan Profil Admin"
-              className="w-8 h-8 rounded-full overflow-hidden border border-champagne-cream shrink-0"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Buka menu kategori admin"
+              className="relative w-9 h-9 rounded-full bg-champagne-cream text-on-champagne-cream flex items-center justify-center shrink-0 hover:opacity-90 transition-opacity"
             >
-              <AtelierImage
-                src={adminProfile.avatarUrl}
-                alt={sessionDisplayName}
-                className="w-full h-full object-cover"
-              />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                logoutAdmin();
-                navigate('login-admin');
-              }}
-              title="Keluar dari sesi Admin"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm shrink-0 hover:opacity-90 transition-opacity"
-            >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                lock
+              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                menu
               </span>
-              <span>Keluar</span>
+              {unreadAdminNotifCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-light-error border-2 border-glass-surface" />
+              )}
             </button>
           </div>
         </header>
 
-        {/* Desktop Workspace Top Bar */}
-        <header className="hidden lg:flex sticky top-0 z-20 bg-light-surface/95 backdrop-blur-md border-b border-light-outline-variant/40 px-8 py-4 items-center justify-between gap-4">
-          <div>
-            <p className="font-body text-label-sm text-light-primary">
-              {isOwnerSession
-                ? 'Panel Owner Utama · Bunawan Atelier'
-                : `Job Desk Aktif: ${sessionRoleLabel} · Bunawan Atelier`}
+        {/* Clean Desktop Workspace Top Bar (Single Save Action, No Duplicates) */}
+        <header className="hidden lg:flex sticky top-0 z-20 bg-light-surface/95 backdrop-blur-md border-b border-light-outline-variant/40 px-8 py-3.5 items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="font-body text-label-sm text-light-primary flex items-center gap-1.5">
+              <span>{activeTabCategory}</span>
+              <span className="text-light-outline">/</span>
+              <span className="text-light-on-surface-variant">
+                {isOwnerSession ? 'Owner Utama' : sessionRoleLabel}
+              </span>
             </p>
-            <h1 className="font-headline text-headline-lg text-light-on-surface">
+            <h1 className="font-headline text-headline-lg text-light-on-surface truncate">
               {activeTabLabel}
             </h1>
           </div>
-          <div className="flex items-center gap-2.5">
-            {canAccessTab('notifications') && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('notifications')}
-                aria-label="Pusat Notifikasi Admin"
-                className={`relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border font-body text-label-sm transition-colors ${
-                  activeTab === 'notifications'
-                    ? 'bg-light-primary text-light-on-primary border-light-primary'
-                    : 'bg-light-surface-container-low text-light-on-surface border-light-outline-variant/60 hover:border-light-primary'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                  notifications
-                </span>
-                <span>Notifikasi</span>
-                {unreadAdminNotifCount > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums">
-                    {unreadAdminNotifCount}
-                  </span>
-                )}
-              </button>
+          <div className="flex items-center gap-3 shrink-0">
+            {lastSavedAt && (
+              <span className="font-body text-[11px] text-light-on-surface-variant">
+                Tersimpan {lastSavedAt}
+              </span>
             )}
             <button
               type="button"
               disabled={isSyncingAdmin}
               onClick={() => void saveAllAdminSettings()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container transition-colors disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-light-primary text-light-on-primary font-body text-label-md hover:bg-light-primary-container transition-colors disabled:opacity-60 shadow-sm"
             >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                 save
               </span>
-              <span>
-                {isSyncingAdmin
-                  ? 'Menyimpan...'
-                  : lastSavedAt
-                    ? 'Tersimpan · Simpan Ulang'
-                    : 'Simpan Semua ke Database'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container-low border border-light-outline-variant/60 hover:border-light-primary transition-colors"
-            >
-              <AtelierImage
-                src={adminProfile.avatarUrl}
-                alt={sessionDisplayName}
-                className="w-6 h-6 rounded-full object-cover"
-              />
-              <span className="font-body text-label-sm text-light-on-surface">
-                {sessionEmailLabel}
-              </span>
+              <span>{isSyncingAdmin ? 'Menyimpan...' : 'Simpan Semua'}</span>
             </button>
           </div>
         </header>
@@ -2694,12 +2846,23 @@ export function DasborAdminScreen() {
             </div>
           </section>
 
-          {/* Mobile Section Tabs */}
+          {/* Compact Mobile Quick Switcher (Active Category Only + Drawer Trigger) */}
           <nav
-            aria-label="Menu Dasbor Admin"
+            aria-label="Menu Cepat Kategori Aktif"
             className="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar snap-x p-1.5 rounded-xl bg-light-surface-container-high border border-light-outline-variant/60"
           >
-            {tabs.map((tab) => {
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="shrink-0 min-h-[38px] py-1.5 px-3 rounded-lg bg-glass-surface text-champagne-cream font-body text-label-sm font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                apps
+              </span>
+              <span>Kategori</span>
+            </button>
+            <span className="h-5 w-px bg-light-outline-variant/60 shrink-0 mx-0.5" aria-hidden="true" />
+            {(activeTabGroup?.items || []).map((tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <button
@@ -2708,8 +2871,8 @@ export function DasborAdminScreen() {
                     mobileTabButtonRefs.current[tab.id] = el;
                   }}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`shrink-0 snap-center min-h-[40px] py-2 px-3 rounded-lg font-body text-label-sm font-medium text-center transition-colors duration-state-change whitespace-nowrap inline-flex items-center gap-1.5 ${
+                  onClick={() => selectAdminTab(tab.id)}
+                  className={`shrink-0 snap-center min-h-[38px] py-1.5 px-3 rounded-lg font-body text-label-sm font-medium text-center transition-colors duration-state-change whitespace-nowrap inline-flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
                       : 'text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container-lowest/60'
@@ -2719,21 +2882,7 @@ export function DasborAdminScreen() {
                     {tab.icon}
                   </span>
                   <span>{tab.label}</span>
-                  {tab.id === 'notifications' && unreadAdminNotifCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-light-error text-light-on-error font-mono text-[10px] leading-none tabular-nums">
-                      {unreadAdminNotifCount}
-                    </span>
-                  )}
-                  {tab.id === 'analytics' && (analyticsData?.summary.activeVisitorsNow || 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white font-mono text-[10px] leading-none tabular-nums">
-                      {analyticsData?.summary.activeVisitorsNow}
-                    </span>
-                  )}
-                  {tab.id === 'apk-apps' && newAppRequestCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-mono text-[10px] leading-none tabular-nums">
-                      {newAppRequestCount}
-                    </span>
-                  )}
+                  {renderTabBadge(tab.id, 'mobile')}
                 </button>
               );
             })}
@@ -4374,7 +4523,7 @@ export function DasborAdminScreen() {
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                     storefront
                   </span>
-                  <span>Detil Cabang ({branches.length})</span>
+                  <span>Ringkasan Stok Cabang ({branches.length})</span>
                 </button>
               </div>
               <span className="font-body text-[11px] text-light-on-surface-variant px-1">
@@ -8547,6 +8696,33 @@ export function DasborAdminScreen() {
                     <option value="ringkas">Singkat &amp; Padat</option>
                   </select>
                 </div>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="ai-voice-name"
+                  className="font-body text-label-sm text-light-on-surface-variant flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                    record_voice_over
+                  </span>
+                  <span>Suara Interaktif Balqis (Live Voice — Khusus Admin)</span>
+                </label>
+                <select
+                  id="ai-voice-name"
+                  value={aiVoiceName}
+                  onChange={(e) => setAiVoiceName(e.target.value as AiAssistantVoiceName)}
+                  className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-body-md text-light-on-surface focus:border-light-primary focus:outline-none"
+                >
+                  {BALQIS_VOICE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="font-body text-[11px] text-light-on-surface-variant leading-snug">
+                  Pilihan suara ini disembunyikan dari halaman publik dan langsung diterapkan pada fitur Live Voice Balqis.
+                </p>
               </div>
 
               {aiModel === 'gemini-4-hydrogen' && (

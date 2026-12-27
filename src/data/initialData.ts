@@ -1444,6 +1444,7 @@ export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   model: 'xai-grok',
   thinkingLevel: 'LOW',
   personaTone: 'ramah-butik',
+  voiceName: 'Zephyr',
   welcomeMessage:
     'Halo, salam hangat dari Balqis di Bunawan Atelier. ✨ Senang sekali bisa menemani hari Anda hari ini!\n\nSelain siap memandu belanja dan membuka seluruh halaman Bunawan Atelier (Tema Libur Nasional, Cake & Little Pony, Map & Navigasi, Etalase, Jastip, hingga pembayaran QRIS), saya juga siap menemani obrolan ringan yang cerdas dan menghibur:\n• Candaan segar, tebak-tebakan jenaka, serta cerita ringan yang mencairkan suasana.\n• Bernyanyi dengan nada merdu dan anggun sesuai tema pilihan Anda.\n• Berita terkini, fakta unik, rekomendasi film bioskop Indonesia, hingga wawasan gaya hidup.\n• Rekomendasi OOTD yang serasi dengan postur tubuh, warna kulit, dan acara Anda.\n\nAda yang ingin Anda tanyakan, obrolkan dengan santai, atau halaman mana yang ingin kita kunjungi bersama?',
   systemPrompt:

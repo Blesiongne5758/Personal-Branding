@@ -73,14 +73,6 @@ interface LiveTranscriptItem {
   time: string;
 }
 
-const VOICE_OPTIONS: { id: LiveVoiceName; label: string }[] = [
-  { id: 'Zephyr', label: 'Zephyr (Elegan, Sopan, Jenaka & Menghibur)' },
-  { id: 'Puck', label: 'Puck (Ceria, Lincah & Tukang Bercanda)' },
-  { id: 'Kore', label: 'Kore (Anggun, Hangat & Berkelas)' },
-  { id: 'Charon', label: 'Charon (Kalem & Chill)' },
-  { id: 'Fenrir', label: 'Fenrir (Jelas & Enerjik)' },
-];
-
 function formatNowTime(): string {
   const now = new Date();
   return now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
@@ -255,8 +247,8 @@ export function MyAiAssistantScreen() {
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const browserSpeechHandleRef = useRef<SpeakBrowserHandle | null>(null);
 
-  // Real-time Live Voice (Gemini Live WebSocket OR Interactive 2-Way Browser Voice)
-  const [voiceName, setVoiceName] = useState<LiveVoiceName>('Zephyr');
+  // Real-time Live Voice (suara dikontrol eksklusif dari Pengaturan Admin)
+  const voiceName: LiveVoiceName = aiSettings.voiceName || 'Zephyr';
   const [liveStatus, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
   const [livePhase, setLivePhase] = useState<'idle' | 'listening' | 'thinking' | 'speaking'>('idle');
   const [liveMuted, setLiveMuted] = useState(false);
@@ -2663,19 +2655,6 @@ export function MyAiAssistantScreen() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:shrink-0">
-                  <select
-                    aria-label="Pilih Suara Stylist"
-                    value={voiceName}
-                    disabled={liveStatus === 'connected' || liveStatus === 'connecting'}
-                    onChange={(e) => setVoiceName(e.target.value as LiveVoiceName)}
-                    className="flex-1 sm:flex-initial min-w-0 max-w-full truncate rounded-full bg-on-glass-surface/15 border border-champagne-cream/50 px-3 py-1.5 font-body text-label-sm text-on-glass-surface focus:outline-none disabled:opacity-60"
-                  >
-                    {VOICE_OPTIONS.map((v) => (
-                      <option key={v.id} value={v.id} className="text-light-on-surface bg-light-surface">
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
                   <button
                     type="button"
                     disabled={bluetoothBusy}

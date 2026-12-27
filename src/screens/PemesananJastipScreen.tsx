@@ -3,7 +3,7 @@ import { AtelierImage } from '../components/AtelierImage';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { useAtelier } from '../context/AtelierContext';
-import { formatRp, IMAGES } from '../data/initialData';
+import { formatRp, IMAGES, isDomesticIndonesianTrip } from '../data/initialData';
 
 export function PemesananJastipScreen() {
   const { params, navigate, trips, setCheckoutContext } = useAtelier();
@@ -17,6 +17,32 @@ export function PemesananJastipScreen() {
   const [itemStore, setItemStore] = useState('');
   const [refPhoto, setRefPhoto] = useState('');
   const [qty, setQty] = useState(1);
+  const [regionFilter, setRegionFilter] = useState<'all' | 'mancanegara' | 'domestik'>('all');
+
+  const classifiedTrips = useMemo(
+    () =>
+      trips.map((t) => ({
+        ...t,
+        effectiveScope:
+          t.regionScope || (isDomesticIndonesianTrip(t) ? 'domestik' : 'mancanegara'),
+      })),
+    [trips]
+  );
+
+  const domesticCount = useMemo(
+    () => classifiedTrips.filter((t) => t.effectiveScope === 'domestik').length,
+    [classifiedTrips]
+  );
+  const mancanegaraCount = useMemo(
+    () => classifiedTrips.filter((t) => t.effectiveScope === 'mancanegara').length,
+    [classifiedTrips]
+  );
+
+  const visibleTrips = useMemo(() => {
+    if (regionFilter === 'all') return classifiedTrips;
+    const filtered = classifiedTrips.filter((t) => t.effectiveScope === regionFilter);
+    return filtered.length > 0 ? filtered : classifiedTrips;
+  }, [classifiedTrips, regionFilter]);
 
   useEffect(() => {
     if (params.tripKey && trips.some((t) => t.key === params.tripKey)) {
@@ -24,9 +50,15 @@ export function PemesananJastipScreen() {
     }
   }, [params.tripKey, trips]);
 
+  useEffect(() => {
+    if (visibleTrips.length > 0 && !visibleTrips.some((t) => t.key === activeTripKey)) {
+      setActiveTripKey(visibleTrips[0].key);
+    }
+  }, [visibleTrips, activeTripKey]);
+
   const currentTrip = useMemo(
-    () => trips.find((t) => t.key === activeTripKey) || trips[0] || null,
-    [trips, activeTripKey]
+    () => visibleTrips.find((t) => t.key === activeTripKey) || trips[0] || null,
+    [visibleTrips, trips, activeTripKey]
   );
 
   const estimatedTotal = ((Number(itemPrice) || 0) + (currentTrip?.fee || 0)) * qty;
@@ -164,24 +196,65 @@ export function PemesananJastipScreen() {
           </div>
         </section>
 
-        {/* Country / Trip Selector */}
-        <section className="flex flex-col gap-2">
-          <h2 className="font-body text-title-md text-light-on-surface">Pilih Negara Tujuan</h2>
+        {/* Country / Domestic Trip Selector */}
+        <section className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-body text-title-md text-light-on-surface">
+              Pilih Negara atau Domestik Tujuan
+            </h2>
+            {domesticCount > 0 && mancanegaraCount > 0 && (
+              <div className="inline-flex items-center gap-1 p-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant/60">
+                {(
+                  [
+                    { id: 'all', label: `Semua (${trips.length})` },
+                    { id: 'mancanegara', label: `Negara (${mancanegaraCount})` },
+                    { id: 'domestik', label: `Domestik (${domesticCount})` },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setRegionFilter(opt.id)}
+                    className={`px-2.5 py-1 rounded-full font-body text-[11px] transition-colors ${
+                      regionFilter === opt.id
+                        ? 'bg-light-primary text-light-on-primary shadow-sm'
+                        : 'text-light-on-surface-variant hover:text-light-on-surface'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            {trips.map((t) => {
+            {visibleTrips.map((t) => {
               const isAct = t.key === currentTrip.key;
+              const isDomestic = t.effectiveScope === 'domestik';
               return (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTripKey(t.key)}
-                  className={`shrink-0 px-3.5 py-1.5 rounded-full font-body text-label-lg transition-colors ${
+                  className={`shrink-0 px-3.5 py-1.5 rounded-full font-body text-label-lg transition-colors inline-flex items-center gap-1.5 ${
                     isAct
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
                       : 'bg-light-surface-container-high text-light-on-surface-variant border border-light-outline-variant'
                   }`}
                 >
-                  {t.dest}
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {isDomestic ? 'location_on' : 'public'}
+                  </span>
+                  <span>{t.dest}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                      isAct
+                        ? 'bg-white/20 text-light-on-primary'
+                        : 'bg-light-surface-container-lowest text-light-on-surface-variant'
+                    }`}
+                  >
+                    {isDomestic ? 'Domestik' : 'Negara'}
+                  </span>
                 </button>
               );
             })}
