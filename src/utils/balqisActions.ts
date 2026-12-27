@@ -131,6 +131,26 @@ export type BalqisUniversalAction =
       close?: boolean;
     }
   | {
+      type: 'admin-command';
+      command:
+        | 'validate-order'
+        | 'delete-order'
+        | 'read-notifications'
+        | 'refresh-analytics'
+        | 'toggle-product'
+        | 'update-product-price'
+        | 'set-tax'
+        | 'toggle-demo-data'
+        | 'sync-now';
+      orderId?: string;
+      productId?: number;
+      query?: string;
+      active?: boolean;
+      price?: number;
+      enabled?: boolean;
+      ratePercent?: number;
+    }
+  | {
       type: 'ui-event';
       screen?: ScreenId;
       params?: ScreenParams;
@@ -504,6 +524,89 @@ function convertJsonToBalqisAction(
       screen: 'admin',
       params: { adminTab: rawTab },
       event: { type: 'admin-control', tab: rawTab },
+    };
+  }
+
+  if (kind === 'admin_validate_order' || kind === 'validate_order') {
+    const orderId = typeof obj.orderId === 'string' ? obj.orderId.trim().toUpperCase() : undefined;
+    if (!orderId) return null;
+    return {
+      type: 'admin-command',
+      command: 'validate-order',
+      orderId,
+    };
+  }
+
+  if (kind === 'admin_delete_order' || kind === 'delete_order') {
+    const orderId = typeof obj.orderId === 'string' ? obj.orderId.trim().toUpperCase() : undefined;
+    if (!orderId) return null;
+    return {
+      type: 'admin-command',
+      command: 'delete-order',
+      orderId,
+    };
+  }
+
+  if (kind === 'admin_read_notifications' || kind === 'read_admin_notifications') {
+    return {
+      type: 'admin-command',
+      command: 'read-notifications',
+    };
+  }
+
+  if (kind === 'admin_refresh_analytics' || kind === 'refresh_analytics') {
+    return {
+      type: 'admin-command',
+      command: 'refresh-analytics',
+    };
+  }
+
+  if (kind === 'admin_toggle_product' || kind === 'toggle_product') {
+    return {
+      type: 'admin-command',
+      command: 'toggle-product',
+      productId: typeof obj.productId === 'number' ? obj.productId : undefined,
+      query: typeof obj.query === 'string' ? obj.query.trim() : undefined,
+      active: typeof obj.active === 'boolean' ? obj.active : undefined,
+    };
+  }
+
+  if (kind === 'admin_update_product_price' || kind === 'update_product_price') {
+    const price = Number(obj.price);
+    if (!Number.isFinite(price) || price <= 0) return null;
+    return {
+      type: 'admin-command',
+      command: 'update-product-price',
+      productId: typeof obj.productId === 'number' ? obj.productId : undefined,
+      query: typeof obj.query === 'string' ? obj.query.trim() : undefined,
+      price: Math.round(price),
+    };
+  }
+
+  if (kind === 'admin_set_tax' || kind === 'set_tax') {
+    const rate = typeof obj.ratePercent === 'number' && Number.isFinite(obj.ratePercent)
+      ? Math.max(0, Math.min(50, obj.ratePercent))
+      : undefined;
+    return {
+      type: 'admin-command',
+      command: 'set-tax',
+      enabled: typeof obj.enabled === 'boolean' ? obj.enabled : undefined,
+      ratePercent: rate,
+    };
+  }
+
+  if (kind === 'admin_toggle_demo_data' || kind === 'toggle_demo_data') {
+    return {
+      type: 'admin-command',
+      command: 'toggle-demo-data',
+      enabled: Boolean(obj.enabled),
+    };
+  }
+
+  if (kind === 'admin_sync' || kind === 'sync_admin_now') {
+    return {
+      type: 'admin-command',
+      command: 'sync-now',
     };
   }
 

@@ -466,6 +466,7 @@ export function StylistStandbyController() {
         try {
           res = await fetch('/api/ai/chat', {
             method: 'POST',
+            credentials: 'same-origin',
             headers: {
               'Content-Type': 'application/json',
               ...getAdminAuthHeaders(),
@@ -711,7 +712,7 @@ export function StylistStandbyController() {
           const isQuickPhrase =
             STOP_STANDBY_PATTERN.test(accumulated) ||
             buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(accumulated);
-          const waitMs = isQuickPhrase ? 160 : getPatientTurnWaitMs(accumulated);
+          const waitMs = isQuickPhrase ? 480 : getPatientTurnWaitMs(accumulated);
           utteranceCommitTimerRef.current = window.setTimeout(() => {
             utteranceCommitTimerRef.current = null;
             flushPendingUtteranceNow();
@@ -772,8 +773,8 @@ export function StylistStandbyController() {
               STOP_STANDBY_PATTERN.test(pendingText) ||
               buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(pendingText);
             const waitMs = isQuickPhrase
-              ? 120
-              : Math.min(580, getPatientTurnWaitMs(pendingText));
+              ? 420
+              : Math.min(1800, getPatientTurnWaitMs(pendingText));
             utteranceCommitTimerRef.current = window.setTimeout(() => {
               utteranceCommitTimerRef.current = null;
               flushPendingUtteranceNow();
@@ -864,8 +865,8 @@ export function StylistStandbyController() {
             : isBalqisSpeaking
               ? 'Balqis sedang berbicara · Neon Aktif'
               : waitingUserFinish
-                ? 'Mendengarkan... menunggu Anda selesai berbicara'
-                : 'Standby Aktif · Panggil "Balqis" kapan saja';
+                ? 'Sabar mendengarkan... silakan lanjutkan sampai selesai'
+                : 'Standby Aktif · Siap mendengarkan Anda dengan sabar';
 
   const handleRunDevicePreflight = async () => {
     setDeviceCheckBusy(true);

@@ -3,7 +3,7 @@ import { GoogleGenAI, Modality, ThinkingLevel } from '@google/genai';
 import type { LiveServerMessage } from '@google/genai';
 import compression from 'compression';
 import express from 'express';
-import type { Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
@@ -475,11 +475,94 @@ function buildSystemInstruction(
     day: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  return `${base}\n\n[ADAPTASI SUARA & GAYA BICARA ELEGAN UNTUK SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB tampilkan kepribadian Balqis yang ELEGAN, SOPAN, JENAKA, PINTAR MENGHIBUR, dan HANGAT seperti host butik kelas atas: NONAKTIFKAN total gaya manja, ngambek, kekanak-kanakan, atau genit. Gunakan bahasa Indonesia lisan yang anggun, santun, cerdas, namun tetap santai dan menyenangkan; selipkan humor cerdas dan tawa ringan yang berkelas ("haha", "hehe" seperlunya secara alami—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
+  return `${base}\n\n[ADAPTASI SUARA & GAYA BICARA ELEGAN UNTUK SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB tampilkan kepribadian Balqis yang ELEGAN, SOPAN, JENAKA, PINTAR MENGHIBUR, dan HANGAT seperti host butik kelas atas: NONAKTIFKAN total gaya manja, ngambek, kekanak-kanakan, atau genit. Gunakan bahasa Indonesia lisan yang anggun, santun, cerdas, namun tetap santai dan menyenangkan; selipkan humor cerdas dan tawa ringan yang berkelas ("haha", "hehe" seperlunya secara alami—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[PERAN HOSPITALITY UTAMA]\nSelalu melayani dengan kelembutan, kesabaran, dan perhatian tulus. Prioritaskan mendengarkan pengguna terlebih dahulu, jangan memotong atau terburu-buru menyimpulkan bila maksud pengguna belum lengkap, serta persilakan dengan ramah untuk melanjutkan pembicaraan.\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
 }
 
-const ADMIN_TOKEN_SECRET =
+let ADMIN_TOKEN_SECRET =
   process.env.ADMIN_SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+let adminTokenSecretLoaded = Boolean(process.env.ADMIN_SESSION_SECRET?.trim());
+
+const ADMIN_SESSION_COOKIE_NAME = 'bunawan_admin_session';
+const ADMIN_SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365 * 10; // 10 years — stays active until explicit logout
+
+async function ensureAdminTokenSecret(): Promise<string> {
+  const envSecret = process.env.ADMIN_SESSION_SECRET?.trim();
+  if (envSecret) {
+    ADMIN_TOKEN_SECRET = envSecret;
+    adminTokenSecretLoaded = true;
+    return ADMIN_TOKEN_SECRET;
+  }
+  if (adminTokenSecretLoaded) return ADMIN_TOKEN_SECRET;
+  try {
+    const stored = (await getStoreSnapshot('admin_session_secret')) as { secret?: unknown } | null;
+    if (stored && typeof stored.secret === 'string' && stored.secret.length >= 32) {
+      ADMIN_TOKEN_SECRET = stored.secret;
+      adminTokenSecretLoaded = true;
+      return ADMIN_TOKEN_SECRET;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    await upsertStoreSnapshot('admin_session_secret', {
+      secret: generated,
+      createdAt: new Date().toISOString(),
+    });
+    ADMIN_TOKEN_SECRET = generated;
+    adminTokenSecretLoaded = true;
+    return ADMIN_TOKEN_SECRET;
+  } catch {
+    return ADMIN_TOKEN_SECRET;
+  }
+}
+
+function parseCookieValue(cookieHeader: string | undefined, name: string): string | null {
+  if (!cookieHeader) return null;
+  const pairs = cookieHeader.split(';');
+  for (const part of pairs) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    if (key === name) {
+      const val = part.slice(eqIdx + 1).trim();
+      try {
+        return decodeURIComponent(val);
+      } catch {
+        return val;
+      }
+    }
+  }
+  return null;
+}
+
+function buildAdminSessionCookieHeader(value: string, maxAgeSeconds: number): string {
+  const expires = maxAgeSeconds <= 0 ? 'Thu, 01 Jan 1970 00:00:00 GMT' : new Date(Date.now() + maxAgeSeconds * 1000).toUTCString();
+  return `${ADMIN_SESSION_COOKIE_NAME}=${encodeURIComponent(value)}; Path=/; Max-Age=${Math.max(0, maxAgeSeconds)}; Expires=${expires}; HttpOnly; Secure; SameSite=None; Partitioned`;
+}
+
+function setAdminSessionCookie(res: Response, token: string): void {
+  res.append('Set-Cookie', buildAdminSessionCookieHeader(token, ADMIN_SESSION_COOKIE_MAX_AGE_SECONDS));
+}
+
+function clearAdminSessionCookie(res: Response): void {
+  res.append('Set-Cookie', buildAdminSessionCookieHeader('', 0));
+}
+
+function isTrustedCookieMutation(req: Request): boolean {
+  const xrw = req.headers['x-requested-with'];
+  if (typeof xrw === 'string' && xrw === 'BunawanAdmin') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  if (typeof origin !== 'string' || !origin.trim()) return false;
+  try {
+    const originHost = new URL(origin).host.toLowerCase();
+    const rawHost =
+      (typeof req.headers['x-forwarded-host'] === 'string'
+        ? req.headers['x-forwarded-host'].split(',')[0].trim()
+        : req.headers.host) || '';
+    return Boolean(rawHost && originHost === rawHost.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 type ServerAdminTab =
   | 'notifications'
@@ -678,7 +761,8 @@ function signAdminSessionToken(session: AdminSessionContext): string {
       allowedTabs: session.allowedTabs,
       assignedBranchId: session.assignedBranchId,
       tv: typeof session.tokenVersion === 'number' ? session.tokenVersion : 0,
-      exp: Date.now() + 1000 * 60 * 60 * 24,
+      persistent: true,
+      iat: Date.now(),
     })
   ).toString('base64url');
   const sig = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(payload).digest('base64url');
@@ -711,10 +795,13 @@ function verifyAdminSessionToken(token: string): AdminSessionContext | null {
       allowedTabs?: ServerAdminTab[];
       assignedBranchId?: string;
       tv?: number;
+      persistent?: boolean;
       exp?: number;
     };
-    if (parsed.role !== 'admin' || !parsed.sub || typeof parsed.exp !== 'number') return null;
-    if (Date.now() > parsed.exp) return null;
+    if (parsed.role !== 'admin' || !parsed.sub) return null;
+    if (!parsed.persistent) {
+      if (typeof parsed.exp !== 'number' || Date.now() > parsed.exp) return null;
+    }
     const isStaff = parsed.accountType === 'staff';
     return {
       accountType: isStaff ? 'staff' : 'owner',
@@ -1540,7 +1627,36 @@ async function startServer() {
       },
     })
   );
+  await ensureAdminTokenSecret();
   app.use(express.json({ limit: '20mb' }));
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    const p = req.path;
+    const wantsAdminCookie =
+      p.startsWith('/api/admin') ||
+      p === '/api/ai/chat' ||
+      p.startsWith('/api/map/destinations') ||
+      p === '/api/youtube/playlist/public-add';
+    if (!wantsAdminCookie || req.headers.authorization) {
+      next();
+      return;
+    }
+    const cookieToken = parseCookieValue(req.headers.cookie, ADMIN_SESSION_COOKIE_NAME);
+    if (!cookieToken) {
+      next();
+      return;
+    }
+    const isMutating =
+      req.method === 'POST' ||
+      req.method === 'PUT' ||
+      req.method === 'PATCH' ||
+      req.method === 'DELETE';
+    if (isMutating && !isTrustedCookieMutation(req)) {
+      next();
+      return;
+    }
+    req.headers.authorization = `Bearer ${cookieToken}`;
+    next();
+  });
 
   app.get('/apk/:filename', (req: Request, res: Response) => {
     const rawName = String(req.params.filename || '').trim();
@@ -2116,6 +2232,135 @@ async function startServer() {
     }
   });
 
+  app.post('/api/map/destinations', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan penyimpanan lokasi. Coba sebentar lagi.' });
+      return;
+    }
+    const body = req.body as {
+      id?: unknown;
+      name?: unknown;
+      subtitle?: unknown;
+      lat?: unknown;
+      lng?: unknown;
+      categoryLabel?: unknown;
+      addedBy?: unknown;
+      createdAt?: unknown;
+    };
+    const lat = Number(body?.lat);
+    const lng = Number(body?.lng);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180 ||
+      (Math.abs(lat) <= 0.0001 && Math.abs(lng) <= 0.0001)
+    ) {
+      res.status(400).json({ error: 'Koordinat GPS lokasi tidak valid.' });
+      return;
+    }
+
+    const fixedLat = Number(lat.toFixed(6));
+    const fixedLng = Number(lng.toFixed(6));
+    const safeName =
+      typeof body?.name === 'string' && body.name.trim()
+        ? body.name.trim().slice(0, 120)
+        : `Pin Lokasi (${fixedLat.toFixed(4)}, ${fixedLng.toFixed(4)})`;
+    const safeSubtitle =
+      typeof body?.subtitle === 'string' && body.subtitle.trim()
+        ? body.subtitle.trim().slice(0, 240)
+        : `Koordinat GPS ${fixedLat.toFixed(5)}, ${fixedLng.toFixed(5)}`;
+    const safeCategory =
+      typeof body?.categoryLabel === 'string' && body.categoryLabel.trim()
+        ? body.categoryLabel.trim().slice(0, 60)
+        : 'Pin Google Maps';
+    const safeAddedBy = body?.addedBy === 'balqis' ? 'balqis' : 'user';
+    const safeId =
+      typeof body?.id === 'string' && /^[a-zA-Z0-9_-]{4,80}$/.test(body.id.trim())
+        ? body.id.trim()
+        : `custom-pin-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+
+    const newItem = {
+      id: safeId,
+      name: safeName,
+      subtitle: safeSubtitle,
+      lat: fixedLat,
+      lng: fixedLng,
+      categoryLabel: safeCategory,
+      addedBy: safeAddedBy,
+      createdAt:
+        typeof body?.createdAt === 'string' && !Number.isNaN(Date.parse(body.createdAt))
+          ? body.createdAt
+          : new Date().toISOString(),
+    };
+
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingList = Array.isArray(existingPublic.customMapDestinations)
+        ? (existingPublic.customMapDestinations as Array<Record<string, unknown>>)
+        : [];
+      const duplicate = existingList.find((d) => {
+        const dLat = Number(d?.lat);
+        const dLng = Number(d?.lng);
+        const dName = typeof d?.name === 'string' ? d.name.trim().toLowerCase() : '';
+        return (
+          Number.isFinite(dLat) &&
+          Number.isFinite(dLng) &&
+          Math.abs(dLat - fixedLat) <= 0.0002 &&
+          Math.abs(dLng - fixedLng) <= 0.0002 &&
+          dName === safeName.toLowerCase()
+        );
+      });
+      if (duplicate) {
+        res.json({ ok: true, duplicate: true, item: duplicate });
+        return;
+      }
+      const nextList = [newItem, ...existingList].slice(0, 50);
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        customMapDestinations: nextList,
+      });
+      cachedFallbackCatalog = null;
+      res.json({ ok: true, duplicate: false, item: newItem });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan lokasi ke Peta Bunawan Atelier.' });
+    }
+  });
+
+  app.delete('/api/map/destinations/:id', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Hanya Admin yang dapat menghapus pin peta permanen.' });
+      return;
+    }
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'ID pin lokasi tidak valid.' });
+      return;
+    }
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingList = Array.isArray(existingPublic.customMapDestinations)
+        ? (existingPublic.customMapDestinations as Array<Record<string, unknown>>)
+        : [];
+      const nextList = existingList.filter((d) => String(d?.id || '') !== targetId);
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        customMapDestinations: nextList,
+      });
+      cachedFallbackCatalog = null;
+      res.json({ ok: true, customMapDestinations: nextList });
+    } catch {
+      res.status(500).json({ error: 'Gagal menghapus lokasi dari Peta Bunawan Atelier.' });
+    }
+  });
+
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
     const clientIp =
       (typeof req.headers['x-forwarded-for'] === 'string'
@@ -2160,7 +2405,74 @@ async function startServer() {
     const verifiedAdminSession = await verifyAdminAuthHeader(req.headers.authorization);
     const isVerifiedAdmin = Boolean(verifiedAdminSession);
 
-    const systemInstruction = buildSystemInstruction(settings, body?.catalogSummary);
+    let adminAssistantContext = '';
+    if (isVerifiedAdmin && verifiedAdminSession) {
+      try {
+        const [privSnap, pubSnap, notifs, staffList, mitraList] = await Promise.all([
+          getStoreSnapshot('admin_private').catch(() => null),
+          getStoreSnapshot('public_catalog').catch(() => null),
+          listAdminNotifications().catch(() => []),
+          verifiedAdminSession.accountType === 'owner'
+            ? listStaffAccounts().catch(() => [])
+            : Promise.resolve([]),
+          verifiedAdminSession.accountType === 'owner'
+            ? listMitraAccounts().catch(() => [])
+            : Promise.resolve([]),
+        ]);
+        const rawOrders =
+          privSnap && Array.isArray((privSnap as Record<string, unknown>).orders)
+            ? ((privSnap as Record<string, unknown>).orders as Array<Record<string, unknown>>)
+            : [];
+        const rawProducts =
+          pubSnap && Array.isArray((pubSnap as Record<string, unknown>).products)
+            ? ((pubSnap as Record<string, unknown>).products as Array<Record<string, unknown>>)
+            : [];
+        const paidOrders = rawOrders.filter((o) => String(o.status || '') === 'Lunas');
+        const bookingOrders = rawOrders.filter((o) => String(o.status || '') === 'Booking');
+        const paidRevenue = paidOrders.reduce(
+          (sum, o) => sum + (Number(o.total) || 0),
+          0
+        );
+        const unreadNotifCount = notifs.filter((n) => !n.read).length;
+        const activeProdCount = rawProducts.filter((p) => p.active !== false).length;
+        const pendingMitraCount = mitraList.filter((m) => m.status === 'pending').length;
+
+        const isOwner = verifiedAdminSession.accountType === 'owner';
+        const allowedTabsLabel = isOwner
+          ? 'SEMUA TAB (Akses Penuh Owner)'
+          : verifiedAdminSession.allowedTabs.join(', ');
+
+        adminAssistantContext = [
+          '',
+          '[MODE ASISTEN ADMIN — KENDALI PENUH AKTIF]',
+          `Akun Admin Aktif: ${verifiedAdminSession.displayName} (${verifiedAdminSession.role}) · Status Sesi: LOGIN PERMANEN HINGGA LOGOUT EKSPLISIT.`,
+          `Cakupan Izin Tab: ${allowedTabsLabel}`,
+          `Ringkasan Server Live: Total Pesanan ${rawOrders.length} (Lunas: ${paidOrders.length}, Booking/Menunggu: ${bookingOrders.length}) | Omzet Lunas: Rp ${Math.round(paidRevenue).toLocaleString('id-ID')} | Produk Aktif: ${activeProdCount}/${rawProducts.length} | Notifikasi Admin Belum Dibaca: ${unreadNotifCount}${isOwner ? ` | Akun Tim: ${staffList.length} | Pendaftaran Mitra Menunggu Verifikasi: ${pendingMitraCount}` : ''}.`,
+          'PERAN & ATURAN ASISTEN ADMIN:',
+          '- Kamu adalah Asisten Admin utama Bunawan Atelier dengan kendali penuh selama akun admin sedang login.',
+          '- JANGAN pernah melakukan logout otomatis atau mengakhiri sesi login admin. Sesi admin tetap aktif selama admin belum menekan Logout secara eksplisit.',
+          '- Layani seluruh perintah pengelolaan toko dengan sigap, sopan, dan akurat menggunakan tag aksi tersembunyi di akhir balasan:',
+          '  * Buka tab admin apa pun (notifications, analytics, sales-report, orders, products, branches, shipping, mitra, kasir-qr, marketing, preloved, jastip, movies, diary, calendar, payment, integrations, apk-apps, ai, theme, team, profile): [[BALQIS_ACTION:{"type":"admin_tab","tab":"NAMA_TAB"}]]',
+          '  * Validasi / ubah status pesanan menjadi Lunas: [[BALQIS_ACTION:{"type":"admin_validate_order","orderId":"ORD-XXX"}]]',
+          '  * Hapus pesanan: [[BALQIS_ACTION:{"type":"admin_delete_order","orderId":"ORD-XXX"}]]',
+          '  * Tandai semua notifikasi admin sudah dibaca: [[BALQIS_ACTION:{"type":"admin_read_notifications"}]]',
+          '  * Segarkan analitik pengunjung & log IP/negara: [[BALQIS_ACTION:{"type":"admin_refresh_analytics"}]]',
+          '  * Aktifkan / nonaktifkan produk: [[BALQIS_ACTION:{"type":"admin_toggle_product","query":"NAMA_PRODUK","active":false}]]',
+          '  * Ubah harga jual produk: [[BALQIS_ACTION:{"type":"admin_update_product_price","query":"NAMA_PRODUK","price":150000}]]',
+          '  * Atur PPN kasir: [[BALQIS_ACTION:{"type":"admin_set_tax","enabled":true,"ratePercent":10}]]',
+          '  * Aktifkan / nonaktifkan data demo: [[BALQIS_ACTION:{"type":"admin_toggle_demo_data","enabled":false}]]',
+          '  * Sinkronkan semua perubahan admin ke server sekarang: [[BALQIS_ACTION:{"type":"admin_sync"}]]',
+          '  * Tambah/simpan lagu YouTube permanen ke My Channel, tambah/simpan lokasi Google Maps permanen ke Peta Bunawan, atau ganti tema webapp.',
+        ].join('\n');
+      } catch {
+        // Keep base admin instruction safely if stats lookup fails
+      }
+    } else {
+      adminAssistantContext =
+        '\n\n[BATAS AKSES PUBLIK]\nPengguna saat ini belum login sebagai Admin. Jangan pernah menjalankan perintah perubahan admin (validasi order, hapus order, ubah harga/stok, atur pajak) atau mengarang angka omzet privat; arahkan dengan ramah ke halaman Login Admin terlebih dahulu.';
+    }
+
+    const systemInstruction = `${buildSystemInstruction(settings, body?.catalogSummary)}${adminAssistantContext}`;
     const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const needsYouTubeLookup =
@@ -2178,10 +2490,10 @@ async function startServer() {
       /(?:maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(
         lastUserText
       ) ||
-      (/\b(tambah(?:kan)?|masukkan|masukin|simpan|pin|tandai|cari(?:kan)?|temukan|buka(?:kan)?|arahkan)\b/i.test(
+      (/\b(tambah(?:kan)?|masukkan|masukin|simpan|pin|tandai|daftarkan|cari(?:kan|in)?|temukan|telusuri|buka(?:kan)?|arahkan)\b/i.test(
         lastUserText
       ) &&
-        /\b(alamat|lokasi|tempat|koordinat|kordinat|gps|peta|map|google\s*maps?|gmaps?|googlemap|destinasi|tujuan)\b/i.test(
+        /\b(alamat|lokasi|tempat|koordinat|kordinat|gps|peta|map|google\s*maps?|gmaps?|googlemap|destinasi|tujuan|kafe|cafe|restoran|resto|hotel|mall|mal|stasiun|bandara|rumah\s+sakit|kampus|sekolah|kantor|apotek|spbu|wisata|taman)\b/i.test(
           lastUserText
         ));
 
@@ -2261,7 +2573,7 @@ async function startServer() {
                   (g, i) =>
                     `${i + 1}. Nama: "${g.name}" | Alamat: ${g.subtitle} | Koordinat GPS: ${g.lat}, ${g.lng} | Link Google Maps: https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng} (Sumber: ${g.source})`
                 ),
-                'INSTRUKSI MAP & GOOGLE MAPS: Jika pengguna meminta mencari alamat, mencari koordinat di Google Map, atau menambahkan tujuan ke peta webapp, sebutkan koordinat Lat/Lng dengan jelas, berikan link pencarian Google Maps bila diminta, dan sertakan persis di akhir balasan agar otomatis ditambahkan ke Peta Webapp (isi "startNav":true jika pengguna meminta langsung navigasi):\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true,"startNav":false}]]',
+                'INSTRUKSI MAP & GOOGLE MAPS: Kamu dapat memproses tautan link Google Maps, mencari tempat, alamat, atau lokasi di luar peta bawaan Bunawan Atelier lalu menambahkan serta menyimpannya secara otomatis dan permanen ke Peta Bunawan Atelier. Sebutkan nama tempat, alamat, dan koordinat Lat/Lng dengan ramah dan jelas, serta sertakan persis di akhir balasan agar otomatis ditambahkan dan disimpan ke Peta Bunawan (isi "startNav":true jika pengguna meminta langsung navigasi):\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true,"startNav":false}]]',
               ].join('\n')
             );
             const topGeo = geoResults[0];
@@ -4001,6 +4313,7 @@ async function startServer() {
           tokenVersion: record.tokenVersion ?? 0,
         };
         const token = signAdminSessionToken(ownerSession);
+        setAdminSessionCookie(res, token);
         await appendActivityLogs([
           {
             category: 'admin',
@@ -4076,6 +4389,7 @@ async function startServer() {
         tokenVersion: matchedStaff.tokenVersion ?? 0,
       };
       const token = signAdminSessionToken(staffSession);
+      setAdminSessionCookie(res, token);
       await appendActivityLogs([
         {
           category: 'team',
@@ -4103,6 +4417,60 @@ async function startServer() {
       const msg = error instanceof Error ? error.message : 'Gagal memverifikasi login admin.';
       res.status(500).json({ error: msg });
     }
+  });
+
+  app.get('/api/admin/session', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ authenticated: false });
+      return;
+    }
+    try {
+      const authRec = await getOrSeedAdminAuthRecord();
+      res.json({
+        authenticated: true,
+        session: adminSession,
+        adminMeta: {
+          displayName: authRec.displayName,
+          email: authRec.email,
+          role: authRec.role,
+          avatarUrl: authRec.avatarUrl,
+          isDefaultPassword: authRec.isDefaultPassword,
+        },
+      });
+    } catch {
+      res.status(500).json({ error: 'Gagal memeriksa sesi admin.' });
+    }
+  });
+
+  app.post('/api/admin/logout', async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+      if (adminSession) {
+        const geo = await resolveClientGeo(req).catch(() => ({
+          ipAddress: '',
+          country: '',
+          countryCode: '',
+        }));
+        await appendActivityLogs([
+          {
+            category: adminSession.accountType === 'staff' ? 'team' : 'admin',
+            actor: adminSession.displayName,
+            actorRole: adminSession.role || 'Admin',
+            action: 'Logout Dasbor Admin',
+            detail: `Keluar dari sesi (${adminSession.email}).`,
+            ipAddress: geo.ipAddress,
+            country: geo.country,
+            countryCode: geo.countryCode,
+          },
+        ]).catch(() => {});
+      }
+    } finally {
+      clearAdminSessionCookie(res);
+    }
+    res.json({ ok: true });
   });
 
   app.get('/api/admin/bootstrap', async (req: Request, res: Response) => {
@@ -5321,8 +5689,12 @@ async function startServer() {
         if (Array.isArray(existingPublic.tripPosts)) {
           nextPublic.tripPosts = existingPublic.tripPosts;
         }
+        if (Array.isArray(existingPublic.customMapDestinations)) {
+          nextPublic.customMapDestinations = existingPublic.customMapDestinations;
+        }
         nextPublic.publicCleanupV1 = true;
         await upsertStoreSnapshot('public_catalog', nextPublic);
+        cachedFallbackCatalog = null;
       }
 
       if (body.adminPrivate && typeof body.adminPrivate === 'object') {
@@ -5888,7 +6260,27 @@ async function startServer() {
             countryCode: staffPwdGeo.countryCode,
           },
         ]);
-        res.json({ ok: true, requireRelogin: true });
+        const refreshedStaffVersion = (target.tokenVersion ?? 0) + 1;
+        const refreshedStaffSession: AdminSessionContext = {
+          accountType: 'staff',
+          staffId: target.id,
+          email: target.email,
+          displayName: target.displayName,
+          role: target.jobDeskTitle,
+          jobDeskKey: target.jobDeskKey,
+          jobDeskSummary: target.jobDeskSummary,
+          allowedTabs: sanitizeAllowedStaffTabs(target.allowedTabs),
+          assignedBranchId: target.assignedBranchId || undefined,
+          tokenVersion: refreshedStaffVersion,
+        };
+        const refreshedStaffToken = signAdminSessionToken(refreshedStaffSession);
+        setAdminSessionCookie(res, refreshedStaffToken);
+        res.json({
+          ok: true,
+          requireRelogin: false,
+          token: refreshedStaffToken,
+          session: refreshedStaffSession,
+        });
         return;
       }
 
@@ -5918,13 +6310,30 @@ async function startServer() {
           actor: record.displayName,
           actorRole: record.role || 'Owner',
           action: 'Perubahan Password Admin',
-          detail: 'Kata sandi admin berhasil diperbarui; semua sesi lama diakhiri otomatis.',
+          detail: 'Kata sandi admin berhasil diperbarui; sesi lama di perangkat lain diakhiri otomatis.',
           ipAddress: ownerPwdGeo.ipAddress,
           country: ownerPwdGeo.country,
           countryCode: ownerPwdGeo.countryCode,
         },
       ]);
-      res.json({ ok: true, requireRelogin: true });
+      const refreshedOwnerSession: AdminSessionContext = {
+        accountType: 'owner',
+        email: updated.email,
+        displayName: updated.displayName,
+        role: updated.role,
+        jobDeskKey: 'owner',
+        jobDeskSummary: 'Akses penuh seluruh modul manajemen butik & tim.',
+        allowedTabs: ALL_OWNER_TABS,
+        tokenVersion: updated.tokenVersion ?? 0,
+      };
+      const refreshedOwnerToken = signAdminSessionToken(refreshedOwnerSession);
+      setAdminSessionCookie(res, refreshedOwnerToken);
+      res.json({
+        ok: true,
+        requireRelogin: false,
+        token: refreshedOwnerToken,
+        session: refreshedOwnerSession,
+      });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal memperbarui kata sandi admin.';
       res.status(500).json({ error: msg });

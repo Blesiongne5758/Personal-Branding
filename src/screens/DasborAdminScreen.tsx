@@ -1620,10 +1620,8 @@ export function DasborAdminScreen() {
       setCurrentPass('');
       setNewPass('');
       setConfirmPass('');
-      setPassSuccess('Password baru berhasil disimpan. Mengalihkan ke halaman login...');
-      showToast('Password baru berhasil disimpan. Silakan login kembali.');
-      logoutAdmin();
-      navigate('login-admin');
+      setPassSuccess('Password baru berhasil disimpan. Sesi login Admin Anda tetap aktif.');
+      showToast('Password baru berhasil disimpan. Anda tetap aktif login.');
     } finally {
       setSavingPass(false);
     }
@@ -1848,6 +1846,7 @@ export function DasborAdminScreen() {
       try {
         res = await fetch('/api/ai/chat', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             ...getAdminAuthHeaders(),

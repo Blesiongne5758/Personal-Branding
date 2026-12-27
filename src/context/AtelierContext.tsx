@@ -1468,6 +1468,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [wsLastEvent, setWsLastEvent] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const adminTokenRef = useRef<string | null>(null);
+  const isAdminAuthedRef = useRef<boolean>(false);
   const mitraTokenRef = useRef<string | null>(null);
   const [activeMitraSession, setActiveMitraSession] = useState<MitraAccount | null>(null);
   const activeSessionRef = useRef<ActiveAdminSession | null>(null);
@@ -1489,6 +1490,36 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     activeSessionRef.current = activeAdminSession;
   }, [activeAdminSession]);
+
+  useEffect(() => {
+    isAdminAuthedRef.current = isAdminAuthed;
+  }, [isAdminAuthed]);
+
+  const hasAdminAuth = () => Boolean(adminTokenRef.current || isAdminAuthedRef.current);
+
+  const buildAdminHeaders = (extra?: Record<string, string>): Record<string, string> => {
+    const headers: Record<string, string> = {
+      'X-Requested-With': 'BunawanAdmin',
+      ...(extra || {}),
+    };
+    if (adminTokenRef.current) {
+      headers.Authorization = `Bearer ${adminTokenRef.current}`;
+    }
+    return headers;
+  };
+
+  const adminFetch = (input: string, init: RequestInit = {}): Promise<Response> => {
+    const mergedHeaders = new Headers(init.headers);
+    mergedHeaders.set('X-Requested-With', 'BunawanAdmin');
+    if (adminTokenRef.current && !mergedHeaders.has('Authorization')) {
+      mergedHeaders.set('Authorization', `Bearer ${adminTokenRef.current}`);
+    }
+    return fetch(input, {
+      ...init,
+      credentials: 'same-origin',
+      headers: mergedHeaders,
+    });
+  };
 
   useEffect(() => {
     stateRef.current = state;
@@ -1563,15 +1594,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   }, [activeHolidayCelebration, state.holidayAnimationSettings.syncWebappTheme]);
 
   const executeSingleSync = async (next: PersistedState, includeAdminMeta: boolean): Promise<boolean> => {
-    const token = adminTokenRef.current;
-    if (!token) return false;
+    if (!hasAdminAuth()) return false;
     const isOwnerSession = activeSessionRef.current?.accountType !== 'staff';
     try {
       const { publicCatalog, adminPrivate } = buildSyncPayloads(next);
-      const res = await fetch('/api/admin/store-sync', {
+      const res = await adminFetch('/api/admin/store-sync', {
         method: 'PUT',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -1599,8 +1628,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const syncStoreToServer = async (next: PersistedState, includeAdminMeta = false): Promise<boolean> => {
-    const token = adminTokenRef.current;
-    if (!token) return false;
+    if (!hasAdminAuth()) return false;
 
     if (syncInFlightRef.current) {
       pendingSyncRef.current = {
@@ -1613,7 +1641,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     setIsSyncingAdmin(true);
     const runQueue = (async () => {
       let latestOk = await executeSingleSync(next, includeAdminMeta);
-      while (pendingSyncRef.current && adminTokenRef.current) {
+      while (pendingSyncRef.current && hasAdminAuth()) {
         const queued = pendingSyncRef.current;
         pendingSyncRef.current = null;
         latestOk = await executeSingleSync(queued.next, queued.includeAdminMeta);
@@ -1672,6 +1700,17 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             typeof item.lat === 'number' &&
             typeof item.lng === 'number' &&
             typeof item.photoUrl === 'string'
+        );
+      }
+      if (Array.isArray(catalog.customMapDestinations)) {
+        next.customMapDestinations = (catalog.customMapDestinations as CustomMapDestination[]).filter(
+          (d) =>
+            d &&
+            typeof d.name === 'string' &&
+            typeof d.lat === 'number' &&
+            Number.isFinite(d.lat) &&
+            typeof d.lng === 'number' &&
+            Number.isFinite(d.lng)
         );
       }
       if (Array.isArray(catalog.movies)) {
@@ -1983,13 +2022,94 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     };
   }, [isAdminAuthed]);
 
+  // Restore persistent Admin session (stays active across reloads & restarts until explicit logout)
+  useEffect(() => {
+    let cancelled = false;
+    const restoreSession = async () => {
+      try {
+        const res = await fetch('/api/admin/session', {
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'BunawanAdmin' },
+        });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          authenticated?: boolean;
+          session?: ActiveAdminSession;
+        };
+        if (cancelled || !data.authenticated || !data.session) return;
+        activeSessionRef.current = data.session;
+        setActiveAdminSession(data.session);
+        isAdminAuthedRef.current = true;
+        setIsAdminAuthed(true);
+
+        const bootRes = await fetch('/api/admin/bootstrap', {
+          credentials: 'same-origin',
+          headers: { 'X-Requested-With': 'BunawanAdmin' },
+        });
+        if (cancelled || !bootRes.ok) return;
+        const boot = (await bootRes.json()) as {
+          session?: ActiveAdminSession;
+          publicCatalog?: Record<string, unknown> | null;
+          adminPrivate?: {
+            orders?: OrderRecord[];
+            wsSettings?: WebSocketSettings;
+            mapApiKey?: string;
+            movieApiKey?: string;
+          } | null;
+          adminNotifications?: AdminNotificationItem[];
+          appRequests?: AppPurchaseRequest[];
+          staffAccounts?: AdminStaffAccount[];
+          adminMeta?: Record<string, unknown> | null;
+        };
+        if (cancelled) return;
+        if (boot.session) {
+          activeSessionRef.current = boot.session;
+          setActiveAdminSession(boot.session);
+        }
+        setStaffAccounts(Array.isArray(boot.staffAccounts) ? boot.staffAccounts : []);
+        setAdminNotifications(Array.isArray(boot.adminNotifications) ? boot.adminNotifications : []);
+        setAppRequests(Array.isArray(boot.appRequests) ? boot.appRequests : []);
+        if (boot.publicCatalog || boot.adminPrivate || boot.adminMeta) {
+          setState((prev) => {
+            const next = applyServerPublicCatalog(
+              prev,
+              boot.publicCatalog || null,
+              boot.adminMeta || null
+            );
+            if (boot.adminPrivate) {
+              if (Array.isArray(boot.adminPrivate.orders)) {
+                next.orders = boot.adminPrivate.orders;
+              }
+              if (boot.adminPrivate.wsSettings) {
+                next.wsSettings = { ...next.wsSettings, ...boot.adminPrivate.wsSettings };
+              }
+              if (typeof boot.adminPrivate.mapApiKey === 'string') {
+                next.mapSettings = { ...next.mapSettings, apiKey: boot.adminPrivate.mapApiKey };
+              }
+              if (typeof boot.adminPrivate.movieApiKey === 'string') {
+                next.movieApiSettings = {
+                  ...next.movieApiSettings,
+                  apiKey: boot.adminPrivate.movieApiKey,
+                };
+              }
+            }
+            return next;
+          });
+        }
+      } catch {
+        // Keep current session state on transient network errors
+      }
+    };
+    void restoreSession();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const refreshAdminNotifications = async (): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     try {
-      const res = await fetch('/api/admin/notifications', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await adminFetch('/api/admin/notifications');
       if (!res.ok) return;
       const data = (await res.json()) as { notifications?: AdminNotificationItem[] };
       if (Array.isArray(data.notifications)) {
@@ -2005,9 +2125,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           );
           incoming.forEach((n) => seenOrderNotifIdsRef.current!.add(n.id));
           if (hasNewOrderNotif) {
-            void fetch('/api/admin/bootstrap', {
-              headers: { Authorization: `Bearer ${token}` },
-            })
+            void adminFetch('/api/admin/bootstrap')
               .then((r) => (r.ok ? r.json() : null))
               .then(
                 (
@@ -2034,17 +2152,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const markAdminNotificationsRead = async (ids?: string[], all?: boolean): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     const idSet = new Set(ids || []);
     setAdminNotifications((prev) =>
       prev.map((item) => (all || idSet.has(item.id) ? { ...item, read: true } : item))
     );
     try {
-      const res = await fetch('/api/admin/notifications/read', {
+      const res = await adminFetch('/api/admin/notifications/read', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ ids, all }),
@@ -2060,13 +2176,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const clearAdminNotifications = async (mode: 'read' | 'all' = 'read'): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     setAdminNotifications((prev) => (mode === 'all' ? [] : prev.filter((item) => !item.read)));
     try {
-      const res = await fetch(`/api/admin/notifications?mode=${mode}`, {
+      const res = await adminFetch(`/api/admin/notifications?mode=${mode}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
       const data = (await res.json()) as { notifications?: AdminNotificationItem[] };
@@ -2118,12 +2232,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     detail: string,
     target?: string
   ) => {
-    const token = adminTokenRef.current;
-    if (!token) return;
-    void fetch('/api/admin/activity-log', {
+    if (!hasAdminAuth()) return;
+    void adminFetch('/api/admin/activity-log', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ category, action, detail, target }),
@@ -2131,17 +2243,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshAnalytics = async (): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     const sess = activeSessionRef.current;
     if (sess && sess.accountType === 'staff' && !sess.allowedTabs.includes('analytics')) {
       return;
     }
     setLoadingAnalytics(true);
     try {
-      const res = await fetch('/api/admin/analytics', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await adminFetch('/api/admin/analytics');
       if (!res.ok) return;
       const data = (await res.json()) as VisitorAnalyticsData;
       if (data && data.summary) {
@@ -2155,12 +2264,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const clearAnalyticsData = async (target: 'logs' | 'visitors'): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     try {
-      const res = await fetch(`/api/admin/analytics/logs?target=${target}`, {
+      const res = await adminFetch(`/api/admin/analytics/logs?target=${target}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
         showToast('Gagal membersihkan data analitik');
@@ -2178,12 +2285,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshAppRequests = async (): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     try {
-      const res = await fetch('/api/admin/app-requests', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await adminFetch('/api/admin/app-requests');
       if (!res.ok) return;
       const data = (await res.json()) as { appRequests?: AppPurchaseRequest[] };
       if (Array.isArray(data.appRequests)) {
@@ -2198,14 +2302,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     id: string,
     status: AppRequestStatus
   ): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     setAppRequests((prev) => prev.map((item) => (item.id === id ? { ...item, status } : item)));
     try {
-      const res = await fetch(`/api/admin/app-requests/${encodeURIComponent(id)}`, {
+      const res = await adminFetch(`/api/admin/app-requests/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ status }),
@@ -2222,13 +2324,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteAppRequest = async (id: string): Promise<void> => {
-    const token = adminTokenRef.current;
-    if (!token) return;
+    if (!hasAdminAuth()) return;
     setAppRequests((prev) => prev.filter((item) => item.id !== id));
     try {
-      const res = await fetch(`/api/admin/app-requests/${encodeURIComponent(id)}`, {
+      const res = await adminFetch(`/api/admin/app-requests/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
       const data = (await res.json()) as { appRequests?: AppPurchaseRequest[] };
@@ -2819,7 +2919,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ ...newOrder, orderType: resolvedOrderType }),
     })
       .then(() => {
-        if (adminTokenRef.current) void refreshAdminNotifications();
+        if (hasAdminAuth()) void refreshAdminNotifications();
       })
       .catch(() => {});
 
@@ -2881,7 +2981,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           if (err.error) showToast(err.error);
           return;
         }
-        if (adminTokenRef.current) void refreshAdminNotifications();
+        if (hasAdminAuth()) void refreshAdminNotifications();
       })
       .catch(() => {});
 
@@ -2889,19 +2989,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteComment = async (showcaseKey: string, commentId: string): Promise<boolean> => {
-    const token = adminTokenRef.current;
-    if (!token) {
+    if (!hasAdminAuth()) {
       showToast('Login admin diperlukan untuk menghapus komentar');
       return false;
     }
 
     try {
       const qs = showcaseKey ? `?showcaseKey=${encodeURIComponent(showcaseKey)}` : '';
-      const res = await fetch(`/api/admin/comments/${encodeURIComponent(commentId)}${qs}`, {
+      const res = await adminFetch(`/api/admin/comments/${encodeURIComponent(commentId)}${qs}`, {
         method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
@@ -3879,7 +3975,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         tripPosts: [data.post!, ...prev.tripPosts.filter((p) => p.id !== data.post!.id)].slice(0, 200),
       }));
       showToast(`Foto trip di "${cleanLocation}" berhasil disimpan pada peta`);
-      if (adminTokenRef.current) void refreshAdminNotifications();
+      if (hasAdminAuth()) void refreshAdminNotifications();
       return { ok: true, post: data.post };
     } catch {
       const msg = 'Gagal terhubung ke server saat menyimpan postingan trip.';
@@ -3889,15 +3985,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteTripPost = async (postId: string): Promise<boolean> => {
-    const token = adminTokenRef.current;
-    if (!token) {
+    if (!hasAdminAuth()) {
       showToast('Login admin diperlukan untuk menghapus postingan trip');
       return false;
     }
     try {
-      const res = await fetch(`/api/admin/trip-posts/${encodeURIComponent(postId)}`, {
+      const res = await adminFetch(`/api/admin/trip-posts/${encodeURIComponent(postId)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
         const err = (await res.json().catch(() => ({}))) as { error?: string };
@@ -3914,6 +4008,21 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     } catch {
       showToast('Terjadi kendala saat menghapus postingan trip');
       return false;
+    }
+  };
+
+  const persistMapDestinationToServer = async (item: CustomMapDestination): Promise<void> => {
+    try {
+      const res = await fetch('/api/map/destinations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(item),
+      });
+      if (res.ok) {
+        lastPublicCatalogRawRef.current = '';
+      }
+    } catch {
+      // Keep local pin immediately even if offline
     }
   };
 
@@ -3949,9 +4058,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       );
       return {
         ...prev,
-        customMapDestinations: [newItem, ...deduped].slice(0, 30),
+        customMapDestinations: [newItem, ...deduped].slice(0, 50),
       };
     });
+    void persistMapDestinationToServer(newItem);
     return newItem;
   };
 
@@ -3960,13 +4070,19 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       ...prev,
       customMapDestinations: (prev.customMapDestinations || []).filter((d) => d.id !== id),
     }));
+    if (hasAdminAuth()) {
+      void adminFetch(`/api/map/destinations/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      })
+        .then((res) => {
+          if (res.ok) lastPublicCatalogRawRef.current = '';
+        })
+        .catch(() => {});
+    }
     showToast('Pin lokasi dihapus dari daftar peta');
   };
 
-  const getAdminAuthHeaders = (): Record<string, string> => {
-    const token = adminTokenRef.current;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  };
+  const getAdminAuthHeaders = (): Record<string, string> => buildAdminHeaders();
 
   const addMovie = (m: {
     title: string;
@@ -4331,14 +4447,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (text === null) {
-        const token = adminTokenRef.current;
-        const headers: Record<string, string> = {};
-        if (token) {
-          headers.Authorization = `Bearer ${token}`;
-        }
-        const proxyRes = await fetch(
-          `/api/stream-proxy?raw=1&url=${encodeURIComponent(cleanUrl)}`,
-          { headers }
+        const proxyRes = await adminFetch(
+          `/api/stream-proxy?raw=1&url=${encodeURIComponent(cleanUrl)}`
         );
         if (!proxyRes.ok) {
           throw new Error('HTTP error');
@@ -4570,15 +4680,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     if (file.size > maxBytes) {
       return { ok: false, error: 'Ukuran file installer maksimal 150 MB.' };
     }
-    const token = adminTokenRef.current;
-    if (!token) {
+    if (!hasAdminAuth()) {
       return { ok: false, error: 'Sesi admin belum terhubung ke server. Silakan login ulang.' };
     }
     try {
-      const res = await fetch('/api/admin/apk/upload', {
+      const res = await adminFetch('/api/admin/apk/upload', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/octet-stream',
           'X-File-Name': encodeURIComponent(file.name),
         },
@@ -4614,14 +4722,12 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const deleteMobileInstaller = async (
     fileName: string
   ): Promise<{ ok: boolean; error?: string }> => {
-    const token = adminTokenRef.current;
-    if (!token) {
+    if (!hasAdminAuth()) {
       return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
     }
     try {
-      const res = await fetch(`/api/admin/apk/${encodeURIComponent(fileName)}`, {
+      const res = await adminFetch(`/api/admin/apk/${encodeURIComponent(fileName)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
@@ -4750,13 +4856,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
-    const token = adminTokenRef.current;
-    if (token) {
+    if (hasAdminAuth()) {
       try {
-        const res = await fetch('/api/admin/diary/upload-audio', {
+        const res = await adminFetch('/api/admin/diary/upload-audio', {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${token}`,
             'Content-Type': file.type || 'audio/mpeg',
             'X-File-Name': encodeURIComponent(file.name),
           },
@@ -5062,7 +5166,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (!res.ok || !data.ok || !data.request) {
         return { ok: false, error: data.error || 'Gagal mengirim permintaan pembelian aplikasi.' };
       }
-      if (adminTokenRef.current) {
+      if (hasAdminAuth()) {
         void refreshAppRequests();
         void refreshAdminNotifications();
       }
@@ -5109,20 +5213,30 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       return { ok: false, error: 'Kata sandi baru harus berbeda dari yang lama.' };
     }
 
-    const token = adminTokenRef.current;
-    if (token) {
+    if (hasAdminAuth()) {
       try {
-        const res = await fetch('/api/admin/change-password', {
+        const res = await adminFetch('/api/admin/change-password', {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({ currentPassword, newPassword }),
         });
-        const data = (await res.json()) as { ok?: boolean; error?: string };
+        const data = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          token?: string;
+          session?: ActiveAdminSession;
+        };
         if (!res.ok) {
           return { ok: false, error: data.error || 'Gagal mengganti kata sandi di server.' };
+        }
+        if (data.token) {
+          adminTokenRef.current = data.token;
+        }
+        if (data.session) {
+          activeSessionRef.current = data.session;
+          setActiveAdminSession(data.session);
         }
         if (activeSessionRef.current?.accountType !== 'staff') {
           setState((prev) => ({
@@ -5155,12 +5269,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const refreshStaffAccounts = async () => {
-    const token = adminTokenRef.current;
-    if (!token || activeSessionRef.current?.accountType !== 'owner') return;
+    if (!hasAdminAuth() || activeSessionRef.current?.accountType !== 'owner') return;
     try {
-      const res = await fetch('/api/admin/staff', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await adminFetch('/api/admin/staff');
       if (!res.ok) return;
       const data = (await res.json()) as { staffAccounts?: AdminStaffAccount[] };
       if (Array.isArray(data.staffAccounts)) {
@@ -5182,13 +5293,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     assignedBranchId?: string;
     active: boolean;
   }): Promise<{ ok: boolean; error?: string }> => {
-    const token = adminTokenRef.current;
-    if (!token) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
+    if (!hasAdminAuth()) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
     try {
-      const res = await fetch('/api/admin/staff', {
+      const res = await adminFetch('/api/admin/staff', {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
@@ -5221,13 +5330,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       active?: boolean;
     }
   ): Promise<{ ok: boolean; error?: string }> => {
-    const token = adminTokenRef.current;
-    if (!token) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
+    if (!hasAdminAuth()) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
     try {
-      const res = await fetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
+      const res = await adminFetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: {
-          Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify(payload),
@@ -5247,12 +5354,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const deleteStaffAccount = async (id: string): Promise<{ ok: boolean; error?: string }> => {
-    const token = adminTokenRef.current;
-    if (!token) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
+    if (!hasAdminAuth()) return { ok: false, error: 'Sesi admin belum terhubung ke server.' };
     try {
-      const res = await fetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
+      const res = await adminFetch(`/api/admin/staff/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
       });
       const data = (await res.json()) as { staffAccounts?: AdminStaffAccount[]; error?: string };
       if (!res.ok) {
@@ -5285,7 +5390,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BunawanAdmin',
+        },
         body: JSON.stringify({ identifier: cleanId, password }),
       });
       const data = (await res.json()) as {
@@ -5300,6 +5409,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       }
 
       adminTokenRef.current = data.token;
+      isAdminAuthedRef.current = true;
       const loginSession = data.session || null;
       activeSessionRef.current = loginSession;
       setActiveAdminSession(loginSession);
@@ -5312,9 +5422,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           : stateRef.current.adminProfile.displayName);
 
       // Hydrate full admin state (including private settings, orders & admin notifications) from Cloud SQL
-      const bootRes = await fetch('/api/admin/bootstrap', {
-        headers: { Authorization: `Bearer ${data.token}` },
-      });
+      const bootRes = await adminFetch('/api/admin/bootstrap');
       if (bootRes.ok) {
         const boot = (await bootRes.json()) as {
           session?: ActiveAdminSession;
@@ -5440,7 +5548,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logoutAdmin = () => {
+    void fetch('/api/admin/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: buildAdminHeaders(),
+    }).catch(() => {});
     adminTokenRef.current = null;
+    isAdminAuthedRef.current = false;
     activeSessionRef.current = null;
     setActiveAdminSession(null);
     setStaffAccounts([]);
@@ -5489,13 +5603,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       return Promise.reject(new Error('Endpoint Mitra Admin tidak valid.'));
     }
     const headers = new Headers(init.headers);
-    if (adminTokenRef.current) {
-      headers.set('Authorization', `Bearer ${adminTokenRef.current}`);
-    }
     if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
-    return fetch(path, { ...init, headers });
+    return adminFetch(path, { ...init, headers });
   };
 
   const mitraApiFetch = (path: string, init: RequestInit = {}): Promise<Response> => {
@@ -6376,11 +6487,18 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           }, 220);
         };
 
-        const directCoords =
-          typeof action.lat === 'number' &&
-          Number.isFinite(action.lat) &&
-          typeof action.lng === 'number' &&
-          Number.isFinite(action.lng)
+        const hasGoogleMapsUrlInQuery =
+          Boolean(action.query) &&
+          /(?:maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(
+            action.query || ''
+          );
+
+        const directCoords = hasGoogleMapsUrlInQuery
+          ? null
+          : typeof action.lat === 'number' &&
+              Number.isFinite(action.lat) &&
+              typeof action.lng === 'number' &&
+              Number.isFinite(action.lng)
             ? { lat: action.lat, lng: action.lng }
             : action.query
               ? parseDirectGpsCoordinates(action.query)
@@ -6401,11 +6519,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             categoryLabel: 'Pin Balqis AI',
             addedBy: 'balqis',
           });
-          showToast(`"${pin.name}" ditambahkan ke Map & Navigasi`);
+          showToast(`"${pin.name}" ditambahkan & disimpan ke Peta Bunawan`);
           dispatchMapSelect(pin);
           return {
             handled: true,
-            feedback: `${pin.name} (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}) ditambahkan ke peta.`,
+            feedback: `${pin.name} (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}) ditambahkan dan disimpan ke Peta Bunawan.`,
           };
         }
 
@@ -6425,7 +6543,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             };
             const top = data.items?.[0];
             if (!top) {
-              showToast(`Alamat atau koordinat "${q}" tidak ditemukan`);
+              showToast(`Alamat atau tautan Google Maps tidak dapat dibaca`);
               return;
             }
             const pin = addCustomMapDestination({
@@ -6433,19 +6551,21 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
               subtitle: top.subtitle,
               lat: top.lat,
               lng: top.lng,
-              categoryLabel: 'Pin Balqis AI',
+              categoryLabel: hasGoogleMapsUrlInQuery ? 'Pin Google Maps' : 'Pin Balqis AI',
               addedBy: 'balqis',
             });
-            showToast(`"${pin.name}" (${pin.lat.toFixed(4)}, ${pin.lng.toFixed(4)}) ditambahkan ke Peta`);
+            showToast(`"${pin.name}" berhasil disimpan permanen ke Peta Bunawan`);
             dispatchMapSelect(pin);
           } catch {
-            showToast('Gagal mencari alamat & koordinat lokasi');
+            showToast('Gagal memproses tautan Google Maps atau alamat lokasi');
           }
         })();
 
         return {
           handled: true,
-          feedback: `Sedang mencari alamat & koordinat GPS untuk "${q}" di peta.`,
+          feedback: hasGoogleMapsUrlInQuery
+            ? 'Sedang memproses tautan Google Maps dan menyimpan otomatis ke Peta Bunawan.'
+            : `Sedang mencari alamat & koordinat GPS untuk "${q}" lalu menyimpan ke Peta Bunawan.`,
         };
       }
 
@@ -6466,9 +6586,161 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      case 'admin-command': {
+        if (!hasAdminAuth()) {
+          navigate('login-admin');
+          showToast('Login admin diperlukan untuk menjalankan perintah ini');
+          return { handled: true, feedback: 'Silakan login sebagai Admin terlebih dahulu.' };
+        }
+        const sess = activeSessionRef.current;
+        const canAccessTab = (tab: AdminTab) =>
+          !sess || sess.accountType === 'owner' || sess.allowedTabs.includes(tab);
+
+        switch (action.command) {
+          case 'validate-order': {
+            if (!canAccessTab('orders')) {
+              showToast('Akses tab Pesanan dibatasi untuk peran akun Anda');
+              return { handled: false, feedback: 'Akun ini belum memiliki izin mengelola pesanan.' };
+            }
+            if (!action.orderId) return { handled: false };
+            const found = stateRef.current.orders.find(
+              (o) => o.id.toUpperCase() === action.orderId!.toUpperCase()
+            );
+            if (!found) {
+              showToast(`Pesanan ${action.orderId} tidak ditemukan`);
+              return { handled: false, feedback: `Pesanan ${action.orderId} tidak ditemukan.` };
+            }
+            validateOrderPayment(found.id);
+            return { handled: true, feedback: `Pesanan ${found.id} divalidasi menjadi Lunas.` };
+          }
+          case 'delete-order': {
+            if (!canAccessTab('orders')) {
+              showToast('Akses tab Pesanan dibatasi untuk peran akun Anda');
+              return { handled: false, feedback: 'Akun ini belum memiliki izin menghapus pesanan.' };
+            }
+            if (!action.orderId) return { handled: false };
+            const found = stateRef.current.orders.find(
+              (o) => o.id.toUpperCase() === action.orderId!.toUpperCase()
+            );
+            if (!found) {
+              showToast(`Pesanan ${action.orderId} tidak ditemukan`);
+              return { handled: false, feedback: `Pesanan ${action.orderId} tidak ditemukan.` };
+            }
+            deleteOrder(found.id);
+            return { handled: true, feedback: `Pesanan ${found.id} berhasil dihapus.` };
+          }
+          case 'read-notifications': {
+            if (!canAccessTab('notifications')) {
+              showToast('Akses notifikasi admin dibatasi untuk peran akun Anda');
+              return { handled: false };
+            }
+            void markAdminNotificationsRead(undefined, true);
+            showToast('Semua notifikasi admin ditandai sudah dibaca');
+            return { handled: true, feedback: 'Semua notifikasi admin telah ditandai dibaca.' };
+          }
+          case 'refresh-analytics': {
+            if (!canAccessTab('analytics')) {
+              showToast('Akses analitik dibatasi untuk peran akun Anda');
+              return { handled: false };
+            }
+            void refreshAnalytics();
+            showToast('Menyegarkan analitik & log pengunjung');
+            return { handled: true, feedback: 'Analitik dan log pengunjung sedang disegarkan.' };
+          }
+          case 'toggle-product': {
+            if (!canAccessTab('products')) {
+              showToast('Akses Kelola Produk dibatasi untuk peran akun Anda');
+              return { handled: false };
+            }
+            const q = (action.query || '').toLowerCase();
+            const target =
+              (action.productId
+                ? stateRef.current.products.find((p) => p.id === action.productId)
+                : undefined) ||
+              (q
+                ? stateRef.current.products.find((p) => p.name.toLowerCase().includes(q))
+                : undefined);
+            if (!target) {
+              showToast(`Produk "${action.query || action.productId || ''}" tidak ditemukan`);
+              return { handled: false };
+            }
+            const desired = typeof action.active === 'boolean' ? action.active : !target.active;
+            if (target.active !== desired) {
+              toggleProductActive(target.id);
+            }
+            showToast(`${target.name} ${desired ? 'diaktifkan' : 'dinonaktifkan'}`);
+            return {
+              handled: true,
+              feedback: `Produk ${target.name} sekarang ${desired ? 'aktif' : 'nonaktif'}.`,
+            };
+          }
+          case 'update-product-price': {
+            if (!canAccessTab('products')) {
+              showToast('Akses Kelola Produk dibatasi untuk peran akun Anda');
+              return { handled: false };
+            }
+            if (!action.price || action.price <= 0) return { handled: false };
+            const q = (action.query || '').toLowerCase();
+            const target =
+              (action.productId
+                ? stateRef.current.products.find((p) => p.id === action.productId)
+                : undefined) ||
+              (q
+                ? stateRef.current.products.find((p) => p.name.toLowerCase().includes(q))
+                : undefined);
+            if (!target) {
+              showToast(`Produk "${action.query || action.productId || ''}" tidak ditemukan`);
+              return { handled: false };
+            }
+            updateProduct(target.id, { price: action.price });
+            showToast(`Harga ${target.name} diubah ke ${formatRp(action.price)}`);
+            return {
+              handled: true,
+              feedback: `Harga ${target.name} diperbarui menjadi ${formatRp(action.price)}.`,
+            };
+          }
+          case 'set-tax': {
+            if (!canAccessTab('kasir-qr')) {
+              showToast('Akses Kasir PPN dibatasi untuk peran akun Anda');
+              return { handled: false };
+            }
+            const cur = stateRef.current.kasirTaxSettings;
+            const nextTax = {
+              ...cur,
+              enabled: typeof action.enabled === 'boolean' ? action.enabled : cur.enabled,
+              ratePercent:
+                typeof action.ratePercent === 'number' ? action.ratePercent : cur.ratePercent,
+            };
+            updateKasirTaxSettings(nextTax);
+            return {
+              handled: true,
+              feedback: `PPN Kasir diperbarui (${nextTax.enabled ? `Aktif ${nextTax.ratePercent}%` : 'Nonaktif'}).`,
+            };
+          }
+          case 'toggle-demo-data': {
+            if (!canAccessTab('theme')) {
+              showToast('Akses pengaturan data demo dibatasi untuk peran akun Anda');
+              return { handled: false };
+            }
+            setDemoDataEnabled(Boolean(action.enabled));
+            return {
+              handled: true,
+              feedback: `Mode data demo ${action.enabled ? 'diaktifkan' : 'dinonaktifkan'}.`,
+            };
+          }
+          case 'sync-now': {
+            void syncStoreToServer(stateRef.current, true);
+            showToast('Sinkronisasi seluruh data admin ke server dimulai');
+            return { handled: true, feedback: 'Seluruh perubahan admin sedang disinkronkan ke server.' };
+          }
+          default:
+            return { handled: false };
+        }
+      }
+
       case 'ui-event': {
         if (action.event.type === 'admin-control') {
-          if (!isAdminAuthed) {
+          if (!hasAdminAuth()) {
             navigate('login-admin', { adminTab: action.event.tab });
             showToast('Silakan login admin dulu untuk membuka tab ini');
             return { handled: true, feedback: 'Silakan login admin dulu ya.' };

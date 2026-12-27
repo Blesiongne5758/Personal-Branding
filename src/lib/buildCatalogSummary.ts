@@ -94,8 +94,8 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
   return [
     `STATUS SESI SAAT INI: ${
       input.isAdminAuthed
-        ? `${input.activeRoleLabel || 'ADMIN / STAF TEROTENTIKASI'} (Boleh mengakses tab admin, staf & mitra sesuai izin, cek total penjualan/pesanan, terima pengingat orderan baru, tambah video YouTube My Channel, dan kelola peta)`
-        : 'Pengunjung Publik (Bisa buka semua halaman publik, kamera perangkat & scan QR; untuk portal Admin/Staf/Mitra & laporan penjualan silakan arahkan ke Login Admin)'
+        ? `${input.activeRoleLabel || 'ADMIN TEROTENTIKASI'} — MODE ASISTEN ADMIN KENDALI PENUH AKTIF (Sesi login admin tetap aktif terus hingga admin menekan Logout. Boleh mengelola seluruh tab admin termasuk laporan penjualan global, pesanan, produk, cabang, ekspedisi, mitra, kasir PPN, marketing, notifikasi, analitik IP/negara, hiburan YouTube, peta Google Maps, dan tema)`
+        : 'Pengunjung Publik (Bisa buka semua halaman publik, kamera perangkat & scan QR; untuk kendali Admin, laporan penjualan, serta pengelolaan toko silakan arahkan ke Login Admin)'
     }.`,
     ...(salesLines.length > 0 ? ['', ...salesLines] : []),
     '',

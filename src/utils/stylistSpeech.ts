@@ -2765,24 +2765,24 @@ export function classifySpeechRecognitionError(errorCode?: string): {
 }
 
 const TRAILING_CONTINUATION_REGEX =
-  /(?:,|\.{3}|—|\b(?:dan|atau|yang|untuk|buat|ke|di|dari|sama|dengan|kalau|karena|jadi|terus|lalu|nah|eh|anu|tolong|coba|mau|ingin|cari|carikan|buka|putar|tambah))$/i;
+  /(?:,|\.{3}|—|\b(?:dan|atau|yang|untuk|buat|ke|di|dari|sama|dengan|kalau|karena|jadi|terus|lalu|nah|eh|anu|tolong|coba|mau|ingin|cari|carikan|buka|putar|tambah|tambahkan|masukkan|masukin|sekitar|dekat|daerah|jalan|alamat))$/i;
 
 /**
  * Computes how long Balqis waits silently before deciding the speaker has finished their turn.
- * Short fragments or trailing conjunctions get a longer patient wait window.
+ * Hospitality priority: wait patiently so users never feel rushed or interrupted mid-thought.
  */
 export function getPatientTurnWaitMs(text: string): number {
   const clean = text.trim();
-  if (!clean) return 600;
-  if (/[?!]\s*$/.test(clean)) return 460;
+  if (!clean) return 1100;
+  if (/[?!]\s*$/.test(clean)) return 950;
   const words = clean.split(/\s+/).filter(Boolean);
   if (TRAILING_CONTINUATION_REGEX.test(clean)) {
-    return 920;
+    return 2100;
   }
   if (words.length <= 2) {
-    return 720;
+    return 1650;
   }
-  return 540;
+  return 1350;
 }
 
 export interface VadTurnCaptureOptions {

@@ -769,41 +769,109 @@ export function parseDirectGpsCoordinates(raw: string): { lat: number; lng: numb
   const clean = raw.trim();
   if (!clean) return null;
 
+  let decoded = clean;
+  try {
+    decoded = decodeURIComponent(clean.replace(/%21/gi, '!').replace(/%2C/gi, ','));
+  } catch {
+    decoded = clean.replace(/%21/gi, '!').replace(/%2C/gi, ',');
+  }
+
   const patterns: RegExp[] = [
     // Exact pin coordinates embedded in Google Maps place URLs (!3dLAT!4dLNG)
     /!3d(-?\d{1,2}\.\d{2,})!4d(-?\d{1,3}\.\d{2,})/,
-    // Viewport center coordinates in Google Maps URLs (@LAT,LNG)
-    /@(-?\d{1,2}\.\d{2,}),\s*(-?\d{1,3}\.\d{2,})/,
+    // Static map preview markers/center params in HTML og:image
+    /(?:center|markers)=(?:[^&"']*%7C)?(-?\d{1,2}\.\d{2,}),\s*(-?\d{1,3}\.\d{2,})/i,
     // Query param coordinates (?q=LAT,LNG / ?query=LAT,LNG / ?ll=LAT,LNG / ?destination=LAT,LNG)
     /[?&](?:q|ll|sll|destination|origin|query|center)=(-?\d{1,2}\.\d{2,}),\s*(-?\d{1,3}\.\d{2,})/i,
+    // /search/LAT,LNG or /dir/.../LAT,LNG
+    /\/maps\/(?:search|place|dir\/[^/]*)\/(-?\d{1,2}\.\d{2,}),\s*(-?\d{1,3}\.\d{2,})/i,
+    // Viewport center coordinates in Google Maps URLs (@LAT,LNG)
+    /@(-?\d{1,2}\.\d{2,}),\s*(-?\d{1,3}\.\d{2,})/,
     // Labeled coordinates (lat: ..., lng: ...)
     /(?:lat(?:itude)?|lintang)\s*[:=]?\s*(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]+(?:lng|lon|long(?:itude)?|bujur)\s*[:=]?\s*(-?\d{1,3}(?:\.\d+)?)/i,
     // Bare decimal pair (-6.1754, 106.8272)
-    /(-?\d{1,2}\.\d{2,})\s*[,;\s]+\s*(-?\d{1,3}\.\d{2,})/,
+    /(?:^|[\s,(])(-?\d{1,2}\.\d{2,})\s*[,;\s]+\s*(-?\d{1,3}\.\d{2,})(?:$|[\s,)])/,
   ];
 
-  for (const rx of patterns) {
-    const m = clean.match(rx);
-    if (m?.[1] && m?.[2]) {
-      const lat = Number(m[1]);
-      const lng = Number(m[2]);
-      if (
-        Number.isFinite(lat) &&
-        Number.isFinite(lng) &&
-        lat >= -90 &&
-        lat <= 90 &&
-        lng >= -180 &&
-        lng <= 180 &&
-        (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001)
-      ) {
-        return {
-          lat: Number(lat.toFixed(6)),
-          lng: Number(lng.toFixed(6)),
-        };
+  for (const candidate of [decoded, clean]) {
+    for (const rx of patterns) {
+      const m = candidate.match(rx);
+      if (m?.[1] && m?.[2]) {
+        const lat = Number(m[1]);
+        const lng = Number(m[2]);
+        if (
+          Number.isFinite(lat) &&
+          Number.isFinite(lng) &&
+          lat >= -90 &&
+          lat <= 90 &&
+          lng >= -180 &&
+          lng <= 180 &&
+          (Math.abs(lat) > 0.0001 || Math.abs(lng) > 0.0001)
+        ) {
+          return {
+            lat: Number(lat.toFixed(6)),
+            lng: Number(lng.toFixed(6)),
+          };
+        }
       }
     }
   }
   return null;
+}
+
+function isPrivateOrDisallowedHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    return true;
+  }
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return true;
+  if (host.includes(':')) return true;
+  return false;
+}
+
+function isAllowedGoogleMapsUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (isPrivateOrDisallowedHost(host)) return false;
+    if (host === 'maps.app.goo.gl') return true;
+    if (host === 'goo.gl' && parsed.pathname.toLowerCase().startsWith('/maps')) return true;
+    if (/^maps\.google\.[a-z.]{2,}$/.test(host)) return true;
+    if (/^(?:www\.)?google\.[a-z.]{2,}$/.test(host) && parsed.pathname.toLowerCase().startsWith('/maps')) {
+      return true;
+    }
+    if (host === 'consent.google.com' || /^consent\.google\.[a-z.]{2,}$/.test(host)) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function cleanGoogleMapsPlaceLabel(raw: string): string | null {
+  const cleaned = raw
+    .replace(/\s*[-–|·]\s*Google\s+Maps\s*$/i, '')
+    .replace(/^Google\s+Maps\s*[-–|·]?\s*/i, '')
+    .replace(/\+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned || /^google\s+maps$/i.test(cleaned)) return null;
+  if (parseDirectGpsCoordinates(cleaned) && /^[-0-9.,\s°'"NSEW]+$/i.test(cleaned)) return null;
+  return cleaned.slice(0, 120);
+}
+
+function extractHtmlMetaContent(html: string, pattern: RegExp): string | null {
+  const match = html.match(pattern);
+  if (!match?.[1]) return null;
+  return match[1]
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .trim();
 }
 
 export function extractGoogleMapsPlaceHintFromUrl(raw: string): {
@@ -814,19 +882,28 @@ export function extractGoogleMapsPlaceHintFromUrl(raw: string): {
     /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S*/i
   );
   if (!urlMatch?.[0]) return null;
-  const matchedUrl = urlMatch[0];
+  const matchedUrl = urlMatch[0].replace(/[).,;"'>\]]+$/, '');
   try {
     const u = new URL(matchedUrl);
-    const placeMatch = u.pathname.match(/\/maps\/place\/([^/]+)/i);
+    const placeMatch = u.pathname.match(/\/maps\/(?:place|search)\/([^/]+)/i);
     if (placeMatch?.[1]) {
-      return {
-        url: matchedUrl,
-        placeHint: decodeURIComponent(placeMatch[1].replace(/\+/g, ' ')).trim(),
-      };
+      let decoded = placeMatch[1];
+      try {
+        decoded = decodeURIComponent(decoded.replace(/\+/g, ' '));
+      } catch {
+        decoded = decoded.replace(/\+/g, ' ');
+      }
+      const cleaned = cleanGoogleMapsPlaceLabel(decoded);
+      if (cleaned) {
+        return { url: matchedUrl, placeHint: cleaned };
+      }
     }
     const qParam = u.searchParams.get('q') || u.searchParams.get('query');
-    if (qParam && !parseDirectGpsCoordinates(qParam)) {
-      return { url: matchedUrl, placeHint: qParam.trim() };
+    if (qParam) {
+      const cleanedQ = cleanGoogleMapsPlaceLabel(qParam);
+      if (cleanedQ) {
+        return { url: matchedUrl, placeHint: cleanedQ };
+      }
     }
   } catch {
     // ignore malformed URL parts
@@ -834,12 +911,74 @@ export function extractGoogleMapsPlaceHintFromUrl(raw: string): {
   return { url: matchedUrl, placeHint: null };
 }
 
+async function resolveSafeGoogleMapsRedirect(initialUrl: string): Promise<{
+  finalUrl: string;
+  discoveredUrls: string[];
+  htmlSnippet: string;
+}> {
+  const discoveredUrls: string[] = [initialUrl];
+  let currentUrl = initialUrl;
+  let htmlSnippet = '';
+
+  for (let hop = 0; hop < 5; hop++) {
+    if (!isAllowedGoogleMapsUrl(currentUrl)) break;
+
+    const currentParsed = new URL(currentUrl);
+    if (currentParsed.hostname.toLowerCase().startsWith('consent.google.')) {
+      const continueTarget = currentParsed.searchParams.get('continue');
+      if (continueTarget && isAllowedGoogleMapsUrl(continueTarget)) {
+        discoveredUrls.push(continueTarget);
+        currentUrl = continueTarget;
+        continue;
+      }
+      break;
+    }
+
+    const res = await fetch(currentUrl, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept-Language': 'id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7',
+      },
+      signal: AbortSignal.timeout(4500),
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const locationHeader = res.headers.get('location');
+      if (!locationHeader) break;
+      let nextUrl = '';
+      try {
+        nextUrl = new URL(locationHeader, currentUrl).toString();
+      } catch {
+        break;
+      }
+      if (!isAllowedGoogleMapsUrl(nextUrl)) break;
+      discoveredUrls.push(nextUrl);
+      currentUrl = nextUrl;
+      continue;
+    }
+
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      const text = await res.text().catch(() => '');
+      htmlSnippet = text.slice(0, 64000);
+    }
+    break;
+  }
+
+  return { finalUrl: currentUrl, discoveredUrls, htmlSnippet };
+}
+
 function cleanGeocodeAddressPhrase(raw: string): string {
   return raw
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(/\b(?:google\s*maps?|googlemap|gmaps?|openstreetmap)\b/gi, ' ')
+    .replace(/\b(?:bunawan\s+atelier|bunawan|atelier)\b/gi, ' ')
+    .replace(/\b(?:di\s+luar|diluar|luar|sesuai\s+keinginan(?:\s+saya|\s+user)?|daftar\s+peta|peta\s+bawaan|bawaan)\b/gi, ' ')
     .replace(
-      /\b(tolong|coba|silakan|mohon|balqis|cari(?:kan|in)?|tambahkan|tambah|masukkan|masukin|pasang|simpan|pin|tandai|alamatnya|alamat|lokasinya|lokasi|tempat|tujuan|koordinatnya|koordinat|kordinatnya|kordinat|titik|gps|pencarian|dari|ke\s+dalam|ke|di|pada|map|peta|webapp|aplikasi|navigasi|dan|lalu|arahkan|dong|ya)\b/gi,
+      /\b(tolong|coba|silakan|mohon|balqis|cari(?:kan|in)?|temukan|telusuri|tambahkan|tambah|masukkan|masukin|pasang|simpan|pin|tandai|tautan|link|url|alamatnya|alamat|lokasinya|lokasi|tempat|tujuan|destinasi|koordinatnya|koordinat|kordinatnya|kordinat|titik|gps|pencarian|dari|ke\s+dalam|dalam|ke|di|pada|map|peta|webapp|aplikasi|navigasi|rute|dan|lalu|arahkan|otomatis|dong|ya|aja|saja)\b/gi,
       ' '
     )
     .replace(/\s+/g, ' ')
@@ -849,37 +988,63 @@ function cleanGeocodeAddressPhrase(raw: string): string {
 export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedPlaceCandidate[]> {
   let effectiveQuery = rawQuery.trim();
   let preferredPlaceName: string | null = null;
+  let resolvedFromGoogleMapsUrl = false;
+  let resolvedCoordsFromGoogleMaps: { lat: number; lng: number } | null = null;
 
   const gmapsHint = extractGoogleMapsPlaceHintFromUrl(effectiveQuery);
   if (gmapsHint) {
+    resolvedFromGoogleMapsUrl = true;
     if (gmapsHint.placeHint) preferredPlaceName = gmapsHint.placeHint;
     const inlineUrlCoords = parseDirectGpsCoordinates(gmapsHint.url);
-    if (!inlineUrlCoords) {
+    if (inlineUrlCoords) {
+      resolvedCoordsFromGoogleMaps = inlineUrlCoords;
+      effectiveQuery = `${inlineUrlCoords.lat},${inlineUrlCoords.lng}`;
+    } else if (isAllowedGoogleMapsUrl(gmapsHint.url)) {
       try {
-        const expandedRes = await fetch(gmapsHint.url, {
-          method: 'GET',
-          redirect: 'follow',
-          headers: {
-            'User-Agent':
-              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-          },
-          signal: AbortSignal.timeout(4500),
-        });
-        const finalUrl = expandedRes.url || '';
-        const finalHint = extractGoogleMapsPlaceHintFromUrl(finalUrl);
-        if (finalHint?.placeHint) preferredPlaceName = finalHint.placeHint;
-        const expandedCoords = parseDirectGpsCoordinates(finalUrl);
-        if (expandedCoords) {
-          effectiveQuery = `${expandedCoords.lat},${expandedCoords.lng}`;
-        } else {
-          const html = await expandedRes.text().catch(() => '');
-          const htmlCoords =
-            parseDirectGpsCoordinates(html.slice(0, 24000)) || null;
-          if (htmlCoords) {
-            effectiveQuery = `${htmlCoords.lat},${htmlCoords.lng}`;
-          } else if (preferredPlaceName) {
-            effectiveQuery = preferredPlaceName;
+        const expanded = await resolveSafeGoogleMapsRedirect(gmapsHint.url);
+        for (const candidateUrl of [...expanded.discoveredUrls].reverse()) {
+          const hint = extractGoogleMapsPlaceHintFromUrl(candidateUrl);
+          if (!preferredPlaceName && hint?.placeHint) {
+            preferredPlaceName = hint.placeHint;
           }
+          if (!resolvedCoordsFromGoogleMaps) {
+            const c = parseDirectGpsCoordinates(candidateUrl);
+            if (c) resolvedCoordsFromGoogleMaps = c;
+          }
+        }
+        if (expanded.htmlSnippet) {
+          if (!preferredPlaceName) {
+            const ogTitle =
+              extractHtmlMetaContent(
+                expanded.htmlSnippet,
+                /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i
+              ) ||
+              extractHtmlMetaContent(
+                expanded.htmlSnippet,
+                /<meta[^>]+itemprop=["']name["'][^>]+content=["']([^"']+)["']/i
+              ) ||
+              extractHtmlMetaContent(expanded.htmlSnippet, /<title[^>]*>([^<]+)<\/title>/i);
+            if (ogTitle) {
+              preferredPlaceName = cleanGoogleMapsPlaceLabel(ogTitle);
+            }
+          }
+          if (!resolvedCoordsFromGoogleMaps) {
+            const ogImage = extractHtmlMetaContent(
+              expanded.htmlSnippet,
+              /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
+            );
+            const htmlCoords =
+              (ogImage ? parseDirectGpsCoordinates(ogImage) : null) ||
+              parseDirectGpsCoordinates(expanded.htmlSnippet.slice(0, 32000));
+            if (htmlCoords) {
+              resolvedCoordsFromGoogleMaps = htmlCoords;
+            }
+          }
+        }
+        if (resolvedCoordsFromGoogleMaps) {
+          effectiveQuery = `${resolvedCoordsFromGoogleMaps.lat},${resolvedCoordsFromGoogleMaps.lng}`;
+        } else if (preferredPlaceName) {
+          effectiveQuery = preferredPlaceName;
         }
       } catch {
         if (preferredPlaceName) {
@@ -889,7 +1054,7 @@ export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedP
     }
   }
 
-  const directCoords = parseDirectGpsCoordinates(effectiveQuery);
+  const directCoords = resolvedCoordsFromGoogleMaps || parseDirectGpsCoordinates(effectiveQuery);
   if (directCoords) {
     let resolvedLabel =
       preferredPlaceName ||
@@ -917,7 +1082,7 @@ export async function searchExternalGeocode(rawQuery: string): Promise<GeocodedP
     }
     return [
       {
-        id: `gps-${directCoords.lat}-${directCoords.lng}`,
+        id: `${resolvedFromGoogleMapsUrl ? 'gmaps' : 'gps'}-${directCoords.lat}-${directCoords.lng}`,
         name: resolvedLabel,
         subtitle,
         fullAddress: subtitle,

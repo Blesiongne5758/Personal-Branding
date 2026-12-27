@@ -241,10 +241,15 @@ function detectThemeTarget(lowerText: string): { id: WebappThemeId; name: string
 
 const ADMIN_TAB_MATCHERS: Array<{ tab: AdminTab; label: string; pattern: RegExp }> = [
   { tab: 'notifications', label: 'Notifikasi Admin & Staf', pattern: /\b(notifikasi\s*(?:admin|staf|staff|mitra)|notif\s*(?:admin|staf|staff|mitra)|inbox\s*(?:admin|staf|staff)|pengingat\s*order)\b/i },
-  { tab: 'analytics', label: 'Analitik & Laporan Penjualan', pattern: /\b(analitik|statistik|pengunjung|traffic|laporan\s*penjualan|grafik\s*penjualan)\b/i },
+  { tab: 'sales-report', label: 'Laporan Penjualan Global', pattern: /\b(laporan\s*penjualan|rekap\s*penjualan|omzet\s*global|laporan\s*global|grafik\s*penjualan)\b/i },
+  { tab: 'analytics', label: 'Analitik & Log Pengunjung', pattern: /\b(analitik|statistik|pengunjung|traffic|log\s*ip|log\s*admin)\b/i },
   { tab: 'orders', label: 'Pesanan Masuk', pattern: /\b(pesanan\s*(?:admin|staf|staff|masuk)|order\s*(?:admin|staf|staff|masuk)|daftar\s*order|validasi\s*pesanan|orderan\s*baru)\b/i },
   { tab: 'products', label: 'Kelola Produk', pattern: /\b(produk\s*(?:admin|staf|staff|mitra)|kelola\s*produk|tambah\s*produk|katalog\s*(?:admin|staf|mitra))\b/i },
+  { tab: 'branches', label: 'Cabang & Stok', pattern: /\b(cabang|stok\s*cabang|kelola\s*cabang|multi\s*cabang)\b/i },
+  { tab: 'shipping', label: 'Ekspedisi & Pengiriman', pattern: /\b(ekspedisi|kurir|pengiriman\s*admin|kelola\s*ekspedisi|kelola\s*kurir|kelola\s*pengiriman)\b/i },
+  { tab: 'mitra', label: 'Mitra & Vendor', pattern: /\b(kelola\s*mitra|verifikasi\s*mitra|data\s*mitra|produk\s*mitra|akun\s*mitra|mitra\s*vendor|vendor)\b/i },
   { tab: 'kasir-qr', label: 'Kasir QR POS', pattern: /\b(kasir|pos|kasir\s*qr|kasir\s*digital|cetak\s*qr)\b/i },
+  { tab: 'marketing', label: 'Marketing & Voucher', pattern: /\b(marketing|voucher|kupon|promo\s*admin|live\s*tiktok|tiktok\s*live)\b/i },
   { tab: 'preloved', label: 'Kelola Preloved', pattern: /\b(preloved\s*(?:admin|staf|staff)|kelola\s*preloved)\b/i },
   { tab: 'jastip', label: 'Kelola Trip & Jastip', pattern: /\b(jastip\s*(?:admin|staf|staff|mitra)|trip\s*(?:admin|staf|staff)|kelola\s*jastip|kelola\s*trip)\b/i },
   { tab: 'movies', label: 'Kelola Hiburan & TV', pattern: /\b(tv\s*admin|film\s*admin|hiburan\s*admin|kelola\s*(?:tv|channel|hiburan))\b/i },
@@ -252,10 +257,10 @@ const ADMIN_TAB_MATCHERS: Array<{ tab: AdminTab; label: string; pattern: RegExp 
   { tab: 'calendar', label: 'Kelola Kalender', pattern: /\b(kalender\s*admin|kelola\s*kalender)\b/i },
   { tab: 'payment', label: 'Pembayaran & QRIS', pattern: /\b(rekening\s*(?:admin|butik)|setting\s*qris|pembayaran\s*admin|kelola\s*qris)\b/i },
   { tab: 'integrations', label: 'Integrasi Peta & WS', pattern: /\b(integrasi|setting\s*peta|websocket)\b/i },
-  { tab: 'apk-apps', label: 'Mitra, Klien & Branding Apps', pattern: /\b(apk\s*admin|upload\s*apk|halaman\s*mitra|fitur\s*mitra|data\s*mitra|portal\s*mitra|mitra\s*app|klien\s*app|permintaan\s*(?:mitra|klien|aplikasi))\b/i },
+  { tab: 'apk-apps', label: 'APK & Branding Apps', pattern: /\b(apk\s*admin|upload\s*apk|branding\s*apps|klien\s*app|permintaan\s*(?:klien|aplikasi))\b/i },
   { tab: 'ai', label: 'Pengaturan Balqis AI', pattern: /\b(setting\s*ai|pengaturan\s*balqis|setting\s*balqis|kelola\s*balqis)\b/i },
   { tab: 'theme', label: 'Tema & Libur Nasional', pattern: /\b(tema\s*admin|tema\s*libur|animasi\s*libur|kelola\s*tema)\b/i },
-  { tab: 'team', label: 'Tim, Staf & Akses Mitra', pattern: /\b(tim\s*(?:admin|staf|staff)|halaman\s*(?:staf|staff)|fitur\s*(?:staf|staff)|portal\s*(?:staf|staff)|akun\s*(?:tim|staf|staff|mitra)|kelola\s*(?:tim|staf|staff|karyawan)|\bkaryawan\b|\bstaf\b|\bstaff\b)\b/i },
+  { tab: 'team', label: 'Tim, Staf & Akses', pattern: /\b(tim\s*(?:admin|staf|staff)|halaman\s*(?:staf|staff)|fitur\s*(?:staf|staff)|portal\s*(?:staf|staff)|akun\s*(?:tim|staf|staff)|kelola\s*(?:tim|staf|staff|karyawan)|\bkaryawan\b|\bstaf\b|\bstaff\b)\b/i },
   { tab: 'profile', label: 'Profil & Sandi Admin', pattern: /\b(profil\s*(?:admin|staf|staff|mitra)|ganti\s*sandi)\b/i },
 ];
 
@@ -351,9 +356,9 @@ function resolveScreenTarget(
     )
   ) {
     const resolvedTab: AdminTab | undefined =
-      adminTabHit?.tab || (/\bmitra\b/i.test(lowerText) ? 'apk-apps' : /\bstaf|staff\b/i.test(lowerText) ? 'team' : undefined);
+      adminTabHit?.tab || (/\bmitra|vendor\b/i.test(lowerText) ? 'mitra' : /\bstaf|staff\b/i.test(lowerText) ? 'team' : undefined);
     const resolvedLabel =
-      adminTabHit?.label || (resolvedTab === 'apk-apps' ? 'Mitra & Aplikasi Klien' : resolvedTab === 'team' ? 'Tim & Staf' : 'Dasbor Admin');
+      adminTabHit?.label || (resolvedTab === 'mitra' ? 'Mitra & Vendor' : resolvedTab === 'team' ? 'Tim & Staf' : 'Dasbor Admin');
     return ctx.isAdminAuthed
       ? {
           screen: 'admin',
@@ -601,6 +606,94 @@ export function parseStylistVoiceCommand(
     };
   }
 
+  // 0a. Kendali Penuh Asisten Admin (aktif otomatis selama akun Admin login)
+  if (ctx.isAdminAuthed) {
+    const ordMatch = clean.match(/\b(ORD-[A-Z0-9-]+)\b/i);
+    if (
+      ordMatch?.[1] &&
+      /\b(?:validasi|lunas|konfirmasi|setujui|bayar|selesai)\b/i.test(normalizedLower)
+    ) {
+      const targetId = ordMatch[1].toUpperCase();
+      return {
+        kind: 'app-action',
+        screen: 'admin',
+        params: { adminTab: 'orders' },
+        appAction: { type: 'admin-command', command: 'validate-order', orderId: targetId },
+        actionLabel: `Validasi ${targetId} Lunas`,
+        stayOnCurrentScreen: true,
+        replyText: `Baik dengan senang hati, pesanan **${targetId}** langsung saya validasi menjadi **Lunas** dan saya simpan ke server ya.`,
+      };
+    }
+    if (
+      /\b(?:tandai\s+semua|baca\s+semua|bersihkan)\s+(?:notif(?:ikasi)?\s*(?:admin)?)\b/i.test(
+        normalizedLower
+      )
+    ) {
+      return {
+        kind: 'app-action',
+        screen: 'admin',
+        params: { adminTab: 'notifications' },
+        appAction: { type: 'admin-command', command: 'read-notifications' },
+        actionLabel: 'Tandai Notifikasi Dibaca',
+        stayOnCurrentScreen: true,
+        replyText: 'Siap, semua notifikasi admin sudah saya tandai telah dibaca.',
+      };
+    }
+    if (
+      /\b(?:segarkan|refresh|perbarui)\s+(?:analitik|statistik|log\s+admin|laporan)\b/i.test(
+        normalizedLower
+      )
+    ) {
+      return {
+        kind: 'app-action',
+        screen: 'admin',
+        params: { adminTab: 'analytics' },
+        appAction: { type: 'admin-command', command: 'refresh-analytics' },
+        actionLabel: 'Segarkan Analitik Admin',
+        stayOnCurrentScreen: true,
+        replyText: 'Baik, data analitik pengunjung serta log IP dan negara sedang saya segarkan sekarang.',
+      };
+    }
+    if (
+      /\b(?:sinkron(?:kan|isasi)?|simpan\s+semua)\s*(?:data|admin|server|sekarang)?\b/i.test(
+        normalizedLower
+      ) &&
+      /\b(?:admin|server|sinkron)\b/i.test(normalizedLower)
+    ) {
+      return {
+        kind: 'app-action',
+        screen: 'admin',
+        appAction: { type: 'admin-command', command: 'sync-now' },
+        actionLabel: 'Sinkronkan ke Server',
+        stayOnCurrentScreen: true,
+        replyText: 'Dengan senang hati, seluruh perubahan admin sedang saya sinkronkan ke server sekarang.',
+      };
+    }
+    const taxMatch = normalizedLower.match(
+      /\b(?:atur|ubah|set|aktifkan|matikan|nonaktifkan)\s+ppn(?:\s+(?:ke|jadi|sebesar)?\s*(\d{1,2})\s*%?)?\b/i
+    );
+    if (taxMatch) {
+      const disableTax = /\b(?:matikan|nonaktifkan)\b/i.test(normalizedLower);
+      const parsedRate = taxMatch[1] ? Number(taxMatch[1]) : undefined;
+      return {
+        kind: 'app-action',
+        screen: 'admin',
+        params: { adminTab: 'kasir-qr' },
+        appAction: {
+          type: 'admin-command',
+          command: 'set-tax',
+          enabled: !disableTax,
+          ratePercent: parsedRate,
+        },
+        actionLabel: disableTax ? 'Nonaktifkan PPN Kasir' : `Aktifkan PPN ${parsedRate ?? 10}%`,
+        stayOnCurrentScreen: true,
+        replyText: disableTax
+          ? 'Baik, pajak PPN kasir sudah saya nonaktifkan dan disimpan ke server.'
+          : `Siap, pajak PPN kasir sudah saya aktifkan${parsedRate !== undefined ? ` sebesar **${parsedRate}%**` : ''} dan langsung disimpan.`,
+      };
+    }
+  }
+
   // 0b. Hitung Total Penjualan & Pesanan Live (Khusus Admin & Staf terotentikasi)
   const salesCalcIntent =
     /\b(?:hitung(?:kan)?|total|jumlah|rekap|laporan|cek|berapa)\b.*\b(?:penjualan|omzet|omset|pendapatan|revenue|pesanan|order|orderan|transaksi)\b/i.test(
@@ -614,7 +707,7 @@ export function parseStylistVoiceCommand(
       return {
         kind: 'navigate',
         screen: 'login-admin',
-        params: { adminTab: 'orders' },
+        params: { adminTab: 'sales-report' },
         actionLabel: 'Login Admin untuk Cek Penjualan',
         replyText:
           'Untuk menghitung **total penjualan dan pesanan live**, silakan masuk dulu sebagai **Owner Admin atau Staf** ya! Aku langsung anter ke halaman Login Admin nih.',
@@ -631,8 +724,8 @@ export function parseStylistVoiceCommand(
     return {
       kind: 'navigate',
       screen: 'admin',
-      params: { adminTab: 'orders' },
-      actionLabel: 'Buka Rekap Pesanan & Penjualan',
+      params: { adminTab: 'sales-report' },
+      actionLabel: 'Buka Laporan Penjualan Global',
       replyText: reportText,
     };
   }
@@ -1122,19 +1215,19 @@ export function parseStylistVoiceCommand(
 
   const addMapPinIntent =
     hasGoogleMapsLink ||
-    (/\b(?:tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai)\b.*\b(?:alamat|lokasi|tempat|koordinat|kordinat|titik|gps|destinasi|tujuan)\b/i.test(
+    (/\b(?:tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|daftarkan)\b.*\b(?:alamat|lokasi|tempat|koordinat|kordinat|titik|gps|destinasi|tujuan|kafe|cafe|restoran|resto|hotel|mall|mal|stasiun|bandara|rumah\s+sakit|rs|kampus|sekolah|kantor|apotek|spbu|wisata|pantai|gunung|taman)\b/i.test(
       normalizedLower
     ) &&
-      /\b(?:map|peta|navigasi|tujuan|gps|koordinat|kordinat|alamat|google\s*maps?|googlemap|gmaps?|webapp)\b/i.test(
+      /\b(?:map|peta|navigasi|tujuan|gps|koordinat|kordinat|alamat|google\s*maps?|googlemap|gmaps?|webapp|bunawan|atelier|luar)\b/i.test(
         normalizedLower
       ));
 
   const searchAndNavAddressIntent =
-    (/\b(?:cari(?:kan|in)?|temukan|telusuri)\s+(?:alamat|lokasi|tempat|tujuan|koordinat|kordinat|gps)\b/i.test(
+    (/\b(?:cari(?:kan|in)?|temukan|telusuri)\s+(?:alamat|lokasi|tempat|tujuan|koordinat|kordinat|gps|kafe|cafe|restoran|resto|hotel|mall|mal|stasiun|bandara|rumah\s+sakit|rs|kampus|sekolah|kantor|apotek|spbu|wisata)\b/i.test(
       normalizedLower
     ) ||
       (/\b(?:cari(?:kan|in)?|temukan|telusuri|lihat|cek)\b/i.test(normalizedLower) &&
-        /\b(?:google\s*maps?|googlemap|gmaps?)\b/i.test(normalizedLower)) ||
+        /\b(?:google\s*maps?|googlemap|gmaps?|di\s+luar\s+map|diluar\s+map|luar\s+peta)\b/i.test(normalizedLower)) ||
       /\b(?:buka\s+navigasi|mulai\s+navigasi|navigasi(?:\s+map|\s+peta)?|arahkan|antar(?:kan)?|tujuan\s+map|rute)\s+(?:ke|menuju)\s+.{2,}/i.test(
         normalizedLower
       ) ||
@@ -1184,20 +1277,25 @@ export function parseStylistVoiceCommand(
     const gmapsUrlMatch = clean.match(
       /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\S*/i
     );
-    const coords = parseDirectGpsCoordinates(clean);
+    const cleanedGmapsUrl = gmapsUrlMatch?.[0]
+      ? gmapsUrlMatch[0].replace(/[).,;"'>\]]+$/, '')
+      : null;
+    const coords = cleanedGmapsUrl ? null : parseDirectGpsCoordinates(clean);
     const cleanedPlace = clean
       .replace(/https?:\/\/\S+/gi, ' ')
-      .replace(/\b(?:google\s*maps?|googlemap|gmaps?)\b/gi, ' ')
+      .replace(/\b(?:google\s*maps?|googlemap|gmaps?|openstreetmap)\b/gi, ' ')
+      .replace(/\b(?:bunawan\s+atelier|bunawan|atelier)\b/gi, ' ')
+      .replace(/\b(?:di\s+luar|diluar|luar|sesuai\s+keinginan(?:\s+saya|\s+user)?|daftar\s+peta|peta\s+bawaan|bawaan)\b/gi, ' ')
       .replace(
-        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|mulai|cari(?:kan|in)?|temukan|telusuri|tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|alamatnya|alamat|lokasinya|lokasi|tempat|koordinatnya|koordinat|kordinatnya|kordinat|titik|gps|pencarian|ke\s+dalam|dalam|webapp|aplikasi|menuju|dari|ke|di|pada|dan|lalu|map|peta|navigasi|rute|arahkan|antar(?:kan)?|destinasi|tujuan|dong|ya)\b/gi,
+        /\b(tolong|coba|silakan|mohon|balqis|buka(?:kan)?|mulai|cari(?:kan|in)?|temukan|telusuri|tambah(?:kan)?|masukkan|masukin|simpan|pasang|pin|tandai|daftarkan|tautan|link|url|alamatnya|alamat|lokasinya|lokasi|tempat|koordinatnya|koordinat|kordinatnya|kordinat|titik|gps|pencarian|ke\s+dalam|dalam|webapp|aplikasi|menuju|dari|ke|di|pada|dan|lalu|map|peta|navigasi|rute|arahkan|antar(?:kan)?|destinasi|tujuan|otomatis|dong|ya|aja|saja)\b/gi,
         ' '
       )
       .replace(/-?\d{1,2}\.\d{2,}\s*[,;\s]+\s*-?\d{1,3}\.\d{2,}/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (gmapsUrlMatch?.[0] || coords || cleanedPlace.length >= 2) {
-      const geocodeQuery = gmapsUrlMatch?.[0] || cleanedPlace || `${coords?.lat},${coords?.lng}`;
+    if (cleanedGmapsUrl || coords || cleanedPlace.length >= 2) {
+      const geocodeQuery = cleanedGmapsUrl || cleanedPlace || `${coords?.lat},${coords?.lng}`;
       return {
         kind: 'app-action',
         screen: 'map-nav',
@@ -1220,14 +1318,14 @@ export function parseStylistVoiceCommand(
         },
         actionLabel: wantsNav ? `Navigasi ke ${cleanedPlace || 'Tujuan Baru'}` : 'Lihat Tujuan di Map',
         replyText: coords
-          ? `Sat-set! Koordinat GPS **${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}**${
+          ? `Baik dengan senang hati, koordinat GPS **${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}**${
               cleanedPlace ? ` (${cleanedPlace})` : ''
-            } langsung Balqis pasang di **Map & Navigasi** dan siapkan untuk pencarian Google Map!`
-          : gmapsUrlMatch?.[0]
-            ? 'Sip kapten! Link Google Maps langsung Balqis baca koordinatnya lalu aku tambahkan ke **Map & Navigasi** webapp sekarang!'
+            } langsung saya tambahkan dan simpan ke **Peta Bunawan Atelier** ya.`
+          : cleanedGmapsUrl
+            ? 'Baik dengan senang hati, tautan Google Maps tersebut langsung saya proses, saya tambahkan, dan saya simpan otomatis ke **Peta Bunawan Atelier** untuk Anda.'
             : wantsNav
-              ? `Oke siap bestie! Balqis cari koordinat Google Map & alamat **${cleanedPlace}** dan langsung mulai navigasi ke sana!`
-              : `Oke siap bestie! Balqis cari koordinat tujuan **${cleanedPlace}** untuk Google Map sekaligus aku tambahkan ke **Map & Navigasi** webapp!`,
+              ? `Dengan senang hati, saya carikan lokasi dan alamat **${cleanedPlace}** untuk ditambahkan serta disimpan ke **Peta Bunawan Atelier** sekaligus menyiapkan navigasinya.`
+              : `Baik, saya carikan tempat dan alamat **${cleanedPlace}** di luar peta bawaan lalu langsung saya tambahkan dan simpan ke **Peta Bunawan Atelier** untuk Anda.`,
       };
     }
   }

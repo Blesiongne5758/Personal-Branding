@@ -55,13 +55,13 @@ interface VisemeTargets {
 }
 
 const VISEME_TARGETS: Record<BalqisAnimeViseme, VisemeTargets> = {
-  rest: { openY: 0, widthScale: 0.98, roundness: 0.0, cornerLift: 0.34, teeth: 0.0, tongue: 0.0 },
-  mbp: { openY: 0.04, widthScale: 0.90, roundness: 0.0, cornerLift: 0.24, teeth: 0.0, tongue: 0.0 },
-  a: { openY: 0.90, widthScale: 0.96, roundness: 0.44, cornerLift: 0.22, teeth: 0.50, tongue: 0.78 },
-  i: { openY: 0.38, widthScale: 1.14, roundness: 0.10, cornerLift: 0.44, teeth: 0.90, tongue: 0.20 },
-  u: { openY: 0.40, widthScale: 0.52, roundness: 0.90, cornerLift: 0.16, teeth: 0.08, tongue: 0.40 },
-  e: { openY: 0.54, widthScale: 1.05, roundness: 0.22, cornerLift: 0.36, teeth: 0.68, tongue: 0.48 },
-  o: { openY: 0.72, widthScale: 0.66, roundness: 0.86, cornerLift: 0.18, teeth: 0.20, tongue: 0.60 },
+  rest: { openY: 0, widthScale: 0.99, roundness: 0.0, cornerLift: 0.42, teeth: 0.0, tongue: 0.0 },
+  mbp: { openY: 0.03, widthScale: 0.92, roundness: 0.0, cornerLift: 0.34, teeth: 0.0, tongue: 0.0 },
+  a: { openY: 0.78, widthScale: 0.95, roundness: 0.42, cornerLift: 0.34, teeth: 0.46, tongue: 0.68 },
+  i: { openY: 0.34, widthScale: 1.12, roundness: 0.08, cornerLift: 0.56, teeth: 0.86, tongue: 0.16 },
+  u: { openY: 0.36, widthScale: 0.58, roundness: 0.84, cornerLift: 0.26, teeth: 0.06, tongue: 0.32 },
+  e: { openY: 0.50, widthScale: 1.04, roundness: 0.20, cornerLift: 0.48, teeth: 0.66, tongue: 0.42 },
+  o: { openY: 0.62, widthScale: 0.68, roundness: 0.80, cornerLift: 0.28, teeth: 0.16, tongue: 0.50 },
 };
 
 function rgbTupleToCss(r: number, g: number, b: number, a = 1): string {
@@ -543,6 +543,8 @@ export function BalqisSpeakingAvatar() {
     const curMouth: VisemeTargets = { ...VISEME_TARGETS.rest };
     let mouthRigBlend = 0;
     let smileAmount = 0;
+    let browLift = 0;
+    let nodOffset = 0;
     let nextBlinkAt = performance.now() + 1400 + Math.random() * 1900;
     let doubleBlinkQueued = false;
 
@@ -592,40 +594,55 @@ export function BalqisSpeakingAvatar() {
 
       const gain =
         telemetry.speaking && !telemetry.paused
-          ? Math.min(1.14, 0.68 + telemetry.level * (isSinging ? 0.56 : 0.44) + telemetry.syllablePulse * 0.14)
+          ? Math.min(1.12, 0.70 + telemetry.level * (isSinging ? 0.52 : 0.40) + telemetry.syllablePulse * 0.18)
           : 0;
 
-      const targetOpen = activeViseme === 'rest' ? 0 : Math.min(1.08, goal.openY * gain);
-      const openSpeed = targetOpen > curMouth.openY ? 0.62 : 0.48;
+      const targetOpen = activeViseme === 'rest' ? 0 : Math.min(1.02, goal.openY * gain);
+      const openSpeed = targetOpen > curMouth.openY ? 0.68 : 0.42;
 
       curMouth.openY += (targetOpen - curMouth.openY) * openSpeed;
-      curMouth.widthScale += (goal.widthScale - curMouth.widthScale) * 0.50;
-      curMouth.roundness += (goal.roundness - curMouth.roundness) * 0.50;
-      curMouth.cornerLift += (goal.cornerLift - curMouth.cornerLift) * 0.46;
-      curMouth.teeth += ((activeViseme === 'rest' ? 0 : goal.teeth) - curMouth.teeth) * 0.52;
-      curMouth.tongue += ((activeViseme === 'rest' ? 0 : goal.tongue) - curMouth.tongue) * 0.48;
+      curMouth.widthScale += (goal.widthScale - curMouth.widthScale) * 0.56;
+      curMouth.roundness += (goal.roundness - curMouth.roundness) * 0.54;
+      curMouth.cornerLift += (goal.cornerLift - curMouth.cornerLift) * 0.50;
+      curMouth.teeth += ((activeViseme === 'rest' ? 0 : goal.teeth) - curMouth.teeth) * 0.56;
+      curMouth.tongue += ((activeViseme === 'rest' ? 0 : goal.tongue) - curMouth.tongue) * 0.50;
 
       // Keep mouth rig continuously engaged during active speech turns so every word (incl. M/B/P closures) articulates cleanly
-      const targetBlend = telemetry.speaking ? 1 : curMouth.openY > 0.04 ? Math.min(1, curMouth.openY * 4) : 0;
-      mouthRigBlend += (targetBlend - mouthRigBlend) * (targetBlend > mouthRigBlend ? 0.42 : 0.24);
+      const targetBlend = telemetry.speaking ? 1 : curMouth.openY > 0.03 ? Math.min(1, curMouth.openY * 4) : 0;
+      mouthRigBlend += (targetBlend - mouthRigBlend) * (targetBlend > mouthRigBlend ? 0.46 : 0.20);
 
-      // Gentle warm smile + expressive cheek lift (inviting smile even while listening)
+      // Graceful expressive smile & subtle eyebrow lift synced to word emphasis
       const smileTarget = telemetry.speaking
-        ? Math.min(1, 0.56 + Math.max(0, curMouth.cornerLift) * 0.85 + telemetry.level * 0.14)
-        : 0.36;
-      smileAmount += (smileTarget - smileAmount) * (smileTarget > smileAmount ? 0.24 : 0.14);
+        ? Math.min(1, 0.60 + Math.max(0, curMouth.cornerLift) * 0.75 + telemetry.level * 0.14)
+        : 0.40;
+      smileAmount += (smileTarget - smileAmount) * (smileTarget > smileAmount ? 0.26 : 0.14);
 
-      // Subtle animated breathing & expressive head sway synchronized with speech cadence
-      const breatheY = Math.sin(tSec * 1.9) * drawH * (telemetry.speaking ? 0.0028 : 0.0024);
+      const vowelEmphasis =
+        telemetry.speaking && !telemetry.paused && (activeViseme === 'a' || activeViseme === 'e' || activeViseme === 'i')
+          ? 0.28
+          : 0;
+      const browTarget = telemetry.speaking
+        ? Math.min(1, telemetry.syllablePulse * 0.68 + vowelEmphasis + (isSinging ? 0.25 : 0))
+        : 0.06;
+      browLift += (browTarget - browLift) * (browTarget > browLift ? 0.34 : 0.16);
+
+      // Subtle conversational nod synced with spoken syllables
+      const nodTarget = telemetry.speaking
+        ? (telemetry.syllablePulse * 0.0046 + curMouth.openY * 0.0022)
+        : 0;
+      nodOffset += (nodTarget - nodOffset) * 0.22;
+
+      // Subtle animated breathing & graceful head sway synchronized with speech cadence
+      const breatheY = Math.sin(tSec * 1.85) * drawH * (telemetry.speaking ? 0.0026 : 0.0022);
       const headSway =
-        (Math.sin(tSec * (isSinging ? 1.65 : 1.05)) * 0.011 + Math.cos(tSec * 0.58) * 0.005) *
-        (telemetry.speaking ? 1 + curMouth.openY * 0.45 : 0.55);
-      const subtleZoom = 1.016 + Math.sin(tSec * 1.5) * 0.004;
+        (Math.sin(tSec * (isSinging ? 1.65 : 0.96)) * 0.012 + Math.cos(tSec * 0.56) * 0.006) *
+        (telemetry.speaking ? 1 + curMouth.openY * 0.38 : 0.52);
+      const subtleZoom = 1.016 + Math.sin(tSec * 1.45) * 0.004;
 
       ctx.save();
       const pivotX = drawX + drawW * 0.5;
       const pivotY = drawY + drawH * 0.72;
-      ctx.translate(pivotX, pivotY + breatheY - curMouth.openY * drawH * 0.0012);
+      ctx.translate(pivotX, pivotY + breatheY + nodOffset * drawH - curMouth.openY * drawH * 0.0014);
       ctx.rotate(headSway);
       ctx.scale(subtleZoom, subtleZoom);
       ctx.translate(-pivotX, -pivotY);
@@ -699,13 +716,13 @@ export function BalqisSpeakingAvatar() {
           ctx.drawImage(rig.chinPatch, cpX, cpY, drawW * 0.19, drawH * 0.076);
         }
 
-        // Smooth skin-matched backing oval erasing the static red lipstick smile underneath animated viseme
+        // Smooth skin-matched backing oval with soft feathered edge erasing the static smile underneath
         const eraseHalfW = Math.max(baseHalfW * 1.24, mouthHalfW * 1.22);
         const eraseTopY = partingY - drawH * 0.020;
         const eraseBotY = partingY + Math.max(drawH * 0.034, openPx + drawH * 0.025);
         const eraseMidY = (eraseTopY + eraseBotY) * 0.5;
-        const eraseRx = eraseHalfW * 1.14;
-        const eraseRy = (eraseBotY - eraseTopY) * 0.52;
+        const eraseRx = eraseHalfW * 1.16;
+        const eraseRy = (eraseBotY - eraseTopY) * 0.54;
 
         ctx.save();
         ctx.globalAlpha = blendOverlay;
@@ -715,7 +732,7 @@ export function BalqisSpeakingAvatar() {
 
         const skinGrad = ctx.createLinearGradient(mCx, eraseTopY, mCx, eraseBotY);
         skinGrad.addColorStop(0, rig.skinUpper);
-        skinGrad.addColorStop(0.52, rig.skinLeft);
+        skinGrad.addColorStop(0.50, rig.skinLeft);
         skinGrad.addColorStop(1, rig.skinLower);
         ctx.fillStyle = skinGrad;
         ctx.fillRect(mCx - eraseRx - 2, eraseTopY - 2, eraseRx * 2 + 4, eraseRy * 2 + 4);
@@ -723,10 +740,10 @@ export function BalqisSpeakingAvatar() {
         const edgeGrad = ctx.createRadialGradient(
           mCx,
           eraseMidY,
-          eraseRx * 0.44,
+          eraseRx * 0.36,
           mCx,
           eraseMidY,
-          eraseRx
+          eraseRx * 1.02
         );
         edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
         edgeGrad.addColorStop(1, rig.skinRight);
@@ -948,13 +965,13 @@ export function BalqisSpeakingAvatar() {
         traceLowerLip();
         ctx.stroke();
 
-        // Soft inner parting smile stroke (M/B/P closure clarity)
+        // Soft inner parting smile stroke (graceful M/B/P bilabial closure)
         if (isClosed) {
-          ctx.strokeStyle = '#3B0812';
-          ctx.lineWidth = Math.max(1.1, drawW * 0.0036);
+          ctx.strokeStyle = 'rgba(84, 14, 28, 0.88)';
+          ctx.lineWidth = Math.max(1.0, drawW * 0.0031);
           ctx.beginPath();
-          ctx.moveTo(mCx - mouthHalfW, cornerY);
-          ctx.quadraticCurveTo(mCx, partingY + drawH * 0.0018, mCx + mouthHalfW, cornerY);
+          ctx.moveTo(mCx - mouthHalfW * 0.96, cornerY);
+          ctx.quadraticCurveTo(mCx, partingY + drawH * 0.0018, mCx + mouthHalfW * 0.96, cornerY);
           ctx.stroke();
         }
 
@@ -1066,6 +1083,48 @@ export function BalqisSpeakingAvatar() {
 
         renderAnimeEyeBlink(rig.leftEye);
         renderAnimeEyeBlink(rig.rightEye);
+      }
+
+      // 4. Delicate animated eye sparkle glint & graceful brow-lift micro-expression while speaking
+      if (blinkAmount < 0.25 && (telemetry.speaking || smileAmount > 0.3)) {
+        const twinkle = 0.55 + 0.45 * Math.sin(tSec * 4.2);
+        const glintAlpha = (telemetry.speaking ? 0.58 : 0.32) * twinkle;
+        const renderEyeGlintAndBrow = (eye: AnimeEyeMetric, side: -1 | 1) => {
+          const ecx = drawX + drawW * eye.cx;
+          const ecy = drawY + drawH * eye.cy;
+          const erx = drawW * eye.rx;
+          const ery = drawH * eye.ry;
+
+          // Soft specular sparkle in upper-left iris corner
+          ctx.save();
+          ctx.fillStyle = `rgba(255, 252, 248, ${glintAlpha.toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(
+            ecx - side * erx * 0.14,
+            ecy - ery * 0.22,
+            Math.max(0.9, drawW * 0.0044 * (0.9 + telemetry.level * 0.2)),
+            0,
+            Math.PI * 2
+          );
+          ctx.fill();
+          ctx.restore();
+
+          // Subtle luminous arch lift synced to emphasized spoken syllables
+          if (browLift > 0.08) {
+            const browY = ecy - ery * 1.48 - browLift * drawH * 0.0042;
+            ctx.save();
+            ctx.strokeStyle = `rgba(110, 68, 56, ${(browLift * 0.24).toFixed(3)})`;
+            ctx.lineWidth = Math.max(0.85, drawW * 0.0024);
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(ecx - erx * 0.68, browY + ery * 0.12);
+            ctx.quadraticCurveTo(ecx, browY - ery * 0.26 * (1 + browLift * 0.3), ecx + erx * 0.68, browY + ery * 0.12);
+            ctx.stroke();
+            ctx.restore();
+          }
+        };
+        renderEyeGlintAndBrow(rig.leftEye, -1);
+        renderEyeGlintAndBrow(rig.rightEye, 1);
       }
 
       ctx.restore();

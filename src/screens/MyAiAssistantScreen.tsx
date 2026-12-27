@@ -749,6 +749,7 @@ export function MyAiAssistantScreen() {
       try {
         res = await fetch('/api/ai/chat', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             ...getAdminAuthHeaders(),
@@ -1342,6 +1343,7 @@ export function MyAiAssistantScreen() {
       try {
         res = await fetch('/api/ai/chat', {
           method: 'POST',
+          credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
             ...getAdminAuthHeaders(),
