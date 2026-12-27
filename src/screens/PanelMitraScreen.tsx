@@ -3,9 +3,9 @@ import { AtelierImage } from '../components/AtelierImage';
 import { MitraSalesReportView } from '../components/MitraSalesReportView';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp, isSafeMediaUrl } from '../data/initialData';
-import { MitraOrderRecord, MitraProduct } from '../types/atelier';
+import { MitraCashierAccount, MitraOrderRecord, MitraProduct } from '../types/atelier';
 
-type MitraTab = 'products' | 'kasir' | 'report';
+type MitraTab = 'products' | 'kasir' | 'report' | 'cashiers';
 
 interface MitraCartLine {
   product: MitraProduct;
@@ -34,11 +34,15 @@ export function PanelMitraScreen() {
     navigate,
     isMitraAuthed,
     activeMitraSession,
+    activeMitraRole,
+    activeMitraCashier,
     loginMitra,
     logoutMitra,
     mitraApiFetch,
     showToast,
   } = useAtelier();
+
+  const isCashier = activeMitraRole === 'cashier';
 
   // Login form state
   const [identifier, setIdentifier] = useState('');
@@ -51,8 +55,22 @@ export function PanelMitraScreen() {
   const [activeTab, setActiveTab] = useState<MitraTab>('products');
   const [products, setProducts] = useState<MitraProduct[]>([]);
   const [orders, setOrders] = useState<MitraOrderRecord[]>([]);
+  const [cashiers, setCashiers] = useState<MitraCashierAccount[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Cashier account management form (owner only)
+  const [editingCashierId, setEditingCashierId] = useState<string | null>(null);
+  const [cFullName, setCFullName] = useState('');
+  const [cUsername, setCUsername] = useState('');
+  const [cEmail, setCEmail] = useState('');
+  const [cPhone, setCPhone] = useState('');
+  const [cPassword, setCPassword] = useState('');
+  const [cShowPass, setCShowPass] = useState(false);
+  const [cActive, setCActive] = useState(true);
+  const [savingCashier, setSavingCashier] = useState(false);
+  const [confirmDeleteCashierId, setConfirmDeleteCashierId] = useState<string | null>(null);
+  const [togglingCashierId, setTogglingCashierId] = useState<string | null>(null);
 
   // Product management form
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
@@ -88,13 +106,17 @@ export function PanelMitraScreen() {
     if (!isMitraAuthed) return;
     setLoadingData(true);
     try {
-      const [prodRes, ordRes] = await Promise.all([
+      const requests: Promise<Response>[] = [
         mitraApiFetch('/api/mitra/products'),
         mitraApiFetch('/api/mitra/orders'),
-      ]);
-      if (prodRes.status === 401 || ordRes.status === 401) {
+      ];
+      if (!isCashier) {
+        requests.push(mitraApiFetch('/api/mitra/cashiers'));
+      }
+      const [prodRes, ordRes, cashierRes] = await Promise.all(requests);
+      if (prodRes.status === 401 || ordRes.status === 401 || cashierRes?.status === 401) {
         logoutMitra();
-        setLoginError('Sesi Mitra Anda telah berakhir. Silakan login ulang.');
+        setLoginError('Sesi Anda telah berakhir. Silakan login ulang.');
         return;
       }
       if (prodRes.ok) {
@@ -105,18 +127,30 @@ export function PanelMitraScreen() {
         const d = (await ordRes.json()) as { orders?: MitraOrderRecord[] };
         setOrders(Array.isArray(d.orders) ? d.orders : []);
       }
+      if (!isCashier && cashierRes?.ok) {
+        const d = (await cashierRes.json()) as { cashiers?: MitraCashierAccount[] };
+        setCashiers(Array.isArray(d.cashiers) ? d.cashiers : []);
+      } else if (isCashier) {
+        setCashiers([]);
+      }
     } catch {
       showToast('Gagal memuat data Panel Mitra');
     } finally {
       setLoadingData(false);
     }
-  }, [isMitraAuthed, logoutMitra, mitraApiFetch, showToast]);
+  }, [isMitraAuthed, isCashier, logoutMitra, mitraApiFetch, showToast]);
 
   useEffect(() => {
     if (isMitraAuthed) {
       void loadPanelData();
     }
   }, [isMitraAuthed, loadPanelData]);
+
+  useEffect(() => {
+    if (isCashier && activeTab !== 'kasir') {
+      setActiveTab('kasir');
+    }
+  }, [isCashier, activeTab]);
 
   useEffect(() => {
     if (activeMitraSession && !pCategory && !editingProdId) {
@@ -136,10 +170,165 @@ export function PanelMitraScreen() {
         return;
       }
       setPassword('');
-      showToast(`Selamat datang, ${res.mitra?.businessName || 'Mitra'}`);
+      if (res.mitraRole === 'cashier') {
+        setActiveTab('kasir');
+        showToast(
+          `Kasir aktif: ${res.cashier?.fullName || res.mitra?.businessName || 'Kasir Mitra'}`
+        );
+      } else {
+        setActiveTab('products');
+        showToast(`Selamat datang, ${res.mitra?.businessName || 'Mitra'}`);
+      }
     } finally {
       setLoggingIn(false);
     }
+  };
+
+  // Cashier management handlers (owner only)
+  const resetCashierForm = () => {
+    setEditingCashierId(null);
+    setCFullName('');
+    setCUsername('');
+    setCEmail('');
+    setCPhone('');
+    setCPassword('');
+    setCShowPass(false);
+    setCActive(true);
+  };
+
+  const handleEditCashier = (c: MitraCashierAccount) => {
+    setEditingCashierId(c.id);
+    setCFullName(c.fullName);
+    setCUsername(c.username);
+    setCEmail(c.email || '');
+    setCPhone(c.phone || '');
+    setCPassword('');
+    setCShowPass(false);
+    setCActive(c.active);
+    setActiveTab('cashiers');
+  };
+
+  const handleSaveCashier = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingCashier || isCashier) return;
+    const normalizedUsername = cUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+    if (cFullName.trim().length < 2) {
+      showToast('Nama lengkap kasir minimal 2 karakter');
+      return;
+    }
+    if (normalizedUsername.length < 4) {
+      showToast('Username kasir minimal 4 karakter (huruf kecil, angka, titik, atau _)');
+      return;
+    }
+    if (!editingCashierId && cPassword.length < 6) {
+      showToast('Password kasir minimal 6 karakter');
+      return;
+    }
+    if (editingCashierId && cPassword.length > 0 && cPassword.length < 6) {
+      showToast('Password baru minimal 6 karakter');
+      return;
+    }
+
+    setSavingCashier(true);
+    try {
+      const payload: Record<string, unknown> = {
+        fullName: cFullName.trim(),
+        username: normalizedUsername,
+        email: cEmail.trim(),
+        phone: cPhone.trim(),
+        active: cActive,
+      };
+      if (cPassword.length > 0) {
+        payload.password = cPassword;
+      }
+
+      const res = await mitraApiFetch(
+        editingCashierId
+          ? `/api/mitra/cashiers/${encodeURIComponent(editingCashierId)}`
+          : '/api/mitra/cashiers',
+        {
+          method: editingCashierId ? 'PATCH' : 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      if (res.status === 401) {
+        logoutMitra();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        cashier?: MitraCashierAccount;
+        error?: string;
+      };
+      if (!res.ok || !data.cashier) {
+        showToast(data.error || 'Gagal menyimpan akun kasir');
+        return;
+      }
+      setCashiers((prev) =>
+        editingCashierId
+          ? prev.map((item) => (item.id === editingCashierId ? data.cashier! : item))
+          : [data.cashier!, ...prev]
+      );
+      showToast(
+        editingCashierId
+          ? cPassword.length > 0
+            ? 'Akun kasir & password berhasil diperbarui'
+            : 'Akun kasir berhasil diperbarui'
+          : 'Akun kasir baru berhasil dibuat'
+      );
+      resetCashierForm();
+    } finally {
+      setSavingCashier(false);
+    }
+  };
+
+  const handleToggleCashierActive = async (c: MitraCashierAccount) => {
+    if (isCashier || togglingCashierId) return;
+    setTogglingCashierId(c.id);
+    try {
+      const res = await mitraApiFetch(`/api/mitra/cashiers/${encodeURIComponent(c.id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active: !c.active }),
+      });
+      if (res.status === 401) {
+        logoutMitra();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        cashier?: MitraCashierAccount;
+        error?: string;
+      };
+      if (!res.ok || !data.cashier) {
+        showToast(data.error || 'Gagal mengubah status kasir');
+        return;
+      }
+      setCashiers((prev) => prev.map((item) => (item.id === c.id ? data.cashier! : item)));
+      showToast(
+        data.cashier.active
+          ? `Kasir ${data.cashier.fullName} diaktifkan`
+          : `Kasir ${data.cashier.fullName} dinonaktifkan`
+      );
+    } finally {
+      setTogglingCashierId(null);
+    }
+  };
+
+  const handleDeleteCashier = async (id: string) => {
+    if (isCashier) return;
+    const res = await mitraApiFetch(`/api/mitra/cashiers/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.status === 401) {
+      logoutMitra();
+      return;
+    }
+    if (!res.ok) {
+      showToast('Gagal menghapus akun kasir');
+      return;
+    }
+    setCashiers((prev) => prev.filter((c) => c.id !== id));
+    setConfirmDeleteCashierId(null);
+    if (editingCashierId === id) resetCashierForm();
+    showToast('Akun kasir dihapus');
   };
 
   // Product calculations
@@ -440,8 +629,8 @@ export function PanelMitraScreen() {
                 Kelola produk vendor Anda lengkap dengan harga modal, harga jual, margin, stok, serta jalankan transaksi langsung melalui Kasir Mitra.
               </p>
               <div className="pt-2 border-t border-on-glass-surface/15 font-body text-label-sm text-on-glass-surface/75 flex flex-col gap-1">
-                <p>• Khusus akun Mitra yang sudah diverifikasi &amp; diaktifkan Admin</p>
-                <p>• Data produk &amp; transaksi terpisah privat untuk usaha Anda</p>
+                <p>• Khusus akun Mitra aktif &amp; akun Kasir yang dibuat pemilik Mitra</p>
+                <p>• Akun Kasir langsung masuk ke halaman Kasir Mitra</p>
               </div>
             </section>
 
@@ -451,10 +640,10 @@ export function PanelMitraScreen() {
             >
               <div>
                 <h3 className="font-headline text-title-lg text-light-on-surface">
-                  Masuk Akun Mitra
+                  Masuk Akun Mitra / Kasir
                 </h3>
                 <p className="font-body text-label-sm text-light-on-surface-variant">
-                  Gunakan username atau email yang telah disetujui Admin.
+                  Gunakan username atau email pemilik Mitra maupun akun Kasir Anda.
                 </p>
               </div>
 
@@ -468,7 +657,7 @@ export function PanelMitraScreen() {
                   autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="username / email mitra"
+                  placeholder="username / email mitra atau kasir"
                   className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2.5 font-body text-body-md focus:border-light-primary focus:outline-none"
                 />
               </div>
@@ -482,7 +671,7 @@ export function PanelMitraScreen() {
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Masukkan password Mitra"
+                    placeholder="Masukkan password"
                     className="w-full rounded-lg bg-light-surface-container-low border border-light-outline-variant pl-3 pr-10 py-2.5 font-body text-body-md focus:border-light-primary focus:outline-none"
                   />
                   <button
@@ -549,13 +738,22 @@ export function PanelMitraScreen() {
                 <h1 className="font-headline text-title-lg text-light-on-surface truncate">
                   {activeMitraSession.businessName}
                 </h1>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 font-body text-[10px]">
-                  <span className="material-symbols-outlined text-[12px]">verified</span>
-                  <span>Mitra Aktif</span>
-                </span>
+                {isCashier ? (
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 font-body text-[10px]">
+                    <span className="material-symbols-outlined text-[12px]">point_of_sale</span>
+                    <span>Kasir Mitra</span>
+                  </span>
+                ) : (
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 font-body text-[10px]">
+                    <span className="material-symbols-outlined text-[12px]">verified</span>
+                    <span>Mitra Aktif</span>
+                  </span>
+                )}
               </div>
               <p className="font-body text-[12px] text-light-on-surface-variant truncate">
-                {activeMitraSession.fullName} · @{activeMitraSession.username}
+                {isCashier
+                  ? `${activeMitraCashier?.fullName || 'Kasir'} · @${activeMitraCashier?.username || '-'}`
+                  : `${activeMitraSession.fullName} · @${activeMitraSession.username}`}
               </p>
             </div>
           </div>
@@ -584,7 +782,9 @@ export function PanelMitraScreen() {
                 logoutMitra();
                 setProducts([]);
                 setOrders([]);
+                setCashiers([]);
                 setCart([]);
+                resetCashierForm();
                 showToast('Berhasil keluar dari Panel Mitra');
               }}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-body text-label-sm hover:bg-rose-100"
@@ -598,76 +798,114 @@ export function PanelMitraScreen() {
 
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 pt-5 flex flex-col gap-4">
         {/* Summary KPI */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
-            <p className="font-body text-label-sm text-light-on-surface-variant">Produk Saya</p>
-            <p className="font-mono text-headline-md tabular-nums mt-0.5">{products.length}</p>
+        {isCashier ? (
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
+              <p className="font-body text-label-sm text-light-on-surface-variant">Produk Siap Jual</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">{products.length}</p>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
+              <p className="font-body text-label-sm text-light-on-surface-variant">Transaksi Saya</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">{orders.length}</p>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
+              <p className="font-body text-label-sm text-light-on-surface-variant">Penjualan Saya</p>
+              <p className="font-mono text-title-lg text-emerald-700 tabular-nums mt-0.5">
+                {formatRp(totalSalesRevenue)}
+              </p>
+            </div>
           </div>
-          <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
-            <p className="font-body text-label-sm text-light-on-surface-variant">Nilai Stok (Jual)</p>
-            <p className="font-mono text-title-lg text-light-primary tabular-nums mt-0.5">
-              {formatRp(totalStockValue)}
-            </p>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
+              <p className="font-body text-label-sm text-light-on-surface-variant">Produk Saya</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">{products.length}</p>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
+              <p className="font-body text-label-sm text-light-on-surface-variant">Nilai Stok (Jual)</p>
+              <p className="font-mono text-title-lg text-light-primary tabular-nums mt-0.5">
+                {formatRp(totalStockValue)}
+              </p>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
+              <p className="font-body text-label-sm text-light-on-surface-variant">Total Transaksi</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">{orders.length}</p>
+            </div>
+            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
+              <p className="font-body text-label-sm text-light-on-surface-variant">Omzet Kasir</p>
+              <p className="font-mono text-title-lg text-emerald-700 tabular-nums mt-0.5">
+                {formatRp(totalSalesRevenue)}
+              </p>
+            </div>
           </div>
-          <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
-            <p className="font-body text-label-sm text-light-on-surface-variant">Total Transaksi</p>
-            <p className="font-mono text-headline-md tabular-nums mt-0.5">{orders.length}</p>
-          </div>
-          <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
-            <p className="font-body text-label-sm text-light-on-surface-variant">Omzet Kasir</p>
-            <p className="font-mono text-title-lg text-emerald-700 tabular-nums mt-0.5">
-              {formatRp(totalSalesRevenue)}
-            </p>
-          </div>
-        </div>
+        )}
 
-        {/* Main Workspace Tabs: Manajemen Produk & Kasir */}
-        <div className="flex flex-wrap gap-2 p-1 rounded-xl bg-light-surface-container-high w-fit">
-          <button
-            type="button"
-            onClick={() => setActiveTab('products')}
-            className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
-              activeTab === 'products'
-                ? 'bg-light-primary text-light-on-primary shadow-sm'
-                : 'text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">inventory_2</span>
-            <span>Manajemen Produk</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('kasir')}
-            className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
-              activeTab === 'kasir'
-                ? 'bg-light-primary text-light-on-primary shadow-sm'
-                : 'text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">point_of_sale</span>
-            <span>Kasir Mitra</span>
-            {cart.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream text-[10px] font-bold">
-                {cart.reduce((s, l) => s + l.qty, 0)}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('report')}
-            className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
-              activeTab === 'report'
-                ? 'bg-light-primary text-light-on-primary shadow-sm'
-                : 'text-light-on-surface-variant hover:text-light-on-surface'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px]">assessment</span>
-            <span>Laporan Penjualan</span>
-          </button>
-        </div>
+        {/* Main Workspace Tabs */}
+        {!isCashier && (
+          <div className="flex flex-wrap gap-2 p-1 rounded-xl bg-light-surface-container-high w-fit">
+            <button
+              type="button"
+              onClick={() => setActiveTab('products')}
+              className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'products'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">inventory_2</span>
+              <span>Manajemen Produk</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('kasir')}
+              className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'kasir'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">point_of_sale</span>
+              <span>Kasir Mitra</span>
+              {cart.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream text-[10px] font-bold">
+                  {cart.reduce((s, l) => s + l.qty, 0)}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('report')}
+              className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'report'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">assessment</span>
+              <span>Laporan Penjualan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('cashiers')}
+              className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'cashiers'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">badge</span>
+              <span>Akun Kasir</span>
+              {cashiers.length > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface text-[10px] font-bold">
+                  {cashiers.length}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* ==================== TAB 1: MANAJEMEN PRODUK ==================== */}
-        {activeTab === 'products' && (
+        {!isCashier && activeTab === 'products' && (
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
             <form
               onSubmit={handleSaveProduct}
@@ -1260,6 +1498,11 @@ export function PanelMitraScreen() {
                         </span>
                       </div>
                       <p className="font-body text-label-sm truncate">{ord.customerName}</p>
+                      {ord.cashierName && (
+                        <p className="font-body text-[11px] text-light-on-surface-variant truncate">
+                          Kasir: {ord.cashierName}
+                        </p>
+                      )}
                       <div className="flex justify-between items-center text-[11px] pt-1 border-t border-light-outline-variant/40">
                         <span className="text-light-on-surface-variant">{ord.createdAt}</span>
                         <span className="font-mono font-semibold text-emerald-700 tabular-nums">
@@ -1275,12 +1518,266 @@ export function PanelMitraScreen() {
         )}
 
         {/* ==================== TAB 3: LAPORAN PENJUALAN MITRA ==================== */}
-        {activeTab === 'report' && (
+        {!isCashier && activeTab === 'report' && (
           <MitraSalesReportView
             orders={orders}
             businessName={activeMitraSession.businessName}
             onSelectReceipt={(ord) => setReceiptOrder(ord)}
           />
+        )}
+
+        {/* ==================== TAB 4: AKUN KASIR MITRA (OWNER ONLY) ==================== */}
+        {!isCashier && activeTab === 'cashiers' && (
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+            <form
+              onSubmit={handleSaveCashier}
+              className="xl:col-span-4 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant/50">
+                <div>
+                  <h2 className="font-headline text-title-md text-light-on-surface">
+                    {editingCashierId ? 'Edit Akun Kasir' : 'Tambah Akun Kasir'}
+                  </h2>
+                  <p className="font-body text-[11px] text-light-on-surface-variant">
+                    Kasir hanya dapat membuka &amp; memproses transaksi di Kasir Mitra.
+                  </p>
+                </div>
+                {editingCashierId && (
+                  <button
+                    type="button"
+                    onClick={resetCashierForm}
+                    className="font-body text-[11px] text-light-primary hover:underline shrink-0"
+                  >
+                    Batal
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="font-body text-label-sm">Nama Lengkap Kasir *</label>
+                <input
+                  type="text"
+                  required
+                  value={cFullName}
+                  onChange={(e) => setCFullName(e.target.value)}
+                  placeholder="Mis. Rina Putri"
+                  className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-body-md focus:border-light-primary focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="font-body text-label-sm">Username Login *</label>
+                <input
+                  type="text"
+                  required
+                  autoComplete="off"
+                  value={cUsername}
+                  onChange={(e) =>
+                    setCUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''))
+                  }
+                  placeholder="kasir.rina"
+                  className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-mono text-label-sm focus:border-light-primary focus:outline-none"
+                />
+                <span className="font-body text-[11px] text-light-on-surface-variant">
+                  Min. 4 karakter (huruf kecil, angka, titik, atau garis bawah).
+                </span>
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="font-body text-label-sm">
+                  {editingCashierId ? 'Password Baru (kosongkan jika tidak diubah)' : 'Password *'}
+                </label>
+                <div className="relative">
+                  <input
+                    type={cShowPass ? 'text' : 'password'}
+                    required={!editingCashierId}
+                    autoComplete="new-password"
+                    value={cPassword}
+                    onChange={(e) => setCPassword(e.target.value)}
+                    placeholder={editingCashierId ? 'Biarkan kosong jika tetap' : 'Minimal 6 karakter'}
+                    className="w-full rounded-lg bg-light-surface-container-low border border-light-outline-variant pl-3 pr-10 py-2 font-body text-body-md focus:border-light-primary focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCShowPass((v) => !v)}
+                    aria-label={cShowPass ? 'Sembunyikan password' : 'Tampilkan password'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-light-on-surface-variant"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">
+                      {cShowPass ? 'visibility_off' : 'visibility'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex flex-col gap-1">
+                  <label className="font-body text-label-sm">No. WhatsApp (opsional)</label>
+                  <input
+                    type="tel"
+                    value={cPhone}
+                    onChange={(e) => setCPhone(e.target.value)}
+                    placeholder="0812..."
+                    className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-label-sm focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <label className="font-body text-label-sm">Email (opsional)</label>
+                  <input
+                    type="email"
+                    value={cEmail}
+                    onChange={(e) => setCEmail(e.target.value)}
+                    placeholder="kasir@toko.com"
+                    className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-label-sm focus:border-light-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <label className="inline-flex items-center gap-2 font-body text-label-sm cursor-pointer pt-1">
+                <input
+                  type="checkbox"
+                  checked={cActive}
+                  onChange={(e) => setCActive(e.target.checked)}
+                />
+                <span>Akun kasir aktif (diizinkan login &amp; membuka kasir)</span>
+              </label>
+
+              <button
+                type="submit"
+                disabled={savingCashier}
+                className="w-full py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg hover:bg-light-primary-container transition-colors disabled:opacity-60 inline-flex items-center justify-center gap-1.5"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  {editingCashierId ? 'save' : 'person_add'}
+                </span>
+                <span>
+                  {savingCashier
+                    ? 'Menyimpan...'
+                    : editingCashierId
+                      ? 'Simpan Perubahan Kasir'
+                      : 'Buat Akun Kasir'}
+                </span>
+              </button>
+            </form>
+
+            <section className="xl:col-span-8 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm flex flex-col gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-light-outline-variant/50">
+                <div>
+                  <h2 className="font-headline text-title-md text-light-on-surface">
+                    Daftar Akun Kasir ({cashiers.length})
+                  </h2>
+                  <p className="font-body text-[11px] text-light-on-surface-variant">
+                    Kasir masuk lewat halaman <strong>Login Panel Mitra</strong> menggunakan username dan password yang Anda buat di sini.
+                  </p>
+                </div>
+              </div>
+
+              {cashiers.length === 0 ? (
+                <div className="py-10 text-center flex flex-col items-center gap-2 text-light-on-surface-variant">
+                  <span className="material-symbols-outlined text-[40px] opacity-40">badge</span>
+                  <p className="font-body text-body-md font-medium text-light-on-surface">
+                    Belum ada akun kasir
+                  </p>
+                  <p className="font-body text-label-sm max-w-sm">
+                    Tambahkan akun kasir di sebelah kiri agar staf Anda dapat membuka kasir tanpa mengakses pengaturan produk atau laporan omzet usaha.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {cashiers.map((c) => {
+                    const isDeleting = confirmDeleteCashierId === c.id;
+                    const isToggling = togglingCashierId === c.id;
+                    const cashierOrderCount = orders.filter((o) => o.cashierId === c.id).length;
+                    return (
+                      <div
+                        key={c.id}
+                        className="rounded-xl border border-light-outline-variant/70 bg-light-surface-container-low p-3.5 flex flex-col gap-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="font-body text-body-md font-semibold text-light-on-surface truncate">
+                              {c.fullName}
+                            </p>
+                            <p className="font-mono text-[12px] text-light-primary truncate">
+                              @{c.username}
+                            </p>
+                          </div>
+                          <span
+                            className={`shrink-0 px-2 py-0.5 rounded-full font-body text-[10px] font-semibold border ${
+                              c.active
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                : 'bg-stone-100 text-stone-600 border-stone-300'
+                            }`}
+                          >
+                            {c.active ? 'Aktif' : 'Nonaktif'}
+                          </span>
+                        </div>
+
+                        <div className="font-body text-[11px] text-light-on-surface-variant flex flex-col gap-0.5">
+                          {c.phone && <p>WA: {c.phone}</p>}
+                          {c.email && <p>Email: {c.email}</p>}
+                          <p>Transaksi tercatat: {cashierOrderCount} nota</p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-light-outline-variant/50">
+                          <button
+                            type="button"
+                            onClick={() => handleEditCashier(c)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant font-body text-[11px] hover:border-light-primary"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">edit</span>
+                            <span>Edit / Sandi</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isToggling}
+                            onClick={() => void handleToggleCashierActive(c)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border font-body text-[11px] disabled:opacity-50 ${
+                              c.active
+                                ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                            }`}
+                          >
+                            <span className="material-symbols-outlined text-[14px]">
+                              {c.active ? 'pause_circle' : 'play_circle'}
+                            </span>
+                            <span>{c.active ? 'Nonaktifkan' : 'Aktifkan'}</span>
+                          </button>
+                          {isDeleting ? (
+                            <div className="inline-flex items-center gap-1 ml-auto">
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteCashier(c.id)}
+                                className="px-2.5 py-1.5 rounded-full bg-rose-600 text-white font-body text-[11px] hover:bg-rose-700"
+                              >
+                                Ya, Hapus
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteCashierId(null)}
+                                className="px-2 py-1.5 rounded-full bg-light-surface-container-high font-body text-[11px]"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteCashierId(c.id)}
+                              className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-body text-[11px] hover:bg-rose-100"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">delete</span>
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
         )}
       </main>
 
@@ -1302,6 +1799,9 @@ export function PanelMitraScreen() {
               </p>
             </div>
             <div className="text-[12px] font-body flex flex-col gap-1 border-b border-dashed border-stone-300 pb-3">
+              {receiptOrder.cashierName && (
+                <p className="text-stone-600">Kasir: {receiptOrder.cashierName}</p>
+              )}
               <p>Pelanggan: {receiptOrder.customerName}</p>
               {receiptOrder.items.map((it) => (
                 <div key={`${receiptOrder.id}-${it.productId}`} className="flex justify-between gap-2">

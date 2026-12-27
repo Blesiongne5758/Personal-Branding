@@ -7326,10 +7326,31 @@ async function startServer() {
     lineTotal: number;
   }
 
+  type MitraRoleServer = 'owner' | 'cashier';
+
+  interface ServerMitraCashierAccount {
+    id: string;
+    mitraId: string;
+    mitraName: string;
+    fullName: string;
+    username: string;
+    email?: string;
+    phone?: string;
+    active: boolean;
+    scryptSalt: string;
+    scryptHash: string;
+    tokenVersion: number;
+    createdAt: string;
+    updatedAt: string;
+  }
+
   interface ServerMitraOrderRecord {
     id: string;
     mitraId: string;
     mitraName: string;
+    cashierId?: string;
+    cashierName?: string;
+    cashierUsername?: string;
     customerName: string;
     customerPhone?: string;
     items: ServerMitraOrderItem[];
@@ -7349,10 +7370,14 @@ async function startServer() {
 
   interface MitraSessionContext {
     mitraId: string;
+    role: MitraRoleServer;
     username: string;
     businessName: string;
     fullName: string;
     tokenVersion: number;
+    cashierId?: string;
+    cashierName?: string;
+    cashierUsername?: string;
   }
 
   const mitraRateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -7430,6 +7455,21 @@ async function startServer() {
     };
   }
 
+  function toPublicMitraCashier(cashier: ServerMitraCashierAccount) {
+    return {
+      id: cashier.id,
+      mitraId: cashier.mitraId,
+      mitraName: cashier.mitraName,
+      fullName: cashier.fullName,
+      username: cashier.username,
+      email: cashier.email || '',
+      phone: cashier.phone || '',
+      active: cashier.active,
+      createdAt: cashier.createdAt,
+      updatedAt: cashier.updatedAt,
+    };
+  }
+
   async function listMitraAccounts(): Promise<ServerMitraAccount[]> {
     const snap = await getStoreSnapshot('admin_mitra_accounts');
     const raw = snap && Array.isArray(snap.accounts) ? snap.accounts : [];
@@ -7438,6 +7478,16 @@ async function startServer() {
 
   async function saveMitraAccounts(accounts: ServerMitraAccount[]): Promise<void> {
     await upsertStoreSnapshot('admin_mitra_accounts', { accounts: accounts.slice(0, 500) });
+  }
+
+  async function listMitraCashiers(): Promise<ServerMitraCashierAccount[]> {
+    const snap = await getStoreSnapshot('mitra_cashiers');
+    const raw = snap && Array.isArray(snap.cashiers) ? snap.cashiers : [];
+    return raw as ServerMitraCashierAccount[];
+  }
+
+  async function saveMitraCashiers(cashiers: ServerMitraCashierAccount[]): Promise<void> {
+    await upsertStoreSnapshot('mitra_cashiers', { cashiers: cashiers.slice(0, 1500) });
   }
 
   async function listMitraProducts(): Promise<ServerMitraProduct[]> {
@@ -7464,10 +7514,14 @@ async function startServer() {
     const payload = Buffer.from(
       JSON.stringify({
         role: 'mitra',
+        subRole: session.role,
         mitraId: session.mitraId,
         sub: session.username,
         businessName: session.businessName,
         fullName: session.fullName,
+        cashierId: session.cashierId,
+        cashierName: session.cashierName,
+        cashierUsername: session.cashierUsername,
         tv: session.tokenVersion,
         exp: Date.now() + 1000 * 60 * 60 * 24,
       })
@@ -7492,10 +7546,14 @@ async function startServer() {
     try {
       const parsed = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as {
         role?: string;
+        subRole?: string;
         mitraId?: string;
         sub?: string;
         businessName?: string;
         fullName?: string;
+        cashierId?: string;
+        cashierName?: string;
+        cashierUsername?: string;
         tv?: number;
         exp?: number;
       };
@@ -7503,12 +7561,22 @@ async function startServer() {
         return null;
       }
       if (Date.now() > parsed.exp) return null;
+      const subRole: MitraRoleServer = parsed.subRole === 'cashier' ? 'cashier' : 'owner';
+      if (subRole === 'cashier' && !parsed.cashierId) return null;
       return {
         mitraId: parsed.mitraId,
+        role: subRole,
         username: parsed.sub,
         businessName: parsed.businessName || '',
         fullName: parsed.fullName || '',
         tokenVersion: typeof parsed.tv === 'number' ? parsed.tv : 0,
+        ...(subRole === 'cashier'
+          ? {
+              cashierId: parsed.cashierId,
+              cashierName: parsed.cashierName || '',
+              cashierUsername: parsed.cashierUsername || parsed.sub,
+            }
+          : {}),
       };
     } catch {
       return null;
@@ -7517,7 +7585,11 @@ async function startServer() {
 
   async function verifyMitraAuthHeader(
     authHeader?: string
-  ): Promise<{ session: MitraSessionContext; account: ServerMitraAccount } | null> {
+  ): Promise<{
+    session: MitraSessionContext;
+    account: ServerMitraAccount;
+    cashier?: ServerMitraCashierAccount;
+  } | null> {
     if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
     const token = authHeader.slice('Bearer '.length).trim();
     if (!token) return null;
@@ -7526,10 +7598,36 @@ async function startServer() {
     const accounts = await listMitraAccounts();
     const found = accounts.find((acc) => acc.id === session.mitraId);
     if (!found || found.status !== 'approved' || !found.active) return null;
+
+    if (session.role === 'cashier') {
+      const cashiers = await listMitraCashiers();
+      const matchedCashier = cashiers.find(
+        (c) => c.id === session.cashierId && c.mitraId === found.id
+      );
+      if (!matchedCashier || !matchedCashier.active) return null;
+      if ((matchedCashier.tokenVersion ?? 0) !== session.tokenVersion) return null;
+      return {
+        session: {
+          mitraId: found.id,
+          role: 'cashier',
+          username: matchedCashier.username,
+          businessName: found.businessName,
+          fullName: matchedCashier.fullName,
+          tokenVersion: matchedCashier.tokenVersion ?? 0,
+          cashierId: matchedCashier.id,
+          cashierName: matchedCashier.fullName,
+          cashierUsername: matchedCashier.username,
+        },
+        account: found,
+        cashier: matchedCashier,
+      };
+    }
+
     if ((found.tokenVersion ?? 0) !== session.tokenVersion) return null;
     return {
       session: {
         mitraId: found.id,
+        role: 'owner',
         username: found.username,
         businessName: found.businessName,
         fullName: found.fullName,
@@ -7617,13 +7715,19 @@ async function startServer() {
         return;
       }
 
-      const accounts = await listMitraAccounts();
-      if (accounts.some((acc) => acc.username.toLowerCase() === username)) {
+      const [accounts, cashiers] = await Promise.all([listMitraAccounts(), listMitraCashiers()]);
+      if (
+        accounts.some((acc) => acc.username.toLowerCase() === username) ||
+        cashiers.some((c) => c.username.toLowerCase() === username)
+      ) {
         res.status(409).json({ error: 'Username sudah digunakan. Silakan pilih username lain.' });
         return;
       }
-      if (accounts.some((acc) => acc.email.toLowerCase() === email)) {
-        res.status(409).json({ error: 'Email sudah terdaftar sebagai Mitra.' });
+      if (
+        accounts.some((acc) => acc.email.toLowerCase() === email) ||
+        cashiers.some((c) => c.email && c.email.toLowerCase() === email)
+      ) {
+        res.status(409).json({ error: 'Email sudah terdaftar.' });
         return;
       }
 
@@ -7709,50 +7813,115 @@ async function startServer() {
         return;
       }
 
-      const accounts = await listMitraAccounts();
+      const [accounts, cashiers] = await Promise.all([listMitraAccounts(), listMitraCashiers()]);
       const matched = accounts.find(
         (acc) => acc.username.toLowerCase() === identifier || acc.email.toLowerCase() === identifier
       );
-      if (!matched || !verifyScryptPassword(password, matched.scryptSalt, matched.scryptHash)) {
-        res.status(401).json({ error: 'Username/email atau password Mitra salah.' });
-        return;
-      }
-      if (matched.status === 'pending') {
-        res.status(403).json({
-          error: 'Akun Anda masih menunggu verifikasi & aktivasi oleh Admin.',
+
+      if (matched) {
+        if (!verifyScryptPassword(password, matched.scryptSalt, matched.scryptHash)) {
+          res.status(401).json({ error: 'Username/email atau password tidak valid.' });
+          return;
+        }
+        if (matched.status === 'pending') {
+          res.status(403).json({
+            error: 'Akun Anda masih menunggu verifikasi & aktivasi oleh Admin.',
+          });
+          return;
+        }
+        if (matched.status === 'rejected') {
+          res.status(403).json({
+            error: matched.adminNote
+              ? `Pendaftaran ditolak oleh Admin: ${matched.adminNote}`
+              : 'Pendaftaran akun Anda ditolak oleh Admin.',
+          });
+          return;
+        }
+        if (!matched.active) {
+          res.status(403).json({
+            error: 'Akun Mitra Anda sedang dinonaktifkan oleh Admin.',
+          });
+          return;
+        }
+
+        const token = signMitraSessionToken({
+          mitraId: matched.id,
+          role: 'owner',
+          username: matched.username,
+          businessName: matched.businessName,
+          fullName: matched.fullName,
+          tokenVersion: matched.tokenVersion ?? 0,
+        });
+
+        await appendActivityLogs([
+          {
+            category: 'team',
+            actor: matched.fullName,
+            actorRole: `Mitra · ${matched.businessName}`,
+            action: 'Login Panel Mitra',
+            detail: `Mitra @${matched.username} berhasil masuk ke Panel Mitra.`,
+            target: 'mitra-panel',
+            ipAddress: geo.ipAddress,
+            country: geo.country,
+            countryCode: geo.countryCode,
+          },
+        ]);
+
+        res.json({
+          token,
+          mitra: toPublicMitraAccount(matched),
+          mitraRole: 'owner' as MitraRoleServer,
+          cashier: null,
         });
         return;
       }
-      if (matched.status === 'rejected') {
+
+      // Check Kasir Mitra sub-accounts
+      const matchedCashier = cashiers.find(
+        (c) =>
+          c.username.toLowerCase() === identifier ||
+          (Boolean(c.email) && c.email!.toLowerCase() === identifier)
+      );
+      if (
+        !matchedCashier ||
+        !verifyScryptPassword(password, matchedCashier.scryptSalt, matchedCashier.scryptHash)
+      ) {
+        res.status(401).json({ error: 'Username/email atau password tidak valid.' });
+        return;
+      }
+      if (!matchedCashier.active) {
         res.status(403).json({
-          error: matched.adminNote
-            ? `Pendaftaran ditolak oleh Admin: ${matched.adminNote}`
-            : 'Pendaftaran akun Anda ditolak oleh Admin.',
+          error: 'Akun Kasir Anda sedang dinonaktifkan oleh Mitra pemilik usaha.',
         });
         return;
       }
-      if (!matched.active) {
+      const parentMitra = accounts.find((acc) => acc.id === matchedCashier.mitraId);
+      if (!parentMitra || parentMitra.status !== 'approved' || !parentMitra.active) {
         res.status(403).json({
-          error: 'Akun Mitra Anda sedang dinonaktifkan oleh Admin.',
+          error: 'Akun usaha Mitra induk sedang tidak aktif atau menunggu persetujuan Admin.',
         });
         return;
       }
 
       const token = signMitraSessionToken({
-        mitraId: matched.id,
-        username: matched.username,
-        businessName: matched.businessName,
-        fullName: matched.fullName,
-        tokenVersion: matched.tokenVersion ?? 0,
+        mitraId: parentMitra.id,
+        role: 'cashier',
+        username: matchedCashier.username,
+        businessName: parentMitra.businessName,
+        fullName: matchedCashier.fullName,
+        tokenVersion: matchedCashier.tokenVersion ?? 0,
+        cashierId: matchedCashier.id,
+        cashierName: matchedCashier.fullName,
+        cashierUsername: matchedCashier.username,
       });
 
       await appendActivityLogs([
         {
           category: 'team',
-          actor: matched.fullName,
-          actorRole: `Mitra · ${matched.businessName}`,
-          action: 'Login Panel Mitra',
-          detail: `Mitra @${matched.username} berhasil masuk ke Panel Mitra.`,
+          actor: matchedCashier.fullName,
+          actorRole: `Kasir Mitra · ${parentMitra.businessName}`,
+          action: 'Login Kasir Mitra',
+          detail: `Kasir @${matchedCashier.username} masuk ke kasir ${parentMitra.businessName}.`,
           target: 'mitra-panel',
           ipAddress: geo.ipAddress,
           country: geo.country,
@@ -7762,7 +7931,9 @@ async function startServer() {
 
       res.json({
         token,
-        mitra: toPublicMitraAccount(matched),
+        mitra: toPublicMitraAccount(parentMitra),
+        mitraRole: 'cashier' as MitraRoleServer,
+        cashier: toPublicMitraCashier(matchedCashier),
       });
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Gagal login Panel Mitra.';
@@ -7777,10 +7948,256 @@ async function startServer() {
       res.status(401).json({ error: 'Sesi Mitra tidak valid atau sudah berakhir.' });
       return;
     }
-    res.json({ mitra: toPublicMitraAccount(auth.account) });
+    res.json({
+      mitra: toPublicMitraAccount(auth.account),
+      mitraRole: auth.session.role,
+      cashier: auth.cashier ? toPublicMitraCashier(auth.cashier) : null,
+    });
   });
 
-  // Protected Mitra: List produk milik sendiri saja
+  // Protected Mitra OWNER: Daftar akun kasir milik vendor sendiri
+  app.get('/api/mitra/cashiers', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    if (auth.session.role !== 'owner') {
+      res.status(403).json({ error: 'Hanya pemilik akun Mitra yang dapat mengelola akun kasir.' });
+      return;
+    }
+    const all = await listMitraCashiers();
+    res.json({
+      cashiers: all
+        .filter((c) => c.mitraId === auth.session.mitraId)
+        .map(toPublicMitraCashier),
+    });
+  });
+
+  // Protected Mitra OWNER: Tambah akun kasir baru
+  app.post('/api/mitra/cashiers', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    if (auth.session.role !== 'owner') {
+      res.status(403).json({ error: 'Hanya pemilik akun Mitra yang dapat menambahkan akun kasir.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const fullName = sanitizeLogText(body.fullName, 80);
+    const username = normalizeMitraUsername(body.username);
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase().slice(0, 120) : '';
+    const phone = sanitizeLogText(body.phone, 32);
+    const password = typeof body.password === 'string' ? body.password : '';
+    const active = body.active !== false;
+
+    if (fullName.length < 2) {
+      res.status(400).json({ error: 'Nama lengkap kasir wajib diisi (minimal 2 karakter).' });
+      return;
+    }
+    if (username.length < 4) {
+      res.status(400).json({
+        error: 'Username kasir minimal 4 karakter (huruf kecil, angka, titik, atau garis bawah).',
+      });
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Format email kasir tidak valid.' });
+      return;
+    }
+    if (password.length < 6 || password.length > 128) {
+      res.status(400).json({ error: 'Password kasir minimal 6 karakter.' });
+      return;
+    }
+
+    const [accounts, cashiers] = await Promise.all([listMitraAccounts(), listMitraCashiers()]);
+    if (
+      accounts.some((acc) => acc.username.toLowerCase() === username) ||
+      cashiers.some((c) => c.username.toLowerCase() === username)
+    ) {
+      res.status(409).json({ error: 'Username sudah digunakan. Silakan pilih username lain.' });
+      return;
+    }
+    if (
+      email &&
+      (accounts.some((acc) => acc.email.toLowerCase() === email) ||
+        cashiers.some((c) => c.email && c.email.toLowerCase() === email))
+    ) {
+      res.status(409).json({ error: 'Email sudah digunakan oleh akun lain.' });
+      return;
+    }
+
+    const { salt, hash } = hashScryptPassword(password);
+    const nowLabel = formatWibLogTimestamp(Date.now());
+    const newCashier: ServerMitraCashierAccount = {
+      id: `mkasir-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      mitraId: auth.session.mitraId,
+      mitraName: auth.account.businessName,
+      fullName,
+      username,
+      ...(email ? { email } : {}),
+      ...(phone ? { phone } : {}),
+      active,
+      scryptSalt: salt,
+      scryptHash: hash,
+      tokenVersion: 0,
+      createdAt: nowLabel,
+      updatedAt: nowLabel,
+    };
+
+    await saveMitraCashiers([newCashier, ...cashiers]);
+    await appendActivityLogs([
+      {
+        category: 'team',
+        actor: auth.account.fullName,
+        actorRole: `Mitra · ${auth.account.businessName}`,
+        action: 'Tambah Akun Kasir Mitra',
+        detail: `Menambahkan kasir ${fullName} (@${username}) untuk ${auth.account.businessName}.`,
+        target: 'mitra-panel',
+      },
+    ]);
+
+    res.status(201).json({ cashier: toPublicMitraCashier(newCashier) });
+  });
+
+  // Protected Mitra OWNER: Edit / reset password / aktif-nonaktif akun kasir milik sendiri
+  app.patch('/api/mitra/cashiers/:id', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    if (auth.session.role !== 'owner') {
+      res.status(403).json({ error: 'Hanya pemilik akun Mitra yang dapat mengubah akun kasir.' });
+      return;
+    }
+
+    const id = String(req.params.id || '').trim();
+    const [accounts, cashiers] = await Promise.all([listMitraAccounts(), listMitraCashiers()]);
+    const idx = cashiers.findIndex((c) => c.id === id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Akun kasir tidak ditemukan.' });
+      return;
+    }
+    const existing = cashiers[idx];
+    if (existing.mitraId !== auth.session.mitraId) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin mengubah akun kasir Mitra lain.' });
+      return;
+    }
+
+    const body = (req.body || {}) as Record<string, unknown>;
+    const fullName = body.fullName !== undefined ? sanitizeLogText(body.fullName, 80) : existing.fullName;
+    const username =
+      body.username !== undefined ? normalizeMitraUsername(body.username) : existing.username;
+    const email =
+      body.email !== undefined
+        ? typeof body.email === 'string'
+          ? body.email.trim().toLowerCase().slice(0, 120)
+          : ''
+        : existing.email || '';
+    const phone = body.phone !== undefined ? sanitizeLogText(body.phone, 32) : existing.phone || '';
+    const active = body.active !== undefined ? Boolean(body.active) : existing.active;
+    const newPassword =
+      typeof body.password === 'string' && body.password.length > 0 ? body.password : '';
+
+    if (fullName.length < 2) {
+      res.status(400).json({ error: 'Nama lengkap kasir minimal 2 karakter.' });
+      return;
+    }
+    if (username.length < 4) {
+      res.status(400).json({ error: 'Username kasir minimal 4 karakter.' });
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Format email kasir tidak valid.' });
+      return;
+    }
+    if (newPassword && (newPassword.length < 6 || newPassword.length > 128)) {
+      res.status(400).json({ error: 'Password baru kasir minimal 6 karakter.' });
+      return;
+    }
+
+    if (
+      username !== existing.username &&
+      (accounts.some((acc) => acc.username.toLowerCase() === username) ||
+        cashiers.some((c) => c.id !== existing.id && c.username.toLowerCase() === username))
+    ) {
+      res.status(409).json({ error: 'Username sudah digunakan akun lain.' });
+      return;
+    }
+    if (
+      email &&
+      email !== (existing.email || '') &&
+      (accounts.some((acc) => acc.email.toLowerCase() === email) ||
+        cashiers.some((c) => c.id !== existing.id && c.email && c.email.toLowerCase() === email))
+    ) {
+      res.status(409).json({ error: 'Email sudah digunakan akun lain.' });
+      return;
+    }
+
+    let scryptSalt = existing.scryptSalt;
+    let scryptHash = existing.scryptHash;
+    let tokenVersion = existing.tokenVersion ?? 0;
+
+    if (newPassword) {
+      const hashed = hashScryptPassword(newPassword);
+      scryptSalt = hashed.salt;
+      scryptHash = hashed.hash;
+      tokenVersion += 1;
+    } else if (existing.active && !active) {
+      tokenVersion += 1;
+    }
+
+    const updated: ServerMitraCashierAccount = {
+      ...existing,
+      fullName,
+      username,
+      email: email || undefined,
+      phone: phone || undefined,
+      active,
+      scryptSalt,
+      scryptHash,
+      tokenVersion,
+      updatedAt: formatWibLogTimestamp(Date.now()),
+    };
+
+    const nextList = [...cashiers];
+    nextList[idx] = updated;
+    await saveMitraCashiers(nextList);
+
+    res.json({ cashier: toPublicMitraCashier(updated) });
+  });
+
+  // Protected Mitra OWNER: Hapus akun kasir milik sendiri
+  app.delete('/api/mitra/cashiers/:id', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    if (auth.session.role !== 'owner') {
+      res.status(403).json({ error: 'Hanya pemilik akun Mitra yang dapat menghapus akun kasir.' });
+      return;
+    }
+    const id = String(req.params.id || '').trim();
+    const cashiers = await listMitraCashiers();
+    const existing = cashiers.find((c) => c.id === id);
+    if (!existing) {
+      res.status(404).json({ error: 'Akun kasir tidak ditemukan.' });
+      return;
+    }
+    if (existing.mitraId !== auth.session.mitraId) {
+      res.status(403).json({ error: 'Anda tidak memiliki izin menghapus akun kasir Mitra lain.' });
+      return;
+    }
+    await saveMitraCashiers(cashiers.filter((c) => c.id !== id));
+    res.json({ ok: true });
+  });
+
+  // Protected Mitra: List produk milik sendiri saja (kasir hanya melihat produk aktif)
   app.get('/api/mitra/products', async (req: Request, res: Response) => {
     const auth = await verifyMitraAuthHeader(req.headers.authorization);
     if (!auth) {
@@ -7788,14 +8205,23 @@ async function startServer() {
       return;
     }
     const all = await listMitraProducts();
-    res.json({ products: all.filter((p) => p.mitraId === auth.session.mitraId) });
+    const scoped = all.filter((p) =>
+      auth.session.role === 'cashier'
+        ? p.mitraId === auth.session.mitraId && p.active
+        : p.mitraId === auth.session.mitraId
+    );
+    res.json({ products: scoped });
   });
 
-  // Protected Mitra: Tambah produk milik sendiri
+  // Protected Mitra OWNER: Tambah produk milik sendiri
   app.post('/api/mitra/products', async (req: Request, res: Response) => {
     const auth = await verifyMitraAuthHeader(req.headers.authorization);
     if (!auth) {
       res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    if (auth.session.role === 'cashier') {
+      res.status(403).json({ error: 'Akun Kasir tidak memiliki izin mengelola produk.' });
       return;
     }
     const body = (req.body || {}) as Record<string, unknown>;
@@ -7852,11 +8278,15 @@ async function startServer() {
     res.status(201).json({ product: newProduct });
   });
 
-  // Protected Mitra: Edit produk milik sendiri
+  // Protected Mitra OWNER: Edit produk milik sendiri
   app.put('/api/mitra/products/:id', async (req: Request, res: Response) => {
     const auth = await verifyMitraAuthHeader(req.headers.authorization);
     if (!auth) {
       res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    if (auth.session.role === 'cashier') {
+      res.status(403).json({ error: 'Akun Kasir tidak memiliki izin mengelola produk.' });
       return;
     }
     const id = String(req.params.id || '').trim();
@@ -7917,11 +8347,15 @@ async function startServer() {
     res.json({ product: updated });
   });
 
-  // Protected Mitra: Hapus produk milik sendiri
+  // Protected Mitra OWNER: Hapus produk milik sendiri
   app.delete('/api/mitra/products/:id', async (req: Request, res: Response) => {
     const auth = await verifyMitraAuthHeader(req.headers.authorization);
     if (!auth) {
       res.status(401).json({ error: 'Sesi Mitra tidak valid.' });
+      return;
+    }
+    if (auth.session.role === 'cashier') {
+      res.status(403).json({ error: 'Akun Kasir tidak memiliki izin mengelola produk.' });
       return;
     }
     const id = String(req.params.id || '').trim();
@@ -7939,7 +8373,7 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Protected Mitra: Riwayat Kasir Mitra sendiri
+  // Protected Mitra: Riwayat Kasir (pemilik melihat semua, kasir melihat transaksi sendiri)
   app.get('/api/mitra/orders', async (req: Request, res: Response) => {
     const auth = await verifyMitraAuthHeader(req.headers.authorization);
     if (!auth) {
@@ -7947,7 +8381,12 @@ async function startServer() {
       return;
     }
     const all = await listMitraOrders();
-    res.json({ orders: all.filter((o) => o.mitraId === auth.session.mitraId) });
+    const scoped = all.filter((o) =>
+      auth.session.role === 'cashier'
+        ? o.mitraId === auth.session.mitraId && o.cashierId === auth.session.cashierId
+        : o.mitraId === auth.session.mitraId
+    );
+    res.json({ orders: scoped });
   });
 
   // Protected Mitra: Transaksi Kasir Mitra (server-side total/PPN/kembalian + potong stok)
@@ -7993,6 +8432,10 @@ async function startServer() {
         return;
       }
       const prod = nextProducts[pIdx];
+      if (!prod.active) {
+        res.status(400).json({ error: `Produk "${prod.name}" sedang nonaktif.` });
+        return;
+      }
       const lineTotal = prod.sellPrice * qty;
       subtotal += lineTotal;
       orderItems.push({
@@ -8042,6 +8485,15 @@ async function startServer() {
       id: `MTR-${String(nowTs).slice(-6)}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`,
       mitraId: auth.session.mitraId,
       mitraName: auth.account.businessName,
+      cashierId: auth.session.role === 'cashier' ? auth.session.cashierId : undefined,
+      cashierName:
+        auth.session.role === 'cashier'
+          ? auth.session.cashierName || auth.session.fullName
+          : `${auth.account.fullName} (Pemilik)`,
+      cashierUsername:
+        auth.session.role === 'cashier'
+          ? auth.session.cashierUsername || auth.session.username
+          : auth.account.username,
       customerName: sanitizeLogText(body.customerName, 80) || 'Pelanggan Umum',
       customerPhone: sanitizeLogText(body.customerPhone, 32),
       items: orderItems,
@@ -8065,7 +8517,11 @@ async function startServer() {
 
     res.status(201).json({
       order,
-      products: nextProducts.filter((p) => p.mitraId === auth.session.mitraId),
+      products: nextProducts.filter((p) =>
+        auth.session.role === 'cashier'
+          ? p.mitraId === auth.session.mitraId && p.active
+          : p.mitraId === auth.session.mitraId
+      ),
     });
   });
 
@@ -8128,13 +8584,20 @@ async function startServer() {
       return;
     }
 
-    const accounts = await listMitraAccounts();
-    if (accounts.some((acc) => acc.username.toLowerCase() === username)) {
-      res.status(409).json({ error: 'Username sudah dipakai akun Mitra lain.' });
+    const [accounts, cashiers] = await Promise.all([listMitraAccounts(), listMitraCashiers()]);
+    if (
+      accounts.some((acc) => acc.username.toLowerCase() === username) ||
+      cashiers.some((c) => c.username.toLowerCase() === username)
+    ) {
+      res.status(409).json({ error: 'Username sudah dipakai akun Mitra atau Kasir lain.' });
       return;
     }
-    if (email && accounts.some((acc) => acc.email.toLowerCase() === email)) {
-      res.status(409).json({ error: 'Email sudah dipakai akun Mitra lain.' });
+    if (
+      email &&
+      (accounts.some((acc) => acc.email.toLowerCase() === email) ||
+        cashiers.some((c) => c.email && c.email.toLowerCase() === email))
+    ) {
+      res.status(409).json({ error: 'Email sudah dipakai akun Mitra atau Kasir lain.' });
       return;
     }
 
@@ -8352,6 +8815,10 @@ async function startServer() {
       return;
     }
     await saveMitraAccounts(accounts.filter((acc) => acc.id !== id));
+    const cashiers = await listMitraCashiers();
+    if (cashiers.some((c) => c.mitraId === id)) {
+      await saveMitraCashiers(cashiers.filter((c) => c.mitraId !== id));
+    }
     if (String(req.query.deleteProducts || '') === 'true') {
       const products = await listMitraProducts();
       await saveMitraProducts(products.filter((p) => p.mitraId !== id));

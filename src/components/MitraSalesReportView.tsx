@@ -37,6 +37,7 @@ export function MitraSalesReportView({
       return (
         ord.id.toLowerCase().includes(q) ||
         ord.customerName.toLowerCase().includes(q) ||
+        (ord.cashierName || '').toLowerCase().includes(q) ||
         ord.items.some(
           (it) =>
             it.name.toLowerCase().includes(q) || it.sku.toLowerCase().includes(q)
@@ -62,6 +63,7 @@ export function MitraSalesReportView({
     const headers = [
       'No Transaksi',
       'Tanggal',
+      'Kasir',
       'Pelanggan',
       'No HP',
       'Metode Bayar',
@@ -81,6 +83,7 @@ export function MitraSalesReportView({
       return [
         ord.id,
         ord.createdAt,
+        ord.cashierName || 'Pemilik',
         ord.customerName,
         ord.customerPhone || '',
         ord.paymentMethod,
@@ -411,6 +414,7 @@ export function MitraSalesReportView({
                 <tr className="border-b border-light-outline-variant/60 text-light-on-surface-variant">
                   <th className="py-2 pr-3 font-semibold">No. Struk</th>
                   <th className="py-2 px-2 font-semibold">Waktu</th>
+                  <th className="py-2 px-2 font-semibold">Kasir</th>
                   <th className="py-2 px-2 font-semibold">Pelanggan</th>
                   <th className="py-2 px-2 font-semibold">Metode</th>
                   <th className="py-2 px-2 font-semibold text-right">PPN</th>
@@ -435,6 +439,9 @@ export function MitraSalesReportView({
                       </td>
                       <td className="py-2.5 px-2 text-light-on-surface-variant whitespace-nowrap">
                         {ord.createdAt}
+                      </td>
+                      <td className="py-2.5 px-2 whitespace-nowrap text-light-on-surface">
+                        {ord.cashierName || 'Pemilik'}
                       </td>
                       <td className="py-2.5 px-2">{ord.customerName}</td>
                       <td className="py-2.5 px-2 whitespace-nowrap">

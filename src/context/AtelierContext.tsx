@@ -88,6 +88,8 @@ import {
   KasirTaxSettings,
   MapApiSettings,
   MitraAccount,
+  MitraCashierAccount,
+  MitraRole,
   MovieApiSettings,
   MovieItem,
   MyTripCountrySettings,
@@ -1324,10 +1326,18 @@ interface AtelierContextValue {
   logoutAdmin: () => void;
   isMitraAuthed: boolean;
   activeMitraSession: MitraAccount | null;
+  activeMitraRole: MitraRole;
+  activeMitraCashier: MitraCashierAccount | null;
   loginMitra: (
     identifier: string,
     password: string
-  ) => Promise<{ ok: boolean; error?: string; mitra?: MitraAccount }>;
+  ) => Promise<{
+    ok: boolean;
+    error?: string;
+    mitra?: MitraAccount;
+    mitraRole?: MitraRole;
+    cashier?: MitraCashierAccount | null;
+  }>;
   logoutMitra: () => void;
   adminMitraFetch: (path: string, init?: RequestInit) => Promise<Response>;
   mitraApiFetch: (path: string, init?: RequestInit) => Promise<Response>;
@@ -1471,6 +1481,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const isAdminAuthedRef = useRef<boolean>(false);
   const mitraTokenRef = useRef<string | null>(null);
   const [activeMitraSession, setActiveMitraSession] = useState<MitraAccount | null>(null);
+  const [activeMitraRole, setActiveMitraRole] = useState<MitraRole>('owner');
+  const [activeMitraCashier, setActiveMitraCashier] = useState<MitraCashierAccount | null>(null);
   const activeSessionRef = useRef<ActiveAdminSession | null>(null);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
@@ -5567,7 +5579,13 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const loginMitra = async (
     identifier: string,
     password: string
-  ): Promise<{ ok: boolean; error?: string; mitra?: MitraAccount }> => {
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    mitra?: MitraAccount;
+    mitraRole?: MitraRole;
+    cashier?: MitraCashierAccount | null;
+  }> => {
     try {
       const res = await fetch('/api/mitra/login', {
         method: 'POST',
@@ -5577,17 +5595,28 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       const data = (await res.json().catch(() => ({}))) as {
         token?: string;
         mitra?: MitraAccount;
+        mitraRole?: MitraRole;
+        cashier?: MitraCashierAccount | null;
         error?: string;
       };
       if (!res.ok || !data.token || !data.mitra) {
         return {
           ok: false,
-          error: data.error || 'Username/email atau password Mitra tidak valid.',
+          error: data.error || 'Username/email atau password tidak valid.',
         };
       }
+      const resolvedRole: MitraRole = data.mitraRole === 'cashier' ? 'cashier' : 'owner';
+      const resolvedCashier = resolvedRole === 'cashier' ? data.cashier ?? null : null;
       mitraTokenRef.current = data.token;
       setActiveMitraSession(data.mitra);
-      return { ok: true, mitra: data.mitra };
+      setActiveMitraRole(resolvedRole);
+      setActiveMitraCashier(resolvedCashier);
+      return {
+        ok: true,
+        mitra: data.mitra,
+        mitraRole: resolvedRole,
+        cashier: resolvedCashier,
+      };
     } catch {
       return { ok: false, error: 'Gagal terhubung ke server. Silakan coba lagi.' };
     }
@@ -5596,6 +5625,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const logoutMitra = () => {
     mitraTokenRef.current = null;
     setActiveMitraSession(null);
+    setActiveMitraRole('owner');
+    setActiveMitraCashier(null);
   };
 
   const adminMitraFetch = (path: string, init: RequestInit = {}): Promise<Response> => {
@@ -6963,6 +6994,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         logoutAdmin,
         isMitraAuthed: Boolean(activeMitraSession),
         activeMitraSession,
+        activeMitraRole,
+        activeMitraCashier,
         loginMitra,
         logoutMitra,
         adminMitraFetch,

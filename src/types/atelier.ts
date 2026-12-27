@@ -929,10 +929,28 @@ export interface MitraOrderItem {
   lineTotal: number;
 }
 
+export type MitraRole = 'owner' | 'cashier';
+
+export interface MitraCashierAccount {
+  id: string;
+  mitraId: string;
+  mitraName: string;
+  fullName: string;
+  username: string;
+  email?: string;
+  phone?: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MitraOrderRecord {
   id: string;
   mitraId: string;
   mitraName: string;
+  cashierId?: string;
+  cashierName?: string;
+  cashierUsername?: string;
   customerName: string;
   customerPhone?: string;
   items: MitraOrderItem[];
