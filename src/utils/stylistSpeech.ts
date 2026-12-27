@@ -1473,38 +1473,38 @@ export function buildDynamicSpeechSegments(
     const isQuestion = /\?\s*$/.test(chunk);
     const isExcited = /!\s*$/.test(chunk) && !isGreetingOrWarm;
 
-    let targetRate = baseRate;
-    let targetPitch = 1.09;
+    let targetRate = Math.min(baseRate, 0.96);
+    let targetPitch = 1.11;
 
-    const melodicWave = Math.sin(idx * 1.1) * 0.018;
+    const melodicWave = Math.sin(idx * 1.1) * 0.022;
 
     if (isSpontaneousReaction) {
-      targetRate = baseRate - 0.015;
-      targetPitch = 1.13 + Math.sin(idx) * 0.02;
+      targetRate = Math.min(baseRate, 0.95) - 0.015;
+      targetPitch = 1.15 + Math.sin(idx) * 0.02;
     } else if (isGreetingOrWarm && idx === 0) {
-      targetRate = baseRate - 0.02;
-      targetPitch = 1.12;
+      targetRate = Math.min(baseRate, 0.94);
+      targetPitch = 1.15;
     } else if (isTeasingOrHumor || mood === 'joking' || mood === 'flirting') {
-      targetRate = baseRate + (isExcited ? 0.035 : -0.01) + melodicWave * 0.4;
-      targetPitch = 1.12 + Math.cos(idx * 1.15) * 0.02;
+      targetRate = Math.min(baseRate, 0.96) + (isExcited ? 0.03 : -0.01) + melodicWave * 0.4;
+      targetPitch = 1.14 + Math.cos(idx * 1.15) * 0.022;
     } else if (isQuestion) {
-      targetRate = baseRate - 0.01;
-      targetPitch = 1.13;
+      targetRate = Math.min(baseRate, 0.95);
+      targetPitch = 1.16;
     } else if (isExcited) {
-      targetRate = baseRate + 0.035;
-      targetPitch = 1.12;
+      targetRate = Math.min(baseRate, 0.97) + 0.025;
+      targetPitch = 1.14;
     } else {
-      targetRate = baseRate + melodicWave;
-      targetPitch = 1.08 + Math.cos(idx * 0.9) * 0.018;
+      targetRate = Math.min(baseRate, 0.96) + melodicWave;
+      targetPitch = 1.11 + Math.cos(idx * 0.9) * 0.02;
     }
 
     if (isEnding && idx > 0) {
-      targetRate = Math.min(targetRate, baseRate - 0.02);
-      targetPitch = isQuestion ? 1.12 : 1.08;
+      targetRate = Math.min(targetRate, 0.94);
+      targetPitch = isQuestion ? 1.14 : 1.1;
     }
 
-    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.88, 1.12);
-    const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.02, 1.2);
+    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.87, 1.09);
+    const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.04, 1.22);
     prevRate = blendedRate;
     prevPitch = blendedPitch;
 
@@ -1614,7 +1614,7 @@ function getOrCreateUnlockedAudioEl(): HTMLAudioElement | null {
 
 export function buildStandbyGreetingText(assistantName = 'Balqis'): string {
   const cleanName = (assistantName || 'Balqis').trim() || 'Balqis';
-  return `Halo, salam hangat dari ${cleanName}. Ada yang bisa saya bantu? Mulai dari rekomendasi gaya, hiburan musik, hingga cerita ringan yang menghibur, saya siap menemani. Cukup katakan off atau selesai jika sudah cukup.`;
+  return `Hai, salam manis dari ${cleanName}! Senang banget bisa menemani hari kamu. Mau ngobrol santai, cari inspirasi gaya, atau dengerin lagu favorit? Sebut aja ya. Kalau sudah selesai, tinggal bilang off atau selesai.`;
 }
 
 function base64DataUriToArrayBuffer(dataUri: string): ArrayBuffer | null {
@@ -1919,8 +1919,14 @@ export function unlockBrowserSpeech(): void {
   }
 
   // Unlock persistent HTMLAudioElement synchronously inside gesture so delayed async play() works on iOS/Safari/Desktop/Published apps
+  // Never overwrite src when already unlocked or actively playing/loading real TTS audio
   const unlockedEl = getOrCreateUnlockedAudioEl();
-  if (unlockedEl && !activeGeminiAudio) {
+  if (
+    unlockedEl &&
+    !hasUnlockedHtmlAudio &&
+    !activeGeminiAudio &&
+    (!unlockedEl.src || unlockedEl.src === SILENT_WAV_DATA_URI)
+  ) {
     try {
       unlockedEl.src = SILENT_WAV_DATA_URI;
       unlockedEl.volume = 0.01;
@@ -2459,8 +2465,10 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     audio.preload = 'auto';
     audio.volume = 1;
     audio.src = dataUri;
-    await applyAudioSinkIfSupported(audio);
-    if (cancelled || sessionId !== activeSpeechSession) return false;
+    if (cachedAudioRoute.preferredSinkId) {
+      await applyAudioSinkIfSupported(audio);
+      if (cancelled || sessionId !== activeSpeechSession) return false;
+    }
 
     activeGeminiAudio = audio;
     activeHtmlEnvelope = extractWavAmplitudeEnvelope(dataUri);
@@ -2650,7 +2658,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
 
   const playDataUri = (dataUri: string) => {
     if (cancelled || sessionId !== activeSpeechSession) return;
-    void primeBluetoothAudioBeforeSpeech().then(async () => {
+    const executePlay = async () => {
       if (cancelled || sessionId !== activeSpeechSession) return;
 
       // Prefer unlocked HTMLAudioElement when already primed inside user gesture or external Bluetooth/sinkId route
@@ -2668,12 +2676,20 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         if (await playViaHtmlAudio(dataUri)) return;
       }
       triggerFallback();
-    });
+    };
+
+    const isBt = cachedAudioRoute.isBluetooth;
+    const recentlyMicActive = Date.now() - lastMicReleaseTimestamp < 1600;
+    if (!isBt && !recentlyMicActive) {
+      void executePlay();
+      return;
+    }
+    void primeBluetoothAudioBeforeSpeech().then(() => executePlay());
   };
 
   const cachedUri = TTS_AUDIO_CACHE.get(cacheKey);
   if (cachedUri) {
-    window.setTimeout(() => playDataUri(cachedUri), 10);
+    playDataUri(cachedUri);
     return { cancel, supported: true };
   }
 

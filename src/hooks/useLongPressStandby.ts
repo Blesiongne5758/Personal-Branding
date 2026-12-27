@@ -95,7 +95,6 @@ export function useLongPressStandby({
       timerRef.current = window.setTimeout(() => {
         suppressNextClickRef.current = true;
         clearTimers();
-        unlockBrowserSpeech();
         try {
           if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
             navigator.vibrate(60);
@@ -113,7 +112,9 @@ export function useLongPressStandby({
   );
 
   const handlePointerUp = useCallback(() => {
-    unlockBrowserSpeech();
+    if (!suppressNextClickRef.current) {
+      unlockBrowserSpeech();
+    }
     clearTimers();
   }, [clearTimers]);
 

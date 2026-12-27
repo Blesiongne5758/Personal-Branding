@@ -141,6 +141,8 @@ export function StylistStandbyController() {
   const activeRef = useRef(aiStandbyActive);
   const assistantNameRef = useRef(aiSettings.assistantName);
   assistantNameRef.current = aiSettings.assistantName;
+  const voiceNameRef = useRef(aiSettings.voiceName || 'Zephyr');
+  voiceNameRef.current = aiSettings.voiceName || 'Zephyr';
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const vadHandleRef = useRef<VadTurnCaptureHandle | null>(null);
   const useVadFallbackRef = useRef(false);
@@ -287,8 +289,8 @@ export function StylistStandbyController() {
 
       const handle = speakWithGeminiOrBrowser({
         text: rawText,
-        voiceName: 'Zephyr',
-        rate: 0.98,
+        voiceName: voiceNameRef.current,
+        rate: 0.95,
         singing: opts?.singing,
         onStart: () => {
           if (activeRef.current) {

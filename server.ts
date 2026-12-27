@@ -2781,7 +2781,7 @@ async function startServer() {
       if (!inflight) {
         inflight = (async (): Promise<ServerTtsCacheEntry> => {
           const flashInCooldown = Date.now() < geminiFlashTtsCooldownUntil;
-          const preferFlashFirst = !flashInCooldown && isSinging;
+          const preferFlashFirst = !flashInCooldown;
 
           const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
             preferFlashFirst ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';

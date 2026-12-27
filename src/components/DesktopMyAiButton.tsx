@@ -24,7 +24,7 @@ export function DesktopMyAiButton() {
       if (!aiStandbyActive) {
         prefetchBalqisTts({
           text: buildStandbyGreetingText(aiSettings.assistantName),
-          voiceName: 'Zephyr',
+          voiceName: aiSettings.voiceName || 'Zephyr',
         });
       }
     },

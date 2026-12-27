@@ -139,7 +139,7 @@ export function HomeShowcaseScreen() {
       if (!aiStandbyActive) {
         prefetchBalqisTts({
           text: buildStandbyGreetingText(aiSettings.assistantName),
-          voiceName: 'Zephyr',
+          voiceName: aiSettings.voiceName || 'Zephyr',
         });
       }
     },

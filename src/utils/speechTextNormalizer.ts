@@ -13,16 +13,16 @@ export const JOKING_OR_HUMOR_REGEX =
   /\b(ha(?:\s*ha)+|he(?:\s*he)+|hi(?:\s*hi)+|wk(?:\s*wk)+|kocak|ngakak|receh|candaa?n?|bercanda|jokes?|selengean|tengil|tebak-?tebakan|pingsan|roasting|ee+h+|waduh+)\b|[😂🤣😆😜]/iu;
 
 export const DEFAULT_CASUAL_TTS_STYLE =
-  'Refined, elegant, polite, warm, and naturally witty Indonesian young-adult female host speaking gracefully and clearly—poised boutique elegance blended with effortless intelligence, light sparkling humor, genuine friendly warmth, fluid natural breathing, and crisp articulation; never clingy, breathy, babyish, overly coy, or robotic, and never reading punctuation symbols';
+  'Melodious, sweet, warm, genuinely friendly, and gracefully poised Indonesian young-adult female host speaking like a welcoming close friend—soft musical cadence, gentle smiling intonation, soothing resonant clarity, natural light breaths, and clear affectionate warmth; never stiff, flat, rushed, robotic, childish, or reading punctuation symbols';
 
 export const SINGING_TTS_STYLE =
   'Melodically singing in a graceful, clear, warm, and uplifting Indonesian female acoustic vocalist voice—sing the lyrics musically with refined pitch melody, gentle vibrato, tasteful phrasing, soft breaths between lyric bars, and charming elegance rather than speaking flatly';
 
 export const FLIRTING_TTS_STYLE =
-  'Graceful, polite, poised, and cleverly witty Indonesian young-adult female host—respond to playful compliments with refined charm, tasteful humor, warm light smiles in her voice, and effortless poise; never breathy, clingy, babyish, or overly coquettish';
+  'Graceful, sweet, melodious, and cleverly witty Indonesian young-adult female host—respond warmly with light smiling resonance, tasteful charm, gentle musical phrasing, and genuine friendliness; never stiff, breathy, clingy, babyish, or overly coquettish';
 
 export const JOKING_TTS_STYLE =
-  'Poised, bright, articulate, and delightfully witty Indonesian young-adult female host—deliver clever jokes, smart wordplay, and entertaining banter with crisp comedic timing, warm genuine chuckles that stay classy and polite, and zero robotic stiffness or childish slang';
+  'Bright, melodious, warm, friendly, and delightfully witty Indonesian young-adult female host—deliver light jokes and entertaining banter with smiling intonation, crisp comedic timing, gentle natural chuckles, and graceful warmth; zero robotic stiffness or childish slang';
 
 export function getTtsStyleForMood(mood: BalqisSpeechMood): string {
   switch (mood) {
