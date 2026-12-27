@@ -314,6 +314,52 @@ function convertJsonToBalqisAction(
     return { type: 'go-back' };
   }
 
+  if (kind === 'open_product' || kind === 'view_product' || kind === 'detail_product') {
+    const rawId = typeof obj.productId === 'number' ? obj.productId : Number(obj.id);
+    if (Number.isFinite(rawId) && rawId > 0) {
+      return {
+        type: 'navigate',
+        screen: 'detail',
+        params: { productId: rawId },
+        label: typeof obj.label === 'string' ? obj.label : 'Detail Produk',
+      };
+    }
+    const q = typeof obj.query === 'string' ? obj.query.trim() : '';
+    const hit = q
+      ? catalog?.products?.find((p) => p.active && p.name.toLowerCase().includes(q.toLowerCase()))
+      : undefined;
+    if (hit) {
+      return {
+        type: 'navigate',
+        screen: 'detail',
+        params: { productId: hit.id },
+        label: hit.name,
+      };
+    }
+    if (q) {
+      return {
+        type: 'navigate',
+        screen: 'etalase',
+        params: { query: q },
+        label: `Cari ${q}`,
+      };
+    }
+    return null;
+  }
+
+  if (kind === 'search_products' || kind === 'find_product' || kind === 'search_catalog') {
+    const params: ScreenParams = {};
+    if (typeof obj.cat === 'string' && obj.cat.trim()) params.cat = obj.cat.trim() as CategoryId;
+    if (typeof obj.sub === 'string' && obj.sub.trim()) params.sub = obj.sub.trim();
+    if (typeof obj.query === 'string' && obj.query.trim()) params.query = obj.query.trim();
+    return {
+      type: 'navigate',
+      screen: 'etalase',
+      params,
+      label: params.query ? `Etalase · ${params.query}` : 'Etalase Produk',
+    };
+  }
+
   if (kind === 'add_to_cart') {
     return {
       type: 'add-to-cart',

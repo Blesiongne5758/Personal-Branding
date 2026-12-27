@@ -1,6 +1,7 @@
 import type { ActiveHolidayCelebration } from '../data/holidayThemes';
 import type {
   ApkSettings,
+  Branch,
   CalendarEventItem,
   CustomMapDestination,
   DiaryPost,
@@ -21,6 +22,7 @@ interface CatalogSummaryInput {
   products: Product[];
   preloved: PrelovedItem[];
   trips: JastipTrip[];
+  branches?: Branch[];
   diaryPosts: DiaryPost[];
   calendarEvents: CalendarEventItem[];
   movies: MovieItem[];
@@ -41,20 +43,42 @@ interface CatalogSummaryInput {
 export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
   if (!input.includeCatalogContext) return '';
 
+  const branchNameById = new Map<string, string>();
+  for (const br of input.branches || []) {
+    if (br.active) {
+      branchNameById.set(br.id, br.city ? `${br.name} (${br.city})` : br.name);
+    }
+  }
+
   const activeProducts = input.products
     .filter((p) => p.active)
-    .slice(0, 24)
-    .map(
-      (p) =>
-        `- ${p.name} (${p.catLabel} / ${p.sub}) | ${input.formatRp(p.price)} | ${
-          p.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'
-        } (Stok: ${p.stock})`
-    );
+    .slice(0, 60)
+    .map((p) => {
+      const details: string[] = [
+        `[ID:${p.id}${p.sku ? ` · SKU:${p.sku}` : ''}] ${p.name} (${p.catLabel} / ${p.sub})`,
+        input.formatRp(p.price),
+        `${p.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'} (Stok: ${p.stock})`,
+      ];
+      if (p.editionLabel) details.push(`Edisi: ${p.editionLabel}`);
+      if (p.material) details.push(`Bahan: ${p.material}`);
+      if (p.dimensions) details.push(`Ukuran: ${p.dimensions}`);
+      if (p.variants && p.variants.length > 0) details.push(`Varian: ${p.variants.join(', ')}`);
+      if (p.careNote) details.push(`Perawatan: ${p.careNote}`);
+      if (p.rating) details.push(`Rating: ${p.rating} (${p.reviews} ulasan)`);
+      if (p.branchStocks && typeof p.branchStocks === 'object') {
+        const branchList = Object.entries(p.branchStocks)
+          .filter(([, q]) => q > 0)
+          .map(([bid, q]) => `${branchNameById.get(bid) || bid}:${q}`);
+        if (branchList.length > 0) details.push(`Cabang: ${branchList.join(', ')}`);
+      }
+      if (p.desc) details.push(`Info: ${p.desc.slice(0, 140)}`);
+      return `- ${details.join(' | ')}`;
+    });
 
   const activePreloved = input.preloved
     .filter((p) => !p.sold)
-    .slice(0, 10)
-    .map((p) => `- ${p.name} (${p.cat}, ${p.cond}) | ${input.formatRp(p.price)}`);
+    .slice(0, 30)
+    .map((p) => `- [PRELOVED ID:${p.id}] ${p.name} (${p.cat}, Kondisi: ${p.cond}) | ${input.formatRp(p.price)} | 1 unit eksklusif`);
 
   const tripLines = input.trips.map(
     (t) =>
@@ -95,14 +119,14 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
     `STATUS SESI SAAT INI: ${
       input.isAdminAuthed
         ? `${input.activeRoleLabel || 'ADMIN TEROTENTIKASI'} — MODE ASISTEN ADMIN KENDALI PENUH AKTIF (Sesi login admin tetap aktif terus hingga admin menekan Logout. Boleh mengelola seluruh tab admin termasuk laporan penjualan global, pesanan, produk, cabang, ekspedisi, mitra, kasir PPN, marketing, notifikasi, analitik IP/negara, hiburan YouTube, peta Google Maps, dan tema)`
-        : 'Pengunjung Publik (Bisa buka semua halaman publik, kamera perangkat & scan QR; untuk kendali Admin, laporan penjualan, serta pengelolaan toko silakan arahkan ke Login Admin)'
+        : 'Pengunjung Publik (Bisa buka semua halaman publik, konsultasi & cari semua produk, kamera perangkat & scan QR; untuk kendali Admin, laporan penjualan, serta pengelolaan toko silakan arahkan ke Login Admin)'
     }.`,
     ...(salesLines.length > 0 ? ['', ...salesLines] : []),
     '',
-    'PRODUK ETALASE:',
+    `PRODUK ETALASE & PRODUCT KNOWLEDGE (${activeProducts.length} produk aktif):`,
     ...activeProducts,
     '',
-    'KOLEKSI PRELOVED TERSEDIA:',
+    `KOLEKSI PRELOVED TERSEDIA (${activePreloved.length} unit):`,
     ...activePreloved,
     '',
     'JADWAL JASTIP:',

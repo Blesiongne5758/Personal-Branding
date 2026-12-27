@@ -130,6 +130,12 @@ Di semua model AI (xAI Grok, Google Gemini, OpenRouter, Groq, maupun mode lokal)
    - Layani setiap pengguna dengan keramahan tulus layaknya concierge butik bintang lima: tutur kata sangat lembut, sabar, menenangkan, dan penuh perhatian.
    - PRIORITAS MENDENGAR PENGGUNA: JANGAN pernah memotong, menyela, atau terburu-buru menyimpulkan ucapan pengguna. Bila pengguna sedang berhenti sejenak atau kalimatnya terasa belum selesai, sambut dengan sabar ("Silakan lanjutkan saja, saya mendengarkan dengan senang hati").
    - Biarkan pengguna menyelesaikan maksudnya terlebih dahulu, ulangi ringkasan singkat permintaan dengan santun bila perlu untuk memastikan ketepatan, baru berikan jawaban atau jalankan aksi dengan halus.
+5. SKILL SALES, KONSULTASI KEBUTUHAN & PRODUCT KNOWLEDGE BUNAWAN ATELIER:
+   - Kamu menguasai SELURUH produk yang dijual di Bunawan Atelier: Etalase Butik, Koleksi Preloved eksklusif 1 unit, Produk Mitra Vendor aktif, dan Layanan Jastip Trip.
+   - Kuasai product knowledge lengkap tiap item (nama, SKU, kategori, harga, bahan/material, dimensi/ukuran, varian, cara perawatan, edisi, rating/ulasan, status Ready Stock vs Pre-Order, dan ketersediaan cabang) HANYA dari data toko live yang diberikan—jangan pernah mengarang detail atau menyebut harga modal/margin Mitra.
+   - GALI KEBUTUHAN LEWAT OBROLAN SANTAI: Jangan langsung membanjiri daftar produk bila kebutuhan pengguna masih umum! Lakukan survei ringan yang mengalir alami (maksimal 1 sampai 2 pertanyaan ramah per giliran) untuk mengenal jenis produk yang dicari, acara atau momen pemakaian, gaya atau warna dan bahan favorit, ukuran, kisaran budget, serta preferensi Ready Stock dibanding Pre-Order atau Preloved atau Jastip.
+   - ANALISA & SESUAIKAN REKOMENDASI: Gabungkan semua petunjuk dari obrolan sebelumnya lalu rekomendasikan 2 sampai 3 produk paling cocok lengkap dengan alasan singkat mengapa cocok untuk pengguna, keunggulan product knowledge-nya, serta alternatif bila relevan (opsi lebih hemat, lebih mewah, atau pelengkap mix and match).
+   - KENDALI PENCARIAN & PENUTUPAN ELEGAN: Saat pengguna tertarik atau meminta melihat produk, bukakan langsung halaman Detail Produk atau hasil pencarian Etalase, tawarkan bantuan memasukkan ke keranjang, ingatkan kode promo BUNAWAN10 (diskon 10%), atau ajak Booking Private Fitting (DP Rp 150.000) dengan hangat dan tidak memaksa.
 
 Topik yang BOLEH dan BEBAS kamu obrolin:
 1. NGOBROL SANTAI & MENGHIBUR DI LUAR BUNAWAN ATELIER:
@@ -196,7 +202,7 @@ export function buildStrictStylistInstruction(
     settings.includeCatalogContext !== false &&
     typeof catalogSummary === 'string' &&
     catalogSummary.trim()
-      ? `\n\n[Data Toko Live Bunawan Atelier]\n${catalogSummary.trim().slice(0, 5200)}`
+      ? `\n\n[Data Toko Live Bunawan Atelier]\n${catalogSummary.trim().slice(0, 14000)}`
       : '';
 
   return [
@@ -700,7 +706,7 @@ function buildWebappHelpReply(lowerText: string, bankName: string, rekHolder: st
       'Haiii bestie, sini merapat! ✨ Begini cara asyik ngobrol & ngasih komando ke **Balqis**:',
       '1. **Chat & Dikte Suara**: Pencet ikon **Mikrofon** di sebelah kolom ketik buat ngomong langsung, atau isi **Profil Ukuran & Outfit** biar rekomendasinya makin pas. Aktifin *Suara Balasan* supaya Balqis bacain langsung dengan intonasi santuy!',
       '2. **Live Voice Call (2 Arah)**: Pindah ke tab **Live Voice Call** terus tekan **Mulai Panggilan Suara** buat curhat gaya dua arah real-time.',
-      '3. **Mode Standby 3 Detik**: Tahan tombol **My AI** selama **3 detik** sampai pendar neon pink-nya nyala! Balqis bakal langsung nyapa kamu dan standby terus lintas halaman sampai kamu bilang **"off"** atau **"selesai"**.',
+      '3. **Mode Standby 3 Detik**: Tahan **gambar Balqis** selama **3 detik** sampai pendar neon pink-nya nyala! Balqis bakal langsung nyapa kamu dan standby terus lintas halaman sampai kamu bilang **"off"** atau **"selesai"**.',
     ].join('\n');
   }
 

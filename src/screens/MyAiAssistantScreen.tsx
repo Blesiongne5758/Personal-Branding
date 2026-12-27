@@ -142,6 +142,7 @@ export function MyAiAssistantScreen() {
     products,
     preloved,
     trips,
+    branches,
     movies,
     tvChannels,
     diaryPosts,
@@ -552,6 +553,7 @@ export function MyAiAssistantScreen() {
         products,
         preloved,
         trips,
+        branches,
         diaryPosts,
         calendarEvents,
         movies,
@@ -573,6 +575,7 @@ export function MyAiAssistantScreen() {
       products,
       preloved,
       trips,
+      branches,
       diaryPosts,
       calendarEvents,
       movies,
@@ -776,6 +779,8 @@ export function MyAiAssistantScreen() {
         reply?: string;
         modelUsed?: string;
         sources?: AiChatSource[];
+        recommendedProductIds?: number[];
+        recommendedPrelovedIds?: number[];
         error?: string;
       };
 
@@ -807,6 +812,14 @@ export function MyAiAssistantScreen() {
       const replyText = cleanText || rawReply;
 
       const matched = matchRecommendedProducts(clean, replyText, products, preloved, 4);
+      const serverProdIds = Array.isArray(data.recommendedProductIds)
+        ? data.recommendedProductIds.filter((id): id is number => typeof id === 'number')
+        : [];
+      const serverPrelovedIds = Array.isArray(data.recommendedPrelovedIds)
+        ? data.recommendedPrelovedIds.filter((id): id is number => typeof id === 'number')
+        : [];
+      const mergedProdIds = Array.from(new Set([...matched.productIds, ...serverProdIds])).slice(0, 4);
+      const mergedPrelovedIds = Array.from(new Set([...matched.prelovedIds, ...serverPrelovedIds])).slice(0, 2);
       const featureLink = inferFeatureLinkFromQuestion(clean, { trips, isAdminAuthed });
       const validSources = Array.isArray(data.sources)
         ? data.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url))
@@ -819,8 +832,8 @@ export function MyAiAssistantScreen() {
         text: replyText,
         time: formatNowTime(),
         modelUsed: data.modelUsed,
-        recommendedProductIds: matched.productIds.length > 0 ? matched.productIds : undefined,
-        recommendedPrelovedIds: matched.prelovedIds.length > 0 ? matched.prelovedIds : undefined,
+        recommendedProductIds: mergedProdIds.length > 0 ? mergedProdIds : undefined,
+        recommendedPrelovedIds: mergedPrelovedIds.length > 0 ? mergedPrelovedIds : undefined,
         sources: validSources.length > 0 ? validSources : undefined,
       };
       setMessages((prev) => [...prev, aiMsg]);
@@ -1368,6 +1381,7 @@ export function MyAiAssistantScreen() {
 
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
+        recommendedProductIds?: number[];
         error?: string;
       };
       const rawReply =
@@ -1384,8 +1398,12 @@ export function MyAiAssistantScreen() {
       const replyText = cleanText || rawReply;
 
       const matched = matchRecommendedProducts(trimmed, replyText, products, preloved, 3);
-      if (matched.productIds.length > 0) {
-        setLiveMatchedProducts(products.filter((p) => matched.productIds.includes(p.id)));
+      const liveServerProdIds = Array.isArray(data.recommendedProductIds)
+        ? data.recommendedProductIds.filter((id): id is number => typeof id === 'number')
+        : [];
+      const liveMergedIds = Array.from(new Set([...matched.productIds, ...liveServerProdIds])).slice(0, 3);
+      if (liveMergedIds.length > 0) {
+        setLiveMatchedProducts(products.filter((p) => liveMergedIds.includes(p.id)));
       }
       const guideLink = inferFeatureLinkFromQuestion(trimmed, { trips, isAdminAuthed });
       setLiveSuggestedAction(guideLink);

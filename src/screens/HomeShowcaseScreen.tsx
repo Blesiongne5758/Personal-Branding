@@ -1,14 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { BalqisSpeakingAvatar } from '../components/BalqisSpeakingAvatar';
 import { HolidayBackdropLayer } from '../components/HolidayBackdropLayer';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
-import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import { formatRp, IMAGES } from '../data/initialData';
 import { CategoryId, Product } from '../types/atelier';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
-import { buildStandbyGreetingText, prefetchBalqisTts } from '../utils/stylistSpeech';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
 type PartKey = 'topi' | 'kecantikan' | 'pakaian' | 'tas' | 'sepatu' | 'cake' | 'pony';
@@ -124,37 +123,11 @@ export function HomeShowcaseScreen() {
     isAdminAuthed,
     adminProfile,
     aiSettings,
-    aiStandbyActive,
-    aiStandbySpeaking,
-    toggleAiStandby,
     activeTheme,
     activeHolidayCelebration,
     holidayAnimationSettings,
     tiktokLiveSettings,
   } = useAtelier();
-  const myAiHold = useLongPressStandby({
-    durationMs: 3000,
-    disabled: !aiSettings.enabled,
-    onHoldWarmup: () => {
-      if (!aiStandbyActive) {
-        prefetchBalqisTts({
-          text: buildStandbyGreetingText(aiSettings.assistantName),
-          voiceName: aiSettings.voiceName || 'Zephyr',
-        });
-      }
-    },
-    onLongPress: toggleAiStandby,
-  });
-  const myAiHoldWidthClass =
-    myAiHold.holdProgress >= 85
-      ? 'w-full'
-      : myAiHold.holdProgress >= 60
-        ? 'w-3/4'
-        : myAiHold.holdProgress >= 35
-          ? 'w-1/2'
-          : myAiHold.holdProgress > 0
-            ? 'w-1/4'
-            : 'w-0';
   const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
   const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
   const [quickMenuOpen, setQuickMenuOpen] = useState(false);
@@ -798,19 +771,20 @@ export function HomeShowcaseScreen() {
 
       {/* ==================== MOBILE STAGE (< md) ==================== */}
       <main className="md:hidden relative z-20 flex-1 w-full min-h-[400px] mt-[68px] mb-2">
-        <div className="relative z-30 mx-2.5 mt-1.5 p-2.5 rounded-xl bg-glass-surface/45 backdrop-blur-[3px] border border-on-glass-surface/25 max-w-[156px] shadow-md">
-          <h1 className="font-display text-[19px] leading-[23px] sm:text-[21px] sm:leading-[25px] font-bold italic text-champagne-cream drop-shadow-[0_2px_6px_rgba(36,16,24,0.85)] text-balance">
-            Unleash Your Imagination
-          </h1>
-          <p className="font-body text-[11px] leading-tight font-medium text-on-glass-surface/95 mt-1 drop-shadow-sm truncate">
+        <div className="relative z-30 mx-2.5 mt-1.5 p-2 rounded-xl bg-glass-surface/50 backdrop-blur-[4px] border border-on-glass-surface/25 max-w-[146px] shadow-md flex flex-col items-center gap-1.5">
+          <BalqisSpeakingAvatar
+            embeddedVariant="mobile-hero"
+            onOpenAi={() => navigate('ai-assistant')}
+          />
+          <p className="font-body text-[10px] leading-tight font-medium text-on-glass-surface/95 drop-shadow-sm truncate w-full text-center">
             {holidayVisualTheme
               ? holidayVisualTheme.fashionStyleName.split('·')[0].trim()
-              : 'Shop · Explore · Enjoy'}
+              : 'Tahan 3d untuk ngobrol'}
           </p>
           <button
             type="button"
             onClick={() => navigate('my-diary')}
-            className="mt-2 cursor-pointer inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
+            className="w-full cursor-pointer inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
           >
             <span className="font-body text-[11px] font-semibold leading-none">My Diary</span>
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
@@ -836,82 +810,6 @@ export function HomeShowcaseScreen() {
             <span className="font-body text-label-sm">View</span>
           </button>
         </aside>
-
-        {/* Mobile My AI Button — tap to open chat, hold 3s to toggle always-standby voice */}
-        {aiSettings.enabled && (
-          <button
-            type="button"
-            {...myAiHold.bind}
-            onClick={myAiHold.wrapClick(() => navigate('ai-assistant'))}
-            aria-label={`Buka ${aiSettings.assistantName} atau tahan 3 detik untuk mode Standby Suara`}
-            title="Ketuk: Buka My AI · Tahan 3 detik: Standby Suara Balqis"
-            className={`absolute right-2.5 top-[53%] z-30 w-12 py-1.5 rounded-xl backdrop-blur-md border flex flex-col items-center gap-0.5 shadow-lg transition-all duration-state-change overflow-visible select-none touch-none ${
-              myAiHold.isHolding
-                ? 'bg-pink-600/90 border-pink-300 text-white scale-105 atelier-pink-neon-hold'
-                : aiStandbyActive && aiStandbySpeaking
-                  ? 'bg-pink-600/95 border-pink-200 text-white atelier-pink-neon-speaking'
-                  : aiStandbyActive
-                    ? 'bg-glass-surface/90 border-pink-400/80 text-pink-200 atelier-pink-neon-standby'
-                    : 'bg-glass-surface/80 border-champagne-cream/60 text-champagne-cream hover:bg-light-primary-container/85'
-            }`}
-          >
-            {(myAiHold.isHolding || (aiStandbyActive && aiStandbySpeaking)) && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-1.5 rounded-2xl border-2 border-pink-400/80 atelier-pink-neon-ring"
-              />
-            )}
-            {myAiHold.isHolding && (
-              <span className="pointer-events-none absolute bottom-0 left-0 right-0 h-1 overflow-hidden rounded-b-xl">
-                <span
-                  aria-hidden="true"
-                  className={`block h-full bg-gradient-to-r from-pink-400 via-fuchsia-300 to-white transition-all duration-75 ${myAiHoldWidthClass}`}
-                />
-              </span>
-            )}
-            <div className="relative z-10 flex items-center justify-center">
-              {aiStandbyActive && (
-                <span
-                  className={`absolute -top-0.5 -right-1.5 w-2 h-2 rounded-full ${
-                    aiStandbySpeaking
-                      ? 'bg-pink-200 animate-ping'
-                      : 'bg-pink-400 animate-pulse'
-                  }`}
-                  aria-hidden="true"
-                />
-              )}
-              {aiStandbyActive && aiStandbySpeaking ? (
-                <span className="inline-flex items-end gap-0.5 h-[18px] px-0.5" aria-hidden="true">
-                  <span className="w-0.5 h-2.5 rounded-full bg-white atelier-pink-voice-bar" />
-                  <span
-                    className="w-0.5 h-4 rounded-full bg-pink-100 atelier-pink-voice-bar"
-                    style={{ animationDelay: '0.16s' }}
-                  />
-                  <span
-                    className="w-0.5 h-3 rounded-full bg-white atelier-pink-voice-bar"
-                    style={{ animationDelay: '0.32s' }}
-                  />
-                </span>
-              ) : (
-                <span
-                  className="material-symbols-outlined material-symbols-filled text-[18px]"
-                  aria-hidden="true"
-                >
-                  {myAiHold.isHolding ? 'mic' : aiStandbyActive ? 'graphic_eq' : 'auto_awesome'}
-                </span>
-              )}
-            </div>
-            <span className="relative z-10 font-body text-[10px] leading-tight font-medium">
-              {myAiHold.isHolding
-                ? `${Math.max(1, Math.ceil((3000 * (100 - myAiHold.holdProgress)) / 100000))}d`
-                : aiStandbyActive && aiStandbySpeaking
-                  ? 'Bicara'
-                  : aiStandbyActive
-                    ? 'Standby'
-                    : 'My AI'}
-            </span>
-          </button>
-        )}
 
         {/* Mobile Interactive Object Hotspots */}
         <div
@@ -1203,13 +1101,30 @@ export function HomeShowcaseScreen() {
               : 'Koleksi Kurasi · Jastip Resmi · Atelier Boutique'}
           </p>
 
-          <h1 className="font-display text-[24px] leading-[30px] lg:text-display-lg italic text-champagne-cream drop-shadow-[0_2px_8px_rgba(36,16,24,0.8)] text-balance">
-            Unleash Your Imagination
-          </h1>
-
-          <p className="font-body text-label-lg lg:text-body-md text-on-glass-surface/95 drop-shadow-sm text-pretty">
-            Jelajahi etalase interaktif Bunawan Atelier, koleksi preloved terkurasi, jasa titip ke Mancanegara, hingga ruang hiburan streaming.
-          </p>
+          <div className="flex items-center gap-3 lg:gap-4">
+            <BalqisSpeakingAvatar
+              embeddedVariant="desktop-hero"
+              onOpenAi={() => navigate('ai-assistant')}
+            />
+            <div className="min-w-0 flex-1 flex flex-col gap-1.5">
+              <h1 className="font-display text-[22px] leading-[26px] lg:text-[28px] lg:leading-[32px] italic text-champagne-cream drop-shadow-[0_2px_8px_rgba(36,16,24,0.8)]">
+                {aiSettings.assistantName?.trim() || 'Balqis'}
+              </h1>
+              <p className="font-body text-label-sm lg:text-label-lg text-on-glass-surface/95 drop-shadow-sm text-pretty">
+                Tekan &amp; tahan gambar {aiSettings.assistantName?.trim() || 'Balqis'} selama 3 detik untuk mengaktifkan obrolan suara.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('my-diary')}
+                className="mt-1 w-fit cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-md hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
+              >
+                <span className="font-body text-label-sm font-semibold leading-none">My Diary</span>
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  arrow_forward
+                </span>
+              </button>
+            </div>
+          </div>
 
           {/* Quick Product Search */}
           <form

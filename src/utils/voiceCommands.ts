@@ -244,6 +244,7 @@ const ADMIN_TAB_MATCHERS: Array<{ tab: AdminTab; label: string; pattern: RegExp 
   { tab: 'sales-report', label: 'Laporan Penjualan Global', pattern: /\b(laporan\s*penjualan|rekap\s*penjualan|omzet\s*global|laporan\s*global|grafik\s*penjualan)\b/i },
   { tab: 'analytics', label: 'Analitik & Log Pengunjung', pattern: /\b(analitik|statistik|pengunjung|traffic|log\s*ip|log\s*admin)\b/i },
   { tab: 'orders', label: 'Pesanan Masuk', pattern: /\b(pesanan\s*(?:admin|staf|staff|masuk)|order\s*(?:admin|staf|staff|masuk)|daftar\s*order|validasi\s*pesanan|orderan\s*baru)\b/i },
+  { tab: 'whatsapp', label: 'WhatsApp & Balqis CS', pattern: /\b(whatsapp\s*(?:admin|web|cs|balqis|bisnis|business)?|tab\s*whatsapp|wa\s*(?:admin|web|cs|bisnis|business)|pesan\s*whatsapp|bukti\s*bayar\s*wa)\b/i },
   { tab: 'products', label: 'Kelola Produk', pattern: /\b(produk\s*(?:admin|staf|staff|mitra)|kelola\s*produk|tambah\s*produk|katalog\s*(?:admin|staf|mitra))\b/i },
   { tab: 'branches', label: 'Cabang & Stok', pattern: /\b(cabang|stok\s*cabang|kelola\s*cabang|multi\s*cabang)\b/i },
   { tab: 'shipping', label: 'Ekspedisi & Pengiriman', pattern: /\b(ekspedisi|kurir|pengiriman\s*admin|kelola\s*ekspedisi|kelola\s*kurir|kelola\s*pengiriman)\b/i },

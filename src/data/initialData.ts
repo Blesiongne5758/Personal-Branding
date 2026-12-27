@@ -1247,6 +1247,7 @@ export const ADMIN_PERMISSION_MODULES: Array<{
   { id: 'analytics', label: 'Analitik & Log', hint: 'Monitoring pengunjung live, trafik & log aktivitas' },
   { id: 'sales-report', label: 'Laporan Penjualan Global', hint: 'Rekap omzet gabungan Toko Utama, Kasir POS, dan seluruh Mitra' },
   { id: 'orders', label: 'Pesanan', hint: 'Kelola order, booking fitting & validasi lunas' },
+  { id: 'whatsapp', label: 'WhatsApp & Balqis CS', hint: 'Masuk WhatsApp Web, auto-balas Balqis CS/Sales, kasir non-tunai & bukti bayar' },
   { id: 'products', label: 'Produk & Hot Kategori', hint: 'Tambah/ubah etalase, stok & status pre-order' },
   { id: 'branches', label: 'Cabang & Tugas Kasir', hint: 'Kelola detil cabang, tambah cabang & penugasan kasir' },
   { id: 'shipping', label: 'Ekspedisi & Pengiriman', hint: 'Atur kurir, ongkir, gratis ongkir & resi pengiriman barang' },

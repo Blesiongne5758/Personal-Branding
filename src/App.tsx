@@ -2,7 +2,6 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { BalqisCameraModal } from './components/BalqisCameraModal';
 import { BalqisOrderReminderOverlay } from './components/BalqisOrderReminderOverlay';
 import { BalqisSpeakingAvatar } from './components/BalqisSpeakingAvatar';
-import { DesktopMyAiButton } from './components/DesktopMyAiButton';
 import { DesktopTopNav } from './components/DesktopTopNav';
 import { HolidayAnimationOverlay } from './components/HolidayAnimationOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -323,7 +322,6 @@ function AtelierStage() {
         )}
 
         {aiStandbyActive && <StylistStandbyController />}
-        <DesktopMyAiButton />
         <BalqisSpeakingAvatar />
         <BalqisCameraModal />
         <BalqisOrderReminderOverlay />

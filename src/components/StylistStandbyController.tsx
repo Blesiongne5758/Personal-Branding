@@ -95,6 +95,7 @@ export function StylistStandbyController() {
     products,
     preloved,
     trips,
+    branches,
     movies,
     tvChannels,
     diaryPosts,
@@ -201,6 +202,7 @@ export function StylistStandbyController() {
         products,
         preloved,
         trips,
+        branches,
         diaryPosts,
         calendarEvents,
         movies,
@@ -223,6 +225,7 @@ export function StylistStandbyController() {
       activeTheme,
       aiSettings.includeCatalogContext,
       apkSettings,
+      branches,
       calendarEvents,
       customMapDestinations,
       diaryPosts,
@@ -290,8 +293,9 @@ export function StylistStandbyController() {
       const handle = speakWithGeminiOrBrowser({
         text: rawText,
         voiceName: voiceNameRef.current,
-        rate: 0.95,
+        rate: 0.99,
         singing: opts?.singing,
+        fast: !opts?.singing,
         onStart: () => {
           if (activeRef.current) {
             setPlaybackBlocked(false);
@@ -339,6 +343,7 @@ export function StylistStandbyController() {
     cancelAllBrowserSpeech();
     clearUtteranceBuffer();
     isSpeakingRef.current = false;
+    isProcessingRef.current = false;
     setAiStandbySpeaking(false);
     fatalErrorRef.current = false;
     consecutiveNetErrorsRef.current = 0;
@@ -347,7 +352,7 @@ export function StylistStandbyController() {
       setStandbyPhase('listening');
       restartTimerRef.current = window.setTimeout(() => {
         startRecognitionRef.current();
-      }, 150);
+      }, 90);
     }
   }, [clearUtteranceBuffer, setAiStandbySpeaking]);
 
@@ -461,7 +466,7 @@ export function StylistStandbyController() {
         const effectiveSystemPrompt = [aiSettings.systemPrompt, profileCtx].filter(Boolean).join('\n');
 
         const chatCtrl = new AbortController();
-        const chatTimer = window.setTimeout(() => chatCtrl.abort(), 14_000);
+        const chatTimer = window.setTimeout(() => chatCtrl.abort(), 9_500);
         let res: Response;
         try {
           res = await fetch('/api/ai/chat', {
@@ -473,6 +478,7 @@ export function StylistStandbyController() {
             },
             signal: chatCtrl.signal,
             body: JSON.stringify({
+              fastMode: true,
               messages: [...historyRef.current.slice(-6), { role: 'user', text: commandText }],
               settings: {
                 assistantName: aiSettings.assistantName,
@@ -605,7 +611,7 @@ export function StylistStandbyController() {
 
     vadHandleRef.current = createVadVoiceTurnCapture({
       preferredDeviceId: getAudioRouteState().selectedInputDeviceId,
-      silenceStopMs: 780,
+      silenceStopMs: 620,
       maxTurnMs: 14000,
       onSpeechDetected: () => {
         if (!activeRef.current || isSpeakingRef.current || isProcessingRef.current) return;
@@ -712,11 +718,21 @@ export function StylistStandbyController() {
           const isQuickPhrase =
             STOP_STANDBY_PATTERN.test(accumulated) ||
             buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(accumulated);
-          const waitMs = isQuickPhrase ? 480 : getPatientTurnWaitMs(accumulated);
+          const waitMs = isQuickPhrase ? 280 : getPatientTurnWaitMs(accumulated);
           utteranceCommitTimerRef.current = window.setTimeout(() => {
             utteranceCommitTimerRef.current = null;
             flushPendingUtteranceNow();
           }, waitMs);
+        } else if (hasInterimTail && combinedPreview.length >= 2) {
+          // Safety auto-commit if mobile SpeechRecognition stalls without emitting isFinal.
+          // Resets on every new spoken word so Balqis still never interrupts active speech.
+          utteranceCommitTimerRef.current = window.setTimeout(() => {
+            utteranceCommitTimerRef.current = null;
+            if (!pendingUtteranceRef.current.trim() && combinedPreview) {
+              pendingUtteranceRef.current = combinedPreview;
+            }
+            flushPendingUtteranceNow();
+          }, 2400);
         }
       };
 
@@ -773,8 +789,8 @@ export function StylistStandbyController() {
               STOP_STANDBY_PATTERN.test(pendingText) ||
               buildWakeOnlyRegex(assistantNameRef.current || 'Balqis').test(pendingText);
             const waitMs = isQuickPhrase
-              ? 420
-              : Math.min(1800, getPatientTurnWaitMs(pendingText));
+              ? 260
+              : Math.min(1300, getPatientTurnWaitMs(pendingText));
             utteranceCommitTimerRef.current = window.setTimeout(() => {
               utteranceCommitTimerRef.current = null;
               flushPendingUtteranceNow();
@@ -782,7 +798,7 @@ export function StylistStandbyController() {
           }
           restartTimerRef.current = window.setTimeout(() => {
             startRecognitionRef.current();
-          }, getRecommendedMicRestartDelayMs() + 40);
+          }, getRecommendedMicRestartDelayMs());
         }
       };
 

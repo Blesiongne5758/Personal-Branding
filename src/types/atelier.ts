@@ -376,6 +376,7 @@ export type AdminTab =
   | 'analytics'
   | 'sales-report'
   | 'orders'
+  | 'whatsapp'
   | 'products'
   | 'branches'
   | 'shipping'
@@ -394,6 +395,213 @@ export type AdminTab =
   | 'theme'
   | 'team'
   | 'profile';
+
+export type WhatsAppMessageSender = 'customer' | 'balqis' | 'admin' | 'system';
+
+export interface WhatsAppProductRecommendation {
+  id: number;
+  name: string;
+  price: number;
+  img?: string;
+  url: string;
+  sku?: string;
+  availability?: 'ready' | 'preorder';
+}
+
+export interface WhatsAppMessage {
+  id: string;
+  sender: WhatsAppMessageSender;
+  text: string;
+  timestamp: number;
+  createdAt: string;
+  mediaUrl?: string;
+  mediaKind?: 'image' | 'qris';
+  proofId?: string;
+  orderId?: string;
+  complaintTicketId?: string;
+  recommendedProducts?: WhatsAppProductRecommendation[];
+  deliveryStatus?: 'received' | 'sent' | 'logged' | 'failed';
+  deliveryNote?: string;
+}
+
+export interface WhatsAppPaymentProof {
+  id: string;
+  phone: string;
+  customerName: string;
+  orderId: string;
+  amount: number;
+  paymentMethod: string;
+  imageUrl: string;
+  fileName?: string;
+  note?: string;
+  status: 'menunggu' | 'valid' | 'ditolak';
+  uploadedAt: string;
+  timestamp: number;
+  validatedAt?: string;
+  validatedBy?: string;
+  rejectionReason?: string;
+}
+
+export interface WhatsAppOrderDraftItem {
+  productId: number;
+  name: string;
+  variant: string;
+  price: number;
+  qty: number;
+}
+
+export interface WhatsAppOrderDraft {
+  items: WhatsAppOrderDraftItem[];
+  customerName?: string;
+  address?: string;
+  courierId?: string;
+  courierName?: string;
+  shippingService?: string;
+  shippingFee?: number;
+  paymentMethod?: 'Transfer Bank' | 'QRIS';
+  orderId?: string;
+  awaitingProof?: boolean;
+  updatedAt?: string;
+}
+
+export interface WhatsAppConversation {
+  phone: string;
+  customerName: string;
+  lastMessagePreview: string;
+  lastMessageAt: string;
+  lastTimestamp: number;
+  unreadCount: number;
+  balqisPaused: boolean;
+  activeOrderId?: string;
+  activeOrderStatus?: OrderStatus;
+  draft?: WhatsAppOrderDraft;
+  messages: WhatsAppMessage[];
+}
+
+export type WhatsAppGatewayProvider = 'waha' | 'evolution' | 'generic' | 'meta-cloud';
+
+export type WhatsAppGatewaySessionState =
+  | 'unconfigured'
+  | 'STOPPED'
+  | 'STARTING'
+  | 'SCAN_QR_CODE'
+  | 'WORKING'
+  | 'FAILED';
+
+export interface WhatsAppGatewayStatusPayload {
+  provider: WhatsAppGatewayProvider;
+  sessionName: string;
+  configured: boolean;
+  state: WhatsAppGatewaySessionState;
+  connectedPhone?: string;
+  connectedName?: string;
+  message?: string;
+  qrSupported: boolean;
+  checkedAt: string;
+}
+
+export interface WhatsAppSettings {
+  autoReplyEnabled: boolean;
+  nonCashOnly: boolean;
+  requireProofBeforeValidate: boolean;
+  autoCreateOrders: boolean;
+  businessPhone: string;
+  publicBaseUrl: string;
+  welcomeNote: string;
+  gatewayProvider?: WhatsAppGatewayProvider;
+  gatewaySessionName?: string;
+  updatedAt?: string;
+}
+
+export interface WhatsAppEnvStatus {
+  cloudApiConfigured: boolean;
+  accessTokenSet: boolean;
+  phoneNumberIdSet: boolean;
+  verifyTokenSet: boolean;
+  appSecretSet: boolean;
+  webhookPath: string;
+  gatewayConfigured: boolean;
+  gatewayUrlSet: boolean;
+  gatewayApiKeySet: boolean;
+  gatewaySessionSet: boolean;
+  gatewayWebhookSecretSet: boolean;
+  gatewayWebhookPath: string;
+  gatewayHostMasked?: string;
+}
+
+export type WhatsAppComplaintCategory =
+  | 'produk'
+  | 'pengiriman'
+  | 'pembayaran'
+  | 'pelayanan'
+  | 'lainnya';
+
+export type WhatsAppComplaintPriority = 'rendah' | 'sedang' | 'tinggi';
+
+export type WhatsAppComplaintStatus =
+  | 'baru'
+  | 'diproses'
+  | 'terverifikasi'
+  | 'selesai'
+  | 'ditolak';
+
+export interface WhatsAppComplaintHistoryEntry {
+  at: string;
+  actor: string;
+  status: WhatsAppComplaintStatus;
+  note: string;
+}
+
+export interface WhatsAppComplaintTicket {
+  ticketId: string;
+  phone: string;
+  customerName: string;
+  orderId?: string;
+  category: WhatsAppComplaintCategory;
+  priority: WhatsAppComplaintPriority;
+  subject: string;
+  description: string;
+  evidenceUrl?: string;
+  status: WhatsAppComplaintStatus;
+  verificationNote?: string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  validationNote?: string;
+  validatedBy?: string;
+  validatedAt?: string;
+  resolutionSummary?: string;
+  createdAt: string;
+  updatedAt: string;
+  timestamp: number;
+  history: WhatsAppComplaintHistoryEntry[];
+}
+
+export interface WhatsAppComplaintReportSummary {
+  total: number;
+  byStatus: Record<WhatsAppComplaintStatus, number>;
+  byCategory: Record<WhatsAppComplaintCategory, number>;
+  byPriority: Record<WhatsAppComplaintPriority, number>;
+  pendingCount: number;
+  resolvedCount: number;
+  resolutionRate: number;
+}
+
+export interface WhatsAppCustomerRecord {
+  phone: string;
+  name: string;
+  source: 'whatsapp' | 'admin' | 'order';
+  nameConfirmedByCustomer: boolean;
+  address?: string;
+  notes?: string;
+  totalOrders: number;
+  totalComplaints: number;
+  lastOrderId?: string;
+  lastTicketId?: string;
+  lastContactAt: string;
+  createdAt: string;
+  updatedAt: string;
+  timestamp: number;
+}
 
 export type AdminJobDeskKey =
   | 'owner'
@@ -503,7 +711,7 @@ export interface AdminNotificationItem {
   timestamp: number;
   read: boolean;
   refId?: string;
-  targetTab?: 'orders' | 'komentar' | 'apk-apps' | 'mitra';
+  targetTab?: 'orders' | 'whatsapp' | 'komentar' | 'apk-apps' | 'mitra';
 }
 
 export type PublicNotificationType = 'new_product' | 'new_trip';

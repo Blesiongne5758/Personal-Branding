@@ -37,12 +37,70 @@ import {
   type PublicCatalogSnapshot,
 } from './src/lib/stylistChatEngine.ts';
 import {
+  buildProductDeepLink,
+  buildWhatsAppFallbackReply,
+  buildWhatsAppSystemPrompt,
+  computeComplaintReportSummary,
+  computeWaShippingFee,
+  DEFAULT_WHATSAPP_SETTINGS,
+  detectComplaintFromText,
+  extractCustomerNameFromText,
+  extractWaActionsFromReply,
+  extractWaCatalogProducts,
+  extractWaPaymentInfo,
+  extractWaShippingCouriers,
+  extractWaShippingSettings,
+  formatComplaintTicketMessage,
+  formatOrderReceiptMessage,
+  formatRpId,
+  normalizeWaPhone,
+  sanitizeCustomerName,
+  sanitizeProofImageDataUrl,
+  sanitizePublicBaseUrl,
+  toProductRecommendation,
+  type WaParsedAction,
+} from './src/lib/whatsappBalqisEngine.ts';
+import {
+  buildGatewayAuthHeaders,
+  buildGatewayEndpoints,
+  extractQrFromGatewayJson,
+  isSameGatewayOrigin,
+  normalizeGatewayProvider,
+  normalizeGatewayQrPayload,
+  normalizeGatewaySessionState,
+  parseAnyGatewayWebhookPayload,
+  sanitizeGatewaySessionName,
+  validateGatewayBaseUrl,
+  type ParsedGatewayInboundEvent,
+} from './src/lib/whatsappQrGateway.ts';
+import type {
+  WhatsAppComplaintCategory,
+  WhatsAppComplaintPriority,
+  WhatsAppComplaintStatus,
+  WhatsAppComplaintTicket,
+  WhatsAppConversation,
+  WhatsAppCustomerRecord,
+  WhatsAppEnvStatus,
+  WhatsAppGatewayProvider,
+  WhatsAppGatewayStatusPayload,
+  WhatsAppMessage,
+  WhatsAppPaymentProof,
+  WhatsAppProductRecommendation,
+  WhatsAppSettings,
+} from './src/types/atelier.ts';
+import {
   fetchExternalFashionResearch,
   parseDirectGpsCoordinates,
   searchExternalGeocode,
   searchExternalYouTube,
   shouldPerformExternalFashionSearch,
 } from './src/lib/externalFashionSearch.ts';
+import {
+  buildSalesKnowledgePromptBlock,
+  buildUnifiedCatalogFromSnapshots,
+  parseSalesCriteriaFromConversation,
+  searchAndMatchBunawanProducts,
+} from './src/lib/bunawanProductKnowledge.ts';
 import { moderateCommentByBalqis } from './src/utils/commentModeration.ts';
 import {
   cleanSpeechText,
@@ -569,6 +627,7 @@ type ServerAdminTab =
   | 'analytics'
   | 'sales-report'
   | 'orders'
+  | 'whatsapp'
   | 'products'
   | 'branches'
   | 'shipping'
@@ -603,6 +662,7 @@ const ALL_OWNER_TABS: ServerAdminTab[] = [
   'analytics',
   'sales-report',
   'orders',
+  'whatsapp',
   'products',
   'branches',
   'shipping',
@@ -628,6 +688,7 @@ const STAFF_ASSIGNABLE_TABS: ReadonlySet<ServerAdminTab> = new Set([
   'analytics',
   'sales-report',
   'orders',
+  'whatsapp',
   'products',
   'branches',
   'shipping',
@@ -979,7 +1040,7 @@ interface ServerAdminNotificationItem {
   timestamp: number;
   read: boolean;
   refId?: string;
-  targetTab?: 'orders' | 'komentar' | 'apk-apps' | 'mitra';
+  targetTab?: 'orders' | 'whatsapp' | 'komentar' | 'apk-apps' | 'mitra';
 }
 
 type ServerAppRequestStatus = 'Baru' | 'Diproses' | 'Selesai';
@@ -1628,7 +1689,16 @@ async function startServer() {
     })
   );
   await ensureAdminTokenSecret();
-  app.use(express.json({ limit: '20mb' }));
+  app.use(
+    express.json({
+      limit: '20mb',
+      verify: (req: Request, _res: Response, buf: Buffer) => {
+        if (req.originalUrl && req.originalUrl.startsWith('/api/whatsapp/')) {
+          (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+        }
+      },
+    })
+  );
   app.use((req: Request, _res: Response, next: NextFunction) => {
     const p = req.path;
     const wantsAdminCookie =
@@ -2377,7 +2447,9 @@ async function startServer() {
       messages?: IncomingChatMessage[];
       settings?: IncomingAiSettings;
       catalogSummary?: string;
+      fastMode?: boolean;
     };
+    const isFastMode = Boolean(body?.fastMode);
 
     const rawMessages = Array.isArray(body?.messages) ? body.messages : [];
     const cleanedMessages = rawMessages
@@ -2452,7 +2524,7 @@ async function startServer() {
           '- Kamu adalah Asisten Admin utama Bunawan Atelier dengan kendali penuh selama akun admin sedang login.',
           '- JANGAN pernah melakukan logout otomatis atau mengakhiri sesi login admin. Sesi admin tetap aktif selama admin belum menekan Logout secara eksplisit.',
           '- Layani seluruh perintah pengelolaan toko dengan sigap, sopan, dan akurat menggunakan tag aksi tersembunyi di akhir balasan:',
-          '  * Buka tab admin apa pun (notifications, analytics, sales-report, orders, products, branches, shipping, mitra, kasir-qr, marketing, preloved, jastip, movies, diary, calendar, payment, integrations, apk-apps, ai, theme, team, profile): [[BALQIS_ACTION:{"type":"admin_tab","tab":"NAMA_TAB"}]]',
+          '  * Buka tab admin apa pun (notifications, analytics, sales-report, orders, whatsapp, products, branches, shipping, mitra, kasir-qr, marketing, preloved, jastip, movies, diary, calendar, payment, integrations, apk-apps, ai, theme, team, profile): [[BALQIS_ACTION:{"type":"admin_tab","tab":"NAMA_TAB"}]]',
           '  * Validasi / ubah status pesanan menjadi Lunas: [[BALQIS_ACTION:{"type":"admin_validate_order","orderId":"ORD-XXX"}]]',
           '  * Hapus pesanan: [[BALQIS_ACTION:{"type":"admin_delete_order","orderId":"ORD-XXX"}]]',
           '  * Tandai semua notifikasi admin sudah dibaca: [[BALQIS_ACTION:{"type":"admin_read_notifications"}]]',
@@ -2472,7 +2544,38 @@ async function startServer() {
         '\n\n[BATAS AKSES PUBLIK]\nPengguna saat ini belum login sebagai Admin. Jangan pernah menjalankan perintah perubahan admin (validasi order, hapus order, ubah harga/stok, atur pajak) atau mengarang angka omzet privat; arahkan dengan ramah ke halaman Login Admin terlebih dahulu.';
     }
 
-    const systemInstruction = `${buildSystemInstruction(settings, body?.catalogSummary)}${adminAssistantContext}`;
+    let salesKnowledgeBlock = '';
+    let recommendedProductIds: number[] = [];
+    let recommendedPrelovedIds: number[] = [];
+    try {
+      const [livePubSnap, liveMitraSnap] = await Promise.all([
+        getCachedPublicCatalogSnapshot(),
+        getStoreSnapshot('mitra_products').catch(() => null),
+      ]);
+      const publicCatalogObj =
+        livePubSnap && typeof livePubSnap === 'object'
+          ? (livePubSnap as Record<string, unknown>)
+          : null;
+      const rawMitraList =
+        liveMitraSnap && Array.isArray((liveMitraSnap as Record<string, unknown>).products)
+          ? ((liveMitraSnap as Record<string, unknown>).products as Array<Record<string, unknown>>)
+          : [];
+      const salesKnowledge = buildSalesKnowledgePromptBlock({
+        messages: cleanedMessages,
+        publicCatalog: publicCatalogObj,
+        mitraProducts: rawMitraList,
+      });
+      salesKnowledgeBlock = `\n\n${salesKnowledge.promptBlock}`;
+      recommendedProductIds = salesKnowledge.matchedProductIds;
+      recommendedPrelovedIds = salesKnowledge.matchedPrelovedIds;
+    } catch {
+      // Keep chat running safely even if snapshot read temporarily fails
+    }
+
+    const fastVoiceHint = isFastMode
+      ? '\n\n[MODE RESPON CEPAT OBROLAN SUARA]\nJawab dengan ramah, hangat, mengalir, dan langsung ke inti dalam 1–3 kalimat singkat siap ucap tanpa daftar bullet panjang kecuali diminta.'
+      : '';
+    const systemInstruction = `${buildSystemInstruction(settings, body?.catalogSummary)}${salesKnowledgeBlock}${adminAssistantContext}${fastVoiceHint}`;
     const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const needsYouTubeLookup =
@@ -2675,7 +2778,9 @@ async function startServer() {
         return null;
       }
       const ai = gemini.client;
-      const primaryModel = resolveFreeGeminiModel(settings.model);
+      const primaryModel = isFastMode
+        ? 'gemini-3.5-flash-lite'
+        : resolveFreeGeminiModel(settings.model);
       const fallbackModel =
         primaryModel === 'gemini-4-hydrogen' ? 'gemini-3.5-flash-lite' : 'gemini-4-hydrogen';
 
@@ -2723,7 +2828,13 @@ async function startServer() {
         retries = 0,
         enableSearchTool = needsExternalSearch
       ) => {
-        const timeoutMs = enableSearchTool ? 12_500 : 9_000;
+        const timeoutMs = isFastMode
+          ? enableSearchTool
+            ? 8_500
+            : 6_000
+          : enableSearchTool
+            ? 12_500
+            : 9_000;
         const response = await withGeminiRetry(
           () =>
             withTimeout(
@@ -2865,7 +2976,11 @@ async function startServer() {
               ? await tryGemini()
               : await tryGroq(isFallback);
       if (result) {
-        res.json(result);
+        res.json({
+          ...result,
+          recommendedProductIds,
+          recommendedPrelovedIds,
+        });
         return;
       }
     }
@@ -2890,11 +3005,83 @@ async function startServer() {
         engineProvider: 'Balqis Free Public AI',
         routedFromGeminiQuota: routedFromGemini,
         sources: responseSources,
+        recommendedProductIds,
+        recommendedPrelovedIds,
       });
     } catch {
       res.status(500).json({
         error: 'Layanan AI Stylist sedang sibuk. Silakan coba lagi sebentar lagi.',
       });
+    }
+  });
+
+  // Public read-only unified product search across Etalase, Preloved, active Mitra (public fields only) & Jastip
+  app.get('/api/products/search', async (req: Request, res: Response) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 160) : '';
+      const cat = typeof req.query.cat === 'string' ? req.query.cat.trim().slice(0, 40) : '';
+      const maxPriceRaw = Number(req.query.maxPrice);
+      const limitRaw = Number(req.query.limit);
+      const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(40, Math.floor(limitRaw))) : 12;
+
+      const [livePubSnap, liveMitraSnap] = await Promise.all([
+        getStoreSnapshot('public_catalog').catch(() => null),
+        getStoreSnapshot('mitra_products').catch(() => null),
+      ]);
+      const publicCatalogObj =
+        livePubSnap && typeof livePubSnap === 'object'
+          ? (livePubSnap as Record<string, unknown>)
+          : null;
+      const rawMitraList =
+        liveMitraSnap && Array.isArray((liveMitraSnap as Record<string, unknown>).products)
+          ? ((liveMitraSnap as Record<string, unknown>).products as Array<Record<string, unknown>>)
+          : [];
+
+      const items = buildUnifiedCatalogFromSnapshots(publicCatalogObj, rawMitraList);
+      const syntheticPrompt = [q, cat].filter(Boolean).join(' ') || 'semua produk';
+      const criteria = parseSalesCriteriaFromConversation([{ role: 'user', text: syntheticPrompt }]);
+      if (Number.isFinite(maxPriceRaw) && maxPriceRaw > 0) {
+        criteria.maxBudget = Math.round(maxPriceRaw);
+      }
+      if (cat) {
+        criteria.categories = Array.from(new Set([cat, ...criteria.categories]));
+      }
+      criteria.isSalesOrProductConversation = true;
+
+      const matches = searchAndMatchBunawanProducts(items, criteria, limit).map((m) => ({
+        source: m.item.source,
+        id: m.item.id,
+        numericId: m.item.numericId,
+        sku: m.item.sku,
+        name: m.item.name,
+        brandOrVendor: m.item.brandOrVendor,
+        catId: m.item.catId,
+        catLabel: m.item.catLabel,
+        sub: m.item.sub,
+        price: m.item.price,
+        availability: m.item.availability,
+        stock: m.item.stock,
+        unit: m.item.unit,
+        variants: m.item.variants,
+        material: m.item.material,
+        dimensions: m.item.dimensions,
+        careNote: m.item.careNote,
+        editionLabel: m.item.editionLabel,
+        condition: m.item.condition,
+        rating: m.item.rating,
+        reviews: m.item.reviews,
+        desc: m.item.desc,
+        branchAvailability: m.item.branchAvailability,
+        matchReasons: m.matchReasons,
+        score: m.score,
+      }));
+
+      res.json({
+        totalCatalogItems: items.length,
+        results: matches,
+      });
+    } catch {
+      res.status(500).json({ error: 'Gagal mencari produk Bunawan Atelier.' });
     }
   });
 
@@ -2993,7 +3180,9 @@ async function startServer() {
       style?: string;
       singing?: boolean;
       mood?: BalqisSpeechMood;
+      fast?: boolean;
     };
+    const isFastTts = Boolean(body?.fast);
 
     const rawClean = typeof body?.text === 'string' ? body.text.trim() : '';
     const rawMood: BalqisSpeechMood =
@@ -3056,7 +3245,13 @@ async function startServer() {
 
     const synthesizeWithModel = async (ttsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
       const targetText = ttsModel === 'gemini-3.8-flash-tts' ? expressiveText : cleanText;
-      const timeoutMs = ttsModel === 'gemini-3.8-flash-tts' ? 8_500 : 6_800;
+      const timeoutMs = isFastTts && !isSinging
+        ? ttsModel === 'gemini-3.8-flash-lite-tts'
+          ? 4_000
+          : 4_500
+        : ttsModel === 'gemini-3.8-flash-tts'
+          ? 8_500
+          : 6_800;
       return withTimeout(
         ai.interactions.create({
           model: ttsModel,
@@ -3093,7 +3288,8 @@ async function startServer() {
       if (!inflight) {
         inflight = (async (): Promise<ServerTtsCacheEntry> => {
           const flashInCooldown = Date.now() < geminiFlashTtsCooldownUntil;
-          const preferFlashFirst = !flashInCooldown;
+          const preferLiteForSpeed = isFastTts && !isSinging;
+          const preferFlashFirst = !preferLiteForSpeed && !flashInCooldown;
 
           const primaryTtsModel: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts' =
             preferFlashFirst ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts';
@@ -9008,6 +9204,2285 @@ async function startServer() {
     const mitraId = String(req.query.mitraId || '').trim();
     const all = await listMitraOrders();
     res.json({ orders: mitraId ? all.filter((o) => o.mitraId === mitraId) : all });
+  });
+
+  // =========================================================================
+  // WHATSAPP BUSINESS CLOUD API + BALQIS FULL-CONTROL CS / SALES / CASHIER
+  // =========================================================================
+  const canAccessWhatsAppTab = (session: AdminSessionContext): boolean =>
+    session.accountType === 'owner' ||
+    session.allowedTabs.includes('whatsapp') ||
+    session.allowedTabs.includes('orders');
+
+  const getGatewayRuntimeConfig = (settings?: Partial<WhatsAppSettings>) => {
+    const provider: WhatsAppGatewayProvider = normalizeGatewayProvider(settings?.gatewayProvider);
+    const validated = validateGatewayBaseUrl(process.env.WHATSAPP_GATEWAY_URL);
+    const apiKey = cleanSecretKey(process.env.WHATSAPP_GATEWAY_API_KEY);
+    const webhookSecret = cleanSecretKey(process.env.WHATSAPP_GATEWAY_WEBHOOK_SECRET);
+    const envSession = String(process.env.WHATSAPP_GATEWAY_SESSION || '').trim();
+    const sessionName = sanitizeGatewaySessionName(
+      settings?.gatewaySessionName || envSession || 'default',
+      'default'
+    );
+    return {
+      provider,
+      validated,
+      apiKey,
+      webhookSecret,
+      envSessionSet: Boolean(envSession),
+      sessionName,
+      configured: Boolean(validated),
+    };
+  };
+
+  const getWhatsAppEnvStatus = (): WhatsAppEnvStatus => {
+    const accessTokenSet = Boolean(cleanSecretKey(process.env.WHATSAPP_ACCESS_TOKEN));
+    const phoneNumberIdSet = Boolean(cleanSecretKey(process.env.WHATSAPP_PHONE_NUMBER_ID));
+    const verifyTokenSet = Boolean(cleanSecretKey(process.env.WHATSAPP_VERIFY_TOKEN));
+    const appSecretSet = Boolean(cleanSecretKey(process.env.WHATSAPP_APP_SECRET));
+    const gwValidated = validateGatewayBaseUrl(process.env.WHATSAPP_GATEWAY_URL);
+    const gatewayApiKeySet = Boolean(cleanSecretKey(process.env.WHATSAPP_GATEWAY_API_KEY));
+    const gatewaySessionSet = Boolean(String(process.env.WHATSAPP_GATEWAY_SESSION || '').trim());
+    const gatewayWebhookSecretSet = Boolean(
+      cleanSecretKey(process.env.WHATSAPP_GATEWAY_WEBHOOK_SECRET)
+    );
+    return {
+      cloudApiConfigured: accessTokenSet && phoneNumberIdSet,
+      accessTokenSet,
+      phoneNumberIdSet,
+      verifyTokenSet,
+      appSecretSet,
+      webhookPath: '/api/whatsapp/webhook',
+      gatewayConfigured: Boolean(gwValidated),
+      gatewayUrlSet: Boolean(gwValidated),
+      gatewayApiKeySet,
+      gatewaySessionSet,
+      gatewayWebhookSecretSet,
+      gatewayWebhookPath: '/api/whatsapp/gateway-webhook',
+      gatewayHostMasked: gwValidated?.maskedHost,
+    };
+  };
+
+  const resolvePublicBaseUrl = (req?: Request, savedBaseUrl?: string): string => {
+    const fromSettings = sanitizePublicBaseUrl(savedBaseUrl, '');
+    if (fromSettings) return fromSettings;
+    const fromEnv = sanitizePublicBaseUrl(process.env.APP_URL, '');
+    if (fromEnv) return fromEnv;
+    if (req) {
+      const xfProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+        .split(',')[0]
+        .trim();
+      const proto = xfProto === 'http' ? 'http' : 'https';
+      const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim();
+      if (host && /^[a-z0-9.-]+(?::\d+)?$/i.test(host)) {
+        return sanitizePublicBaseUrl(`${proto}://${host}`, '');
+      }
+    }
+    return '';
+  };
+
+  const getWhatsAppSettings = async (): Promise<WhatsAppSettings> => {
+    const snap = await getStoreSnapshot('whatsapp_settings').catch(() => null);
+    const envSessionDefault = sanitizeGatewaySessionName(
+      process.env.WHATSAPP_GATEWAY_SESSION || 'default',
+      'default'
+    );
+    if (!snap || typeof snap !== 'object') {
+      return { ...DEFAULT_WHATSAPP_SETTINGS, gatewaySessionName: envSessionDefault };
+    }
+    const r = snap as Record<string, unknown>;
+    return {
+      autoReplyEnabled: r.autoReplyEnabled !== false,
+      nonCashOnly: r.nonCashOnly !== false,
+      requireProofBeforeValidate: r.requireProofBeforeValidate !== false,
+      autoCreateOrders: r.autoCreateOrders !== false,
+      businessPhone: normalizeWaPhone(r.businessPhone),
+      publicBaseUrl: sanitizePublicBaseUrl(r.publicBaseUrl, ''),
+      welcomeNote:
+        typeof r.welcomeNote === 'string' && r.welcomeNote.trim()
+          ? r.welcomeNote.trim().slice(0, 600)
+          : DEFAULT_WHATSAPP_SETTINGS.welcomeNote,
+      gatewayProvider: normalizeGatewayProvider(r.gatewayProvider),
+      gatewaySessionName: sanitizeGatewaySessionName(r.gatewaySessionName, envSessionDefault),
+      updatedAt: typeof r.updatedAt === 'string' ? r.updatedAt : undefined,
+    };
+  };
+
+  const saveWhatsAppSettings = async (next: WhatsAppSettings): Promise<void> => {
+    await upsertStoreSnapshot('whatsapp_settings', next as unknown as Record<string, unknown>);
+  };
+
+  const listWhatsAppConversations = async (): Promise<WhatsAppConversation[]> => {
+    const snap = await getStoreSnapshot('whatsapp_conversations').catch(() => null);
+    const items = snap && Array.isArray((snap as Record<string, unknown>).items)
+      ? ((snap as Record<string, unknown>).items as WhatsAppConversation[])
+      : [];
+    return items.sort((a, b) => (b.lastTimestamp || 0) - (a.lastTimestamp || 0));
+  };
+
+  const saveWhatsAppConversations = async (list: WhatsAppConversation[]): Promise<void> => {
+    const trimmed = [...list]
+      .sort((a, b) => (b.lastTimestamp || 0) - (a.lastTimestamp || 0))
+      .slice(0, 200)
+      .map((conv) => ({
+        ...conv,
+        messages: (Array.isArray(conv.messages) ? conv.messages : []).slice(-80),
+      }));
+    await upsertStoreSnapshot('whatsapp_conversations', { items: trimmed });
+  };
+
+  const listWhatsAppProofs = async (): Promise<WhatsAppPaymentProof[]> => {
+    const snap = await getStoreSnapshot('whatsapp_proofs').catch(() => null);
+    const items = snap && Array.isArray((snap as Record<string, unknown>).items)
+      ? ((snap as Record<string, unknown>).items as WhatsAppPaymentProof[])
+      : [];
+    return items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  };
+
+  const saveWhatsAppProofs = async (list: WhatsAppPaymentProof[]): Promise<void> => {
+    const trimmed = [...list]
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .slice(0, 150);
+    await upsertStoreSnapshot('whatsapp_proofs', { items: trimmed });
+  };
+
+  const listWhatsAppCustomers = async (): Promise<WhatsAppCustomerRecord[]> => {
+    const snap = await getStoreSnapshot('whatsapp_customers').catch(() => null);
+    const items = snap && Array.isArray((snap as Record<string, unknown>).items)
+      ? ((snap as Record<string, unknown>).items as WhatsAppCustomerRecord[])
+      : [];
+    return items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  };
+
+  const saveWhatsAppCustomers = async (list: WhatsAppCustomerRecord[]): Promise<void> => {
+    const trimmed = [...list]
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .slice(0, 1000);
+    await upsertStoreSnapshot('whatsapp_customers', { items: trimmed });
+  };
+
+  const listWhatsAppComplaints = async (): Promise<WhatsAppComplaintTicket[]> => {
+    const snap = await getStoreSnapshot('whatsapp_complaints').catch(() => null);
+    const items = snap && Array.isArray((snap as Record<string, unknown>).items)
+      ? ((snap as Record<string, unknown>).items as WhatsAppComplaintTicket[])
+      : [];
+    return items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  };
+
+  const saveWhatsAppComplaints = async (list: WhatsAppComplaintTicket[]): Promise<void> => {
+    const trimmed = [...list]
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+      .slice(0, 400);
+    await upsertStoreSnapshot('whatsapp_complaints', { items: trimmed });
+  };
+
+  const generateComplaintTicketId = (existing: WhatsAppComplaintTicket[]): string => {
+    const year = new Date().getFullYear();
+    const seq = existing.length + 1;
+    const suffix = Math.random().toString(36).slice(2, 4).toUpperCase();
+    return `CMP-${year}-${String(seq).padStart(4, '0')}${suffix}`;
+  };
+
+  const sendOutboundWhatsAppMessage = async (
+    toPhone: string,
+    bodyText: string,
+    settingsOverride?: WhatsAppSettings
+  ): Promise<{ sent: boolean; note: string }> => {
+    const cleanTo = normalizeWaPhone(toPhone);
+    if (!cleanTo || !/^\d{8,18}$/.test(cleanTo)) {
+      return { sent: false, note: 'Nomor tujuan WhatsApp tidak valid.' };
+    }
+    const settings = settingsOverride || (await getWhatsAppSettings());
+    const provider = normalizeGatewayProvider(settings.gatewayProvider);
+    const trimmedText = bodyText.slice(0, 4000);
+
+    // Route 1: Open-Source QR REST API Gateways (WAHA, Evolution API, Generic REST)
+    if (provider !== 'meta-cloud') {
+      const cfg = getGatewayRuntimeConfig(settings);
+      if (!cfg.validated) {
+        return {
+          sent: false,
+          note: 'Tersimpan di Inbox (set WHATSAPP_GATEWAY_URL di server untuk kirim via QR Gateway).',
+        };
+      }
+      const endpoints = buildGatewayEndpoints(provider, cfg.validated.url, cfg.sessionName);
+      const headers = buildGatewayAuthHeaders(provider, cfg.apiKey);
+      let reqBody: Record<string, unknown>;
+      if (provider === 'waha') {
+        reqBody = {
+          session: cfg.sessionName,
+          chatId: `${cleanTo}@c.us`,
+          text: trimmedText,
+        };
+      } else if (provider === 'evolution') {
+        reqBody = {
+          number: cleanTo,
+          text: trimmedText,
+        };
+      } else {
+        reqBody = {
+          session: cfg.sessionName,
+          to: cleanTo,
+          text: trimmedText,
+        };
+      }
+      try {
+        const apiRes = await withTimeout(
+          fetch(endpoints.sendText, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(reqBody),
+          }),
+          8_000,
+          'wa-gw-send'
+        );
+        if (!apiRes.ok) {
+          return {
+            sent: false,
+            note: `Gagal kirim via ${provider.toUpperCase()} Gateway (HTTP ${apiRes.status}).`,
+          };
+        }
+        const label =
+          provider === 'waha'
+            ? 'WAHA QR Gateway'
+            : provider === 'evolution'
+              ? 'Evolution API Gateway'
+              : 'REST QR Gateway';
+        return { sent: true, note: `Terkirim via ${label}.` };
+      } catch {
+        return { sent: false, note: `Koneksi ke ${provider.toUpperCase()} Gateway sedang sibuk.` };
+      }
+    }
+
+    // Route 2: Optional Meta WhatsApp Business Cloud API
+    const token = cleanSecretKey(process.env.WHATSAPP_ACCESS_TOKEN);
+    const phoneNumberId = cleanSecretKey(process.env.WHATSAPP_PHONE_NUMBER_ID);
+    if (!token || !phoneNumberId) {
+      return {
+        sent: false,
+        note: 'Tersimpan di Inbox WhatsApp Admin (siap dikirim via QR Gateway atau Cloud API).',
+      };
+    }
+    try {
+      const endpoint = `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`;
+      const apiRes = await withTimeout(
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messaging_product: 'whatsapp',
+            to: cleanTo,
+            type: 'text',
+            text: { preview_url: true, body: trimmedText },
+          }),
+        }),
+        7_000,
+        'wa-send-text'
+      );
+      if (!apiRes.ok) {
+        return { sent: false, note: `Gagal kirim via Cloud API (HTTP ${apiRes.status}).` };
+      }
+      return { sent: true, note: 'Terkirim via WhatsApp Business Cloud API.' };
+    } catch {
+      return { sent: false, note: 'Koneksi ke WhatsApp Cloud API sedang sibuk.' };
+    }
+  };
+
+  const fetchGatewayMediaAsDataUrl = async (
+    event: ParsedGatewayInboundEvent,
+    cfg: ReturnType<typeof getGatewayRuntimeConfig>
+  ): Promise<string | null> => {
+    // 1. Prefer inline base64 payload if provided by webhook
+    if (event.mediaBase64) {
+      const raw = event.mediaBase64.trim();
+      const mime = (event.mediaMime || 'image/jpeg').toLowerCase().split(';')[0].trim();
+      if (['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(mime)) {
+        const candidate = raw.startsWith('data:')
+          ? raw
+          : `data:${mime === 'image/jpg' ? 'image/jpeg' : mime};base64,${raw.replace(/\s+/g, '')}`;
+        const sanitized = sanitizeProofImageDataUrl(candidate);
+        if (sanitized) return sanitized;
+      }
+    }
+    // 2. Download media ONLY from the configured gateway origin (strict same-origin pinning)
+    if (!event.mediaUrl || !cfg.validated) return null;
+    if (!isSameGatewayOrigin(event.mediaUrl, cfg.validated.origin)) return null;
+    try {
+      const headers = buildGatewayAuthHeaders(cfg.provider, cfg.apiKey);
+      delete headers['Content-Type'];
+      const binRes = await withTimeout(
+        fetch(event.mediaUrl, { headers }),
+        8_000,
+        'wa-gw-media'
+      );
+      if (!binRes.ok) return null;
+      const arrBuf = await binRes.arrayBuffer();
+      if (arrBuf.byteLength === 0 || arrBuf.byteLength > 1_800_000) return null;
+      const buf = Buffer.from(arrBuf);
+      const detectedMime = detectImageMimeFromMagicBytes(buf);
+      if (!detectedMime || !['image/jpeg', 'image/png', 'image/webp'].includes(detectedMime)) {
+        return null;
+      }
+      return `data:${detectedMime};base64,${buf.toString('base64')}`;
+    } catch {
+      return null;
+    }
+  };
+
+  const ALLOWED_META_MEDIA_HOSTS = new Set([
+    'graph.facebook.com',
+    'lookaside.fbsbx.com',
+  ]);
+
+  const fetchMetaWhatsAppMediaAsDataUrl = async (mediaId: string): Promise<string | null> => {
+    const token = cleanSecretKey(process.env.WHATSAPP_ACCESS_TOKEN);
+    if (!token || !/^[A-Za-z0-9_-]{4,128}$/.test(mediaId)) return null;
+    try {
+      const metaRes = await withTimeout(
+        fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(mediaId)}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        6_000,
+        'wa-media-meta'
+      );
+      if (!metaRes.ok) return null;
+      const meta = (await metaRes.json()) as { url?: string; mime_type?: string };
+      if (!meta.url || !meta.mime_type) return null;
+      const mime = meta.mime_type.toLowerCase().trim();
+      if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(mime)) {
+        return null;
+      }
+      const parsedMediaUrl = new URL(meta.url);
+      if (parsedMediaUrl.protocol !== 'https:' || !ALLOWED_META_MEDIA_HOSTS.has(parsedMediaUrl.hostname)) {
+        return null;
+      }
+      const binRes = await withTimeout(
+        fetch(parsedMediaUrl.toString(), {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+        8_000,
+        'wa-media-bin'
+      );
+      if (!binRes.ok) return null;
+      const arrBuf = await binRes.arrayBuffer();
+      if (arrBuf.byteLength > 1_800_000) return null;
+      const b64 = Buffer.from(arrBuf).toString('base64');
+      return `data:${mime === 'image/jpg' ? 'image/jpeg' : mime};base64,${b64}`;
+    } catch {
+      return null;
+    }
+  };
+
+  const generateBalqisWhatsAppReply = async (params: {
+    incomingText: string;
+    hasProofImage: boolean;
+    conversation: WhatsAppConversation;
+    publicCatalog: Record<string, unknown> | null;
+    settings: WhatsAppSettings;
+    baseUrl: string;
+  }): Promise<{ replyText: string; actions: WaParsedAction[] }> => {
+    const products = extractWaCatalogProducts(params.publicCatalog);
+    const couriers = extractWaShippingCouriers(params.publicCatalog);
+    const shippingSettings = extractWaShippingSettings(params.publicCatalog);
+    const paymentInfo = extractWaPaymentInfo(params.publicCatalog);
+    const aiSettingsObj =
+      params.publicCatalog &&
+      params.publicCatalog.aiSettings &&
+      typeof params.publicCatalog.aiSettings === 'object'
+        ? (params.publicCatalog.aiSettings as Record<string, unknown>)
+        : {};
+    const assistantName = String(aiSettingsObj.assistantName || 'Balqis').trim() || 'Balqis';
+
+    // Always confirm saved proof immediately and clearly
+    if (params.hasProofImage) {
+      return buildWhatsAppFallbackReply({
+        incomingText: params.incomingText,
+        hasProofImage: true,
+        assistantName,
+        products,
+        couriers,
+        shippingSettings,
+        paymentInfo,
+        conversation: params.conversation,
+        baseUrl: params.baseUrl,
+      });
+    }
+
+    const gemini = getGeminiClient();
+    const systemPrompt = buildWhatsAppSystemPrompt({
+      assistantName,
+      products,
+      couriers,
+      shippingSettings,
+      paymentInfo,
+      settings: params.settings,
+      conversation: params.conversation,
+      baseUrl: params.baseUrl,
+    });
+
+    if (gemini && Date.now() >= geminiChatQuotaCooldownUntil) {
+      try {
+        const recentHistory = (params.conversation.messages || []).slice(-8).map((m) => ({
+          role: m.sender === 'customer' ? 'user' : 'model',
+          parts: [{ text: String(m.text || '').slice(0, 1200) }],
+        }));
+        if (recentHistory.length === 0) {
+          recentHistory.push({
+            role: 'user',
+            parts: [{ text: params.incomingText.slice(0, 1200) }],
+          });
+        }
+        const response = await withTimeout(
+          gemini.client.models.generateContent({
+            model: 'gemini-3.5-flash-lite',
+            contents: recentHistory,
+            config: {
+              systemInstruction: systemPrompt,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            },
+          }),
+          7_500,
+          'wa-balqis-gemini'
+        );
+        const rawText = (response.text || '').trim();
+        if (rawText) {
+          const parsed = extractWaActionsFromReply(rawText);
+          return {
+            replyText: parsed.cleanText || rawText,
+            actions: parsed.actions,
+          };
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (isGeminiStrictQuotaError(msg)) {
+          geminiChatQuotaCooldownUntil = Date.now() + GEMINI_CHAT_QUOTA_COOLDOWN_MS;
+        }
+      }
+    }
+
+    return buildWhatsAppFallbackReply({
+      incomingText: params.incomingText,
+      hasProofImage: false,
+      assistantName,
+      products,
+      couriers,
+      shippingSettings,
+      paymentInfo,
+      conversation: params.conversation,
+      baseUrl: params.baseUrl,
+    });
+  };
+
+  const processIncomingWhatsAppEvent = async (params: {
+    phone: string;
+    customerName?: string;
+    text: string;
+    proofImageUrl?: string | null;
+    proofFileName?: string;
+    req?: Request;
+    forceAutoReply?: boolean;
+  }): Promise<{
+    conversation: WhatsAppConversation;
+    proof?: WhatsAppPaymentProof;
+    createdOrderId?: string;
+    complaintTicket?: WhatsAppComplaintTicket;
+    customer?: WhatsAppCustomerRecord;
+    replyMessage?: WhatsAppMessage;
+  }> => {
+    const cleanPhone = normalizeWaPhone(params.phone);
+    if (!cleanPhone || cleanPhone.length < 8) {
+      throw new Error('Nomor WhatsApp pelanggan tidak valid.');
+    }
+
+    const [settings, conversations, proofs, customers, complaints, pubSnap] = await Promise.all([
+      getWhatsAppSettings(),
+      listWhatsAppConversations(),
+      listWhatsAppProofs(),
+      listWhatsAppCustomers(),
+      listWhatsAppComplaints(),
+      getCachedPublicCatalogSnapshot(),
+    ]);
+
+    const publicCatalog =
+      pubSnap && typeof pubSnap === 'object' ? (pubSnap as Record<string, unknown>) : null;
+    const baseUrl = resolvePublicBaseUrl(params.req, settings.publicBaseUrl);
+    const products = extractWaCatalogProducts(publicCatalog);
+    const couriers = extractWaShippingCouriers(publicCatalog);
+    const shippingSettings = extractWaShippingSettings(publicCatalog);
+    const paymentInfo = extractWaPaymentInfo(publicCatalog);
+
+    const nowTs = Date.now();
+    const nowLabel = formatTimeLabelServer();
+    const fullNowLabel = `${new Date().toLocaleDateString('id-ID')} · ${nowLabel}`;
+
+    // Upsert customer record in database and preserve customer-confirmed name
+    let customer = customers.find((c) => c.phone === cleanPhone);
+    const incomingText = params.text.trim();
+    const detectedName = extractCustomerNameFromText(incomingText);
+    const incomingProfileName = sanitizeCustomerName(params.customerName);
+    let customersDirty = false;
+
+    if (!customer) {
+      const initialName = detectedName || incomingProfileName || 'Pelanggan WhatsApp';
+      customer = {
+        phone: cleanPhone,
+        name: initialName,
+        source: 'whatsapp',
+        nameConfirmedByCustomer: Boolean(detectedName),
+        totalOrders: 0,
+        totalComplaints: 0,
+        lastContactAt: fullNowLabel,
+        createdAt: fullNowLabel,
+        updatedAt: fullNowLabel,
+        timestamp: nowTs,
+      };
+      customers.unshift(customer);
+      customersDirty = true;
+    } else {
+      customer.lastContactAt = fullNowLabel;
+      customer.timestamp = nowTs;
+      customer.updatedAt = fullNowLabel;
+      customersDirty = true;
+      if (detectedName && detectedName !== customer.name) {
+        customer.name = detectedName;
+        customer.nameConfirmedByCustomer = true;
+      } else if (!customer.nameConfirmedByCustomer && incomingProfileName && customer.name === 'Pelanggan WhatsApp') {
+        customer.name = incomingProfileName;
+      }
+    }
+
+    let conv = conversations.find((c) => c.phone === cleanPhone);
+    if (!conv) {
+      conv = {
+        phone: cleanPhone,
+        customerName: customer.name || 'Pelanggan WhatsApp',
+        lastMessagePreview: '',
+        lastMessageAt: nowLabel,
+        lastTimestamp: nowTs,
+        unreadCount: 0,
+        balqisPaused: false,
+        messages: [],
+      };
+      conversations.unshift(conv);
+    } else {
+      // Keep conversation display name synced with saved customer database record
+      conv.customerName = customer.name || conv.customerName;
+    }
+
+    const complaintCheck = detectComplaintFromText(incomingText);
+    const safeImageUrl = params.proofImageUrl ? sanitizeProofImageDataUrl(params.proofImageUrl) : null;
+    const isComplaintImage = Boolean(safeImageUrl && complaintCheck.isComplaint);
+    const safeProofUrl = safeImageUrl && !isComplaintImage ? safeImageUrl : null;
+    let savedProof: WhatsAppPaymentProof | undefined;
+    let createdTicket: WhatsAppComplaintTicket | undefined;
+    let complaintsDirty = false;
+
+    if (safeProofUrl) {
+      const proofOrderId = conv.activeOrderId || `WA-MENUNGGU-${nowTs.toString().slice(-5)}`;
+      const draftSubtotal = (conv.draft?.items || []).reduce((s, it) => s + it.price * it.qty, 0);
+      const draftTotal = draftSubtotal + (conv.draft?.shippingFee || 0);
+      savedProof = {
+        id: `PROOF-${nowTs}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,
+        phone: cleanPhone,
+        customerName: conv.customerName,
+        orderId: proofOrderId,
+        amount: draftTotal,
+        paymentMethod: conv.draft?.paymentMethod || 'Transfer Bank / QRIS',
+        imageUrl: safeProofUrl,
+        fileName: (params.proofFileName || 'bukti-bayar-wa.jpg').slice(0, 80),
+        note: incomingText.slice(0, 280),
+        status: 'menunggu',
+        uploadedAt: fullNowLabel,
+        timestamp: nowTs,
+      };
+      proofs.unshift(savedProof);
+      await saveWhatsAppProofs(proofs);
+
+      // Attach saved proof reference onto linked OrderRecord if it exists in admin_private
+      if (conv.activeOrderId) {
+        const privSnap = ((await getStoreSnapshot('admin_private').catch(() => null)) || {}) as Record<string, unknown>;
+        const existingOrders = Array.isArray(privSnap.orders)
+          ? (privSnap.orders as Array<Record<string, unknown>>)
+          : [];
+        let changed = false;
+        const nextOrders = existingOrders.map((o) => {
+          if (String(o.id || '') === conv?.activeOrderId) {
+            changed = true;
+            return { ...o, proof: savedProof?.id || 'bukti-wa-terupload' };
+          }
+          return o;
+        });
+        if (changed) {
+          await upsertStoreSnapshot('admin_private', { ...privSnap, orders: nextOrders });
+        }
+      }
+
+      await appendAdminNotifications([
+        {
+          id: `notif-wa-proof-${savedProof.id}`,
+          type: 'payment',
+          title: 'Bukti Bayar WhatsApp Masuk',
+          message: `${conv.customerName} (+${cleanPhone}) mengirim bukti pembayaran untuk ${proofOrderId}. Siap divalidasi di tab WhatsApp.`,
+          actor: conv.customerName,
+          refId: savedProof.id,
+          targetTab: 'whatsapp',
+        },
+      ]);
+    }
+
+    const inboundMsg: WhatsAppMessage = {
+      id: `WA-IN-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'customer',
+      text:
+        incomingText ||
+        (isComplaintImage
+          ? 'Mengirim foto bukti keluhan pelanggan.'
+          : safeProofUrl
+            ? 'Mengirim foto bukti pembayaran.'
+            : ''),
+      timestamp: nowTs,
+      createdAt: nowLabel,
+      mediaUrl: safeImageUrl || undefined,
+      mediaKind: safeImageUrl ? 'image' : undefined,
+      proofId: savedProof?.id,
+      orderId: conv.activeOrderId,
+      deliveryStatus: 'received',
+    };
+    conv.messages.push(inboundMsg);
+    conv.lastMessagePreview = inboundMsg.text.slice(0, 110);
+    conv.lastMessageAt = nowLabel;
+    conv.lastTimestamp = nowTs;
+    conv.unreadCount = (conv.unreadCount || 0) + 1;
+
+    let replyMessage: WhatsAppMessage | undefined;
+    let createdOrderId: string | undefined;
+
+    if ((settings.autoReplyEnabled || params.forceAutoReply) && !conv.balqisPaused) {
+      const generated = await generateBalqisWhatsAppReply({
+        incomingText: inboundMsg.text,
+        hasProofImage: Boolean(savedProof),
+        conversation: conv,
+        publicCatalog,
+        settings,
+        baseUrl,
+      });
+
+      const recommendedProducts: WhatsAppProductRecommendation[] = [];
+      let extraReceiptText = '';
+      const extraBlocks: string[] = [];
+
+      // Guarantee complaint ticket creation even if LLM omits the action tag
+      const hasComplaintAction = generated.actions.some((a) => a.type === 'create_complaint');
+      if (complaintCheck.isComplaint && !hasComplaintAction) {
+        generated.actions.push({
+          type: 'create_complaint',
+          category: complaintCheck.category,
+          priority: complaintCheck.priority,
+          subject: complaintCheck.subject,
+          description: incomingText.slice(0, 1000),
+          orderId: complaintCheck.orderId || conv.activeOrderId,
+        });
+      }
+
+      // Guarantee customer name persistence if extracted deterministically
+      if (detectedName && !generated.actions.some((a) => a.type === 'save_customer')) {
+        generated.actions.push({ type: 'save_customer', name: detectedName });
+      }
+
+      for (const act of generated.actions) {
+        if (act.type === 'save_customer') {
+          const cleanName = sanitizeCustomerName(act.name);
+          if (cleanName && customer) {
+            customer.name = cleanName;
+            customer.nameConfirmedByCustomer = true;
+            if (act.address) customer.address = act.address.slice(0, 260);
+            customer.updatedAt = fullNowLabel;
+            conv.customerName = cleanName;
+            customersDirty = true;
+          }
+        } else if (act.type === 'create_complaint') {
+          const ticketId = generateComplaintTicketId(complaints);
+          const ticket: WhatsAppComplaintTicket = {
+            ticketId,
+            phone: cleanPhone,
+            customerName: customer.name || conv.customerName,
+            orderId: act.orderId || conv.activeOrderId,
+            category: act.category,
+            priority: act.priority,
+            subject: act.subject.slice(0, 120),
+            description: (act.description || incomingText).slice(0, 1000),
+            evidenceUrl: isComplaintImage && safeImageUrl ? safeImageUrl : undefined,
+            status: 'baru',
+            createdAt: fullNowLabel,
+            updatedAt: fullNowLabel,
+            timestamp: nowTs,
+            history: [
+              {
+                at: fullNowLabel,
+                actor: 'Balqis (WhatsApp)',
+                status: 'baru',
+                note: 'Tiket keluhan otomatis dibuat dari laporan WhatsApp pelanggan.',
+              },
+            ],
+          };
+          complaints.unshift(ticket);
+          complaintsDirty = true;
+          createdTicket = ticket;
+          customer.totalComplaints = (customer.totalComplaints || 0) + 1;
+          customer.lastTicketId = ticketId;
+          customer.updatedAt = fullNowLabel;
+          customersDirty = true;
+          inboundMsg.complaintTicketId = ticketId;
+
+          extraBlocks.push(formatComplaintTicketMessage(ticket, 'created'));
+
+          await appendAdminNotifications([
+            {
+              id: `notif-wa-cmp-${ticketId}`,
+              type: 'comment',
+              title: `Tiket Komplain Baru (${ticketId})`,
+              message: `${ticket.customerName} (+${cleanPhone}): ${ticket.subject} [${ticket.priority.toUpperCase()}]. Perlu diproses, diverifikasi & divalidasi.`,
+              actor: ticket.customerName,
+              refId: ticketId,
+              targetTab: 'whatsapp',
+            },
+          ]);
+        } else if (act.type === 'check_complaint_status') {
+          const targetTicket = act.ticketId
+            ? complaints.find(
+                (t) => t.ticketId.toUpperCase() === act.ticketId!.toUpperCase() && t.phone === cleanPhone
+              )
+            : complaints.find((t) => t.phone === cleanPhone);
+          if (targetTicket) {
+            extraBlocks.push(formatComplaintTicketMessage(targetTicket, 'status'));
+          } else {
+            extraBlocks.push(
+              act.ticketId
+                ? `Mohon maaf Kak, tiket *${act.ticketId}* tidak ditemukan pada nomor WhatsApp ini. Mohon pastikan kode tiketnya sesuai ya Kak 🙏`
+                : `Saat ini belum ada tiket keluhan yang tercatat untuk nomor WhatsApp Kakak.`
+            );
+          }
+        } else if (act.type === 'recommend_products') {
+          for (const pid of act.ids) {
+            const p = products.find((item) => item.id === pid);
+            if (p && !recommendedProducts.some((x) => x.id === p.id)) {
+              recommendedProducts.push(toProductRecommendation(p, baseUrl));
+            }
+          }
+        } else if (act.type === 'select_shipping') {
+          const found = couriers.find(
+            (c) =>
+              c.id.toLowerCase() === act.courierId.toLowerCase() ||
+              c.name.toLowerCase().includes(act.courierId.toLowerCase())
+          );
+          if (found) {
+            const draftItems = conv.draft?.items || [];
+            const sub = draftItems.reduce((s, i) => s + i.price * i.qty, 0);
+            conv.draft = {
+              items: draftItems,
+              ...conv.draft,
+              courierId: found.id,
+              courierName: `${found.name} (${found.serviceName})`,
+              shippingService: found.serviceName,
+              shippingFee: computeWaShippingFee(sub, found, shippingSettings),
+              updatedAt: new Date().toISOString(),
+            };
+          }
+        } else if (act.type === 'select_payment') {
+          conv.draft = {
+            items: conv.draft?.items || [],
+            ...conv.draft,
+            paymentMethod: act.method,
+            awaitingProof: true,
+            updatedAt: new Date().toISOString(),
+          };
+        } else if (act.type === 'create_order' && settings.autoCreateOrders) {
+          const orderItems: Array<{
+            productId: number;
+            name: string;
+            variant: string;
+            price: number;
+            qty: number;
+          }> = [];
+          for (const reqItem of act.items) {
+            const prod = products.find((p) => p.id === reqItem.productId);
+            if (!prod) continue;
+            orderItems.push({
+              productId: prod.id,
+              name: prod.name,
+              variant: reqItem.variant || prod.variants[0] || 'Standard',
+              price: prod.price,
+              qty: reqItem.qty,
+            });
+          }
+          if (orderItems.length > 0) {
+            const subtotal = orderItems.reduce((s, it) => s + it.price * it.qty, 0);
+            const selectedCourier =
+              couriers.find(
+                (c) =>
+                  act.courierId &&
+                  (c.id.toLowerCase() === act.courierId.toLowerCase() ||
+                    c.name.toLowerCase().includes(act.courierId.toLowerCase()))
+              ) ||
+              couriers.find((c) => c.id === shippingSettings.defaultCourierId) ||
+              couriers.find((c) => c.isDefault) ||
+              couriers[0];
+            const shippingFee = computeWaShippingFee(subtotal, selectedCourier, shippingSettings);
+            const total = subtotal + shippingFee;
+            const orderId = `WA-${new Date().getFullYear()}-${String(nowTs).slice(-5)}`;
+            const payMethod = act.paymentMethod === 'QRIS' ? 'QRIS' : 'Transfer Bank';
+            const buyerName = (
+              sanitizeCustomerName(act.customerName) ||
+              customer.name ||
+              conv.customerName ||
+              'Pelanggan WhatsApp'
+            ).slice(0, 80);
+            const buyerAddress = (act.address || conv.draft?.address || customer.address || 'Konfirmasi via WhatsApp').slice(0, 260);
+
+            const newOrderRecord = {
+              id: orderId,
+              status: 'Booking',
+              orderType: 'cart',
+              name: buyerName,
+              wa: `+${cleanPhone}`,
+              email: '',
+              address: buyerAddress,
+              payment: `${payMethod} (Kasir Non-Tunai WA)`,
+              proof: '',
+              total,
+              items: orderItems.map(
+                (it) => `${it.name} (${it.variant}) × ${it.qty} — ${formatRpId(it.price * it.qty)}`
+              ),
+              createdAt: fullNowLabel,
+              shippingCourierId: selectedCourier?.id,
+              shippingCourierName: selectedCourier?.name,
+              shippingService: selectedCourier?.serviceName,
+              shippingFee,
+              shippingStatus: 'menunggu',
+            };
+
+            const privSnap = ((await getStoreSnapshot('admin_private').catch(() => null)) || {}) as Record<string, unknown>;
+            const existingOrders = Array.isArray(privSnap.orders)
+              ? (privSnap.orders as Array<Record<string, unknown>>)
+              : [];
+            await upsertStoreSnapshot('admin_private', {
+              ...privSnap,
+              orders: [newOrderRecord, ...existingOrders].slice(0, 400),
+            });
+
+            createdOrderId = orderId;
+            conv.activeOrderId = orderId;
+            conv.activeOrderStatus = 'Booking';
+            conv.customerName = buyerName;
+            customer.name = buyerName;
+            if (buyerAddress !== 'Konfirmasi via WhatsApp') customer.address = buyerAddress;
+            customer.totalOrders = (customer.totalOrders || 0) + 1;
+            customer.lastOrderId = orderId;
+            customer.updatedAt = fullNowLabel;
+            customersDirty = true;
+
+            conv.draft = {
+              items: orderItems,
+              customerName: buyerName,
+              address: buyerAddress,
+              courierId: selectedCourier?.id,
+              courierName: selectedCourier ? `${selectedCourier.name} (${selectedCourier.serviceName})` : '-',
+              shippingService: selectedCourier?.serviceName,
+              shippingFee,
+              paymentMethod: payMethod,
+              orderId,
+              awaitingProof: true,
+              updatedAt: new Date().toISOString(),
+            };
+
+            extraReceiptText = formatOrderReceiptMessage({
+              orderId,
+              customerName: buyerName,
+              address: buyerAddress,
+              items: orderItems,
+              subtotal,
+              shippingName: selectedCourier ? `${selectedCourier.name} ${selectedCourier.serviceName}` : 'Kurir',
+              shippingFee,
+              total,
+              paymentMethod: payMethod,
+              paymentInfo,
+              status: 'Booking',
+            });
+
+            await appendAdminNotifications([
+              {
+                id: `notif-wa-order-${orderId}`,
+                type: 'order',
+                title: 'Pesanan Baru via WhatsApp (Balqis)',
+                message: `${buyerName} (+${cleanPhone}) memesan ${orderItems[0].name}${orderItems.length > 1 ? ` +${orderItems.length - 1} item` : ''} — ${formatRpId(total)}. Menunggu upload bukti bayar.`,
+                actor: buyerName,
+                refId: orderId,
+                targetTab: 'whatsapp',
+              },
+            ]);
+          }
+        }
+      }
+
+      const finalReplyText = [generated.replyText, extraReceiptText, ...extraBlocks]
+        .filter(Boolean)
+        .join('\n\n');
+      const delivery = await sendOutboundWhatsAppMessage(cleanPhone, finalReplyText, settings);
+      const replyTs = Date.now();
+      replyMessage = {
+        id: `WA-OUT-${replyTs}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'balqis',
+        text: finalReplyText,
+        timestamp: replyTs,
+        createdAt: formatTimeLabelServer(),
+        orderId: createdOrderId || conv.activeOrderId,
+        complaintTicketId: createdTicket?.ticketId,
+        recommendedProducts: recommendedProducts.length > 0 ? recommendedProducts : undefined,
+        deliveryStatus: delivery.sent ? 'sent' : 'logged',
+        deliveryNote: delivery.note,
+      };
+      conv.messages.push(replyMessage);
+      conv.lastMessagePreview = replyMessage.text.slice(0, 110);
+      conv.lastMessageAt = replyMessage.createdAt;
+      conv.lastTimestamp = replyTs;
+    }
+
+    const saves: Array<Promise<unknown>> = [saveWhatsAppConversations(conversations)];
+    if (customersDirty) saves.push(saveWhatsAppCustomers(customers));
+    if (complaintsDirty) saves.push(saveWhatsAppComplaints(complaints));
+    await Promise.all(saves);
+
+    return {
+      conversation: conv,
+      proof: savedProof,
+      createdOrderId,
+      complaintTicket: createdTicket,
+      customer,
+      replyMessage,
+    };
+  };
+
+  // Public Meta WhatsApp Webhook Verification (GET)
+  app.get('/api/whatsapp/webhook', (req: Request, res: Response) => {
+    const mode = String(req.query['hub.mode'] || '');
+    const token = String(req.query['hub.verify_token'] || '');
+    const challenge = String(req.query['hub.challenge'] || '');
+    const expected = cleanSecretKey(process.env.WHATSAPP_VERIFY_TOKEN);
+
+    if (!expected || mode !== 'subscribe' || !token) {
+      res.sendStatus(403);
+      return;
+    }
+    const tokenBuf = Buffer.from(token);
+    const expectedBuf = Buffer.from(expected);
+    if (tokenBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(tokenBuf, expectedBuf)) {
+      res.sendStatus(403);
+      return;
+    }
+    res.status(200).type('text/plain').send(challenge);
+  });
+
+  // Public Meta WhatsApp Incoming Webhook (POST)
+  app.post('/api/whatsapp/webhook', async (req: Request, res: Response) => {
+    const appSecret = cleanSecretKey(process.env.WHATSAPP_APP_SECRET);
+    if (appSecret) {
+      const sigHeader = String(req.headers['x-hub-signature-256'] || '');
+      const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+      if (!sigHeader.startsWith('sha256=') || !rawBody) {
+        res.sendStatus(403);
+        return;
+      }
+      const expectedSig = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+      const a = Buffer.from(sigHeader);
+      const b = Buffer.from(expectedSig);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        res.sendStatus(403);
+        return;
+      }
+    }
+
+    // Acknowledge Meta promptly so retries aren't triggered
+    const payload = req.body as {
+      entry?: Array<{
+        changes?: Array<{
+          value?: {
+            contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>;
+            messages?: Array<{
+              from?: string;
+              type?: string;
+              text?: { body?: string };
+              image?: { id?: string; caption?: string };
+            }>;
+          };
+        }>;
+      }>;
+    };
+
+    const entries = Array.isArray(payload?.entry) ? payload.entry : [];
+    const jobs: Array<Promise<unknown>> = [];
+    for (const entry of entries) {
+      const changes = Array.isArray(entry.changes) ? entry.changes : [];
+      for (const ch of changes) {
+        const val = ch?.value;
+        const contacts = Array.isArray(val?.contacts) ? val.contacts : [];
+        const messages = Array.isArray(val?.messages) ? val.messages : [];
+        for (const msg of messages) {
+          const from = normalizeWaPhone(msg?.from);
+          if (!from) continue;
+          const contact = contacts.find((c) => normalizeWaPhone(c?.wa_id) === from);
+          const customerName = contact?.profile?.name || 'Pelanggan WhatsApp';
+          if (msg.type === 'text' && msg.text?.body) {
+            jobs.push(
+              processIncomingWhatsAppEvent({
+                phone: from,
+                customerName,
+                text: msg.text.body,
+                req,
+              }).catch(() => undefined)
+            );
+          } else if (msg.type === 'image' && msg.image?.id) {
+            jobs.push(
+              (async () => {
+                const dataUrl = await fetchMetaWhatsAppMediaAsDataUrl(msg.image?.id || '');
+                await processIncomingWhatsAppEvent({
+                  phone: from,
+                  customerName,
+                  text: msg.image?.caption || 'Mengirim foto bukti pembayaran.',
+                  proofImageUrl: dataUrl,
+                  proofFileName: `wa-proof-${msg.image?.id || 'img'}.jpg`,
+                  req,
+                });
+              })().catch(() => undefined)
+            );
+          }
+        }
+      }
+    }
+
+    if (jobs.length > 0) {
+      await Promise.allSettled(jobs);
+    }
+    res.sendStatus(200);
+  });
+
+  // Public Open-Source QR REST Gateway Incoming Webhook (WAHA / Evolution API / Generic REST)
+  app.post('/api/whatsapp/gateway-webhook', async (req: Request, res: Response) => {
+    const settings = await getWhatsAppSettings();
+    const cfg = getGatewayRuntimeConfig(settings);
+
+    if (cfg.webhookSecret) {
+      const authHeader = String(req.headers.authorization || '');
+      const bearerToken = authHeader.toLowerCase().startsWith('bearer ')
+        ? authHeader.slice(7).trim()
+        : '';
+      const candidateSecret = String(
+        req.headers['x-webhook-secret'] ||
+          req.headers['x-api-key'] ||
+          req.headers.apikey ||
+          bearerToken ||
+          ''
+      ).trim();
+      const a = Buffer.from(candidateSecret);
+      const b = Buffer.from(cfg.webhookSecret);
+      if (!candidateSecret || a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        res.sendStatus(403);
+        return;
+      }
+    }
+
+    const events = parseAnyGatewayWebhookPayload(req.body, cfg.provider);
+    if (events.length > 0) {
+      await Promise.allSettled(
+        events.map(async (ev) => {
+          const proofImageUrl =
+            ev.mediaBase64 || ev.mediaUrl ? await fetchGatewayMediaAsDataUrl(ev, cfg) : null;
+          await processIncomingWhatsAppEvent({
+            phone: ev.phone,
+            customerName: ev.customerName,
+            text:
+              ev.text || (proofImageUrl ? 'Mengirim foto bukti pembayaran.' : ''),
+            proofImageUrl,
+            proofFileName: ev.mediaFileName || `wa-proof-${ev.eventSource}.jpg`,
+            req,
+          });
+        })
+      );
+    }
+
+    res.json({ ok: true, processed: events.length });
+  });
+
+  // Protected Admin: Check live QR gateway session status (WAHA / Evolution API / Generic)
+  app.get('/api/admin/whatsapp/gateway/status', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const settings = await getWhatsAppSettings();
+    const cfg = getGatewayRuntimeConfig(settings);
+    const checkedAt = new Date().toISOString();
+
+    if (cfg.provider === 'meta-cloud') {
+      const env = getWhatsAppEnvStatus();
+      const payload: WhatsAppGatewayStatusPayload = {
+        provider: 'meta-cloud',
+        sessionName: 'meta-cloud',
+        configured: env.cloudApiConfigured,
+        state: env.cloudApiConfigured ? 'WORKING' : 'unconfigured',
+        qrSupported: false,
+        message: env.cloudApiConfigured
+          ? 'Meta WhatsApp Business Cloud API siap digunakan.'
+          : 'Isi WHATSAPP_ACCESS_TOKEN dan WHATSAPP_PHONE_NUMBER_ID di env server.',
+        checkedAt,
+      };
+      res.json(payload);
+      return;
+    }
+
+    if (!cfg.validated) {
+      const payload: WhatsAppGatewayStatusPayload = {
+        provider: cfg.provider,
+        sessionName: cfg.sessionName,
+        configured: false,
+        state: 'unconfigured',
+        qrSupported: true,
+        message:
+          'Atur WHATSAPP_GATEWAY_URL (dan opsional WHATSAPP_GATEWAY_API_KEY) di server env untuk menampilkan QR Code.',
+        checkedAt,
+      };
+      res.json(payload);
+      return;
+    }
+
+    try {
+      const endpoints = buildGatewayEndpoints(cfg.provider, cfg.validated.url, cfg.sessionName);
+      const headers = buildGatewayAuthHeaders(cfg.provider, cfg.apiKey);
+      const apiRes = await withTimeout(
+        fetch(endpoints.status, { method: 'GET', headers }),
+        7_000,
+        'wa-gw-status'
+      );
+      if (apiRes.status === 404) {
+        res.json({
+          provider: cfg.provider,
+          sessionName: cfg.sessionName,
+          configured: true,
+          state: 'STOPPED',
+          qrSupported: true,
+          message: 'Sesi belum dimulai. Klik "Mulai Sesi & Tampilkan QR".',
+          checkedAt,
+        } satisfies WhatsAppGatewayStatusPayload);
+        return;
+      }
+      if (!apiRes.ok) {
+        res.json({
+          provider: cfg.provider,
+          sessionName: cfg.sessionName,
+          configured: true,
+          state: 'FAILED',
+          qrSupported: true,
+          message: `Gateway merespon HTTP ${apiRes.status}. Pastikan API key & nama sesi sesuai.`,
+          checkedAt,
+        } satisfies WhatsAppGatewayStatusPayload);
+        return;
+      }
+      const data = await apiRes.json().catch(() => ({}));
+      const norm = normalizeGatewaySessionState(cfg.provider, data);
+      res.json({
+        provider: cfg.provider,
+        sessionName: cfg.sessionName,
+        configured: true,
+        state: norm.state,
+        connectedPhone: norm.connectedPhone,
+        connectedName: norm.connectedName,
+        message: norm.message,
+        qrSupported: true,
+        checkedAt,
+      } satisfies WhatsAppGatewayStatusPayload);
+    } catch {
+      res.json({
+        provider: cfg.provider,
+        sessionName: cfg.sessionName,
+        configured: true,
+        state: 'FAILED',
+        qrSupported: true,
+        message: 'Tidak dapat terhubung ke gateway QR saat ini. Periksa URL & status server gateway.',
+        checkedAt,
+      } satisfies WhatsAppGatewayStatusPayload);
+    }
+  });
+
+  // Protected Admin: Start/create QR session on open-source gateway
+  app.post('/api/admin/whatsapp/gateway/start', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const settings = await getWhatsAppSettings();
+    const cfg = getGatewayRuntimeConfig(settings);
+    if (cfg.provider === 'meta-cloud') {
+      res.status(400).json({ error: 'Meta Cloud API tidak memakai sesi QR code.' });
+      return;
+    }
+    if (!cfg.validated) {
+      res.status(400).json({
+        error: 'WHATSAPP_GATEWAY_URL belum diatur di environment server.',
+      });
+      return;
+    }
+
+    const baseUrl = resolvePublicBaseUrl(req, settings.publicBaseUrl);
+    const webhookUrl = baseUrl ? `${baseUrl}/api/whatsapp/gateway-webhook` : '';
+    const endpoints = buildGatewayEndpoints(cfg.provider, cfg.validated.url, cfg.sessionName);
+    const headers = buildGatewayAuthHeaders(cfg.provider, cfg.apiKey);
+
+    try {
+      if (cfg.provider === 'waha') {
+        const wahaBody: Record<string, unknown> = {
+          name: cfg.sessionName,
+          config: webhookUrl
+            ? {
+                webhooks: [
+                  {
+                    url: webhookUrl,
+                    events: ['message'],
+                    ...(cfg.webhookSecret
+                      ? {
+                          customHeaders: [
+                            { name: 'X-Webhook-Secret', value: cfg.webhookSecret },
+                          ],
+                        }
+                      : {}),
+                  },
+                ],
+              }
+            : undefined,
+        };
+        const apiRes = await withTimeout(
+          fetch(endpoints.start, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(wahaBody),
+          }),
+          10_000,
+          'wa-gw-start-waha'
+        );
+        const data = await apiRes.json().catch(() => ({}));
+        if (!apiRes.ok && apiRes.status !== 409 && apiRes.status !== 422) {
+          res.status(502).json({ error: `Gagal memulai sesi WAHA (HTTP ${apiRes.status}).` });
+          return;
+        }
+        const norm = normalizeGatewaySessionState('waha', data);
+        res.json({
+          provider: 'waha',
+          sessionName: cfg.sessionName,
+          configured: true,
+          state: norm.state === 'STOPPED' ? 'STARTING' : norm.state,
+          connectedPhone: norm.connectedPhone,
+          connectedName: norm.connectedName,
+          qrSupported: true,
+          checkedAt: new Date().toISOString(),
+        } satisfies WhatsAppGatewayStatusPayload);
+        return;
+      }
+
+      if (cfg.provider === 'evolution') {
+        const createEndpoint = (endpoints as { create?: string }).create || endpoints.start;
+        // Attempt instance create first (403/409 means instance already exists)
+        await withTimeout(
+          fetch(createEndpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              instanceName: cfg.sessionName,
+              qrcode: true,
+              integration: 'WHATSAPP-BAILEYS',
+              ...(webhookUrl
+                ? {
+                    webhook: {
+                      url: webhookUrl,
+                      byEvents: false,
+                      base64: true,
+                      events: ['MESSAGES_UPSERT'],
+                      ...(cfg.webhookSecret
+                        ? { headers: { 'x-webhook-secret': cfg.webhookSecret } }
+                        : {}),
+                    },
+                  }
+                : {}),
+            }),
+          }),
+          10_000,
+          'wa-gw-evo-create'
+        ).catch(() => null);
+
+        const connectRes = await withTimeout(
+          fetch(endpoints.start, { method: 'GET', headers }),
+          10_000,
+          'wa-gw-evo-connect'
+        );
+        const data = await connectRes.json().catch(() => ({}));
+        const qr = extractQrFromGatewayJson(data);
+        const norm = normalizeGatewaySessionState('evolution', data);
+        res.json({
+          provider: 'evolution',
+          sessionName: cfg.sessionName,
+          configured: true,
+          state: qr.qrDataUrl ? 'SCAN_QR_CODE' : norm.state === 'STOPPED' ? 'STARTING' : norm.state,
+          connectedPhone: norm.connectedPhone,
+          connectedName: norm.connectedName,
+          qrDataUrl: qr.qrDataUrl || undefined,
+          pairingCode: qr.pairingCode,
+          qrSupported: true,
+          checkedAt: new Date().toISOString(),
+        });
+        return;
+      }
+
+      // Generic REST QR Gateway
+      const genRes = await withTimeout(
+        fetch(endpoints.start, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            session: cfg.sessionName,
+            webhookUrl: webhookUrl || undefined,
+          }),
+        }),
+        10_000,
+        'wa-gw-gen-start'
+      );
+      if (!genRes.ok) {
+        res.status(502).json({ error: `Gagal memulai sesi gateway (HTTP ${genRes.status}).` });
+        return;
+      }
+      const data = await genRes.json().catch(() => ({}));
+      const qr = extractQrFromGatewayJson(data);
+      const norm = normalizeGatewaySessionState('generic', data);
+      res.json({
+        provider: 'generic',
+        sessionName: cfg.sessionName,
+        configured: true,
+        state: qr.qrDataUrl ? 'SCAN_QR_CODE' : norm.state === 'STOPPED' ? 'STARTING' : norm.state,
+        connectedPhone: norm.connectedPhone,
+        connectedName: norm.connectedName,
+        qrDataUrl: qr.qrDataUrl || undefined,
+        qrSupported: true,
+        checkedAt: new Date().toISOString(),
+      });
+    } catch {
+      res.status(502).json({
+        error: 'Tidak dapat menghubungi server gateway WhatsApp QR. Pastikan gateway sedang berjalan.',
+      });
+    }
+  });
+
+  // Protected Admin: Fetch live QR code image from open-source gateway
+  app.get('/api/admin/whatsapp/gateway/qr', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const settings = await getWhatsAppSettings();
+    const cfg = getGatewayRuntimeConfig(settings);
+    if (cfg.provider === 'meta-cloud' || !cfg.validated) {
+      res.status(400).json({ error: 'QR Gateway belum dikonfigurasi di server env.' });
+      return;
+    }
+
+    try {
+      const endpoints = buildGatewayEndpoints(cfg.provider, cfg.validated.url, cfg.sessionName);
+      const headers = buildGatewayAuthHeaders(cfg.provider, cfg.apiKey);
+      delete headers['Content-Type'];
+      const apiRes = await withTimeout(
+        fetch(endpoints.qr, { method: 'GET', headers }),
+        9_000,
+        'wa-gw-qr'
+      );
+      if (!apiRes.ok) {
+        res.status(apiRes.status === 404 ? 404 : 502).json({
+          error:
+            apiRes.status === 404
+              ? 'QR belum siap. Klik "Mulai Sesi & Tampilkan QR" terlebih dahulu.'
+              : `Gagal mengambil QR dari gateway (HTTP ${apiRes.status}).`,
+        });
+        return;
+      }
+      const contentType = String(apiRes.headers.get('content-type') || '').toLowerCase();
+      if (contentType.startsWith('image/')) {
+        const arrBuf = await apiRes.arrayBuffer();
+        if (arrBuf.byteLength === 0 || arrBuf.byteLength > 1_200_000) {
+          res.status(502).json({ error: 'Ukuran gambar QR tidak valid.' });
+          return;
+        }
+        const buf = Buffer.from(arrBuf);
+        const detected = detectImageMimeFromMagicBytes(buf);
+        if (!detected || !['image/png', 'image/jpeg', 'image/webp'].includes(detected)) {
+          res.status(502).json({ error: 'Format gambar QR dari gateway tidak didukung.' });
+          return;
+        }
+        res.json({
+          qrDataUrl: `data:${detected};base64,${buf.toString('base64')}`,
+          provider: cfg.provider,
+          sessionName: cfg.sessionName,
+        });
+        return;
+      }
+
+      const json = await apiRes.json().catch(() => ({}));
+      const extracted = extractQrFromGatewayJson(json);
+      if (!extracted.qrDataUrl) {
+        const rawFallback =
+          typeof json === 'string' ? normalizeGatewayQrPayload(json) : null;
+        if (rawFallback) {
+          res.json({
+            qrDataUrl: rawFallback,
+            provider: cfg.provider,
+            sessionName: cfg.sessionName,
+          });
+          return;
+        }
+        res.status(404).json({
+          error: 'QR code belum tersedia atau sesi WhatsApp sudah terhubung.',
+        });
+        return;
+      }
+      res.json({
+        qrDataUrl: extracted.qrDataUrl,
+        pairingCode: extracted.pairingCode,
+        provider: cfg.provider,
+        sessionName: cfg.sessionName,
+      });
+    } catch {
+      res.status(502).json({ error: 'Koneksi pengambilan QR code sedang sibuk.' });
+    }
+  });
+
+  // Protected Admin: Logout / disconnect WhatsApp QR session
+  app.post('/api/admin/whatsapp/gateway/logout', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const settings = await getWhatsAppSettings();
+    const cfg = getGatewayRuntimeConfig(settings);
+    if (cfg.provider === 'meta-cloud' || !cfg.validated) {
+      res.status(400).json({ error: 'QR Gateway belum dikonfigurasi.' });
+      return;
+    }
+    const endpoints = buildGatewayEndpoints(cfg.provider, cfg.validated.url, cfg.sessionName);
+    const headers = buildGatewayAuthHeaders(cfg.provider, cfg.apiKey);
+    try {
+      const apiRes = await withTimeout(
+        cfg.provider === 'evolution'
+          ? fetch(endpoints.logout, { method: 'DELETE', headers })
+          : fetch(endpoints.logout, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ name: cfg.sessionName, session: cfg.sessionName }),
+            }),
+        8_000,
+        'wa-gw-logout'
+      );
+      if (!apiRes.ok && apiRes.status !== 404) {
+        res.status(502).json({ error: `Gagal memutuskan sesi (HTTP ${apiRes.status}).` });
+        return;
+      }
+      res.json({ ok: true, state: 'STOPPED' });
+    } catch {
+      res.status(502).json({ error: 'Gagal menghubungi gateway saat logout.' });
+    }
+  });
+
+  // Admin: Get full WhatsApp state (settings, env flags only, threads, proofs, catalog helpers)
+  app.get('/api/admin/whatsapp/state', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const [settings, conversations, proofs, customers, complaints, pubSnap] = await Promise.all([
+      getWhatsAppSettings(),
+      listWhatsAppConversations(),
+      listWhatsAppProofs(),
+      listWhatsAppCustomers(),
+      listWhatsAppComplaints(),
+      getCachedPublicCatalogSnapshot(),
+    ]);
+    const publicCatalog =
+      pubSnap && typeof pubSnap === 'object' ? (pubSnap as Record<string, unknown>) : null;
+    const baseUrl = resolvePublicBaseUrl(req, settings.publicBaseUrl);
+    const products = extractWaCatalogProducts(publicCatalog).slice(0, 40).map((p) =>
+      toProductRecommendation(p, baseUrl)
+    );
+    const couriers = extractWaShippingCouriers(publicCatalog);
+    const paymentInfo = extractWaPaymentInfo(publicCatalog);
+    res.json({
+      settings,
+      envStatus: getWhatsAppEnvStatus(),
+      webhookUrl: `${baseUrl || ''}/api/whatsapp/webhook`,
+      gatewayWebhookUrl: `${baseUrl || ''}/api/whatsapp/gateway-webhook`,
+      resolvedBaseUrl: baseUrl,
+      conversations,
+      proofs,
+      customers,
+      complaints,
+      complaintReport: computeComplaintReportSummary(complaints),
+      products,
+      couriers,
+      paymentInfo,
+    });
+  });
+
+  // Admin: Customer Database CRUD
+  app.get('/api/admin/whatsapp/customers', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses database pelanggan tidak diizinkan.' });
+      return;
+    }
+    const customers = await listWhatsAppCustomers();
+    res.json({ customers });
+  });
+
+  app.post('/api/admin/whatsapp/customers', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses database pelanggan tidak diizinkan.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      phone?: string;
+      name?: string;
+      address?: string;
+      notes?: string;
+    };
+    const phone = normalizeWaPhone(body.phone);
+    const safeName = sanitizeCustomerName(body.name);
+    if (!phone || phone.length < 8) {
+      res.status(400).json({ error: 'Nomor WhatsApp pelanggan tidak valid.' });
+      return;
+    }
+    if (!safeName) {
+      res.status(400).json({ error: 'Nama pelanggan wajib diisi (2-60 karakter).' });
+      return;
+    }
+    const [customers, conversations] = await Promise.all([
+      listWhatsAppCustomers(),
+      listWhatsAppConversations(),
+    ]);
+    const nowTs = Date.now();
+    const nowLabel = `${new Date().toLocaleDateString('id-ID')} · ${formatTimeLabelServer()}`;
+    let record = customers.find((c) => c.phone === phone);
+    if (record) {
+      record.name = safeName;
+      record.nameConfirmedByCustomer = true;
+      record.address = typeof body.address === 'string' ? body.address.trim().slice(0, 260) : record.address;
+      record.notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 400) : record.notes;
+      record.updatedAt = nowLabel;
+      record.timestamp = nowTs;
+    } else {
+      record = {
+        phone,
+        name: safeName,
+        source: 'admin',
+        nameConfirmedByCustomer: true,
+        address: typeof body.address === 'string' ? body.address.trim().slice(0, 260) : undefined,
+        notes: typeof body.notes === 'string' ? body.notes.trim().slice(0, 400) : undefined,
+        totalOrders: 0,
+        totalComplaints: 0,
+        lastContactAt: nowLabel,
+        createdAt: nowLabel,
+        updatedAt: nowLabel,
+        timestamp: nowTs,
+      };
+      customers.unshift(record);
+    }
+    const conv = conversations.find((c) => c.phone === phone);
+    if (conv) {
+      conv.customerName = safeName;
+      await saveWhatsAppConversations(conversations);
+    }
+    await saveWhatsAppCustomers(customers);
+    res.json({ customer: record });
+  });
+
+  app.put('/api/admin/whatsapp/customers/:phone', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses database pelanggan tidak diizinkan.' });
+      return;
+    }
+    const phone = normalizeWaPhone(req.params.phone);
+    const body = (req.body || {}) as { name?: string; address?: string; notes?: string };
+    const safeName = typeof body.name === 'string' ? sanitizeCustomerName(body.name) : null;
+    if (!phone || !safeName) {
+      res.status(400).json({ error: 'Nomor dan nama pelanggan wajib valid.' });
+      return;
+    }
+    const [customers, conversations] = await Promise.all([
+      listWhatsAppCustomers(),
+      listWhatsAppConversations(),
+    ]);
+    const record = customers.find((c) => c.phone === phone);
+    if (!record) {
+      res.status(404).json({ error: 'Data pelanggan tidak ditemukan.' });
+      return;
+    }
+    record.name = safeName;
+    record.nameConfirmedByCustomer = true;
+    record.address = typeof body.address === 'string' ? body.address.trim().slice(0, 260) : record.address;
+    record.notes = typeof body.notes === 'string' ? body.notes.trim().slice(0, 400) : record.notes;
+    record.updatedAt = `${new Date().toLocaleDateString('id-ID')} · ${formatTimeLabelServer()}`;
+    record.timestamp = Date.now();
+    const conv = conversations.find((c) => c.phone === phone);
+    if (conv) {
+      conv.customerName = safeName;
+      await saveWhatsAppConversations(conversations);
+    }
+    await saveWhatsAppCustomers(customers);
+    res.json({ customer: record });
+  });
+
+  app.delete('/api/admin/whatsapp/customers/:phone', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses database pelanggan tidak diizinkan.' });
+      return;
+    }
+    const phone = normalizeWaPhone(req.params.phone);
+    const customers = await listWhatsAppCustomers();
+    await saveWhatsAppCustomers(customers.filter((c) => c.phone !== phone));
+    res.json({ ok: true });
+  });
+
+  // Admin: Complaint Tickets & Reports
+  app.get('/api/admin/whatsapp/complaints', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul komplain tidak diizinkan.' });
+      return;
+    }
+    const complaints = await listWhatsAppComplaints();
+    res.json({
+      complaints,
+      report: computeComplaintReportSummary(complaints),
+    });
+  });
+
+  app.post('/api/admin/whatsapp/complaints', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul komplain tidak diizinkan.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      phone?: string;
+      customerName?: string;
+      orderId?: string;
+      category?: string;
+      priority?: string;
+      subject?: string;
+      description?: string;
+      notifyWhatsApp?: boolean;
+    };
+    const phone = normalizeWaPhone(body.phone);
+    const subject = String(body.subject || '').trim().slice(0, 120);
+    const description = String(body.description || subject).trim().slice(0, 1000);
+    if (!phone || phone.length < 8 || !subject) {
+      res.status(400).json({ error: 'Nomor WhatsApp dan ringkasan keluhan wajib diisi.' });
+      return;
+    }
+    const catRaw = String(body.category || 'lainnya').toLowerCase();
+    const category: WhatsAppComplaintCategory =
+      catRaw === 'produk' || catRaw === 'pengiriman' || catRaw === 'pembayaran' || catRaw === 'pelayanan'
+        ? catRaw
+        : 'lainnya';
+    const prioRaw = String(body.priority || 'sedang').toLowerCase();
+    const priority: WhatsAppComplaintPriority =
+      prioRaw === 'tinggi' || prioRaw === 'rendah' ? prioRaw : 'sedang';
+
+    const [complaints, customers, conversations] = await Promise.all([
+      listWhatsAppComplaints(),
+      listWhatsAppCustomers(),
+      listWhatsAppConversations(),
+    ]);
+    const nowTs = Date.now();
+    const nowLabel = `${new Date().toLocaleDateString('id-ID')} · ${formatTimeLabelServer()}`;
+    let customer = customers.find((c) => c.phone === phone);
+    const safeName = sanitizeCustomerName(body.customerName) || customer?.name || 'Pelanggan WhatsApp';
+    if (!customer) {
+      customer = {
+        phone,
+        name: safeName,
+        source: 'admin',
+        nameConfirmedByCustomer: Boolean(sanitizeCustomerName(body.customerName)),
+        totalOrders: 0,
+        totalComplaints: 1,
+        lastContactAt: nowLabel,
+        createdAt: nowLabel,
+        updatedAt: nowLabel,
+        timestamp: nowTs,
+      };
+      customers.unshift(customer);
+    } else {
+      customer.totalComplaints = (customer.totalComplaints || 0) + 1;
+      customer.updatedAt = nowLabel;
+      customer.timestamp = nowTs;
+    }
+    const ticketId = generateComplaintTicketId(complaints);
+    const ticket: WhatsAppComplaintTicket = {
+      ticketId,
+      phone,
+      customerName: customer.name,
+      orderId: typeof body.orderId === 'string' && body.orderId.trim() ? body.orderId.trim().slice(0, 40) : undefined,
+      category,
+      priority,
+      subject,
+      description,
+      status: 'baru',
+      createdAt: nowLabel,
+      updatedAt: nowLabel,
+      timestamp: nowTs,
+      history: [
+        {
+          at: nowLabel,
+          actor: adminSession.displayName,
+          status: 'baru',
+          note: 'Tiket keluhan dicatat manual melalui panel Admin.',
+        },
+      ],
+    };
+    customer.lastTicketId = ticketId;
+    complaints.unshift(ticket);
+    await Promise.all([saveWhatsAppComplaints(complaints), saveWhatsAppCustomers(customers)]);
+
+    if (body.notifyWhatsApp !== false) {
+      const msgText = formatComplaintTicketMessage(ticket, 'created');
+      const delivery = await sendOutboundWhatsAppMessage(phone, msgText);
+      const conv = conversations.find((c) => c.phone === phone);
+      if (conv) {
+        conv.messages.push({
+          id: `WA-CMP-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: 'balqis',
+          text: msgText,
+          timestamp: nowTs,
+          createdAt: formatTimeLabelServer(),
+          complaintTicketId: ticketId,
+          deliveryStatus: delivery.sent ? 'sent' : 'logged',
+          deliveryNote: delivery.note,
+        });
+        conv.lastMessagePreview = `Tiket keluhan dibuat: ${ticketId}`;
+        conv.lastMessageAt = formatTimeLabelServer();
+        conv.lastTimestamp = nowTs;
+        await saveWhatsAppConversations(conversations);
+      }
+    }
+
+    res.json({ ticket, report: computeComplaintReportSummary(complaints) });
+  });
+
+  app.post('/api/admin/whatsapp/complaints/:ticketId/transition', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul komplain tidak diizinkan.' });
+      return;
+    }
+    const ticketId = String(req.params.ticketId || '').trim().toUpperCase();
+    const body = (req.body || {}) as {
+      status?: WhatsAppComplaintStatus;
+      note?: string;
+      resolutionSummary?: string;
+      notifyWhatsApp?: boolean;
+    };
+    const allowedStatuses = new Set<WhatsAppComplaintStatus>([
+      'diproses',
+      'terverifikasi',
+      'selesai',
+      'ditolak',
+    ]);
+    const nextStatus = body.status;
+    if (!nextStatus || !allowedStatuses.has(nextStatus)) {
+      res.status(400).json({ error: 'Status proses tiket komplain tidak valid.' });
+      return;
+    }
+    const [complaints, conversations] = await Promise.all([
+      listWhatsAppComplaints(),
+      listWhatsAppConversations(),
+    ]);
+    const ticket = complaints.find((t) => t.ticketId.toUpperCase() === ticketId);
+    if (!ticket) {
+      res.status(404).json({ error: 'Tiket komplain tidak ditemukan.' });
+      return;
+    }
+    const note = typeof body.note === 'string' ? body.note.trim().slice(0, 400) : '';
+    const resolution =
+      typeof body.resolutionSummary === 'string'
+        ? body.resolutionSummary.trim().slice(0, 500)
+        : '';
+    const nowTs = Date.now();
+    const nowLabel = `${new Date().toLocaleDateString('id-ID')} · ${formatTimeLabelServer()}`;
+
+    ticket.status = nextStatus;
+    ticket.updatedAt = nowLabel;
+    if (nextStatus === 'terverifikasi') {
+      ticket.verifiedBy = adminSession.displayName;
+      ticket.verifiedAt = nowLabel;
+      if (note) ticket.verificationNote = note;
+    } else if (nextStatus === 'selesai' || nextStatus === 'ditolak') {
+      ticket.validatedBy = adminSession.displayName;
+      ticket.validatedAt = nowLabel;
+      if (note) ticket.validationNote = note;
+      if (resolution) ticket.resolutionSummary = resolution;
+    } else if (nextStatus === 'diproses' && note) {
+      ticket.verificationNote = note;
+    }
+    ticket.history = Array.isArray(ticket.history) ? ticket.history : [];
+    ticket.history.push({
+      at: nowLabel,
+      actor: adminSession.displayName,
+      status: nextStatus,
+      note:
+        resolution ||
+        note ||
+        `Status tiket diperbarui menjadi ${nextStatus.toUpperCase()} oleh ${adminSession.displayName}.`,
+    });
+
+    await saveWhatsAppComplaints(complaints);
+
+    let updatedConv: WhatsAppConversation | undefined;
+    if (body.notifyWhatsApp !== false) {
+      const msgText = formatComplaintTicketMessage(ticket, 'updated');
+      const delivery = await sendOutboundWhatsAppMessage(ticket.phone, msgText);
+      const conv = conversations.find((c) => c.phone === ticket.phone);
+      if (conv) {
+        conv.messages.push({
+          id: `WA-CMPU-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+          sender: 'balqis',
+          text: msgText,
+          timestamp: nowTs,
+          createdAt: formatTimeLabelServer(),
+          complaintTicketId: ticket.ticketId,
+          deliveryStatus: delivery.sent ? 'sent' : 'logged',
+          deliveryNote: delivery.note,
+        });
+        conv.lastMessagePreview = `Tiket ${ticket.ticketId}: ${nextStatus.toUpperCase()}`;
+        conv.lastMessageAt = formatTimeLabelServer();
+        conv.lastTimestamp = nowTs;
+        await saveWhatsAppConversations(conversations);
+        updatedConv = conv;
+      }
+    }
+
+    res.json({
+      ticket,
+      report: computeComplaintReportSummary(complaints),
+      conversation: updatedConv,
+    });
+  });
+
+  // Admin: Update WhatsApp settings (auto-reply toggle, business phone, base URL, welcome note)
+  app.put('/api/admin/whatsapp/settings', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const body = (req.body || {}) as Partial<WhatsAppSettings>;
+    const current = await getWhatsAppSettings();
+    const next: WhatsAppSettings = {
+      autoReplyEnabled:
+        typeof body.autoReplyEnabled === 'boolean'
+          ? body.autoReplyEnabled
+          : current.autoReplyEnabled,
+      nonCashOnly: true,
+      requireProofBeforeValidate:
+        typeof body.requireProofBeforeValidate === 'boolean'
+          ? body.requireProofBeforeValidate
+          : current.requireProofBeforeValidate,
+      autoCreateOrders:
+        typeof body.autoCreateOrders === 'boolean'
+          ? body.autoCreateOrders
+          : current.autoCreateOrders,
+      businessPhone:
+        typeof body.businessPhone === 'string'
+          ? normalizeWaPhone(body.businessPhone)
+          : current.businessPhone,
+      publicBaseUrl:
+        typeof body.publicBaseUrl === 'string'
+          ? sanitizePublicBaseUrl(body.publicBaseUrl, '')
+          : current.publicBaseUrl,
+      welcomeNote:
+        typeof body.welcomeNote === 'string' && body.welcomeNote.trim()
+          ? body.welcomeNote.trim().slice(0, 600)
+          : current.welcomeNote,
+      gatewayProvider:
+        typeof body.gatewayProvider === 'string'
+          ? normalizeGatewayProvider(body.gatewayProvider)
+          : normalizeGatewayProvider(current.gatewayProvider),
+      gatewaySessionName:
+        typeof body.gatewaySessionName === 'string'
+          ? sanitizeGatewaySessionName(body.gatewaySessionName, current.gatewaySessionName || 'default')
+          : sanitizeGatewaySessionName(current.gatewaySessionName, 'default'),
+      updatedAt: new Date().toISOString(),
+    };
+    await saveWhatsAppSettings(next);
+    res.json({ settings: next });
+  });
+
+  // Admin: Manual reply or toggle Balqis pause / mark read on a conversation
+  app.post('/api/admin/whatsapp/conversations/:phone/reply', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const phone = normalizeWaPhone(req.params.phone);
+    if (!phone) {
+      res.status(400).json({ error: 'Nomor WhatsApp tidak valid.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      text?: string;
+      balqisPaused?: boolean;
+      markRead?: boolean;
+      sendAs?: 'admin' | 'balqis';
+    };
+    const conversations = await listWhatsAppConversations();
+    const conv = conversations.find((c) => c.phone === phone);
+    if (!conv) {
+      res.status(404).json({ error: 'Percakapan WhatsApp tidak ditemukan.' });
+      return;
+    }
+    if (typeof body.balqisPaused === 'boolean') {
+      conv.balqisPaused = body.balqisPaused;
+    }
+    if (body.markRead) {
+      conv.unreadCount = 0;
+    }
+    const cleanText = typeof body.text === 'string' ? body.text.trim().slice(0, 2500) : '';
+    if (cleanText) {
+      const delivery = await sendOutboundWhatsAppMessage(phone, cleanText);
+      const nowTs = Date.now();
+      const msg: WhatsAppMessage = {
+        id: `WA-ADM-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: body.sendAs === 'balqis' ? 'balqis' : 'admin',
+        text: cleanText,
+        timestamp: nowTs,
+        createdAt: formatTimeLabelServer(),
+        orderId: conv.activeOrderId,
+        deliveryStatus: delivery.sent ? 'sent' : 'logged',
+        deliveryNote: delivery.note,
+      };
+      conv.messages.push(msg);
+      conv.lastMessagePreview = cleanText.slice(0, 110);
+      conv.lastMessageAt = msg.createdAt;
+      conv.lastTimestamp = nowTs;
+      conv.unreadCount = 0;
+    }
+    await saveWhatsAppConversations(conversations);
+    res.json({ conversation: conv });
+  });
+
+  // Admin: Send product recommendation + clickable link into a WhatsApp conversation
+  app.post('/api/admin/whatsapp/conversations/:phone/send-product', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const phone = normalizeWaPhone(req.params.phone);
+    const productId = Number((req.body as { productId?: unknown })?.productId);
+    if (!phone || !Number.isFinite(productId)) {
+      res.status(400).json({ error: 'Nomor WhatsApp dan ID produk wajib valid.' });
+      return;
+    }
+    const [settings, conversations, pubSnap] = await Promise.all([
+      getWhatsAppSettings(),
+      listWhatsAppConversations(),
+      getCachedPublicCatalogSnapshot(),
+    ]);
+    const conv = conversations.find((c) => c.phone === phone);
+    if (!conv) {
+      res.status(404).json({ error: 'Percakapan WhatsApp tidak ditemukan.' });
+      return;
+    }
+    const publicCatalog =
+      pubSnap && typeof pubSnap === 'object' ? (pubSnap as Record<string, unknown>) : null;
+    const prod = extractWaCatalogProducts(publicCatalog).find((p) => p.id === productId);
+    if (!prod) {
+      res.status(404).json({ error: 'Produk tidak ditemukan atau nonaktif.' });
+      return;
+    }
+    const baseUrl = resolvePublicBaseUrl(req, settings.publicBaseUrl);
+    const rec = toProductRecommendation(prod, baseUrl);
+    const link = buildProductDeepLink(prod.id, baseUrl);
+    const text = [
+      `Rekomendasi pilihan untuk Kak ${conv.customerName} ✨`,
+      `*${prod.name}* — ${formatRpId(prod.price)}`,
+      `Status: ${prod.availability === 'preorder' ? 'Pre-Order' : prod.stock > 0 ? `Ready (${prod.stock})` : 'Stok Habis'}`,
+      prod.material ? `Bahan: ${prod.material}` : '',
+      `Lihat detail & pesan langsung di sini: ${link}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    const delivery = await sendOutboundWhatsAppMessage(phone, text, settings);
+    const nowTs = Date.now();
+    conv.messages.push({
+      id: `WA-PRD-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'balqis',
+      text,
+      timestamp: nowTs,
+      createdAt: formatTimeLabelServer(),
+      recommendedProducts: [rec],
+      deliveryStatus: delivery.sent ? 'sent' : 'logged',
+      deliveryNote: delivery.note,
+    });
+    conv.lastMessagePreview = `Rekomendasi: ${prod.name}`;
+    conv.lastMessageAt = formatTimeLabelServer();
+    conv.lastTimestamp = nowTs;
+    await saveWhatsAppConversations(conversations);
+    res.json({ conversation: conv });
+  });
+
+  // Admin: Delete a conversation thread
+  app.delete('/api/admin/whatsapp/conversations/:phone', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const phone = normalizeWaPhone(req.params.phone);
+    const conversations = await listWhatsAppConversations();
+    await saveWhatsAppConversations(conversations.filter((c) => c.phone !== phone));
+    res.json({ ok: true });
+  });
+
+  // Admin: Simulate/Process an incoming customer WhatsApp message (text and/or payment proof image)
+  app.post('/api/admin/whatsapp/simulate-inbound', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const body = (req.body || {}) as {
+      phone?: string;
+      customerName?: string;
+      text?: string;
+      proofImageUrl?: string;
+      proofFileName?: string;
+    };
+    const phone = normalizeWaPhone(body.phone);
+    const text = typeof body.text === 'string' ? body.text.trim().slice(0, 2000) : '';
+    const hasProof = Boolean(body.proofImageUrl && sanitizeProofImageDataUrl(body.proofImageUrl));
+    if (!phone || phone.length < 8) {
+      res.status(400).json({ error: 'Masukkan nomor WhatsApp pelanggan yang valid (contoh: 081234567890).' });
+      return;
+    }
+    if (!text && !hasProof) {
+      res.status(400).json({ error: 'Tulis pesan pelanggan atau lampirkan foto bukti bayar.' });
+      return;
+    }
+    try {
+      const result = await processIncomingWhatsAppEvent({
+        phone,
+        customerName: typeof body.customerName === 'string' ? body.customerName.trim() : undefined,
+        text: text || 'Berikut foto bukti pembayaran saya ya Kak.',
+        proofImageUrl: body.proofImageUrl || null,
+        proofFileName: typeof body.proofFileName === 'string' ? body.proofFileName : undefined,
+        req,
+        forceAutoReply: true,
+      });
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Gagal memproses pesan WhatsApp.',
+      });
+    }
+  });
+
+  // Admin: Validate or reject saved payment proof (syncs OrderRecord status to Lunas!)
+  app.post('/api/admin/whatsapp/proofs/:proofId/validate', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (!canAccessWhatsAppTab(adminSession)) {
+      res.status(403).json({ error: 'Akses modul WhatsApp tidak diizinkan.' });
+      return;
+    }
+    const proofId = String(req.params.proofId || '').trim();
+    const body = (req.body || {}) as {
+      decision?: 'valid' | 'ditolak';
+      rejectionReason?: string;
+    };
+    const decision = body.decision === 'ditolak' ? 'ditolak' : 'valid';
+    const [proofs, conversations] = await Promise.all([
+      listWhatsAppProofs(),
+      listWhatsAppConversations(),
+    ]);
+    const proof = proofs.find((p) => p.id === proofId);
+    if (!proof) {
+      res.status(404).json({ error: 'Bukti pembayaran tidak ditemukan.' });
+      return;
+    }
+    const nowLabel = `${new Date().toLocaleDateString('id-ID')} · ${formatTimeLabelServer()}`;
+    proof.status = decision;
+    proof.validatedAt = nowLabel;
+    proof.validatedBy = adminSession.displayName;
+    proof.rejectionReason =
+      decision === 'ditolak'
+        ? String(body.rejectionReason || 'Foto bukti bayar kurang jelas atau nominal belum sesuai.').slice(0, 260)
+        : undefined;
+    await saveWhatsAppProofs(proofs);
+
+    // Sync OrderRecord status in admin_private if linked
+    let receiptText = '';
+    if (decision === 'valid') {
+      const privSnap = ((await getStoreSnapshot('admin_private').catch(() => null)) || {}) as Record<string, unknown>;
+      const existingOrders = Array.isArray(privSnap.orders)
+        ? (privSnap.orders as Array<Record<string, unknown>>)
+        : [];
+      let matchedOrder: Record<string, unknown> | undefined;
+      const nextOrders = existingOrders.map((o) => {
+        if (String(o.id || '') === proof.orderId) {
+          matchedOrder = { ...o, status: 'Lunas', proof: proof.id };
+          return matchedOrder;
+        }
+        return o;
+      });
+      if (matchedOrder) {
+        await upsertStoreSnapshot('admin_private', { ...privSnap, orders: nextOrders });
+      }
+      const orderItemLines = Array.isArray(matchedOrder?.items)
+        ? matchedOrder.items.map((it, idx) => `${idx + 1}. ${String(it)}`).join('\n')
+        : '';
+      receiptText = matchedOrder
+        ? [
+            `✅ *BUKTI VALIDASI PEMBAYARAN — LUNAS*`,
+            `No. Order: *${proof.orderId}*`,
+            `Ref Bukti: *${proof.id}*`,
+            `Nama: ${proof.customerName}`,
+            `Alamat: ${String(matchedOrder.address || '-')}`,
+            ...(orderItemLines ? ['', '*Rincian Pesanan:*', orderItemLines] : []),
+            '',
+            `Pengiriman (${String(matchedOrder.shippingCourierName || 'Kurir')}): ${Number(matchedOrder.shippingFee || 0) === 0 ? 'GRATIS' : formatRpId(Number(matchedOrder.shippingFee || 0))}`,
+            `*Total Lunas: ${formatRpId(Number(matchedOrder.total || proof.amount || 0))}*`,
+            `Metode: *${String(matchedOrder.payment || proof.paymentMethod)}*`,
+            `Status: *LUNAS & TERVALIDASI* (${adminSession.displayName})`,
+            '',
+            'Terima kasih banyak Kak! Pembayaran sudah kami terima dan simpan. Pesanan segera kami kemas dan informasikan nomor resi pengirimannya ✨',
+          ].join('\n')
+        : `✅ *BUKTI VALIDASI PEMBAYARAN — LUNAS*\nRef Bukti: *${proof.id}*\nNo. Order: *${proof.orderId}*\nAtas Nama: ${proof.customerName}\n\nTerima kasih Kak! Pembayaran telah berhasil divalidasi oleh ${adminSession.displayName}. Pesanan segera diproses ✨`;
+    } else {
+      receiptText = `Mohon maaf Kak ${proof.customerName}, bukti pembayaran untuk *${proof.orderId}* belum dapat kami validasi.\nAlasan: _${proof.rejectionReason}_\n\nMohon upload ulang foto bukti transfer atau screenshot QRIS yang jelas dan menampilkan nominal penuh ya Kak 🙏`;
+    }
+
+    const conv = conversations.find((c) => c.phone === proof.phone);
+    if (conv) {
+      if (decision === 'valid') {
+        conv.activeOrderStatus = 'Lunas';
+        if (conv.draft) conv.draft.awaitingProof = false;
+      }
+      const delivery = await sendOutboundWhatsAppMessage(proof.phone, receiptText);
+      const nowTs = Date.now();
+      conv.messages.push({
+        id: `WA-VAL-${nowTs}-${Math.random().toString(36).slice(2, 6)}`,
+        sender: 'balqis',
+        text: receiptText,
+        timestamp: nowTs,
+        createdAt: formatTimeLabelServer(),
+        proofId: proof.id,
+        orderId: proof.orderId,
+        deliveryStatus: delivery.sent ? 'sent' : 'logged',
+        deliveryNote: delivery.note,
+      });
+      conv.lastMessagePreview =
+        decision === 'valid' ? `LUNAS & tervalidasi: ${proof.orderId}` : `Minta upload ulang bukti bayar`;
+      conv.lastMessageAt = formatTimeLabelServer();
+      conv.lastTimestamp = nowTs;
+      await saveWhatsAppConversations(conversations);
+    }
+
+    res.json({ proof, conversation: conv });
   });
 
   const httpServer = http.createServer(app);

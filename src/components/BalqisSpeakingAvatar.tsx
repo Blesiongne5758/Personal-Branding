@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import balqisAnimePortraitImg from '../assets/images/balqis_anime_redlips_1798025915686.jpg';
 import { useAtelier } from '../context/AtelierContext';
+import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import {
   BalqisAnimeViseme,
   BalqisSpeechUiState,
@@ -8,6 +9,7 @@ import {
   cancelAllBrowserSpeech,
   getBalqisSpeechTelemetry,
   getBalqisSpeechUiState,
+  prefetchBalqisTts,
   speakWithGeminiOrBrowser,
   subscribeBalqisSpeechState,
   unlockBrowserSpeech,
@@ -440,13 +442,73 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
   }
 }
 
-export function BalqisSpeakingAvatar() {
-  const { aiSettings, aiStandbyActive, setAiStandbySpeaking, screen } = useAtelier();
+export interface BalqisSpeakingAvatarProps {
+  embeddedVariant?: 'mobile-hero' | 'desktop-hero';
+  onOpenAi?: () => void;
+}
+
+export function BalqisSpeakingAvatar({
+  embeddedVariant,
+  onOpenAi,
+}: BalqisSpeakingAvatarProps = {}) {
+  const {
+    aiSettings,
+    aiStandbyActive,
+    aiStandbySpeaking,
+    toggleAiStandby,
+    setAiStandbySpeaking,
+    screen,
+  } = useAtelier();
   const [speechState, setSpeechState] = useState<BalqisSpeechUiState>(() => getBalqisSpeechUiState());
   const [imageError, setImageError] = useState(false);
 
-  const isSpeakingNow = Boolean(aiSettings.enabled && speechState.speaking);
-  const isActiveVisible = Boolean(aiSettings.enabled && (speechState.speaking || aiStandbyActive));
+  const balqisHold = useLongPressStandby({
+    durationMs: 3000,
+    disabled: !aiSettings.enabled,
+    onHoldWarmup: () => {
+      if (!aiStandbyActive) {
+        prefetchBalqisTts({
+          text: buildStandbyGreetingText(aiSettings.assistantName),
+          voiceName: aiSettings.voiceName || 'Zephyr',
+          fast: true,
+        });
+      }
+    },
+    onLongPress: toggleAiStandby,
+  });
+
+  const holdStepWidthClass =
+    balqisHold.holdProgress >= 95
+      ? 'w-full'
+      : balqisHold.holdProgress >= 85
+        ? 'w-[90%]'
+        : balqisHold.holdProgress >= 75
+          ? 'w-[80%]'
+          : balqisHold.holdProgress >= 65
+            ? 'w-[70%]'
+            : balqisHold.holdProgress >= 55
+              ? 'w-[60%]'
+              : balqisHold.holdProgress >= 45
+                ? 'w-1/2'
+                : balqisHold.holdProgress >= 35
+                  ? 'w-[40%]'
+                  : balqisHold.holdProgress >= 25
+                    ? 'w-[30%]'
+                    : balqisHold.holdProgress >= 15
+                      ? 'w-[20%]'
+                      : balqisHold.holdProgress > 0
+                        ? 'w-[10%]'
+                        : 'w-0';
+  const holdCountdownSec = Math.max(
+    1,
+    Math.ceil((3000 * (100 - balqisHold.holdProgress)) / 100000)
+  );
+
+  const isEmbedded = Boolean(embeddedVariant);
+  const isSpeakingNow = Boolean(aiSettings.enabled && (speechState.speaking || aiStandbySpeaking));
+  const isActiveVisible = isEmbedded
+    ? true
+    : Boolean(aiSettings.enabled && screen !== 'home' && (speechState.speaking || aiStandbyActive));
 
   const [mounted, setMounted] = useState(isActiveVisible);
   const [visible, setVisible] = useState(isActiveVisible);
@@ -1159,6 +1221,186 @@ export function BalqisSpeakingAvatar() {
     });
   };
 
+  if (isEmbedded) {
+    const isDesktopHero = embeddedVariant === 'desktop-hero';
+    return (
+      <div
+        className={`relative select-none ${
+          isDesktopHero ? 'w-[116px] lg:w-[138px] shrink-0' : 'w-full'
+        }`}
+      >
+        <div className="relative atelier-balqis-float">
+          <div
+            aria-hidden="true"
+            className={`pointer-events-none absolute -inset-1 rounded-[18px] border ${
+              balqisHold.isHolding
+                ? 'border-pink-400/95 border-2 atelier-pink-neon-ring'
+                : isSpeakingNow
+                  ? 'border-pink-300/85 atelier-balqis-ripple'
+                  : aiStandbyActive
+                    ? 'border-pink-400/80 atelier-pink-neon-standby'
+                    : 'border-champagne-cream/55 atelier-balqis-aura'
+            }`}
+          />
+          <div
+            {...balqisHold.bind}
+            onClick={onOpenAi ? balqisHold.wrapClick(onOpenAi) : undefined}
+            role={onOpenAi ? 'button' : undefined}
+            tabIndex={onOpenAi ? 0 : undefined}
+            onKeyDown={
+              onOpenAi
+                ? (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenAi();
+                    }
+                  }
+                : undefined
+            }
+            aria-label={
+              aiStandbyActive
+                ? `${assistantName} aktif — tahan 3 detik untuk matikan obrolan suara atau ketuk untuk buka chat`
+                : `Tahan gambar ${assistantName} 3 detik untuk aktifkan obrolan suara atau ketuk untuk buka chat`
+            }
+            title={
+              aiStandbyActive
+                ? `Tahan 3 detik: Matikan standby ${assistantName} · Ketuk: Buka chat`
+                : `Tahan 3 detik: Aktifkan obrolan suara ${assistantName} · Ketuk: Buka chat`
+            }
+            className={`relative rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-xl transition-all duration-200 select-none touch-none ${
+              onOpenAi ? 'cursor-pointer hover:border-champagne-cream' : ''
+            } ${
+              balqisHold.isHolding
+                ? 'border-pink-300 scale-[1.03] atelier-pink-neon-hold shadow-[0_10px_32px_rgba(255,82,168,0.5)]'
+                : isSpeakingNow
+                  ? 'border-pink-300/85 shadow-[0_10px_30px_rgba(255,82,168,0.42)]'
+                  : aiStandbyActive
+                    ? 'border-pink-400/85 shadow-[0_10px_28px_rgba(255,82,168,0.34)]'
+                    : 'border-champagne-cream/65 shadow-[0_8px_24px_rgba(0,0,0,0.38)]'
+            }`}
+          >
+            <div className="relative aspect-[3/4] w-full overflow-hidden bg-glass-surface">
+              {!imageError ? (
+                <>
+                  {!imageReady && (
+                    <img
+                      src={balqisAnimePortraitImg}
+                      alt={`Animasi anime ${assistantName} di hero Bunawan Atelier`}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      onError={() => setImageError(true)}
+                      className="w-full h-full object-cover object-top select-none pointer-events-none"
+                    />
+                  )}
+                  <canvas
+                    ref={canvasRef}
+                    role="img"
+                    aria-label={`Animasi anime ${assistantName} AI Stylist`}
+                    className={`w-full h-full block select-none pointer-events-none ${
+                      imageReady ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                </>
+              ) : (
+                <img
+                  src={balqisAnimePortraitImg}
+                  alt={`Animasi anime ${assistantName}`}
+                  draggable={false}
+                  className="w-full h-full object-cover object-top pointer-events-none"
+                />
+              )}
+
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/40 to-transparent"
+              />
+
+              {balqisHold.isHolding && (
+                <div
+                  aria-live="polite"
+                  className="pointer-events-none absolute inset-0 bg-pink-600/20 flex items-center justify-center p-2"
+                >
+                  <div className="px-2.5 py-1 rounded-full bg-pink-600/95 border border-pink-200 text-white shadow-lg flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[14px] animate-pulse" aria-hidden="true">
+                      mic
+                    </span>
+                    <span className="font-body text-[11px] font-semibold leading-none whitespace-nowrap">
+                      {aiStandbyActive ? `Matikan ${holdCountdownSec}d` : `Aktif ${holdCountdownSec}d`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {aiSettings.enabled && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (isSpeakingNow) {
+                      handleMuteVoice();
+                    } else {
+                      handlePlayGreeting();
+                    }
+                  }}
+                  aria-label={
+                    isSpeakingNow
+                      ? `Hentikan suara ${assistantName}`
+                      : `Putar sapaan suara ${assistantName}`
+                  }
+                  className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full border flex items-center justify-center transition-colors z-10 ${
+                    isSpeakingNow
+                      ? 'bg-black/60 hover:bg-black/85 text-white border-white/30'
+                      : 'bg-pink-500/85 hover:bg-pink-500 text-white border-pink-200/75 shadow-md'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {isSpeakingNow ? 'volume_off' : 'volume_up'}
+                  </span>
+                </button>
+              )}
+
+              <div className="absolute inset-x-0 bottom-0 px-2 py-1.5 flex items-center justify-between gap-1">
+                <span className="font-headline text-[11px] lg:text-xs font-semibold text-champagne-cream leading-none truncate drop-shadow-sm">
+                  {balqisHold.isHolding
+                    ? `Tahan ${holdCountdownSec}d...`
+                    : isSpeakingNow
+                      ? `${assistantName} · Bicara`
+                      : aiStandbyActive
+                        ? `${assistantName} · Aktif`
+                        : assistantName}
+                </span>
+                {isSpeakingNow ? (
+                  <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                    <span className="w-[2px] h-1.5 rounded-full bg-champagne-cream atelier-pink-voice-bar" />
+                    <span className="w-[2px] h-3 rounded-full bg-pink-300 atelier-pink-voice-bar [animation-delay:0.15s]" />
+                    <span className="w-[2px] h-2 rounded-full bg-champagne-cream atelier-pink-voice-bar [animation-delay:0.3s]" />
+                  </span>
+                ) : (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      aiStandbyActive ? 'bg-pink-400 animate-ping' : 'bg-emerald-300 animate-pulse'
+                    }`}
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+
+              {balqisHold.isHolding && (
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/35 overflow-hidden">
+                  <div
+                    aria-hidden="true"
+                    className={`h-full bg-gradient-to-r from-pink-400 via-fuchsia-300 to-white transition-all duration-75 ${holdStepWidthClass}`}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <aside
       aria-label={isSpeakingNow ? `${assistantName} sedang berbicara` : `${assistantName} siap mendengarkan`}
@@ -1174,20 +1416,30 @@ export function BalqisSpeakingAvatar() {
       }`}
     >
       <div className="pointer-events-auto relative atelier-balqis-float">
-        {/* Soft Radiant Ripple Ring when speaking or greeting */}
+        {/* Soft Radiant Ripple Ring when speaking or holding */}
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute -inset-1.5 rounded-[20px] border-2 ${
-            isSpeakingNow
-              ? 'border-pink-300/75 atelier-balqis-ripple'
-              : 'border-champagne-cream/40 atelier-balqis-aura'
+            balqisHold.isHolding
+              ? 'border-pink-400/95 atelier-pink-neon-ring'
+              : isSpeakingNow
+                ? 'border-pink-300/75 atelier-balqis-ripple'
+                : 'border-champagne-cream/40 atelier-balqis-aura'
           }`}
         />
         <div
-          className={`relative w-[156px] sm:w-[178px] md:w-[208px] rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-2xl backdrop-blur-md transition-colors duration-300 ${
-            isSpeakingNow
-              ? 'border-pink-300/80 shadow-[0_14px_40px_rgba(255,82,168,0.38)]'
-              : 'border-champagne-cream/55 shadow-[0_14px_34px_rgba(0,0,0,0.4)]'
+          {...balqisHold.bind}
+          title={
+            aiStandbyActive
+              ? `Tahan 3 detik untuk matikan obrolan suara ${assistantName}`
+              : `Tahan 3 detik untuk aktifkan obrolan suara ${assistantName}`
+          }
+          className={`relative w-[156px] sm:w-[178px] md:w-[208px] rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-2xl backdrop-blur-md transition-all duration-200 select-none touch-none ${
+            balqisHold.isHolding
+              ? 'border-pink-300 scale-[1.03] atelier-pink-neon-hold shadow-[0_14px_42px_rgba(255,82,168,0.48)]'
+              : isSpeakingNow
+                ? 'border-pink-300/80 shadow-[0_14px_40px_rgba(255,82,168,0.38)]'
+                : 'border-champagne-cream/55 shadow-[0_14px_34px_rgba(0,0,0,0.4)]'
           }`}
         >
           {/* Soft Acoustic Halo Glow */}
@@ -1261,10 +1513,34 @@ export function BalqisSpeakingAvatar() {
             className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/85 via-black/45 to-transparent"
           />
 
+          {balqisHold.isHolding && (
+            <div
+              aria-live="polite"
+              className="pointer-events-none absolute inset-0 bg-pink-600/20 flex items-center justify-center p-2 z-10"
+            >
+              <div className="px-3 py-1.5 rounded-full bg-pink-600/95 border border-pink-200 text-white shadow-lg flex items-center gap-1.5">
+                <span className="material-symbols-outlined text-[15px] animate-pulse" aria-hidden="true">
+                  mic
+                </span>
+                <span className="font-body text-xs font-semibold leading-none whitespace-nowrap">
+                  {aiStandbyActive ? `Matikan ${holdCountdownSec}d` : `Aktif ${holdCountdownSec}d`}
+                </span>
+              </div>
+            </div>
+          )}
+
           {/* Top Action: Quick Mute (when speaking) or Replay Greeting (when idle in standby) */}
           <button
             type="button"
-            onClick={isSpeakingNow ? handleMuteVoice : handlePlayGreeting}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isSpeakingNow) {
+                handleMuteVoice();
+              } else {
+                handlePlayGreeting();
+              }
+            }}
             aria-label={
               isSpeakingNow
                 ? `Hentikan suara ${assistantName}`
@@ -1275,7 +1551,7 @@ export function BalqisSpeakingAvatar() {
                 ? `Hentikan suara ${assistantName}`
                 : `Putar sapaan ${assistantName}`
             }
-            className={`absolute top-2 right-2 w-9 h-9 rounded-full border flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne-cream ${
+            className={`absolute top-2 right-2 w-9 h-9 rounded-full border flex items-center justify-center transition-colors z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne-cream ${
               isSpeakingNow
                 ? 'bg-black/55 hover:bg-black/80 text-white border-white/25'
                 : 'bg-pink-500/85 hover:bg-pink-500 text-white border-pink-200/70 shadow-lg'
@@ -1313,10 +1589,19 @@ export function BalqisSpeakingAvatar() {
               </p>
             ) : (
               <p className="font-body text-[10.5px] sm:text-[11px] leading-snug text-white/90 line-clamp-2">
-                Ketuk ikon suara atau langsung bicara ya.
+                Tahan gambar 3 detik untuk mulai/stop obrolan suara.
               </p>
             )}
           </div>
+
+          {balqisHold.isHolding && (
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1.5 bg-black/35 overflow-hidden z-20">
+              <div
+                aria-hidden="true"
+                className={`h-full bg-gradient-to-r from-pink-400 via-fuchsia-300 to-white transition-all duration-75 ${holdStepWidthClass}`}
+              />
+            </div>
+          )}
         </div>
         </div>
       </div>

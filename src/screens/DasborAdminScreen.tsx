@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import balqisAnimePortraitImg from '../assets/images/balqis_anime_redlips_1798025915686.jpg';
 import { AtelierImage } from '../components/AtelierImage';
 import { BranchDetailsPanel } from '../components/BranchDetailsPanel';
 import { BranchesAndCashierPanel } from '../components/BranchesAndCashierPanel';
@@ -10,6 +11,7 @@ import { MarketingManagementPanel } from '../components/MarketingManagementPanel
 import { MitraManagementPanel } from '../components/MitraManagementPanel';
 import { OpenSourceMap } from '../components/OpenSourceMap';
 import { ShippingManagementPanel } from '../components/ShippingManagementPanel';
+import { WhatsAppAdminPanel } from '../components/WhatsAppAdminPanel';
 import { useAtelier } from '../context/AtelierContext';
 import { buildAtelierCatalogSummary } from '../lib/buildCatalogSummary';
 import {
@@ -132,6 +134,7 @@ const ADMIN_TAB_GROUPS: AdminTabGroup[] = [
     title: 'Penjualan & Operasional',
     items: [
       { id: 'orders', label: 'Pesanan', icon: 'receipt_long' },
+      { id: 'whatsapp', label: 'WhatsApp & Balqis', icon: 'chat' },
       { id: 'kasir-qr', label: 'Kasir & QR', icon: 'qr_code_scanner' },
       { id: 'branches', label: 'Cabang & Kasir', icon: 'storefront' },
       { id: 'shipping', label: 'Ekspedisi', icon: 'local_shipping' },
@@ -4033,6 +4036,9 @@ export function DasborAdminScreen() {
 
           {/* TAB 0B: Laporan Penjualan Global (Toko Utama + Kasir POS + Semua Mitra) */}
           {activeTab === 'sales-report' && <GlobalSalesReportPanel />}
+
+          {/* TAB 0C: Browser WhatsApp Web & Balqis Customer Care / Sales / Kasir Non-Tunai */}
+          {activeTab === 'whatsapp' && <WhatsAppAdminPanel />}
 
           {/* TAB 1: Pesanan, Validasi & Pengaturan Booking Private Fitting */}
           {activeTab === 'orders' && (
@@ -11656,14 +11662,30 @@ export function DasborAdminScreen() {
                             ? `${previewHolidaySpec.label} · ${previewHolidaySpec.fashionStyleName}`
                             : 'Koleksi Kurasi · Jastip Resmi'}
                         </p>
-                        <p className="font-display italic text-lg leading-tight mt-0.5" style={{ color: accentHex }}>
-                          Unleash Your Imagination
-                        </p>
-                        <p className="text-[10px] text-white/85 mt-1">
-                          {isHolidayThemeInPreview && previewHolidaySpec
-                            ? previewHolidaySpec.defaultGreeting
-                            : previewPreset.subtitle}
-                        </p>
+                        <div className="mt-1.5 flex items-center gap-2.5">
+                          <img
+                            src={balqisAnimePortraitImg}
+                            alt="Balqis Anime"
+                            className="w-12 h-16 rounded-lg object-cover object-top border shrink-0 shadow-md"
+                            style={{ borderColor: accentHex }}
+                          />
+                          <div className="min-w-0">
+                            <p className="font-display italic text-base leading-tight" style={{ color: accentHex }}>
+                              Balqis
+                            </p>
+                            <p className="text-[10px] text-white/85 mt-0.5 line-clamp-2">
+                              {isHolidayThemeInPreview && previewHolidaySpec
+                                ? previewHolidaySpec.defaultGreeting
+                                : 'AI Stylist & Personal Shopper Bunawan Atelier'}
+                            </p>
+                            <span
+                              className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[9px] font-semibold"
+                              style={{ backgroundColor: accentHex, color: '#24181C' }}
+                            >
+                              My Diary ›
+                            </span>
+                          </div>
+                        </div>
                         <div className="mt-2.5 flex items-center gap-1.5">
                           <span
                             className="px-2.5 py-1 rounded-full text-[10px] font-semibold"
@@ -11778,14 +11800,20 @@ export function DasborAdminScreen() {
                         </span>
                       </div>
 
-                      <div className="relative z-10 mx-2.5 p-2 rounded-lg border border-white/25 max-w-[144px]"
+                      <div className="relative z-10 mx-2.5 p-2 rounded-lg border border-white/25 max-w-[132px] flex flex-col items-center gap-1"
                         style={{ backgroundColor: `${glassHex}85` }}
                       >
-                        <p className="font-display italic text-xs leading-tight" style={{ color: accentHex }}>
-                          Unleash Your Imagination
+                        <img
+                          src={balqisAnimePortraitImg}
+                          alt="Balqis Anime"
+                          className="w-14 h-[74px] rounded-lg object-cover object-top border shadow-md"
+                          style={{ borderColor: accentHex }}
+                        />
+                        <p className="font-display italic text-[11px] leading-tight" style={{ color: accentHex }}>
+                          Balqis
                         </p>
                         <span
-                          className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[9px] font-semibold"
+                          className="inline-block px-2 py-0.5 rounded-full text-[9px] font-semibold"
                           style={{ backgroundColor: accentHex, color: '#24181C' }}
                         >
                           My Diary ›

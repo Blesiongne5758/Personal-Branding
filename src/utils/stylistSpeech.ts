@@ -798,7 +798,7 @@ export function getAudioRouteState(): AudioRouteState {
 }
 
 export function getRecommendedMicRestartDelayMs(): number {
-  return cachedAudioRoute.isBluetooth ? 280 : 110;
+  return cachedAudioRoute.isBluetooth ? 200 : 60;
 }
 
 export function setPreferredAudioInputDevice(deviceId: string | null): void {
@@ -2273,6 +2273,7 @@ export interface SpeakGeminiOptions extends SpeakBrowserOptions {
   preferGemini?: boolean;
   singing?: boolean;
   mood?: BalqisSpeechMood;
+  fast?: boolean;
   onPlaybackBlocked?: () => void;
 }
 
@@ -2283,6 +2284,7 @@ async function fetchOrReuseTtsDataUri(params: {
   isSinging: boolean;
   mood: BalqisSpeechMood;
   style: string;
+  fast?: boolean;
   timeoutMs: number;
   signal?: AbortSignal;
 }): Promise<{ dataUri: string | null; cooldownMs?: number }> {
@@ -2313,6 +2315,7 @@ async function fetchOrReuseTtsDataUri(params: {
           singing: params.isSinging,
           mood: params.mood,
           style: params.style,
+          fast: Boolean(params.fast),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -2359,6 +2362,7 @@ export function prefetchBalqisTts(options: {
   text: string;
   voiceName?: string;
   singing?: boolean;
+  fast?: boolean;
 }): void {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
   if (Date.now() < geminiTtsCooldownUntil) return;
@@ -2378,7 +2382,8 @@ export function prefetchBalqisTts(options: {
     isSinging,
     mood,
     style: getTtsStyleForMood(mood),
-    timeoutMs: isSinging ? 9000 : 7000,
+    fast: options.fast,
+    timeoutMs: isSinging ? 8500 : options.fast ? 4200 : 6500,
   });
 }
 
@@ -2700,7 +2705,8 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     isSinging,
     mood,
     style: options.style || getTtsStyleForMood(mood),
-    timeoutMs: isSinging ? 9000 : 7000,
+    fast: options.fast,
+    timeoutMs: isSinging ? 8500 : options.fast ? 3800 : 6500,
     signal: abortController.signal,
   }).then(({ dataUri }) => {
     if (cancelled || sessionId !== activeSpeechSession) return;
@@ -2773,16 +2779,16 @@ const TRAILING_CONTINUATION_REGEX =
  */
 export function getPatientTurnWaitMs(text: string): number {
   const clean = text.trim();
-  if (!clean) return 1100;
-  if (/[?!]\s*$/.test(clean)) return 950;
+  if (!clean) return 720;
+  if (/[?!]\s*$/.test(clean)) return 520;
   const words = clean.split(/\s+/).filter(Boolean);
   if (TRAILING_CONTINUATION_REGEX.test(clean)) {
-    return 2100;
+    return 1450;
   }
   if (words.length <= 2) {
-    return 1650;
+    return 880;
   }
-  return 1350;
+  return 680;
 }
 
 export interface VadTurnCaptureOptions {
