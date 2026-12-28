@@ -1108,10 +1108,10 @@ export function HomeShowcaseScreen() {
             />
             <div className="min-w-0 flex-1 flex flex-col gap-1.5">
               <h1 className="font-display text-[22px] leading-[26px] lg:text-[28px] lg:leading-[32px] italic text-champagne-cream drop-shadow-[0_2px_8px_rgba(36,16,24,0.8)]">
-                {aiSettings.assistantName?.trim() || 'Balqis'}
+                {aiSettings.assistantName?.trim() || 'Buna'}
               </h1>
               <p className="font-body text-label-sm lg:text-label-lg text-on-glass-surface/95 drop-shadow-sm text-pretty">
-                Tekan &amp; tahan gambar {aiSettings.assistantName?.trim() || 'Balqis'} selama 3 detik untuk mengaktifkan obrolan suara.
+                Tekan &amp; tahan gambar {aiSettings.assistantName?.trim() || 'Buna'} selama 3 detik untuk mengaktifkan obrolan suara AI Stylist.
               </p>
               <button
                 type="button"

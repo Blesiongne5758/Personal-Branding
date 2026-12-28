@@ -1415,17 +1415,17 @@ function clampNumber(val: number, min: number, max: number): number {
 
 export function buildDynamicSpeechSegments(
   cleanText: string,
-  baseRate = 0.99,
+  baseRate = 0.92,
   opts?: { singing?: boolean; mood?: BalqisSpeechMood }
 ): DynamicSpeechSegment[] {
   const mood: BalqisSpeechMood = opts?.mood || (opts?.singing ? 'singing' : 'casual');
   const isSinging = mood === 'singing' || Boolean(opts?.singing);
-  const chunks = splitSpeechIntoChunks(cleanText, isSinging ? 76 : 122);
+  const chunks = splitSpeechIntoChunks(cleanText, isSinging ? 74 : 112);
   if (chunks.length === 0) return [];
 
-  const melodicContour = [1.13, 1.21, 1.27, 1.18, 1.24, 1.15, 1.22, 1.10];
-  let prevRate = isSinging ? Math.min(baseRate, 0.92) : baseRate;
-  let prevPitch = isSinging ? 1.14 : mood === 'joking' ? 1.12 : 1.09;
+  const melodicContour = [1.08, 1.15, 1.20, 1.12, 1.17, 1.10, 1.16, 1.05];
+  let prevRate = isSinging ? Math.min(baseRate, 0.89) : Math.min(baseRate, 0.93);
+  let prevPitch = isSinging ? 1.10 : mood === 'joking' ? 1.07 : 1.04;
 
   return chunks.map((chunk, idx) => {
     const lower = chunk.toLowerCase();
@@ -1433,29 +1433,29 @@ export function buildDynamicSpeechSegments(
     const isLaughBurst = LAUGH_BURST_ONLY_REGEX.test(chunk);
 
     if (isLaughBurst && !isSinging) {
-      const laughPitch = clampNumber(1.22 + (idx % 2) * 0.04, 1.18, 1.29);
-      const laughRate = clampNumber(baseRate + 0.09, 1.04, 1.15);
+      const laughPitch = clampNumber(1.13 + (idx % 2) * 0.03, 1.10, 1.18);
+      const laughRate = clampNumber(baseRate + 0.04, 0.94, 1.02);
       prevRate = laughRate;
       prevPitch = laughPitch;
       return {
         text: chunk,
         rate: Number(laughRate.toFixed(3)),
         pitch: Number(laughPitch.toFixed(3)),
-        pauseAfterMs: isEnding ? 0 : 90,
+        pauseAfterMs: isEnding ? 0 : 120,
       };
     }
 
     if (isSinging) {
-      const targetPitch = isEnding && idx > 0 ? 1.12 : melodicContour[idx % melodicContour.length];
+      const targetPitch = isEnding && idx > 0 ? 1.08 : melodicContour[idx % melodicContour.length];
       const isHumPhrase = /\b(la+|na+|hm+|oo+|hu+)\b/i.test(lower);
-      const targetRate = isHumPhrase ? 0.87 : 0.90 + Math.sin(idx * 0.9) * 0.03;
+      const targetRate = isHumPhrase ? 0.85 : 0.88 + Math.sin(idx * 0.9) * 0.025;
 
-      const blendedRate = clampNumber(prevRate * 0.30 + targetRate * 0.70, 0.84, 0.98);
-      const blendedPitch = clampNumber(prevPitch * 0.25 + targetPitch * 0.75, 1.04, 1.28);
+      const blendedRate = clampNumber(prevRate * 0.35 + targetRate * 0.65, 0.82, 0.95);
+      const blendedPitch = clampNumber(prevPitch * 0.30 + targetPitch * 0.70, 1.01, 1.22);
       prevRate = blendedRate;
       prevPitch = blendedPitch;
 
-      const pauseAfterMs = isEnding ? 0 : /[!?.\u2026]$/.test(chunk) ? 165 : 105;
+      const pauseAfterMs = isEnding ? 0 : /[!?.\u2026]$/.test(chunk) ? 190 : 125;
       return {
         text: chunk,
         rate: Number(blendedRate.toFixed(3)),
@@ -1465,56 +1465,58 @@ export function buildDynamicSpeechSegments(
     }
 
     const isGreetingOrWarm =
-      /\b(hai+|halo+|assalamu|selamat|mampir|terima\s+kasih|makasih|sama-sama|senang)\b/i.test(
+      /\b(hai+|halo+|assalamu|selamat|mampir|terima\s+kasih|makasih|sama-sama|senang|salam|hangat)\b/i.test(
         lower
       );
     const isTeasingOrHumor = JOKING_OR_HUMOR_REGEX.test(lower) || FLIRTING_OR_TEASING_REGEX.test(lower);
-    const isSpontaneousReaction = /\b(wah+|oh+|nah+|ya\s+ampun|menarik|luar\s+biasa)\b/i.test(lower);
+    const isSpontaneousReaction = /\b(wah+|oh+|nah+|ya\s+ampun|menarik|luar\s+biasa|nyaman)\b/i.test(lower);
     const isQuestion = /\?\s*$/.test(chunk);
     const isExcited = /!\s*$/.test(chunk) && !isGreetingOrWarm;
 
-    let targetRate = Math.min(baseRate, 0.96);
-    let targetPitch = 1.11;
+    // Natural, warm, calm human Indonesian female register (never squeaky or rushed)
+    let targetRate = Math.min(baseRate, 0.92);
+    let targetPitch = 1.045;
 
-    const melodicWave = Math.sin(idx * 1.1) * 0.022;
+    const melodicWave = Math.sin(idx * 0.95) * 0.016;
 
     if (isSpontaneousReaction) {
-      targetRate = Math.min(baseRate, 0.95) - 0.015;
-      targetPitch = 1.15 + Math.sin(idx) * 0.02;
+      targetRate = Math.min(baseRate, 0.91) - 0.015;
+      targetPitch = 1.07 + Math.sin(idx) * 0.015;
     } else if (isGreetingOrWarm && idx === 0) {
-      targetRate = Math.min(baseRate, 0.94);
-      targetPitch = 1.15;
+      targetRate = Math.min(baseRate, 0.90);
+      targetPitch = 1.075;
     } else if (isTeasingOrHumor || mood === 'joking' || mood === 'flirting') {
-      targetRate = Math.min(baseRate, 0.96) + (isExcited ? 0.03 : -0.01) + melodicWave * 0.4;
-      targetPitch = 1.14 + Math.cos(idx * 1.15) * 0.022;
+      targetRate = Math.min(baseRate, 0.93) + (isExcited ? 0.02 : -0.01) + melodicWave * 0.35;
+      targetPitch = 1.075 + Math.cos(idx * 1.05) * 0.018;
     } else if (isQuestion) {
-      targetRate = Math.min(baseRate, 0.95);
-      targetPitch = 1.16;
+      targetRate = Math.min(baseRate, 0.91);
+      targetPitch = 1.09;
     } else if (isExcited) {
-      targetRate = Math.min(baseRate, 0.97) + 0.025;
-      targetPitch = 1.14;
+      targetRate = Math.min(baseRate, 0.94) + 0.015;
+      targetPitch = 1.07;
     } else {
-      targetRate = Math.min(baseRate, 0.96) + melodicWave;
-      targetPitch = 1.11 + Math.cos(idx * 0.9) * 0.02;
+      targetRate = Math.min(baseRate, 0.92) + melodicWave;
+      targetPitch = 1.045 + Math.cos(idx * 0.85) * 0.015;
     }
 
     if (isEnding && idx > 0) {
-      targetRate = Math.min(targetRate, 0.94);
-      targetPitch = isQuestion ? 1.14 : 1.1;
+      targetRate = Math.min(targetRate, 0.89);
+      targetPitch = isQuestion ? 1.075 : 1.03;
     }
 
-    const blendedRate = clampNumber(prevRate * 0.34 + targetRate * 0.66, 0.87, 1.09);
-    const blendedPitch = clampNumber(prevPitch * 0.34 + targetPitch * 0.66, 1.04, 1.22);
+    const blendedRate = clampNumber(prevRate * 0.42 + targetRate * 0.58, 0.84, 0.99);
+    const blendedPitch = clampNumber(prevPitch * 0.42 + targetPitch * 0.58, 1.00, 1.13);
     prevRate = blendedRate;
     prevPitch = blendedPitch;
 
-    let pauseAfterMs = 42;
+    // Gentle, realistic human breathing pauses between clauses and sentences
+    let pauseAfterMs = 75;
     if (/[!?]\s*$/.test(chunk)) {
-      pauseAfterMs = 96;
+      pauseAfterMs = 175;
     } else if (/\.\s*$/.test(chunk)) {
-      pauseAfterMs = 82;
+      pauseAfterMs = 155;
     } else if (/,\s*$/.test(chunk)) {
-      pauseAfterMs = 52;
+      pauseAfterMs = 95;
     }
     if (isEnding) {
       pauseAfterMs = 0;
@@ -1612,9 +1614,9 @@ function getOrCreateUnlockedAudioEl(): HTMLAudioElement | null {
   return sharedUnlockedAudioEl;
 }
 
-export function buildStandbyGreetingText(assistantName = 'Balqis'): string {
-  const cleanName = (assistantName || 'Balqis').trim() || 'Balqis';
-  return `Hai, salam manis dari ${cleanName}! Senang banget bisa menemani hari kamu. Mau ngobrol santai, cari inspirasi gaya, atau dengerin lagu favorit? Sebut aja ya. Kalau sudah selesai, tinggal bilang off atau selesai.`;
+export function buildStandbyGreetingText(assistantName = 'Buna'): string {
+  const cleanName = (assistantName || 'Buna').trim() || 'Buna';
+  return `Hai, salam hangat dari ${cleanName}, AI Stylist Bunawan Atelier! Senang sekali bisa menemani hari Anda. Mau cari inspirasi gaya, jelajahi fitur aplikasi, simpan lokasi ke Map Lunea, atau tambah playlist lagu YouTube? Sebutkan saja ya. Kalau sudah selesai, tinggal bilang off atau selesai.`;
 }
 
 function base64DataUriToArrayBuffer(dataUri: string): ArrayBuffer | null {

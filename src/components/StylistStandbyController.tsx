@@ -44,14 +44,14 @@ import {
 import { AtelierImage } from './AtelierImage';
 
 const STOP_STANDBY_PATTERN =
-  /^(?:off|selesai|sudah\s+selesai|matikan|nonaktifkan|tutup|stop|berhenti|cukup(?:\s+dulu)?)(?:\s+(?:balqis|my\s*ai|ai|standby|suara|asisten))?$|(?:\b(?:matikan|nonaktifkan|hentikan|berhenti|tutup|stop|akhiri|selesai)\s+(?:mode\s+)?(?:standby|balqis|my\s*ai|asisten)\b|\b(?:standby|balqis|my\s*ai)\s+(?:off|mati|selesai)\b|\bsudah\s+selesai\b)/i;
+  /^(?:off|selesai|sudah\s+selesai|matikan|nonaktifkan|tutup|stop|berhenti|cukup(?:\s+dulu)?)(?:\s+(?:buna|balqis|my\s*ai|ai|standby|suara|asisten))?$|(?:\b(?:matikan|nonaktifkan|hentikan|berhenti|tutup|stop|akhiri|selesai)\s+(?:mode\s+)?(?:standby|buna|balqis|my\s*ai|asisten)\b|\b(?:standby|buna|balqis|my\s*ai)\s+(?:off|mati|selesai)\b|\bsudah\s+selesai\b)/i;
 
 function buildWakeNameVariantsPattern(assistantName: string): string {
   const escaped = assistantName
     .trim()
     .toLowerCase()
     .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const base = ['balqis', 'balkis', 'balqiz', 'balkiz', 'balqish', 'balkeis'];
+  const base = ['buna', 'bu na', 'boona', 'balqis', 'balkis', 'balqiz', 'balkiz', 'balqish', 'balkeis'];
   if (escaped && !base.includes(assistantName.trim().toLowerCase())) {
     base.unshift(escaped);
   }
@@ -479,10 +479,11 @@ export function StylistStandbyController() {
             signal: chatCtrl.signal,
             body: JSON.stringify({
               fastMode: true,
+              agentRole: 'stylist',
               messages: [...historyRef.current.slice(-6), { role: 'user', text: commandText }],
               settings: {
-                assistantName: aiSettings.assistantName,
-                model: aiSettings.model,
+                assistantName: aiSettings.assistantName?.trim() || 'Buna',
+                model: 'gemini-4-hydrogen',
                 thinkingLevel: aiSettings.thinkingLevel,
                 personaTone: aiSettings.personaTone,
                 systemPrompt: effectiveSystemPrompt,

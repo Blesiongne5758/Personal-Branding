@@ -660,6 +660,38 @@ export type AiAssistantThinking = 'LOW' | 'MEDIUM' | 'HIGH' | 'XHIGH';
 
 export type AiAssistantVoiceName = 'Zephyr' | 'Kore' | 'Puck' | 'Charon' | 'Fenrir';
 
+export type AiAgentId = 'buna' | 'balqis' | 'whatsapp';
+
+export type AiVoicePace = 'halus-pelan' | 'hangat-normal' | 'ceria-mengalir';
+
+export type AiCharacterArchetype =
+  | 'lembut-hangat'
+  | 'bersahabat-ceria'
+  | 'elegan-tenang'
+  | 'empatik-sabar'
+  | 'profesional-ramah';
+
+export interface AiAgentRoleJob {
+  id: string;
+  title: string;
+  description: string;
+  enabled: boolean;
+  isCustom?: boolean;
+}
+
+export interface AiAgentCharacterProfile {
+  id: AiAgentId;
+  displayName: string;
+  engineLabel: string;
+  archetype: AiCharacterArchetype;
+  speakingStyle: string;
+  characterTraits: string;
+  greetingStyle?: string;
+  voiceName?: AiAssistantVoiceName;
+  voicePace?: AiVoicePace;
+  roleJobs: AiAgentRoleJob[];
+}
+
 export interface AiAssistantSettings {
   enabled: boolean;
   assistantName: string;
@@ -673,6 +705,7 @@ export interface AiAssistantSettings {
   includeCatalogContext: boolean;
   showFloatingLauncher: boolean;
   quickPrompts: string[];
+  agentProfiles?: Partial<Record<AiAgentId, AiAgentCharacterProfile>>;
 }
 
 export interface AiChatSource {
@@ -686,6 +719,9 @@ export interface AiChatMessage {
   text: string;
   time: string;
   modelUsed?: string;
+  agentRole?: 'stylist' | 'customer-care' | 'admin';
+  agentName?: string;
+  engineProvider?: string;
   error?: boolean;
   recommendedProductIds?: number[];
   recommendedPrelovedIds?: number[];

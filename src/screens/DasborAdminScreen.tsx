@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import balqisAnimePortraitImg from '../assets/images/balqis_anime_redlips_1798025915686.jpg';
+const balqisAnimePortraitImg = '/assets/aistudio/file_00000000f71092119b4d0cd5cf9b28cc_5a291c8b.png';
+import { AiAgentProfilesPanel } from '../components/AiAgentProfilesPanel';
 import { AtelierImage } from '../components/AtelierImage';
 import { BranchDetailsPanel } from '../components/BranchDetailsPanel';
 import { BranchesAndCashierPanel } from '../components/BranchesAndCashierPanel';
@@ -176,11 +177,11 @@ const ADMIN_TAB_GROUPS: AdminTabGroup[] = [
 ];
 
 const BALQIS_VOICE_OPTIONS: { id: AiAssistantVoiceName; label: string }[] = [
-  { id: 'Zephyr', label: 'Zephyr (Elegan, Sopan, Jenaka & Menghibur)' },
-  { id: 'Puck', label: 'Puck (Ceria, Lincah & Tukang Bercanda)' },
-  { id: 'Kore', label: 'Kore (Anggun, Hangat & Berkelas)' },
-  { id: 'Charon', label: 'Charon (Kalem & Chill)' },
-  { id: 'Fenrir', label: 'Fenrir (Jelas & Enerjik)' },
+  { id: 'Zephyr', label: 'Zephyr (Halus, Hangat, Bersahabat & Natural)' },
+  { id: 'Kore', label: 'Kore (Lembut, Anggun & Menenangkan)' },
+  { id: 'Puck', label: 'Puck (Ceria, Ringan & Ramah)' },
+  { id: 'Charon', label: 'Charon (Kalem, Teduh & Santai)' },
+  { id: 'Fenrir', label: 'Fenrir (Jelas, Tegas & Sigap)' },
 ];
 
 function toSafeCsvCell(raw: unknown): string {
@@ -1774,15 +1775,15 @@ export function DasborAdminScreen() {
 
   const buildAiPayload = () => ({
     enabled: aiEnabled,
-    assistantName: aiName.trim() || 'Balqis',
-    tagline: aiTagline.trim() || 'Asisten Kurasi Produk, Jastip & Gaya Butik',
+    assistantName: aiName.trim() || 'Buna',
+    tagline: aiTagline.trim() || 'AI Stylist Suara · Hangat, Halus & Bersahabat (Google Gemini)',
     model: aiModel,
     thinkingLevel: aiThinking,
     personaTone: aiTone,
     voiceName: aiVoiceName,
     welcomeMessage:
       aiWelcome.trim() ||
-      'Halo! Saya Balqis, AI Stylist dari Bunawan Atelier. Ada yang bisa saya bantu?',
+      'Hai, salam hangat dari Buna di Bunawan Atelier. Senang sekali bisa menemani kamu hari ini!',
     systemPrompt: aiSystemPrompt.trim(),
     includeCatalogContext: aiIncludeCatalog,
     showFloatingLauncher: false,
@@ -1791,6 +1792,7 @@ export function DasborAdminScreen() {
       .map((line) => line.trim())
       .filter(Boolean)
       .slice(0, 8),
+    agentProfiles: aiSettings.agentProfiles,
   });
 
   const handleActivateAiEngine = (targetModel: AiAssistantModel, label: string) => {
@@ -8554,15 +8556,15 @@ export function DasborAdminScreen() {
                 />
               </div>
 
-              {/* Pilihan Engine AI Terintegrasi (Gemini, OpenRouter AI, xAI Grok) */}
+              {/* Pembagian Peran 3 Engine AI (Read-Only Status — API Key tetap di Server) */}
               <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <p className="font-body text-label-lg font-semibold text-light-on-surface">
-                      Pilih Engine AI Utama Balqis
+                      Pembagian Peran 3 Engine AI
                     </p>
                     <p className="font-body text-[11px] text-light-on-surface-variant">
-                      Ketuk engine yang ingin diaktifkan langsung; engine lain otomatis menjadi cadangan.
+                      Setiap engine berjalan otomatis sesuai perannya; kunci API tetap disimpan aman di sisi server.
                     </p>
                   </div>
                   <button
@@ -8584,12 +8586,84 @@ export function DasborAdminScreen() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {[
+                    {
+                      key: 'buna',
+                      engine: 'Google Gemini',
+                      persona: 'Buna · AI Stylist',
+                      role: 'Suara publik, pengenalan halaman/fitur, auto-simpan lokasi ke Map Lunea & playlist lagu YouTube',
+                      configured: aiEngineStatus.geminiConfigured,
+                    },
+                    {
+                      key: 'balqis',
+                      engine: 'OpenRouter.ai',
+                      persona: 'Balqis · Customer Care',
+                      role: 'Informasi Bunawan, detail produk, cara pemesanan, booking fitting & pembayaran',
+                      configured: aiEngineStatus.openrouterConfigured,
+                    },
+                    {
+                      key: 'wa',
+                      engine: 'xAI Grok',
+                      persona: 'Bunawan Customer Care (WA)',
+                      role: 'Sales, CS, insight product knowledge, kasir non-tunai & tiket komplain WhatsApp',
+                      configured: aiEngineStatus.grokConfigured,
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.key}
+                      className="rounded-lg border border-light-outline-variant/70 bg-light-surface-container-low p-2.5 flex flex-col gap-1"
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-body text-label-md font-semibold text-light-on-surface truncate">
+                          {item.persona}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full font-body text-[10px] font-semibold shrink-0 ${
+                            !aiEngineStatus.checked
+                              ? 'bg-light-surface-container-high text-light-on-surface-variant'
+                              : item.configured
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {!aiEngineStatus.checked
+                            ? 'Cek...'
+                            : item.configured
+                              ? 'Siap'
+                              : 'Cadangan'}
+                        </span>
+                      </div>
+                      <span className="font-body text-[11px] font-medium text-light-primary">
+                        Engine: {item.engine}
+                      </span>
+                      <span className="font-body text-[11px] text-light-on-surface-variant leading-snug">
+                        {item.role}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Pilihan Engine AI Utama Asisten Admin / Override */}
+              <div className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-3 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p className="font-body text-label-lg font-semibold text-light-on-surface">
+                      Pilih Engine Utama Mode Admin
+                    </p>
+                    <p className="font-body text-[11px] text-light-on-surface-variant">
+                      Dipakai saat Admin mengobrol dalam mode pengelola; Buna (Gemini), Balqis (OpenRouter.ai), dan WhatsApp (xAI Grok) tetap mengikuti pembagian peran di atas.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   {(
                     [
                       {
                         key: 'gemini',
                         title: 'Google Gemini',
-                        desc: 'Gemini Free + Suara TTS/Live',
+                        desc: 'Buna · Suara, Map Lunea & YouTube',
                         targetModel:
                           aiModel === 'gemini-3.5-flash-lite'
                             ? 'gemini-3.5-flash-lite'
@@ -8601,7 +8675,7 @@ export function DasborAdminScreen() {
                       {
                         key: 'openrouter',
                         title: 'OpenRouter AI',
-                        desc: 'Routing Multi-Model',
+                        desc: 'Balqis · Customer Care',
                         targetModel: 'openrouter' as AiAssistantModel,
                         isSelected: aiModel === 'openrouter',
                         configured: aiEngineStatus.openrouterConfigured,
@@ -8609,7 +8683,7 @@ export function DasborAdminScreen() {
                       {
                         key: 'xai-grok',
                         title: 'xAI Grok',
-                        desc: 'Cepat & Ekspresif',
+                        desc: 'Bunawan CS · WhatsApp',
                         targetModel: 'xai-grok' as AiAssistantModel,
                         isSelected: aiModel === 'xai-grok',
                         configured: aiEngineStatus.grokConfigured,
@@ -8889,6 +8963,26 @@ export function DasborAdminScreen() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Card 3 (Full Width): Pengaturan Karakter Manusia & Penambahan Role Job per Agent AI */}
+            <div className="lg:col-span-12">
+              <AiAgentProfilesPanel
+                profiles={aiSettings.agentProfiles}
+                showToast={showToast}
+                onSaveProfiles={(nextProfiles) => {
+                  const buna = nextProfiles.buna;
+                  updateAiSettings({
+                    ...buildAiPayload(),
+                    assistantName: buna.displayName || aiName.trim() || 'Buna',
+                    voiceName: buna.voiceName || aiVoiceName,
+                    agentProfiles: nextProfiles,
+                  });
+                  if (buna.displayName) setAiName(buna.displayName);
+                  if (buna.voiceName) setAiVoiceName(buna.voiceName);
+                  showToast('Karakter manusia & role job seluruh agent AI berhasil disimpan');
+                }}
+              />
             </div>
           </section>
         )}

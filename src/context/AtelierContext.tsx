@@ -43,6 +43,7 @@ import {
   normalizeHolidayAnimationSettings,
   resolveActiveHolidayCelebration,
 } from '../data/holidayThemes';
+import { normalizeAiAgentProfiles } from '../lib/aiAgentProfiles';
 import {
   getNormalizedBranchStocks,
   getProductBranchStock,
@@ -468,16 +469,25 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     merged.model !== 'gemini-4-hydrogen' &&
     merged.model !== 'gemini-3.5-flash-lite'
   ) {
-    merged.model = 'xai-grok';
+    merged.model = 'gemini-4-hydrogen';
   }
   const cleanName = (merged.assistantName || '').trim();
-  if (!cleanName || cleanName === 'My AI Stylist' || cleanName === 'AI Stylist') {
-    merged.assistantName = 'Balqis';
+  const isLegacyDefaultName =
+    !cleanName ||
+    cleanName === 'My AI Stylist' ||
+    cleanName === 'AI Stylist' ||
+    cleanName.toLowerCase() === 'balqis';
+  if (isLegacyDefaultName) {
+    merged.assistantName = 'Buna';
+    if (merged.model === 'xai-grok') {
+      merged.model = 'gemini-4-hydrogen';
+    }
   }
   const cleanWelcome = merged.welcomeMessage.trim();
   if (
     cleanWelcome.startsWith('Halo! Saya My AI Stylist') ||
     cleanWelcome.startsWith('Halo! Saya Balqis, AI Stylist Bunawan Atelier.') ||
+    cleanWelcome.startsWith('Halo, salam hangat dari Balqis di Bunawan Atelier.') ||
     cleanWelcome.startsWith('Assalamu’alaikum & salam hangat manis untuk Anda!') ||
     cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat dulu nih!') ||
     cleanWelcome.startsWith('Haiii bestie! Assalamu’alaikum & salam hangat manja dulu nih dari Balqis!') ||
@@ -489,6 +499,7 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
   if (
     cleanSystem.startsWith('Kamu adalah Balqis, personal AI Stylist Bunawan Atelier.') ||
     cleanSystem.startsWith('Kamu adalah Balqis, sahabat pemandu dan personal stylist Bunawan Atelier') ||
+    cleanSystem.startsWith('Kamu adalah Balqis, pemandu publik dan personal stylist Bunawan Atelier') ||
     cleanSystem.startsWith('Kamu adalah Balqis, bestie gaya sekaligus pemandu publik Bunawan Atelier dengan nada bicara') ||
     cleanSystem.startsWith('Kamu adalah Balqis, bestie akrab sekaligus pemandu publik Bunawan Atelier dengan nada suara') ||
     cleanSystem.startsWith(
@@ -505,6 +516,7 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     cleanTagline === 'Bestie Gaya Santai, Humoris & Pemandu Belanja Bunawan Atelier' ||
     cleanTagline === 'Bestie Manja, Humoris & Pemandu Serba Bisa Bunawan Atelier' ||
     cleanTagline === 'Bestie Selengean, Manja & Pemandu Serba Bisa Bunawan Atelier' ||
+    cleanTagline === 'Asisten Elegan, Sopan, Jenaka & Pemandu Serba Bisa Bunawan Atelier' ||
     /\bmanja\b|\bselengean\b/i.test(cleanTagline)
   ) {
     merged.tagline = INITIAL_AI_ASSISTANT_SETTINGS.tagline;
@@ -515,9 +527,19 @@ function normalizeAiSettings(raw?: Partial<AiAssistantSettings> | null): AiAssis
     merged.quickPrompts[0] === 'Hai Balqis! Spill semua halaman & fitur seru di sini dong' ||
     merged.quickPrompts[0] === 'Hai Balqis! Spill film-film baru yang lagi tayang di bioskop Indonesia dong' ||
     merged.quickPrompts[0]?.startsWith('Jelaskan semua halaman') ||
+    merged.quickPrompts[0]?.startsWith('Balqis, ceritakan humor cerdas') ||
     merged.quickPrompts[0]?.includes('lagu manja')
   ) {
     merged.quickPrompts = INITIAL_AI_ASSISTANT_SETTINGS.quickPrompts;
+  }
+  if (
+    cleanTagline === 'AI Stylist Suara · Fitur, Map Lunea & Playlist YouTube (Google Gemini)'
+  ) {
+    merged.tagline = INITIAL_AI_ASSISTANT_SETTINGS.tagline;
+  }
+  merged.agentProfiles = normalizeAiAgentProfiles(raw?.agentProfiles);
+  if (!raw?.voiceName && merged.agentProfiles.buna?.voiceName) {
+    merged.voiceName = merged.agentProfiles.buna.voiceName;
   }
   return merged;
 }
@@ -6547,14 +6569,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
               `Koordinat GPS ${directCoords.lat.toFixed(5)}, ${directCoords.lng.toFixed(5)}`,
             lat: directCoords.lat,
             lng: directCoords.lng,
-            categoryLabel: 'Pin Balqis AI',
+            categoryLabel: 'Pin Buna · Map Lunea',
             addedBy: 'balqis',
           });
-          showToast(`"${pin.name}" ditambahkan & disimpan ke Peta Bunawan`);
+          showToast(`"${pin.name}" ditambahkan & disimpan otomatis ke Map Lunea`);
           dispatchMapSelect(pin);
           return {
             handled: true,
-            feedback: `${pin.name} (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}) ditambahkan dan disimpan ke Peta Bunawan.`,
+            feedback: `${pin.name} (${pin.lat.toFixed(5)}, ${pin.lng.toFixed(5)}) ditambahkan dan disimpan otomatis ke Map Lunea.`,
           };
         }
 
@@ -6582,10 +6604,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
               subtitle: top.subtitle,
               lat: top.lat,
               lng: top.lng,
-              categoryLabel: hasGoogleMapsUrlInQuery ? 'Pin Google Maps' : 'Pin Balqis AI',
+              categoryLabel: hasGoogleMapsUrlInQuery ? 'Pin Google Maps · Map Lunea' : 'Pin Buna · Map Lunea',
               addedBy: 'balqis',
             });
-            showToast(`"${pin.name}" berhasil disimpan permanen ke Peta Bunawan`);
+            showToast(`"${pin.name}" berhasil disimpan otomatis ke Map Lunea`);
             dispatchMapSelect(pin);
           } catch {
             showToast('Gagal memproses tautan Google Maps atau alamat lokasi');
@@ -6595,8 +6617,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         return {
           handled: true,
           feedback: hasGoogleMapsUrlInQuery
-            ? 'Sedang memproses tautan Google Maps dan menyimpan otomatis ke Peta Bunawan.'
-            : `Sedang mencari alamat & koordinat GPS untuk "${q}" lalu menyimpan ke Peta Bunawan.`,
+            ? 'Sedang memproses tautan Google Maps dan menyimpan otomatis ke Map Lunea.'
+            : `Sedang mencari alamat & koordinat GPS untuk "${q}" lalu menyimpan otomatis ke Map Lunea.`,
         };
       }
 

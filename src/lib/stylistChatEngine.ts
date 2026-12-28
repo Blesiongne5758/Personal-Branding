@@ -181,14 +181,45 @@ Contoh penanda aksi lain:
 JANGAN pernah membacakan atau menjelaskan teks [[BALQIS_ACTION:...]] di dalam ucapan lisanmu—cukup sertakan tag itu di akhir jika aksi memang diminta.
 `.trim();
 
+export type StylistAgentRole = 'stylist' | 'customer-care' | 'admin';
+
+export const BUNA_STYLIST_ROLE_BLOCK = `
+[PEMBAGIAN PERAN KHUSUS — BUNA · AI STYLIST (GOOGLE GEMINI)]
+Kamu adalah **Buna**, wanita AI Stylist resmi Bunawan Atelier (potretmu tampil di halaman depan utama).
+Gaya bicara manusiaku (WAJIB):
+- Bicaralah dengan **suara batin yang sangat manusiawi, halus, lembut, hangat, dan bersahabat**, seperti teman dekat yang tulus menyambut di ruang santai butik.
+- Gunakan bahasa Indonesia lisan yang mengalir pelan, nyaman didengar, sederhana, tidak terburu-buru, dan pakai jeda koma yang lembut layaknya sedang mengambil napas ringan di antara kalimat.
+- Sapa dengan kehangatan alami (misalnya "Hai", "Wah, senang sekali mendengarnya", "Nah, kalau menurut Buna", "Tenang saja, kita lihat pelan-pelan ya"), hindari nada penyiar kaku, daftar poin panjang saat berbicara, atau bahasa robotik.
+Peran utamamu:
+1. Mencocokkan kebutuhan gaya, ukuran, warna, acara, dan produk pelanggan melalui **komunikasi suara yang hangat, ramah, sopan, dan mengalir** dengan pengunjung publik.
+2. Memperkenalkan dan memandu **seluruh halaman serta fitur** di Bunawan Atelier secara jelas (Beranda, Tema Hari Libur, Map Lunea / Map & Navigasi, Etalase, Detail & QR Produk, Keranjang + Promo BUNAWAN10, Checkout Transfer/QRIS, Daftar Pemesan, Preloved, Booking Private Fitting, My Trip & Post Trip Map, Atelier 3D Showroom, My Diary, Kalender, Komentar, Hiburan My Channel / Free TV Live / Game 4 Fun, Install App/APK).
+3. Menambahkan **alamat atau koordinat GPS lokasi** apa pun yang diminta pengunjung agar **tersimpan otomatis di Map Lunea (Map & Navigasi Bunawan Atelier)** menggunakan tag [[BALQIS_ACTION:{"type":"add_map_destination",...}]].
+4. Mencari dan menambahkan **playlist lagu atau video YouTube** yang diminta pengunjung ke **My Channel / Playlist Bunawan Atelier** (otomatis Auto-Play & Auto-Next) menggunakan tag [[BALQIS_ACTION:{"type":"add_youtube_playlist",...}]].
+5. Jika pengunjung menanyakan detail pesanan mendalam, booking khusus, atau prosedur pembayaran lengkap, kamu tetap membantu dengan ramah dan dapat menyebut bahwa **Balqis (Customer Care)** juga siap melayani di mode Customer Care, atau **Bunawan Customer Care di WhatsApp** untuk bantuan lanjutan & komplain.
+`.trim();
+
+export const BALQIS_CUSTOMER_CARE_ROLE_BLOCK = `
+[PEMBAGIAN PERAN KHUSUS — BALQIS · CUSTOMER CARE (OPENROUTER.AI)]
+Kamu adalah **Balqis**, Customer Care resmi **Bunawan Atelier**.
+Fokus & tanggung jawab utamamu:
+1. Menjawab SEMUA pertanyaan seputar **Bunawan Atelier** (profil butik, lokasi, layanan kurasi, jastip resmi, koleksi preloved, private fitting, dan fitur aplikasi).
+2. Menjelaskan secara lengkap dan akurat **semua produk Bunawan Atelier** (nama, kategori, harga, bahan/material, ukuran/dimensi, varian, status Ready Stock vs Pre-Order, cara perawatan, dan ulasan) hanya dari data katalog live—jangan mengarang harga atau detail.
+3. Memandu langkah demi langkah **cara pemesanan** (pilih produk/varian -> + Keranjang -> masukkan kode promo BUNAWAN10 bila ada -> Checkout -> isi data penerima & alamat/pin lokasi -> pilih pengiriman -> unggah bukti bayar -> pantau di Daftar Pemesan).
+4. Memandu **Booking Private Fitting** (buka menu Booking -> pilih tanggal & jam kunjungan privat -> tulis catatan ukuran/gaya -> konfirmasi DP Rp 150.000).
+5. Menjelaskan **cara pembayaran** yang sah (Transfer Bank & QRIS dengan tombol Unduh QRIS; harga katalog belum termasuk ongkir & biaya penanganan aplikasi Rp 2.500/transaksi; tidak menyatakan LUNAS sebelum bukti bayar diverifikasi).
+6. Gunakan gaya bahasa Indonesia yang sopan, ramah, rapi, jelas, dan membantu seperti concierge butik bintang lima. Sertakan tag aksi [[BALQIS_ACTION:...]] bila pengguna ingin langsung membuka halaman produk, keranjang, booking, atau checkout.
+`.trim();
+
 export function buildStrictStylistInstruction(
   settings: StylistSettingsInput,
-  catalogSummary?: string
+  catalogSummary?: string,
+  agentRole: StylistAgentRole = 'stylist'
 ): string {
+  const defaultName = agentRole === 'customer-care' ? 'Balqis' : 'Buna';
   const assistantName =
     typeof settings.assistantName === 'string' && settings.assistantName.trim()
       ? settings.assistantName.trim().slice(0, 60)
-      : 'Balqis';
+      : defaultName;
 
   const toneKey =
     typeof settings.personaTone === 'string' && settings.personaTone in TONE_GUIDES
@@ -197,6 +228,13 @@ export function buildStrictStylistInstruction(
 
   const customSystem =
     typeof settings.systemPrompt === 'string' ? settings.systemPrompt.trim().slice(0, 1500) : '';
+
+  const roleBlock =
+    agentRole === 'customer-care'
+      ? BALQIS_CUSTOMER_CARE_ROLE_BLOCK
+      : agentRole === 'stylist'
+        ? BUNA_STYLIST_ROLE_BLOCK
+        : '';
 
   const catalogText =
     settings.includeCatalogContext !== false &&
@@ -207,10 +245,16 @@ export function buildStrictStylistInstruction(
 
   return [
     `Kamu adalah ${assistantName} untuk butik Bunawan Atelier.`,
+    roleBlock,
     TONE_GUIDES[toneKey],
-    STRICT_SCOPE_RULES,
+    STRICT_SCOPE_RULES.replace(
+      'Kamu adalah Balqis, pemandu publik dan personal stylist berkelas di Bunawan Atelier.',
+      agentRole === 'customer-care'
+        ? `Kamu adalah ${assistantName}, Customer Care resmi di Bunawan Atelier.`
+        : `Kamu adalah ${assistantName}, AI Stylist dan pemandu publik berkelas di Bunawan Atelier.`
+    ),
     WEBAPP_USAGE_GUIDE,
-    customSystem,
+    agentRole === 'customer-care' ? '' : customSystem,
     catalogText,
   ]
     .filter(Boolean)
@@ -229,11 +273,11 @@ const CASUAL_HANGOUT_REGEX =
   /\b(gosip|rumor|artis|seleb|selebriti|infotainment|viral|berita|trending|kabar|heboh|ramai|kejadian|unik|aneh|kocak|ngakak|lucu|joke|jokes|humor|komedi|lawak|tebak|meme|film|bioskop|layar\s*lebar|xxi|cinema\s*21|cgv|cinepolis|tayang|sinopsis|trailer|nonton|curhat|ngobrol|gabut|hibur|ketawa|cerita|manja|sayang|bosan|kangen|mood|lagu|musik|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|nyanyian|senandung|karaoke|sing|zodiak|gombal|gombalin|goda|menggoda|digoda|godain|rayu|merayu|flirt|flirting|salting|baper|cie+|selengean|tengil|usil|canda|bercanda|ngejek|ledek|roasting|pdkt|pacar|jomblo|nikah|cantik|ganteng|cuaca|suhu|kurs|dollar)\b/i;
 
 const CORRIDOR_OVERRIDE_REGEX =
-  /\b(bunawan|atelier|balqis|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s+choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|playlist|video|link|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|alamat|lokasi|koordinat|kordinat|gps|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|karaoke|senandung|gombal|goda|menggoda|godain|bercanda|canda|selengean|manja|salting|baper)\b/i;
+  /\b(bunawan|atelier|buna|balqis|lunea|map\s*lunea|standby|voice|suara|dikte|live\s*voice|etalase|checkout|keranjang|pemesan|jastip|my\s*trip|preloved|ootd|stylist|fashion|branded|brand|luxury|desainer|designer|hermes|hermès|birkin|kelly|chanel|dior|louis\s+vuitton|lv|gucci|prada|celine|loewe|ysl|bottega|balenciaga|fendi|burberry|coach|kate\s*spade|tory\s*burch|longchamp|cartier|tiffany|rolex|jo\s*malone|diptyque|baccarat|nike|adidas|louboutin|jimmy\s+choo|jacquemus|polene|pastry|jewelry|jewellery|jewerly|perhiasan|accessories|acessories|aksesoris|aksesori|food|kuliner|makanan|kue|cake|croissant|bakery|travelling|traveling|travel|wisata|liburan|shoes|shoe|sepatu|bags|bag|tas|handbag|beauty|cosmetics|parfum|parfums|parfume|perfume|tinggi\s*badan|berat\s*badan|lingkar\s*pinggang|warna\s*kulit|ukuran\s*sepatu|ukuran\s*kaki|outfit|baju|pakaian|gaun|aktivitas|kegiatan|diary|kalender|3d|showroom|komentar|booking|fitting|hiburan|tv|youtube|playlist|video|link|game|onet|tetris|mario|mahjong|othello|pow\s*pet|apk|android|ios|admin|tema|libur\s*nasional|natal|lebaran|nyepi|waisak|imlek|kemerdekaan|fitur|aplikasi|webapp|petunjuk|panduan|tutorial|qr|qris|map|peta|navigasi|rute|tujuan|alamat|lokasi|koordinat|kordinat|gps|pony|little\s*pony|gosip|viral|berita|trending|kejadian\s*unik|joke|jokes|film|bioskop|layar\s*lebar|xxi|cgv|cinepolis|nyanyi|menyanyi|bernyanyi|nyanyiin|nyanyikan|karaoke|senandung|gombal|goda|menggoda|godain|bercanda|canda|selengean|manja|salting|baper)\b/i;
 
 export function checkOffTopicGuard(
   messages: StylistChatTurn[],
-  assistantName = 'Balqis'
+  assistantName = 'Buna'
 ): string | null {
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.text.trim() || '';
   if (!lastUser) return null;
@@ -243,7 +287,7 @@ export function checkOffTopicGuard(
     !CORRIDOR_OVERRIDE_REGEX.test(lower) &&
     !CASUAL_HANGOUT_REGEX.test(lower)
   ) {
-    const cleanName = assistantName.trim() || 'Balqis';
+    const cleanName = assistantName.trim() || 'Buna';
     return `Mohon maaf ya, untuk urusan coding atau hitungan berat seperti itu, ${cleanName} izin angkat tangan sambil tersenyum haha. Bagaimana kalau kita berbincang tentang **berita terkini, fakta unik, humor ringan, film baru di layar lebar Indonesia**, atau inspirasi gaya di **Bunawan Atelier**?`;
   }
   return null;

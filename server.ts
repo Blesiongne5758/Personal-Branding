@@ -35,7 +35,13 @@ import {
   checkOffTopicGuard,
   generateBuiltinFreeStylistReply,
   type PublicCatalogSnapshot,
+  type StylistAgentRole,
 } from './src/lib/stylistChatEngine.ts';
+import {
+  buildAgentCharacterPromptBlock,
+  buildAgentVoiceStyleHint,
+  normalizeAiAgentProfiles,
+} from './src/lib/aiAgentProfiles.ts';
 import {
   buildProductDeepLink,
   buildWhatsAppFallbackReply,
@@ -523,9 +529,10 @@ async function callOpenAiCompatibleChatProvider(params: {
 
 function buildSystemInstruction(
   settings: IncomingAiSettings,
-  catalogSummary?: string
+  catalogSummary?: string,
+  agentRole: StylistAgentRole = 'stylist'
 ): string {
-  const base = buildStrictStylistInstruction(settings, catalogSummary);
+  const base = buildStrictStylistInstruction(settings, catalogSummary, agentRole);
   const jakartaDate = new Date().toLocaleDateString('id-ID', {
     weekday: 'long',
     year: 'numeric',
@@ -533,7 +540,8 @@ function buildSystemInstruction(
     day: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  return `${base}\n\n[ADAPTASI SUARA & GAYA BICARA ELEGAN UNTUK SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (xAI Grok, Google Gemini, OpenRouter, Groq), WAJIB tampilkan kepribadian Balqis yang ELEGAN, SOPAN, JENAKA, PINTAR MENGHIBUR, dan HANGAT seperti host butik kelas atas: NONAKTIFKAN total gaya manja, ngambek, kekanak-kanakan, atau genit. Gunakan bahasa Indonesia lisan yang anggun, santun, cerdas, namun tetap santai dan menyenangkan; selipkan humor cerdas dan tawa ringan yang berkelas ("haha", "hehe" seperlunya secara alami—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta, TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[PERAN HOSPITALITY UTAMA]\nSelalu melayani dengan kelembutan, kesabaran, dan perhatian tulus. Prioritaskan mendengarkan pengguna terlebih dahulu, jangan memotong atau terburu-buru menyimpulkan bila maksud pengguna belum lengkap, serta persilakan dengan ramah untuk melanjutkan pembicaraan.\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
+  const personaDisplay = agentRole === 'customer-care' ? 'Balqis (Customer Care)' : (settings.assistantName?.trim() || 'Buna');
+  return `${base}\n\n[ADAPTASI SUARA & GAYA BICARA ELEGAN UNTUK SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (Google Gemini, OpenRouter, xAI Grok, Groq), WAJIB tampilkan kepribadian ${personaDisplay} yang ELEGAN, SOPAN, JENAKA, PINTAR MENGHIBUR, dan HANGAT seperti host butik kelas atas: NONAKTIFKAN total gaya manja, ngambek, kekanak-kanakan, atau genit. Gunakan bahasa Indonesia lisan yang anggun, santun, cerdas, namun tetap santai dan menyenangkan; selipkan humor cerdas dan tawa ringan yang berkelas ("haha", "hehe" seperlunya secara alami—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta (Map Lunea), TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[PERAN HOSPITALITY UTAMA]\nSelalu melayani dengan kelembutan, kesabaran, dan perhatian tulus. Prioritaskan mendengarkan pengguna terlebih dahulu, jangan memotong atau terburu-buru menyimpulkan bila maksud pengguna belum lengkap, serta persilakan dengan ramah untuk melanjutkan pembicaraan.\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
 }
 
 let ADMIN_TOKEN_SECRET =
@@ -2034,21 +2042,41 @@ async function startServer() {
     const geminiConfigured = Boolean(gemini);
     const inQuotaCooldown = Date.now() < geminiChatQuotaCooldownUntil;
     const enginePriorityOrder = [
-      ...(grokConfigured ? ['xAI Grok API (Utama)'] : []),
-      ...(geminiConfigured ? [grokConfigured ? 'Google Gemini Free API' : 'Google Gemini Free API (Utama)'] : []),
-      ...(openrouterConfigured ? ['OpenRouter AI'] : []),
+      ...(geminiConfigured ? ['Google Gemini (Buna · AI Stylist Suara, Map Lunea & YouTube)'] : []),
+      ...(openrouterConfigured ? ['OpenRouter AI (Balqis · Customer Care)'] : []),
+      ...(grokConfigured ? ['xAI Grok (Bunawan Customer Care · WhatsApp)'] : []),
       ...(groqConfigured ? ['Groq'] : []),
-      'Balqis Free Public AI',
+      'Bunawan Free Public AI',
     ];
     const fallbackEngines = [
-      ...(grokConfigured && geminiConfigured ? ['Google Gemini Free API'] : []),
       ...(openrouterConfigured ? ['OpenRouter AI'] : []),
+      ...(grokConfigured ? ['xAI Grok'] : []),
       ...(groqConfigured ? ['Groq'] : []),
-      'Balqis Free Public AI',
+      'Bunawan Free Public AI',
     ];
+    const roleAssignments = {
+      stylist: {
+        name: 'Buna',
+        role: 'AI Stylist Suara, Panduan Fitur, Map Lunea & Playlist YouTube',
+        engine: 'Google Gemini',
+        configured: geminiConfigured,
+      },
+      customerCare: {
+        name: 'Balqis',
+        role: 'Customer Care (Bunawan, Produk, Pemesanan, Booking & Pembayaran)',
+        engine: 'OpenRouter.ai',
+        configured: openrouterConfigured,
+      },
+      whatsapp: {
+        name: 'Bunawan Customer Care',
+        role: 'WhatsApp Sales, Customer Care, Insight Product Knowledge & Komplain',
+        engine: 'xAI Grok',
+        configured: grokConfigured,
+      },
+    };
     res.json({
       configured: true,
-      primaryEngine: grokConfigured ? 'xai-grok' : 'gemini-free',
+      primaryEngine: geminiConfigured ? 'gemini-free' : grokConfigured ? 'xai-grok' : 'openrouter-fallback',
       geminiConfigured,
       geminiFreeEngine: geminiConfigured,
       geminiQuotaCooldown: inQuotaCooldown,
@@ -2057,23 +2085,25 @@ async function startServer() {
       groqConfigured,
       enginePriorityOrder,
       fallbackEngines,
+      roleAssignments,
       chatAvailable: true,
       freePublicChat: true,
       transcribeAvailable: geminiConfigured,
       ttsAvailable: geminiConfigured,
       liveAvailable: geminiConfigured,
-      defaultChatModel: grokConfigured ? (process.env.XAI_MODEL || 'grok-3-mini-fast') : 'gemini-4-hydrogen',
+      defaultChatModel: 'gemini-4-hydrogen',
       defaultTtsModel: 'gemini-3.8-flash-tts',
       defaultLiveModel: 'gemini-4-live',
-      mode: grokConfigured
-        ? 'xai-grok'
-        : gemini && !inQuotaCooldown
+      mode:
+        gemini && !inQuotaCooldown
           ? gemini.mode
           : openrouterConfigured
             ? 'openrouter-fallback'
-            : groqConfigured
-              ? 'groq-fallback'
-              : 'stylist-free-public',
+            : grokConfigured
+              ? 'xai-grok'
+              : groqConfigured
+                ? 'groq-fallback'
+                : 'stylist-free-public',
     });
   });
 
@@ -2448,6 +2478,7 @@ async function startServer() {
       settings?: IncomingAiSettings;
       catalogSummary?: string;
       fastMode?: boolean;
+      agentRole?: 'stylist' | 'customer-care' | 'admin';
     };
     const isFastMode = Boolean(body?.fastMode);
 
@@ -2467,15 +2498,39 @@ async function startServer() {
       return;
     }
 
-    const settings = body?.settings || {};
-    const offTopicReply = checkOffTopicGuard(cleanedMessages, settings.assistantName);
-    if (offTopicReply) {
-      res.json({ reply: offTopicReply, modelUsed: 'stylist-corridor-guard' });
-      return;
-    }
-
     const verifiedAdminSession = await verifyAdminAuthHeader(req.headers.authorization);
     const isVerifiedAdmin = Boolean(verifiedAdminSession);
+
+    const requestedRole = body?.agentRole;
+    const effectiveAgentRole: StylistAgentRole =
+      requestedRole === 'customer-care'
+        ? 'customer-care'
+        : requestedRole === 'admin' && isVerifiedAdmin
+          ? 'admin'
+          : 'stylist';
+
+    const rawSettings = body?.settings || {};
+    const effectiveAssistantName =
+      effectiveAgentRole === 'customer-care'
+        ? 'Balqis'
+        : (rawSettings.assistantName?.trim() && rawSettings.assistantName.trim().toLowerCase() !== 'balqis'
+            ? rawSettings.assistantName.trim()
+            : 'Buna');
+    const settings: IncomingAiSettings = {
+      ...rawSettings,
+      assistantName: effectiveAssistantName,
+    };
+
+    const offTopicReply = checkOffTopicGuard(cleanedMessages, effectiveAssistantName);
+    if (offTopicReply) {
+      res.json({
+        reply: offTopicReply,
+        modelUsed: 'stylist-corridor-guard',
+        agentRole: effectiveAgentRole,
+        agentName: effectiveAssistantName,
+      });
+      return;
+    }
 
     let adminAssistantContext = '';
     if (isVerifiedAdmin && verifiedAdminSession) {
@@ -2545,6 +2600,7 @@ async function startServer() {
     }
 
     let salesKnowledgeBlock = '';
+    let agentCharacterBlock = '';
     let recommendedProductIds: number[] = [];
     let recommendedPrelovedIds: number[] = [];
     try {
@@ -2556,6 +2612,20 @@ async function startServer() {
         livePubSnap && typeof livePubSnap === 'object'
           ? (livePubSnap as Record<string, unknown>)
           : null;
+      const savedAiObj =
+        publicCatalogObj &&
+        publicCatalogObj.aiSettings &&
+        typeof publicCatalogObj.aiSettings === 'object'
+          ? (publicCatalogObj.aiSettings as Record<string, unknown>)
+          : null;
+      const serverProfiles = normalizeAiAgentProfiles(
+        savedAiObj?.agentProfiles as Record<string, unknown> | undefined
+      );
+      if (effectiveAgentRole === 'customer-care') {
+        agentCharacterBlock = `\n\n${buildAgentCharacterPromptBlock(serverProfiles.balqis)}`;
+      } else if (effectiveAgentRole === 'stylist') {
+        agentCharacterBlock = `\n\n${buildAgentCharacterPromptBlock(serverProfiles.buna)}`;
+      }
       const rawMitraList =
         liveMitraSnap && Array.isArray((liveMitraSnap as Record<string, unknown>).products)
           ? ((liveMitraSnap as Record<string, unknown>).products as Array<Record<string, unknown>>)
@@ -2573,9 +2643,9 @@ async function startServer() {
     }
 
     const fastVoiceHint = isFastMode
-      ? '\n\n[MODE RESPON CEPAT OBROLAN SUARA]\nJawab dengan ramah, hangat, mengalir, dan langsung ke inti dalam 1–3 kalimat singkat siap ucap tanpa daftar bullet panjang kecuali diminta.'
+      ? '\n\n[MODE RESPON CEPAT OBROLAN SUARA]\nJawab dengan suara batin yang halus, hangat, bersahabat, alami seperti manusia, langsung ke inti dalam 1 sampai 3 kalimat singkat siap ucap dengan jeda koma lembut tanpa daftar poin panjang.'
       : '';
-    const systemInstruction = `${buildSystemInstruction(settings, body?.catalogSummary)}${salesKnowledgeBlock}${adminAssistantContext}${fastVoiceHint}`;
+    const systemInstruction = `${buildSystemInstruction(settings, body?.catalogSummary, effectiveAgentRole)}${agentCharacterBlock}${salesKnowledgeBlock}${adminAssistantContext}${fastVoiceHint}`;
     const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const needsYouTubeLookup =
@@ -2662,7 +2732,7 @@ async function startServer() {
                   (yt, i) =>
                     `${i + 1}. Judul: "${yt.title}" | Channel: ${yt.channel} | Durasi: ${yt.duration}\n   Watch URL: ${yt.watchUrl} | Thumbnail: ${yt.thumbnail}`
                 ),
-                'INSTRUKSI PLAYLIST YOUTUBE (KENDALI PENUH BALQIS): Kamu memiliki kendali penuh mencari lagu/video YouTube dan menambahkannya langsung ke Playlist Bunawan Atelier (My Channel). Semua lagu/playlist YouTube yang ditambahkan otomatis aktif Auto-Play dan Auto-Next Play dari playlist. Pilih hasil paling sesuai di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"JUDUL","streamUrl":"WATCH_URL","duration":"DURASI","poster":"THUMBNAIL","genre":"Musik / Hiburan","openHiburan":true,"autoPlay":true}]]',
+                'INSTRUKSI PLAYLIST YOUTUBE (KENDALI PENUH BUNA): Kamu memiliki kendali penuh mencari lagu/video YouTube dan menambahkannya langsung ke Playlist Bunawan Atelier (My Channel). Semua lagu/playlist YouTube yang ditambahkan otomatis aktif Auto-Play dan Auto-Next Play dari playlist. Pilih hasil paling sesuai di atas lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_youtube_playlist","title":"JUDUL","streamUrl":"WATCH_URL","duration":"DURASI","poster":"THUMBNAIL","genre":"Musik / Hiburan","openHiburan":true,"autoPlay":true}]]',
               ].join('\n')
             );
             ytResults.slice(0, 3).forEach((yt) => pushSource(`${yt.title} — YouTube`, yt.watchUrl));
@@ -2671,12 +2741,12 @@ async function startServer() {
           if (geoResults.length > 0) {
             sections.push(
               [
-                '[HASIL ALAMAT & KOORDINAT GPS TERVERIFIKASI UNTUK GOOGLE MAPS & PETA WEBAPP]',
+                '[HASIL ALAMAT & KOORDINAT GPS TERVERIFIKASI UNTUK MAP LUNEA (MAP & NAVIGASI BUNAWAN ATELIER)]',
                 ...geoResults.slice(0, 3).map(
                   (g, i) =>
                     `${i + 1}. Nama: "${g.name}" | Alamat: ${g.subtitle} | Koordinat GPS: ${g.lat}, ${g.lng} | Link Google Maps: https://www.google.com/maps/search/?api=1&query=${g.lat},${g.lng} (Sumber: ${g.source})`
                 ),
-                'INSTRUKSI MAP & GOOGLE MAPS: Kamu dapat memproses tautan link Google Maps, mencari tempat, alamat, atau lokasi di luar peta bawaan Bunawan Atelier lalu menambahkan serta menyimpannya secara otomatis dan permanen ke Peta Bunawan Atelier. Sebutkan nama tempat, alamat, dan koordinat Lat/Lng dengan ramah dan jelas, serta sertakan persis di akhir balasan agar otomatis ditambahkan dan disimpan ke Peta Bunawan (isi "startNav":true jika pengguna meminta langsung navigasi):\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true,"startNav":false}]]',
+                'INSTRUKSI MAP LUNEA & GOOGLE MAPS (KENDALI PENUH BUNA): Kamu dapat memproses tautan link Google Maps, mencari tempat, alamat, atau koordinat lokasi di luar peta bawaan lalu menambahkan serta menyimpannya secara otomatis dan permanen ke **Map Lunea (Map & Navigasi Bunawan Atelier)**. Sebutkan nama tempat, alamat, dan koordinat Lat/Lng dengan ramah dan jelas bahwa lokasi disimpan ke Map Lunea, serta sertakan persis di akhir balasan (isi "startNav":true jika pengguna meminta langsung navigasi):\n[[BALQIS_ACTION:{"type":"add_map_destination","name":"NAMA","subtitle":"ALAMAT","lat":LAT,"lng":LNG,"openMap":true,"startNav":false}]]',
               ].join('\n')
             );
             const topGeo = geoResults[0];
@@ -2757,7 +2827,7 @@ async function startServer() {
         messages: cleanedMessages,
         extraHeaders: {
           'HTTP-Referer': cleanSecretKey(process.env.APP_URL) || 'https://bunawanatelier.local',
-          'X-Title': 'Bunawan Atelier Balqis AI',
+          'X-Title': 'Bunawan Atelier Balqis Customer Care',
         },
       });
       if (!orResult) return null;
@@ -2957,12 +3027,20 @@ async function startServer() {
     };
 
     type AiEngineSlot = 'xai-grok' | 'gemini' | 'openrouter' | 'groq';
+    // Strict 3-engine role separation:
+    // - stylist (Buna)        -> Google Gemini primary
+    // - customer-care (Balqis)-> OpenRouter.ai primary
+    // - admin                 -> respects Admin selected engine
     const engineOrder: AiEngineSlot[] =
-      settings.model === 'openrouter'
-        ? ['openrouter', 'xai-grok', 'gemini', 'groq']
-        : settings.model === 'gemini-4-hydrogen' || settings.model === 'gemini-3.5-flash-lite'
-          ? ['gemini', 'xai-grok', 'openrouter', 'groq']
-          : ['xai-grok', 'gemini', 'openrouter', 'groq'];
+      effectiveAgentRole === 'customer-care'
+        ? ['openrouter', 'gemini', 'xai-grok', 'groq']
+        : effectiveAgentRole === 'stylist'
+          ? ['gemini', 'openrouter', 'xai-grok', 'groq']
+          : settings.model === 'openrouter'
+            ? ['openrouter', 'gemini', 'xai-grok', 'groq']
+            : settings.model === 'gemini-4-hydrogen' || settings.model === 'gemini-3.5-flash-lite'
+              ? ['gemini', 'openrouter', 'xai-grok', 'groq']
+              : ['xai-grok', 'gemini', 'openrouter', 'groq'];
 
     for (let idx = 0; idx < engineOrder.length; idx++) {
       const slot = engineOrder[idx];
@@ -2978,6 +3056,8 @@ async function startServer() {
       if (result) {
         res.json({
           ...result,
+          agentRole: effectiveAgentRole,
+          agentName: effectiveAssistantName,
           recommendedProductIds,
           recommendedPrelovedIds,
         });
@@ -3002,7 +3082,12 @@ async function startServer() {
         reply,
         modelUsed: 'stylist-free-public',
         engineTier: 'free-public',
-        engineProvider: 'Balqis Free Public AI',
+        engineProvider:
+          effectiveAgentRole === 'customer-care'
+            ? 'Balqis Customer Care (Mode Cadangan Lokal)'
+            : 'Buna Free Public AI',
+        agentRole: effectiveAgentRole,
+        agentName: effectiveAssistantName,
         routedFromGeminiQuota: routedFromGemini,
         sources: responseSources,
         recommendedProductIds,
@@ -3010,7 +3095,7 @@ async function startServer() {
       });
     } catch {
       res.status(500).json({
-        error: 'Layanan AI Stylist sedang sibuk. Silakan coba lagi sebentar lagi.',
+        error: 'Layanan AI sedang sibuk. Silakan coba lagi sebentar lagi.',
       });
     }
   });
@@ -3220,17 +3305,32 @@ async function startServer() {
       .replace(/\s+/g, ' ')
       .trim();
 
+    const livePubSnap = await getCachedPublicCatalogSnapshot().catch(() => null);
+    const savedAiObj =
+      livePubSnap &&
+      typeof livePubSnap === 'object' &&
+      (livePubSnap as Record<string, unknown>).aiSettings &&
+      typeof (livePubSnap as Record<string, unknown>).aiSettings === 'object'
+        ? ((livePubSnap as Record<string, unknown>).aiSettings as Record<string, unknown>)
+        : null;
+    const bunaProfile = normalizeAiAgentProfiles(
+      savedAiObj?.agentProfiles as Record<string, unknown> | undefined
+    ).buna;
+
     const voiceName =
       typeof body?.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
         ? body.voiceName
-        : 'Zephyr';
+        : bunaProfile.voiceName && ALLOWED_VOICES.has(bunaProfile.voiceName)
+          ? bunaProfile.voiceName
+          : 'Zephyr';
 
-    const style =
+    const baseStyle =
       typeof body?.style === 'string' && body.style.trim()
         ? body.style.trim().slice(0, 520)
         : getTtsStyleForMood(mood);
+    const style = isSinging ? baseStyle : buildAgentVoiceStyleHint(bunaProfile, baseStyle).slice(0, 780);
 
-    const ttsCacheKey = `${voiceName}:${mood}:${cleanText}`;
+    const ttsCacheKey = `${voiceName}:${bunaProfile.archetype}:${bunaProfile.voicePace || 'halus-pelan'}:${mood}:${cleanText}`;
     const cachedTts = SERVER_TTS_CACHE.get(ttsCacheKey);
     if (cachedTts && Date.now() - cachedTts.ts < SERVER_TTS_CACHE_TTL_MS) {
       res.json({
@@ -9585,22 +9685,27 @@ async function startServer() {
     publicCatalog: Record<string, unknown> | null;
     settings: WhatsAppSettings;
     baseUrl: string;
-  }): Promise<{ replyText: string; actions: WaParsedAction[] }> => {
+  }): Promise<{ replyText: string; actions: WaParsedAction[]; engineProvider?: string; modelUsed?: string }> => {
     const products = extractWaCatalogProducts(params.publicCatalog);
     const couriers = extractWaShippingCouriers(params.publicCatalog);
     const shippingSettings = extractWaShippingSettings(params.publicCatalog);
     const paymentInfo = extractWaPaymentInfo(params.publicCatalog);
-    const aiSettingsObj =
+    // WhatsApp persona is dedicated as "Bunawan Customer Care" powered primarily by xAI Grok
+    const waAiObj =
       params.publicCatalog &&
-      params.publicCatalog.aiSettings &&
-      typeof params.publicCatalog.aiSettings === 'object'
+      typeof params.publicCatalog.aiSettings === 'object' &&
+      params.publicCatalog.aiSettings
         ? (params.publicCatalog.aiSettings as Record<string, unknown>)
-        : {};
-    const assistantName = String(aiSettingsObj.assistantName || 'Balqis').trim() || 'Balqis';
+        : null;
+    const waProfile = normalizeAiAgentProfiles(
+      waAiObj?.agentProfiles as Record<string, unknown> | undefined
+    ).whatsapp;
+    const assistantName = waProfile.displayName || 'Bunawan Customer Care';
+    const waCharacterPromptBlock = buildAgentCharacterPromptBlock(waProfile);
 
     // Always confirm saved proof immediately and clearly
     if (params.hasProofImage) {
-      return buildWhatsAppFallbackReply({
+      const proofReply = buildWhatsAppFallbackReply({
         incomingText: params.incomingText,
         hasProofImage: true,
         assistantName,
@@ -9611,9 +9716,9 @@ async function startServer() {
         conversation: params.conversation,
         baseUrl: params.baseUrl,
       });
+      return { ...proofReply, engineProvider: 'xAI Grok · Bunawan Customer Care', modelUsed: 'proof-ack' };
     }
 
-    const gemini = getGeminiClient();
     const systemPrompt = buildWhatsAppSystemPrompt({
       assistantName,
       products,
@@ -9623,20 +9728,94 @@ async function startServer() {
       settings: params.settings,
       conversation: params.conversation,
       baseUrl: params.baseUrl,
+      characterPromptBlock: waCharacterPromptBlock,
     });
 
+    const chatMessages = (params.conversation.messages || [])
+      .slice(-8)
+      .map((m) => ({
+        role: (m.sender === 'customer' ? 'user' : 'assistant') as 'user' | 'assistant',
+        text: String(m.text || '').slice(0, 1200),
+      }))
+      .filter((m) => m.text.trim().length > 0);
+    if (chatMessages.length === 0) {
+      chatMessages.push({
+        role: 'user',
+        text: params.incomingText.slice(0, 1200),
+      });
+    }
+
+    // 1. Primary Engine for WhatsApp Bunawan Customer Care: xAI Grok
+    const xaiGrokKey =
+      cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY);
+    if (xaiGrokKey) {
+      const grokRes = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'xAI Grok',
+        engineTier: 'xai-grok',
+        endpoint: 'https://api.x.ai/v1/chat/completions',
+        apiKey: xaiGrokKey,
+        models: [
+          process.env.XAI_MODEL || process.env.GROK_MODEL || '',
+          'grok-3-mini-fast',
+          'grok-3-fast',
+        ],
+        maxModels: 2,
+        timeoutMs: 8_000,
+        systemInstruction: systemPrompt,
+        messages: chatMessages,
+      }).catch(() => null);
+      if (grokRes && grokRes.reply.trim()) {
+        const parsed = extractWaActionsFromReply(grokRes.reply.trim());
+        return {
+          replyText: parsed.cleanText || grokRes.reply.trim(),
+          actions: parsed.actions,
+          engineProvider: grokRes.engineProvider,
+          modelUsed: grokRes.modelUsed,
+        };
+      }
+    }
+
+    // 2. Fallback: OpenRouter.ai
+    const openrouterKey = cleanSecretKey(process.env.OPENROUTER_API_KEY);
+    if (openrouterKey) {
+      const orRes = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'OpenRouter',
+        engineTier: 'openrouter',
+        endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+        apiKey: openrouterKey,
+        models: [
+          process.env.OPENROUTER_MODEL || '',
+          'openrouter/free',
+          'meta-llama/llama-3.3-70b-instruct:free',
+        ],
+        maxModels: 2,
+        timeoutMs: 7_500,
+        systemInstruction: systemPrompt,
+        messages: chatMessages,
+        extraHeaders: {
+          'HTTP-Referer': cleanSecretKey(process.env.APP_URL) || 'https://bunawanatelier.local',
+          'X-Title': 'Bunawan Customer Care WhatsApp',
+        },
+      }).catch(() => null);
+      if (orRes && orRes.reply.trim()) {
+        const parsed = extractWaActionsFromReply(orRes.reply.trim());
+        return {
+          replyText: parsed.cleanText || orRes.reply.trim(),
+          actions: parsed.actions,
+          engineProvider: orRes.engineProvider,
+          modelUsed: orRes.modelUsed,
+        };
+      }
+    }
+
+    // 3. Fallback: Google Gemini
+    const gemini = getGeminiClient();
     if (gemini && Date.now() >= geminiChatQuotaCooldownUntil) {
       try {
-        const recentHistory = (params.conversation.messages || []).slice(-8).map((m) => ({
-          role: m.sender === 'customer' ? 'user' : 'model',
-          parts: [{ text: String(m.text || '').slice(0, 1200) }],
+        const recentHistory = chatMessages.map((m) => ({
+          role: m.role === 'user' ? 'user' : 'model',
+          parts: [{ text: m.text }],
         }));
-        if (recentHistory.length === 0) {
-          recentHistory.push({
-            role: 'user',
-            parts: [{ text: params.incomingText.slice(0, 1200) }],
-          });
-        }
         const response = await withTimeout(
           gemini.client.models.generateContent({
             model: 'gemini-3.5-flash-lite',
@@ -9647,7 +9826,7 @@ async function startServer() {
             },
           }),
           7_500,
-          'wa-balqis-gemini'
+          'wa-bunawan-cs-gemini'
         );
         const rawText = (response.text || '').trim();
         if (rawText) {
@@ -9655,6 +9834,8 @@ async function startServer() {
           return {
             replyText: parsed.cleanText || rawText,
             actions: parsed.actions,
+            engineProvider: 'Google Gemini (Fallback WA)',
+            modelUsed: 'gemini-3.5-flash-lite',
           };
         }
       } catch (err) {
@@ -9665,7 +9846,32 @@ async function startServer() {
       }
     }
 
-    return buildWhatsAppFallbackReply({
+    // 4. Fallback: Groq
+    const groqKey = cleanSecretKey(process.env.GROQ_API_KEY);
+    if (groqKey) {
+      const groqRes = await callOpenAiCompatibleChatProvider({
+        providerLabel: 'Groq',
+        engineTier: 'groq',
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: groqKey,
+        models: ['llama-3.1-8b-instant', 'llama-3.3-70b-versatile'],
+        maxModels: 2,
+        timeoutMs: 6_500,
+        systemInstruction: systemPrompt,
+        messages: chatMessages,
+      }).catch(() => null);
+      if (groqRes && groqRes.reply.trim()) {
+        const parsed = extractWaActionsFromReply(groqRes.reply.trim());
+        return {
+          replyText: parsed.cleanText || groqRes.reply.trim(),
+          actions: parsed.actions,
+          engineProvider: groqRes.engineProvider,
+          modelUsed: groqRes.modelUsed,
+        };
+      }
+    }
+
+    const fallback = buildWhatsAppFallbackReply({
       incomingText: params.incomingText,
       hasProofImage: false,
       assistantName,
@@ -9676,6 +9882,11 @@ async function startServer() {
       conversation: params.conversation,
       baseUrl: params.baseUrl,
     });
+    return {
+      ...fallback,
+      engineProvider: 'Bunawan Customer Care (Mode Cadangan)',
+      modelUsed: 'wa-fallback-local',
+    };
   };
 
   const processIncomingWhatsAppEvent = async (params: {
@@ -11606,8 +11817,20 @@ async function startServer() {
     }
     const ai = gemini.liveClient;
 
-    const assistantName = url.searchParams.get('name') || 'Balqis';
-    const rawVoice = url.searchParams.get('voice') || 'Zephyr';
+    const liveSnapForVoice = await getCachedPublicCatalogSnapshot().catch(() => null);
+    const savedAiForVoice =
+      liveSnapForVoice &&
+      typeof liveSnapForVoice === 'object' &&
+      (liveSnapForVoice as Record<string, unknown>).aiSettings &&
+      typeof (liveSnapForVoice as Record<string, unknown>).aiSettings === 'object'
+        ? ((liveSnapForVoice as Record<string, unknown>).aiSettings as Record<string, unknown>)
+        : null;
+    const bunaVoiceProfile = normalizeAiAgentProfiles(
+      savedAiForVoice?.agentProfiles as Record<string, unknown> | undefined
+    ).buna;
+
+    const assistantName = url.searchParams.get('name') || bunaVoiceProfile.displayName || 'Buna';
+    const rawVoice = url.searchParams.get('voice') || bunaVoiceProfile.voiceName || 'Zephyr';
     const voiceName = ALLOWED_VOICES.has(rawVoice) ? rawVoice : 'Zephyr';
     const tone = url.searchParams.get('tone') || 'ramah-butik';
 
@@ -11615,13 +11838,16 @@ async function startServer() {
     let liveSession: Awaited<ReturnType<typeof ai.live.connect>> | null = null;
 
     try {
+      const bunaCharacterBlock = buildAgentCharacterPromptBlock(bunaVoiceProfile);
       const systemInstruction = buildSystemInstruction(
         {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            'Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA ELEGAN, SOPAN, JENAKA & PINTAR MENGHIBUR: bicaralah dengan artikulasi jernih, anggun, hangat, sopan, dan cerdas seperti host butik berkelas. NONAKTIFKAN sifat manja, kekanak-kanakan, ngambek, atau genit. Selipkan humor cerdas, wawasan menarik, dan tawa ringan yang berkelas secara alami agar suasana tetap akrab dan menghibur. DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap bernyanyi dengan anggun dan merdu penuh melodi kapan pun diminta!',
-        }
+            `Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA MANUSIAWI, HALUS, HANGAT & BERSAHABAT: bicaralah seperti seorang perempuan muda Indonesia sungguhan yang lembut, tulus, tenang, tidak terburu-buru, dan ramah layaknya sahabat dekat. Gunakan jeda koma alami seperti bernapas ringan, intonasi tersenyum lembut, dan kalimat sederhana yang mengalir nyaman. DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap bernyanyi dengan anggun dan merdu penuh melodi kapan pun diminta!\n\n${bunaCharacterBlock}`,
+        },
+        undefined,
+        'stylist'
       );
 
       liveSession = await ai.live.connect({

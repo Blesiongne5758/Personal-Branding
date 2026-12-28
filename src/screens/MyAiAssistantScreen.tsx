@@ -174,6 +174,15 @@ export function MyAiAssistantScreen() {
   });
 
   const [mode, setMode] = useState<AiMode>(() => (params.aiMode === 'live' ? 'live' : 'text'));
+  const [activePersona, setActivePersona] = useState<'stylist' | 'customer-care'>('stylist');
+  const BALQIS_CS_QUICK_PROMPTS = [
+    'Ceritakan tentang Bunawan Atelier dan layanan yang tersedia',
+    'Rekomendasikan produk unggulan lengkap dengan bahan dan harganya',
+    'Bagaimana cara pemesanan dan booking Private Fitting?',
+    'Apa saja pilihan cara pembayaran (Transfer Bank & QRIS)?',
+  ];
+  const activeQuickPrompts =
+    activePersona === 'customer-care' ? BALQIS_CS_QUICK_PROMPTS : aiSettings.quickPrompts;
   const [messages, setMessages] = useState<AiChatMessage[]>(() => {
     try {
       const saved = localStorage.getItem(AI_HISTORY_STORAGE_KEY);
@@ -759,10 +768,15 @@ export function MyAiAssistantScreen() {
           },
           signal: chatCtrl.signal,
           body: JSON.stringify({
+            agentRole: activePersona,
             messages: apiMessages,
             settings: {
-              assistantName: aiSettings.assistantName,
-              model: aiSettings.model,
+              assistantName:
+                activePersona === 'customer-care'
+                  ? 'Balqis'
+                  : aiSettings.assistantName?.trim() || 'Buna',
+              model:
+                activePersona === 'customer-care' ? 'openrouter' : 'gemini-4-hydrogen',
               thinkingLevel: aiSettings.thinkingLevel,
               personaTone: aiSettings.personaTone,
               systemPrompt: effectiveSystemPrompt,
@@ -778,6 +792,9 @@ export function MyAiAssistantScreen() {
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
         modelUsed?: string;
+        agentRole?: 'stylist' | 'customer-care' | 'admin';
+        agentName?: string;
+        engineProvider?: string;
         sources?: AiChatSource[];
         recommendedProductIds?: number[];
         recommendedPrelovedIds?: number[];
@@ -832,6 +849,13 @@ export function MyAiAssistantScreen() {
         text: replyText,
         time: formatNowTime(),
         modelUsed: data.modelUsed,
+        agentRole: data.agentRole || activePersona,
+        agentName:
+          data.agentName ||
+          (activePersona === 'customer-care'
+            ? 'Balqis'
+            : aiSettings.assistantName?.trim() || 'Buna'),
+        engineProvider: data.engineProvider,
         recommendedProductIds: mergedProdIds.length > 0 ? mergedProdIds : undefined,
         recommendedPrelovedIds: mergedPrelovedIds.length > 0 ? mergedPrelovedIds : undefined,
         sources: validSources.length > 0 ? validSources : undefined,
@@ -1363,10 +1387,12 @@ export function MyAiAssistantScreen() {
           },
           signal: liveChatCtrl.signal,
           body: JSON.stringify({
+            agentRole: 'stylist',
+            fastMode: true,
             messages: [...recentHistory, { role: 'user', text: trimmed }],
             settings: {
-              assistantName: aiSettings.assistantName,
-              model: aiSettings.model,
+              assistantName: aiSettings.assistantName?.trim() || 'Buna',
+              model: 'gemini-4-hydrogen',
               thinkingLevel: aiSettings.thinkingLevel,
               personaTone: aiSettings.personaTone,
               systemPrompt: effectiveSystemPrompt,
@@ -1986,10 +2012,14 @@ export function MyAiAssistantScreen() {
             </button>
             <div className="min-w-0">
               <p className="hidden sm:block font-body text-label-sm text-light-primary truncate">
-                {aiSettings.tagline}
+                {activePersona === 'customer-care'
+                  ? 'Customer Care · Bunawan, Produk, Order, Booking & Pembayaran (OpenRouter.ai)'
+                  : aiSettings.tagline}
               </p>
               <h1 className="font-headline text-title-lg sm:text-headline-md md:text-headline-lg text-light-on-surface truncate">
-                {aiSettings.assistantName}
+                {activePersona === 'customer-care'
+                  ? 'Balqis · Customer Care'
+                  : aiSettings.assistantName?.trim() || 'Buna'}
               </h1>
             </div>
           </div>
@@ -2427,19 +2457,21 @@ export function MyAiAssistantScreen() {
           )}
 
           {/* Quick Prompts */}
-          {aiSettings.enabled && aiSettings.quickPrompts.length > 0 && mode === 'text' && (
+          {aiSettings.enabled && activeQuickPrompts.length > 0 && mode === 'text' && (
             <section
               aria-label="Pertanyaan Cepat"
               className="shrink-0 rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-3.5 flex flex-col gap-2.5"
             >
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-body text-title-md text-light-on-surface">
-                  Saran Pertanyaan Cepat
+                  {activePersona === 'customer-care'
+                    ? 'Tanya Balqis · Customer Care'
+                    : 'Saran Cepat · Buna Stylist'}
                 </h2>
                 <span className="font-body text-label-sm text-light-primary">Ketuk tanya</span>
               </div>
               <div className="flex flex-col gap-1.5">
-                {aiSettings.quickPrompts.map((prompt, idx) => (
+                {activeQuickPrompts.map((prompt, idx) => (
                   <button
                     key={`${idx}-${prompt}`}
                     type="button"
@@ -2617,6 +2649,55 @@ export function MyAiAssistantScreen() {
                   <span className="hidden sm:inline">Clear Chat</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Persona Switcher: Buna (Gemini AI Stylist) vs Balqis (OpenRouter.ai Customer Care) */}
+          {aiSettings.enabled && mode === 'text' && (
+            <div className="border-b border-light-outline-variant/50 bg-light-surface-container-low px-2.5 sm:px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Pilih Asisten AI Bunawan Atelier"
+                className="inline-flex items-center gap-1 p-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant/50"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePersona === 'stylist'}
+                  onClick={() => setActivePersona('stylist')}
+                  className={`px-3 py-1 rounded-full font-body text-[11.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                    activePersona === 'stylist'
+                      ? 'bg-light-primary text-light-on-primary shadow-sm'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    auto_awesome
+                  </span>
+                  <span>Buna · AI Stylist</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePersona === 'customer-care'}
+                  onClick={() => setActivePersona('customer-care')}
+                  className={`px-3 py-1 rounded-full font-body text-[11.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                    activePersona === 'customer-care'
+                      ? 'bg-glass-surface text-champagne-cream shadow-sm'
+                      : 'text-light-on-surface-variant hover:text-light-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                    support_agent
+                  </span>
+                  <span>Balqis · Customer Care</span>
+                </button>
+              </div>
+              <span className="font-body text-[11px] text-light-on-surface-variant truncate">
+                {activePersona === 'customer-care'
+                  ? 'Engine: OpenRouter.ai · Info, Produk, Order, Booking & Bayar'
+                  : 'Engine: Google Gemini · Suara, Fitur, Map Lunea & YouTube'}
+              </span>
             </div>
           )}
 
@@ -3025,6 +3106,19 @@ export function MyAiAssistantScreen() {
                               : 'bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant/60 rounded-bl-sm'
                         }`}
                       >
+                        {!isUser && !msg.error && (msg.agentName || msg.engineProvider) && (
+                          <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-body text-light-on-surface-variant">
+                            <span className="font-semibold text-light-primary">
+                              {msg.agentName ||
+                                (msg.agentRole === 'customer-care'
+                                  ? 'Balqis'
+                                  : aiSettings.assistantName?.trim() || 'Buna')}
+                            </span>
+                            {msg.engineProvider && (
+                              <span className="truncate opacity-80">· {msg.engineProvider}</span>
+                            )}
+                          </div>
+                        )}
                         <p>{msg.text}</p>
                         {!isUser && Array.isArray(msg.sources) && msg.sources.length > 0 && (
                           <div className="mt-2.5 pt-2 border-t border-light-outline-variant/40 flex flex-col gap-1">
@@ -3032,7 +3126,14 @@ export function MyAiAssistantScreen() {
                               <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
                                 travel_explore
                               </span>
-                              <span>Sumber Riset Eksternal Balqis:</span>
+                              <span>
+                                Sumber Referensi{' '}
+                                {msg.agentName ||
+                                  (msg.agentRole === 'customer-care'
+                                    ? 'Balqis'
+                                    : aiSettings.assistantName?.trim() || 'Buna')}
+                                :
+                              </span>
                             </span>
                             <div className="flex flex-wrap gap-1.5">
                               {msg.sources.map((src, sIdx) => (

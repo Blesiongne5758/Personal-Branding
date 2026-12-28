@@ -828,7 +828,7 @@ export function WhatsAppAdminPanel() {
               chat
             </span>
             <h2 className="font-headline text-title-lg font-semibold text-light-on-surface">
-              WhatsApp Browser &amp; Balqis Customer Care
+              WhatsApp Browser &amp; Bunawan Customer Care
             </h2>
             <span
               className={`px-2 py-0.5 rounded-md font-body text-[11px] font-semibold ${
@@ -837,11 +837,13 @@ export function WhatsAppAdminPanel() {
                   : 'bg-amber-100 text-amber-800'
               }`}
             >
-              {stateData.settings.autoReplyEnabled ? 'Balqis Kendali Penuh Aktif' : 'Mode Manual Admin'}
+              {stateData.settings.autoReplyEnabled
+                ? 'xAI Grok · Kendali Penuh Aktif'
+                : 'Mode Manual Admin'}
             </span>
           </div>
           <p className="font-body text-xs text-light-on-surface-variant mt-1 max-w-2xl">
-            Masuk WhatsApp Web, layani semua pesan masuk sebagai Customer Care, Sales &amp; Kasir Non-Tunai, kirim tautan produk, buat bukti pemesanan, simpan bukti bayar, dan validasi LUNAS.
+            Ditenagai <strong>xAI Grok</strong> sebagai <strong>Bunawan Customer Care</strong> di WhatsApp dengan kendali penuh sebagai Sales, Customer Care, Insight Product Knowledge, Kasir Non-Tunai, Penyimpanan Data Pelanggan, serta Penanganan Tiket Komplain.
           </p>
         </div>
 
@@ -915,7 +917,7 @@ export function WhatsAppAdminPanel() {
               }`,
               icon: 'contacts',
             },
-            { id: 'simulator', label: 'Uji Chat Balqis', icon: 'science' },
+            { id: 'simulator', label: 'Uji Chat Bunawan CS', icon: 'science' },
           ] as Array<{ id: WaSubView; label: string; icon: string }>
         ).map((tab) => {
           const active = subView === tab.id;

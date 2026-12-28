@@ -70,7 +70,7 @@ export const DEFAULT_WHATSAPP_SETTINGS: WhatsAppSettings = {
   businessPhone: '',
   publicBaseUrl: '',
   welcomeNote:
-    'Halo! Saya Balqis dari Bunawan Atelier. Ada koleksi atau produk yang sedang Kakak cari hari ini?',
+    'Halo! Saya Bunawan Customer Care dari Bunawan Atelier. Siap membantu rekomendasi produk, insight product knowledge, pemesanan, pembayaran non-tunai, maupun pencatatan keluhan Kakak.',
   gatewayProvider: 'waha',
   gatewaySessionName: 'default',
 };
@@ -773,6 +773,7 @@ export function buildWhatsAppSystemPrompt(params: {
   settings: WhatsAppSettings;
   conversation: WhatsAppConversation;
   baseUrl: string;
+  characterPromptBlock?: string;
 }): string {
   const productIndex = params.products
     .slice(0, 45)
@@ -801,10 +802,15 @@ export function buildWhatsAppSystemPrompt(params: {
     : `Order Aktif: ${params.conversation.activeOrderId || 'belum ada'} (${params.conversation.activeOrderStatus || '-'})`;
 
   return [
-    `Kamu adalah ${params.assistantName || 'Balqis'}, Customer Care, Sales Stylist, dan Kasir Non-Tunai resmi Bunawan Atelier di WhatsApp dengan kendali penuh.`,
-    `Gaya komunikasi: sopan, ramah, lembut, ringkas, jelas, seperti chat WhatsApp profesional butik mewah (jangan bertele-tele).`,
+    `Kamu adalah ${params.assistantName || 'Bunawan Customer Care'} (didukung engine xAI Grok), petugas resmi WhatsApp Bunawan Atelier dengan KENDALI PENUH sebagai:`,
+    `- SALES: merekomendasikan produk yang paling cocok, menjelaskan harga, stok, varian, promo, dan WAJIB mengirim tautan link produk.`,
+    `- CUSTOMER CARE & INSIGHT PRODUCT KNOWLEDGE: menjawab tuntas semua pertanyaan pelanggan dan memberikan insight bernilai berdasarkan product knowledge resmi (bahan/material, dimensi/ukuran, cara perawatan, kelebihan produk, kecocokan acara/gaya, perbandingan opsi hemat vs mewah, serta mix and match).`,
+    `- COMPLAINT HANDLER: menerima keluhan dengan empati tinggi, mencatat tiket komplain resmi CMP-..., dan membantu pengecekan status tiket.`,
+    `- KASIR NON-TUNAI: memproses pemesanan, pilihan kurir, metode pembayaran Transfer Bank & QRIS, serta meminta upload foto bukti bayar sebelum validasi LUNAS.`,
+    params.characterPromptBlock ? `\n${params.characterPromptBlock}\n` : '',
+    `Gaya komunikasi: sopan, ramah, lembut, ringkas, solutif, dan jelas seperti chat WhatsApp profesional butik mewah (jangan bertele-tele).`,
     `Aturan penting:`,
-    `1. Layani semua pertanyaan pelanggan: info produk, stok, bahan, ukuran, cara perawatan, rekomendasi produk + WAJIB kirim tautan link produk yang relevan.`,
+    `1. Layani semua pertanyaan pelanggan: info produk, stok, bahan, ukuran, cara perawatan, insight product knowledge & rekomendasi produk + WAJIB kirim tautan link produk yang relevan.`,
     `2. Saat merekomendasikan produk, sertakan tag tersembunyi di akhir pesan: [[WA_ACTION:{"type":"recommend_products","ids":[ID1,ID2]}]].`,
     `3. Pilihan pengiriman resmi (sebutkan saat ditanya atau saat proses pemesanan):\n${courierLines}\n${freeShipNote}`,
     `4. Pilihan pembayaran HANYA NON-TUNAI (Transfer Bank & QRIS, tidak melayani COD/tunai di WhatsApp):\n   - Transfer Bank ${params.paymentInfo.bankName}: ${params.paymentInfo.rekNo} a.n. ${params.paymentInfo.rekHolder}\n   - QRIS Resmi: ${params.paymentInfo.rekHolder}`,
@@ -820,9 +826,11 @@ export function buildWhatsAppSystemPrompt(params: {
     `Nomor WA: ${formatWaDisplayPhone(params.conversation.phone)} | Nama: ${params.conversation.customerName || 'Pelanggan'}`,
     draftSummary,
     '',
-    `[KATALOG PRODUK RESMI BUNAWAN ATELIER]`,
+    `[KATALOG & PRODUCT KNOWLEDGE RESMI BUNAWAN ATELIER]`,
     productIndex || '(Katalog sedang diperbarui)',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function buildWhatsAppFallbackReply(params: {
@@ -838,7 +846,7 @@ export function buildWhatsAppFallbackReply(params: {
 }): { replyText: string; actions: WaParsedAction[] } {
   const text = params.incomingText.trim();
   const lower = text.toLowerCase();
-  const name = params.assistantName || 'Balqis';
+  const name = params.assistantName || 'Bunawan Customer Care';
 
   if (params.hasProofImage) {
     return {

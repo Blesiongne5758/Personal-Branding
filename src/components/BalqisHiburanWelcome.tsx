@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import balqisAnimePortraitImg from '../assets/images/balqis_anime_redlips_1798025915686.jpg';
+const balqisAnimePortraitImg = '/assets/aistudio/file_00000000f71092119b4d0cd5cf9b28cc_5a291c8b.png';
 import { useAtelier } from '../context/AtelierContext';
 import { MovieItem } from '../types/atelier';
 import {
@@ -114,7 +114,7 @@ export function BalqisHiburanWelcome({
       }
       const cleaned = spoken
         .replace(
-          /^(?:hai|halo|balqis|balkis|permisi|tolong|carikan|cari|putarkan|putar|mainkan|play|setel|mau|ingin|lagu|video)\s+/i,
+          /^(?:hai|halo|buna|balqis|balkis|permisi|tolong|carikan|cari|putarkan|putar|mainkan|play|setel|mau|ingin|lagu|video)\s+/i,
           ''
         )
         .replace(/^(?:lagu|video|musik)\s+/i, '')
@@ -230,7 +230,7 @@ export function BalqisHiburanWelcome({
         duration: cand.duration || 'YouTube',
         poster: cand.thumbnail || toYouTubeThumbnailUrl(cand.watchUrl) || undefined,
         channel: cand.channel,
-        desc: `Ditambahkan ke Playlist Publik Bunawan Atelier oleh Balqis · ${cand.channel || 'YouTube'}`,
+        desc: `Ditambahkan ke Playlist Publik Bunawan Atelier oleh Buna · ${cand.channel || 'YouTube'}`,
       });
       showToast(
         duplicate
@@ -337,7 +337,7 @@ export function BalqisHiburanWelcome({
           <div className="relative shrink-0">
             <img
               src={balqisAnimePortraitImg}
-              alt={aiSettings.assistantName || 'Balqis'}
+              alt={aiSettings.assistantName || 'Buna'}
               className={`w-16 h-16 rounded-full object-cover object-top border-2 ${
                 speakingGreeting ? 'border-champagne-cream ring-2 ring-champagne-cream/60' : 'border-champagne-cream/70'
               }`}
@@ -352,7 +352,7 @@ export function BalqisHiburanWelcome({
 
           <div className="min-w-0 flex-1 pr-7">
             <p className="font-body text-[11px] text-champagne-cream font-medium tracking-wide uppercase">
-              {aiSettings.assistantName || 'Balqis'} · Kurator Musik Publik
+              {aiSettings.assistantName || 'Buna'} · Kurator Musik Publik
             </p>
             <h2
               id="balqis-hiburan-welcome-title"
@@ -377,7 +377,7 @@ export function BalqisHiburanWelcome({
               stopGreetingSpeech();
               onClose();
             }}
-            aria-label="Tutup sambutan Balqis"
+            aria-label="Tutup sambutan Buna"
             className="w-8 h-8 rounded-full bg-on-glass-surface/15 hover:bg-on-glass-surface/25 text-on-glass-surface flex items-center justify-center shrink-0"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
