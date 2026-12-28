@@ -325,11 +325,34 @@ export function MyAiAssistantScreen() {
     };
   }, []);
 
+  const liveAutoStartedRef = useRef(false);
   useEffect(() => {
     if (params.aiMode === 'live' || params.aiMode === 'text') {
       setMode(params.aiMode);
     }
-  }, [params.aiMode]);
+    if (!params.autoStartLive) {
+      liveAutoStartedRef.current = false;
+    }
+  }, [params.aiMode, params.autoStartLive]);
+
+  useEffect(() => {
+    if (
+      params.aiMode !== 'live' ||
+      !params.autoStartLive ||
+      !aiSettings.enabled ||
+      liveAutoStartedRef.current
+    ) {
+      return;
+    }
+    liveAutoStartedRef.current = true;
+    setMode('live');
+    const timerId = window.setTimeout(() => {
+      void startLiveVoice();
+    }, 120);
+    return () => {
+      window.clearTimeout(timerId);
+    };
+  }, [params.aiMode, params.autoStartLive, aiSettings.enabled]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2737,7 +2760,7 @@ export function MyAiAssistantScreen() {
                   </div>
                   <div className="min-w-0">
                     <h3 className="font-headline text-title-sm sm:text-title-md text-champagne-cream truncate">
-                      Stylist Suara Interaktif 2 Arah
+                      {aiSettings.assistantName?.trim() || 'Buna'} Live Voice — Panggilan Suara 2 Arah
                     </h3>
                     <p className="font-body text-[11.5px] sm:text-label-sm text-on-glass-surface/85 leading-snug">
                       {liveStatus === 'connected'

@@ -8,7 +8,6 @@ import {
   cancelAllBrowserSpeech,
   getBalqisSpeechTelemetry,
   getBalqisSpeechUiState,
-  prefetchBalqisTts,
   speakWithGeminiOrBrowser,
   subscribeBalqisSpeechState,
   unlockBrowserSpeech,
@@ -387,7 +386,7 @@ export function BalqisSpeakingAvatar({
     aiSettings,
     aiStandbyActive,
     aiStandbySpeaking,
-    toggleAiStandby,
+    setAiStandbyActive,
     setAiStandbySpeaking,
     screen,
   } = useAtelier();
@@ -453,18 +452,13 @@ export function BalqisSpeakingAvatar({
     disabled: !aiSettings.enabled,
     onHoldWarmup: () => {
       triggerHappyReaction(false);
-      if (!aiStandbyActive) {
-        prefetchBalqisTts({
-          text: buildStandbyGreetingText(aiSettings.assistantName),
-          voiceName: aiSettings.voiceName || 'Zephyr',
-          fast: true,
-        });
-      }
+      unlockBrowserSpeech();
     },
     onLongPress: () => {
       triggerHappyReaction(true);
       spawnSparkles(8);
-      toggleAiStandby();
+      unlockBrowserSpeech();
+      setAiStandbyActive(!aiStandbyActive);
     },
   });
 
@@ -1422,13 +1416,13 @@ export function BalqisSpeakingAvatar({
             }
             aria-label={
               aiStandbyActive
-                ? `${assistantName} aktif — tahan 3 detik untuk matikan obrolan suara atau ketuk untuk buka chat`
-                : `Tahan gambar ${assistantName} 3 detik untuk aktifkan obrolan suara atau ketuk untuk buka chat`
+                ? `Panggilan suara 2 arah ${assistantName} aktif. Tahan 3 detik atau ucapkan tutup ${assistantName} untuk mengakhiri`
+                : `Tahan gambar ${assistantName} 3 detik untuk memulai panggilan suara 2 arah tanpa pindah halaman atau ketuk untuk buka chat`
             }
             title={
               aiStandbyActive
-                ? `Tahan 3 detik: Matikan standby ${assistantName} · Ketuk: Buka chat`
-                : `Tahan 3 detik: Aktifkan obrolan suara ${assistantName} · Ketuk: Buka chat`
+                ? `Panggilan aktif · Tahan 3 detik atau ucapkan "tutup ${assistantName.toLowerCase()}" untuk menutup`
+                : `Tahan 3 detik: Panggilan suara 2 arah · Ketuk: Buka chat`
             }
             className={`relative rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-xl transition-all duration-200 select-none touch-none ${
               onOpenAi ? 'cursor-pointer hover:border-champagne-cream' : ''
@@ -1488,7 +1482,7 @@ export function BalqisSpeakingAvatar({
                       mic
                     </span>
                     <span className="font-body text-[11px] font-semibold leading-none whitespace-nowrap">
-                      {aiStandbyActive ? `Matikan ${holdCountdownSec}d` : `Aktif ${holdCountdownSec}d`}
+                      {aiStandbyActive ? `Tutup ${holdCountdownSec}d` : `Panggil ${holdCountdownSec}d`}
                     </span>
                   </div>
                 </div>
@@ -1526,11 +1520,13 @@ export function BalqisSpeakingAvatar({
               <div className="absolute inset-x-0 bottom-0 px-2 py-1.5 flex items-center justify-between gap-1">
                 <span className="font-headline text-[11px] lg:text-xs font-semibold text-champagne-cream leading-none truncate drop-shadow-sm">
                   {balqisHold.isHolding
-                    ? `Tahan ${holdCountdownSec}d...`
+                    ? aiStandbyActive
+                      ? `Tutup ${holdCountdownSec}d...`
+                      : `Panggil ${holdCountdownSec}d...`
                     : isSpeakingNow
                       ? `${assistantName} · Bicara`
                       : aiStandbyActive
-                        ? `${assistantName} · Aktif`
+                        ? `${assistantName} · Live`
                         : assistantName}
                 </span>
                 {isSpeakingNow ? (
@@ -1601,8 +1597,8 @@ export function BalqisSpeakingAvatar({
           onClick={balqisHold.wrapClick(() => triggerHappyReaction(true))}
           title={
             aiStandbyActive
-              ? `Tahan 3 detik untuk matikan obrolan suara ${assistantName}`
-              : `Tahan 3 detik untuk aktifkan obrolan suara ${assistantName}`
+              ? `Panggilan 2 arah aktif · Tahan 3 detik atau ucapkan "tutup ${assistantName.toLowerCase()}" untuk menutup`
+              : `Tahan 3 detik untuk memulai panggilan suara 2 arah dengan ${assistantName}`
           }
           className={`relative w-[156px] sm:w-[178px] md:w-[208px] rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-2xl backdrop-blur-md transition-all duration-200 select-none touch-none ${
             balqisHold.isHolding
@@ -1693,7 +1689,7 @@ export function BalqisSpeakingAvatar({
                   mic
                 </span>
                 <span className="font-body text-xs font-semibold leading-none whitespace-nowrap">
-                  {aiStandbyActive ? `Matikan ${holdCountdownSec}d` : `Aktif ${holdCountdownSec}d`}
+                  {aiStandbyActive ? `Tutup ${holdCountdownSec}d` : `Panggil ${holdCountdownSec}d`}
                 </span>
               </div>
             </div>
@@ -1759,7 +1755,9 @@ export function BalqisSpeakingAvatar({
               </p>
             ) : (
               <p className="font-body text-[10.5px] sm:text-[11px] leading-snug text-white/90 line-clamp-2">
-                Tahan gambar 3 detik untuk mulai/stop obrolan suara.
+                {aiStandbyActive
+                  ? `Panggilan 2 arah aktif · Ucapkan “tutup ${assistantName.toLowerCase()}” untuk mengakhiri.`
+                  : `Tahan gambar 3 detik untuk panggilan suara 2 arah bersama ${assistantName}.`}
               </p>
             )}
           </div>

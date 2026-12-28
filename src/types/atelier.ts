@@ -40,6 +40,7 @@ export interface ScreenParams {
   autoPlay?: boolean;
   showcaseKey?: string;
   aiMode?: 'text' | 'live';
+  autoStartLive?: boolean;
   navAutoStart?: boolean;
   destLat?: number;
   destLng?: number;

@@ -1111,7 +1111,7 @@ export function HomeShowcaseScreen() {
                 {aiSettings.assistantName?.trim() || 'Buna'}
               </h1>
               <p className="font-body text-label-sm lg:text-label-lg text-on-glass-surface/95 drop-shadow-sm text-pretty">
-                Tekan &amp; tahan gambar {aiSettings.assistantName?.trim() || 'Buna'} selama 3 detik untuk mengaktifkan obrolan suara AI Stylist.
+                Tekan &amp; tahan gambar {aiSettings.assistantName?.trim() || 'Buna'} selama 3 detik untuk panggilan suara 2 arah di semua halaman. Ucapkan “tutup {(aiSettings.assistantName?.trim() || 'Buna').toLowerCase()}” untuk mengakhiri.
               </p>
               <button
                 type="button"
