@@ -23,6 +23,13 @@ import {
   QrLabelPrintOptions,
 } from '../utils/productQr';
 import { generateFallbackQrisDataUrl } from '../utils/qrisExport';
+import { WirelessPrinterSettingsModal } from './WirelessPrinterSettingsModal';
+import {
+  loadWirelessPrinterSettings,
+  PrintableReceiptPayload,
+  printReceiptWithWirelessPrinter,
+  WirelessPrinterSettings,
+} from '../utils/wirelessPrinter';
 
 const QR_BASE_URL_STORAGE_KEY = 'bunawan_public_qr_base_url_v1';
 
@@ -132,6 +139,11 @@ export function KasirQrPosModule({
   const isOnline = useOnlineStatus();
 
   const [subMode, setSubMode] = useState<KasirQrSubMode>(initialSubMode);
+  const [printerModalOpen, setPrinterModalOpen] = useState(false);
+  const [printerSettings, setPrinterSettings] = useState<WirelessPrinterSettings>(() =>
+    loadWirelessPrinterSettings()
+  );
+  const [printingReceipt, setPrintingReceipt] = useState(false);
   const [activeBranchId, setActiveBranchId] = useState<string>(
     () => activeAdminSession?.assignedBranchId || resolveMainBranch(branches)?.id || ''
   );
@@ -243,6 +255,90 @@ export function KasirQrPosModule({
         document.body.classList.remove('printing-bunawan-sheet');
       }, 1500);
     }, 180);
+  };
+
+  const toPrintableReceiptPayload = (
+    receipt: KasirReceiptSummary,
+    settings: WirelessPrinterSettings
+  ): PrintableReceiptPayload => {
+    const extraDiscounts: Array<{ label: string; amount: number }> = [];
+    if ((receipt.promoDiscount || 0) > 0) {
+      extraDiscounts.push({
+        label: `Promo${receipt.promoCode ? ` (${receipt.promoCode})` : ''}`,
+        amount: receipt.promoDiscount || 0,
+      });
+    }
+    if ((receipt.manualDiscount || 0) > 0) {
+      extraDiscounts.push({
+        label: 'Diskon Manual',
+        amount: receipt.manualDiscount || 0,
+      });
+    }
+    return {
+      brandName:
+        settings.customBrandName.trim() || receipt.brandName || 'BUNAWAN ATELIER',
+      logoUrl: settings.customLogoUrl || receipt.logoUrl || undefined,
+      address: settings.customAddress.trim() || receipt.branchAddress || undefined,
+      phone: settings.customPhone.trim() || receipt.branchPhone || undefined,
+      subtitle: receipt.branchName
+        ? `${receipt.branchName}${receipt.branchCode ? ` (${receipt.branchCode})` : ''}`
+        : 'Nota Pembelian Resmi · Kasir Digital',
+      invoiceId: receipt.invoiceId,
+      createdAt: receipt.createdAt,
+      cashierName: receipt.cashierName,
+      customerName: receipt.customerName,
+      items: receipt.items.map((it) => ({
+        name: it.name,
+        subtitle: it.sku,
+        qty: it.qty,
+        unitPrice: it.price,
+        total: it.price * it.qty,
+      })),
+      extraLines: receipt.shoppingBags?.map((b) => ({
+        name: `Kantung: ${b.label}`,
+        qty: b.qty,
+        unitPrice: b.price,
+        total: b.price * b.qty,
+      })),
+      subtotal: receipt.subtotal,
+      discountLabel: 'Diskon',
+      discountAmount: receipt.discount,
+      extraDiscounts: extraDiscounts.length > 0 ? extraDiscounts : undefined,
+      taxLabel: receipt.taxLabel || 'PPN',
+      taxRatePercent: receipt.taxRatePercent,
+      taxAmount: receipt.taxAmount,
+      total: receipt.total,
+      paymentLabel:
+        receipt.paymentMethod === 'Tunai'
+          ? 'Tunai'
+          : `Non Tunai · ${receipt.paymentMethod}`,
+      cashReceived: receipt.cashReceived,
+      changeAmount: receipt.changeAmount,
+      notes: receipt.notes,
+      footerText: receipt.footerText || settings.footerText,
+      qrPayload: `${receipt.invoiceId}|${receipt.total}`,
+    };
+  };
+
+  const handlePrintKasirReceipt = async (receipt: KasirReceiptSummary, qrUrl: string) => {
+    setPrintingReceipt(true);
+    try {
+      const latest = loadWirelessPrinterSettings();
+      setPrinterSettings(latest);
+      const res = await printReceiptWithWirelessPrinter(
+        toPrintableReceiptPayload(receipt, latest),
+        latest,
+        () =>
+          triggerSystemPrint({
+            kind: 'receipt',
+            receipt,
+            receiptQrUrl: qrUrl,
+          })
+      );
+      showToast(res.message);
+    } finally {
+      setPrintingReceipt(false);
+    }
   };
 
   // =========================================================================
@@ -678,14 +774,18 @@ export function KasirQrPosModule({
       })),
     });
 
+    const latestPrinter = loadWirelessPrinterSettings();
     const summary: KasirReceiptSummary = {
       invoiceId: savedOrder.id,
       createdAt: savedOrder.createdAt,
       cashierName: activeAdminSession?.displayName || 'Kasir Bunawan',
+      brandName: latestPrinter.customBrandName.trim() || 'BUNAWAN ATELIER',
+      logoUrl: latestPrinter.customLogoUrl || undefined,
+      footerText: latestPrinter.footerText || undefined,
       branchName: activeBranch?.name,
       branchCode: activeBranch?.code,
-      branchAddress: activeBranch?.address,
-      branchPhone: activeBranch?.phone,
+      branchAddress: latestPrinter.customAddress.trim() || activeBranch?.address,
+      branchPhone: latestPrinter.customPhone.trim() || activeBranch?.phone,
       customerName: savedOrder.name,
       customerWa: savedOrder.wa !== '-' ? savedOrder.wa : undefined,
       paymentMethod,
@@ -717,6 +817,9 @@ export function KasirQrPosModule({
     );
     setActiveReceipt(summary);
     setActiveReceiptQrUrl(receiptQr);
+    if (latestPrinter.autoPrintAfterSale) {
+      void handlePrintKasirReceipt(summary, receiptQr);
+    }
 
     // Reset current register cart for next customer
     setKasirCart([]);
@@ -948,14 +1051,18 @@ export function KasirQrPosModule({
     const parsedCashReceived = cashMatch ? Number(cashMatch[1].replace(/\./g, '')) : undefined;
     const parsedChangeAmount = cashMatch ? Number(cashMatch[2].replace(/\./g, '')) : undefined;
 
+    const latestPrinter = loadWirelessPrinterSettings();
     const summary: KasirReceiptSummary = {
       invoiceId: o.id,
       createdAt: o.createdAt,
       cashierName: activeAdminSession?.displayName || 'Kasir Bunawan',
+      brandName: latestPrinter.customBrandName.trim() || 'BUNAWAN ATELIER',
+      logoUrl: latestPrinter.customLogoUrl || undefined,
+      footerText: latestPrinter.footerText || undefined,
       branchName: activeBranch?.name,
       branchCode: activeBranch?.code,
-      branchAddress: activeBranch?.address,
-      branchPhone: activeBranch?.phone,
+      branchAddress: latestPrinter.customAddress.trim() || activeBranch?.address,
+      branchPhone: latestPrinter.customPhone.trim() || activeBranch?.phone,
       customerName: o.name,
       customerWa: o.wa !== '-' ? o.wa : undefined,
       paymentMethod: resolvedMethod,
@@ -1061,6 +1168,25 @@ export function KasirQrPosModule({
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setPrinterModalOpen(true)}
+            className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-light-surface-container-high hover:border-light-primary text-light-on-surface font-body text-label-sm font-semibold border border-light-outline-variant/80 transition-colors whitespace-nowrap"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+              print_connect
+            </span>
+            <span>
+              Printer{' '}
+              {printerSettings.mode === 'bluetooth'
+                ? '(BT)'
+                : printerSettings.mode === 'network'
+                  ? '(Wi-Fi)'
+                  : printerSettings.mode === 'rawbt'
+                    ? '(RawBT)'
+                    : 'Wireless'}
+            </span>
+          </button>
           {!dedicatedPage && (
             <button
               type="button"
@@ -2749,26 +2875,40 @@ export function KasirQrPosModule({
             </div>
 
             <div className="p-4 overflow-y-auto flex flex-col gap-3">
-              <div className="text-center border-b border-dashed border-neutral-300 pb-3">
-                <p className="font-headline text-lg font-bold text-neutral-900">
-                  BUNAWAN ATELIER
-                </p>
+              <div className="text-center border-b border-dashed border-neutral-300 pb-3 flex flex-col items-center gap-0.5">
+                {printerSettings.showLogo &&
+                  (printerSettings.customLogoUrl || activeReceipt.logoUrl) && (
+                    <img
+                      src={printerSettings.customLogoUrl || activeReceipt.logoUrl}
+                      alt="Logo Usaha"
+                      className="w-14 h-14 object-contain rounded-lg mb-1"
+                    />
+                  )}
+                {printerSettings.showBrandName && (
+                  <p className="font-headline text-lg font-bold text-neutral-900">
+                    {printerSettings.customBrandName.trim() ||
+                      activeReceipt.brandName ||
+                      'BUNAWAN ATELIER'}
+                  </p>
+                )}
                 {activeReceipt.branchName && (
                   <p className="font-body text-xs font-semibold text-[#981652]">
                     {activeReceipt.branchName}
                     {activeReceipt.branchCode ? ` (${activeReceipt.branchCode})` : ''}
                   </p>
                 )}
-                {activeReceipt.branchAddress && (
-                  <p className="font-body text-[11px] text-neutral-500 leading-snug">
-                    {activeReceipt.branchAddress}
-                  </p>
-                )}
-                {activeReceipt.branchPhone && (
-                  <p className="font-body text-[11px] text-neutral-500 tabular-nums">
-                    Telp/WA: {activeReceipt.branchPhone}
-                  </p>
-                )}
+                {printerSettings.showAddress &&
+                  (printerSettings.customAddress.trim() || activeReceipt.branchAddress) && (
+                    <p className="font-body text-[11px] text-neutral-500 leading-snug">
+                      {printerSettings.customAddress.trim() || activeReceipt.branchAddress}
+                    </p>
+                  )}
+                {printerSettings.showPhone &&
+                  (printerSettings.customPhone.trim() || activeReceipt.branchPhone) && (
+                    <p className="font-body text-[11px] text-neutral-500 tabular-nums">
+                      Telp/WA: {printerSettings.customPhone.trim() || activeReceipt.branchPhone}
+                    </p>
+                  )}
                 <p className="font-mono text-xs text-neutral-700 mt-1">{activeReceipt.invoiceId}</p>
                 <p className="font-body text-xs text-neutral-500">
                   {activeReceipt.createdAt} · Kasir: {activeReceipt.cashierName}
@@ -2897,18 +3037,20 @@ export function KasirQrPosModule({
                 )}
               </div>
 
-              {activeReceiptQrUrl && (
-                <div className="flex flex-col items-center pt-1">
+              <div className="flex flex-col items-center pt-1 gap-1">
+                {printerSettings.showQrCode && activeReceiptQrUrl && (
                   <img
                     src={activeReceiptQrUrl}
                     alt="QR Verifikasi Struk"
                     className="w-24 h-24 object-contain"
                   />
-                  <span className="font-body text-[11px] text-neutral-500">
-                    Terima kasih telah berbelanja di Bunawan Atelier
-                  </span>
-                </div>
-              )}
+                )}
+                <span className="font-body text-[11px] text-neutral-500 text-center">
+                  {printerSettings.footerText ||
+                    activeReceipt.footerText ||
+                    'Terima kasih telah berbelanja!'}
+                </span>
+              </div>
             </div>
 
             <div className="p-3 bg-neutral-50 border-t border-neutral-200 grid grid-cols-2 sm:flex sm:flex-wrap items-center justify-end gap-2">
@@ -2933,19 +3075,16 @@ export function KasirQrPosModule({
               </button>
               <button
                 type="button"
+                disabled={printingReceipt}
                 onClick={() =>
-                  triggerSystemPrint({
-                    kind: 'receipt',
-                    receipt: activeReceipt,
-                    receiptQrUrl: activeReceiptQrUrl,
-                  })
+                  void handlePrintKasirReceipt(activeReceipt, activeReceiptQrUrl)
                 }
-                className="min-h-[42px] px-3.5 py-2 rounded-lg bg-[#981652] text-white font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                className="min-h-[42px] px-3.5 py-2 rounded-lg bg-[#981652] text-white font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-60"
               >
                 <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                   print
                 </span>
-                <span>Cetak Struk</span>
+                <span>{printingReceipt ? 'Mencetak...' : 'Cetak Struk'}</span>
               </button>
               <button
                 type="button"
@@ -3388,25 +3527,50 @@ export function KasirQrPosModule({
               </div>
             </div>
           ) : (
-            <div className="max-w-xs mx-auto p-3 bg-white text-neutral-900 font-sans">
-              <div className="text-center border-b border-dashed border-neutral-400 pb-2 mb-2">
-                <h1 className="font-bold text-base">BUNAWAN ATELIER</h1>
+            <div
+              className={`mx-auto p-3 bg-white text-neutral-900 font-sans ${
+                printerSettings.paperWidth === '58mm'
+                  ? 'max-w-[54mm]'
+                  : printerSettings.paperWidth === '80mm'
+                    ? 'max-w-[74mm]'
+                    : 'max-w-md'
+              }`}
+            >
+              <div className="text-center border-b border-dashed border-neutral-400 pb-2 mb-2 flex flex-col items-center gap-0.5">
+                {printerSettings.showLogo &&
+                  (printerSettings.customLogoUrl || printPayload.receipt.logoUrl) && (
+                    <img
+                      src={printerSettings.customLogoUrl || printPayload.receipt.logoUrl}
+                      alt="Logo"
+                      className="w-12 h-12 object-contain mb-1"
+                    />
+                  )}
+                {printerSettings.showBrandName && (
+                  <h1 className="font-bold text-base">
+                    {printerSettings.customBrandName.trim() ||
+                      printPayload.receipt.brandName ||
+                      'BUNAWAN ATELIER'}
+                  </h1>
+                )}
                 {printPayload.receipt.branchName && (
                   <p className="text-[11px] font-semibold">
                     {printPayload.receipt.branchName}
                     {printPayload.receipt.branchCode ? ` (${printPayload.receipt.branchCode})` : ''}
                   </p>
                 )}
-                {printPayload.receipt.branchAddress && (
-                  <p className="text-[10px] text-neutral-600 leading-tight">
-                    {printPayload.receipt.branchAddress}
-                  </p>
-                )}
-                {printPayload.receipt.branchPhone && (
-                  <p className="text-[10px] text-neutral-600">
-                    Telp/WA: {printPayload.receipt.branchPhone}
-                  </p>
-                )}
+                {printerSettings.showAddress &&
+                  (printerSettings.customAddress.trim() || printPayload.receipt.branchAddress) && (
+                    <p className="text-[10px] text-neutral-600 leading-tight">
+                      {printerSettings.customAddress.trim() || printPayload.receipt.branchAddress}
+                    </p>
+                  )}
+                {printerSettings.showPhone &&
+                  (printerSettings.customPhone.trim() || printPayload.receipt.branchPhone) && (
+                    <p className="text-[10px] text-neutral-600">
+                      Telp/WA:{' '}
+                      {printerSettings.customPhone.trim() || printPayload.receipt.branchPhone}
+                    </p>
+                  )}
                 <p className="font-mono text-[11px] mt-1">{printPayload.receipt.invoiceId}</p>
                 <p className="text-[10px] text-neutral-600">
                   {printPayload.receipt.createdAt} · {printPayload.receipt.cashierName}
@@ -3522,22 +3686,35 @@ export function KasirQrPosModule({
                   </p>
                 )}
               </div>
-              {printPayload.receiptQrUrl && (
-                <div className="mt-3 flex flex-col items-center">
+              <div className="mt-3 flex flex-col items-center gap-1">
+                {printerSettings.showQrCode && printPayload.receiptQrUrl && (
                   <img
                     src={printPayload.receiptQrUrl}
                     alt="QR Struk"
                     className="w-20 h-20 object-contain"
                   />
-                  <p className="text-[10px] text-neutral-600 mt-1">
-                    Terima kasih telah berbelanja!
-                  </p>
-                </div>
-              )}
+                )}
+                <p className="text-[10px] text-neutral-600 text-center">
+                  {printerSettings.footerText ||
+                    printPayload.receipt.footerText ||
+                    'Terima kasih telah berbelanja!'}
+                </p>
+              </div>
             </div>
           ),
           portalNode
         )}
+
+      <WirelessPrinterSettingsModal
+        open={printerModalOpen}
+        onClose={() => setPrinterModalOpen(false)}
+        onSaved={(next) => setPrinterSettings(next)}
+        showToast={showToast}
+        defaultBrandName="BUNAWAN ATELIER"
+        defaultAddress={activeBranch?.address || ''}
+        defaultPhone={activeBranch?.phone || ''}
+        allowCustomHeader
+      />
     </section>
   );
 }

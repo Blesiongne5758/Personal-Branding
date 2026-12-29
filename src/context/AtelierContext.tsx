@@ -1471,6 +1471,7 @@ interface AtelierContextValue {
     cashier?: MitraCashierAccount | null;
   }>;
   logoutMitra: () => void;
+  updateActiveMitraSession: (mitra: MitraAccount) => void;
   adminMitraFetch: (path: string, init?: RequestInit) => Promise<Response>;
   mitraApiFetch: (path: string, init?: RequestInit) => Promise<Response>;
   saveAllAdminSettings: () => Promise<boolean>;
@@ -6547,6 +6548,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     setActiveMitraCashier(null);
   };
 
+  const updateActiveMitraSession = (mitra: MitraAccount) => {
+    setActiveMitraSession(mitra);
+  };
+
   const adminMitraFetch = (path: string, init: RequestInit = {}): Promise<Response> => {
     if (!path.startsWith('/api/admin/mitra')) {
       return Promise.reject(new Error('Endpoint Mitra Admin tidak valid.'));
@@ -8138,6 +8143,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         activeMitraCashier,
         loginMitra,
         logoutMitra,
+        updateActiveMitraSession,
         adminMitraFetch,
         mitraApiFetch,
         saveAllAdminSettings,

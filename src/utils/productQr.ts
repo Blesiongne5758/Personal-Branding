@@ -36,6 +36,9 @@ export interface KasirReceiptSummary {
   invoiceId: string;
   createdAt: string;
   cashierName: string;
+  brandName?: string;
+  logoUrl?: string;
+  footerText?: string;
   branchName?: string;
   branchCode?: string;
   branchAddress?: string;
@@ -390,10 +393,15 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
   const qrPayload = `${receipt.invoiceId}|${receipt.total}`;
   const qrUrl = await generateQrDataUrl(qrPayload, 200);
   const qrImg = await loadImage(qrUrl);
+  let logoImg: HTMLImageElement | null = null;
+  if (receipt.logoUrl) {
+    logoImg = await loadImage(receipt.logoUrl).catch(() => null);
+  }
 
   const bags = receipt.shoppingBags || [];
   const width = 680;
   const lineHeight = 34;
+  const logoExtra = logoImg ? 98 : 0;
   const branchExtra =
     (receipt.branchName ? 26 : 0) +
     (receipt.branchAddress ? 24 : 0) +
@@ -402,7 +410,7 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
   const discountRowsExtra =
     ((receipt.promoDiscount || 0) > 0 ? 32 : 0) + ((receipt.manualDiscount || 0) > 0 ? 32 : 0);
   const notesExtra = receipt.notes ? 32 : 0;
-  const height = 580 + branchExtra + itemsBlockHeight + discountRowsExtra + notesExtra;
+  const height = 580 + logoExtra + branchExtra + itemsBlockHeight + discountRowsExtra + notesExtra;
 
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -417,15 +425,28 @@ export async function exportKasirReceiptPng(receipt: KasirReceiptSummary): Promi
   ctx.fillRect(0, 0, width, 12);
 
   ctx.textAlign = 'center';
+  let headerY = 40;
+  if (logoImg) {
+    const scale = Math.min(80 / Math.max(logoImg.width, 1), 80 / Math.max(logoImg.height, 1));
+    const drawW = logoImg.width * scale;
+    const drawH = logoImg.height * scale;
+    ctx.drawImage(logoImg, (width - drawW) / 2, headerY, drawW, drawH);
+    headerY += drawH + 18;
+  } else {
+    headerY = 62;
+  }
+
+  const displayBrand = (receipt.brandName || 'BUNAWAN ATELIER').trim().toUpperCase();
   ctx.fillStyle = '#111827';
   ctx.font = '700 28px system-ui, -apple-system, sans-serif';
-  ctx.fillText('BUNAWAN ATELIER', width / 2, 62);
+  drawTruncatedText(ctx, displayBrand, width / 2, logoImg ? headerY + 14 : headerY, width - 80);
+  headerY = (logoImg ? headerY + 14 : headerY) + 30;
 
   ctx.fillStyle = '#6B7280';
   ctx.font = '500 18px system-ui, -apple-system, sans-serif';
-  ctx.fillText('Nota Pembelian Resmi · Kasir Digital', width / 2, 92);
+  ctx.fillText('Nota Pembelian Resmi · Kasir Digital', width / 2, headerY);
+  headerY += 28;
 
-  let headerY = 120;
   if (receipt.branchName) {
     ctx.fillStyle = '#111827';
     ctx.font = '600 17px system-ui, sans-serif';

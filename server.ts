@@ -8041,6 +8041,8 @@ async function startServer() {
     businessAddress: string;
     businessCity: string;
     businessDescription: string;
+    logoUrl?: string;
+    receiptFooterNote?: string;
     bankInfo?: string;
     username: string;
     status: MitraAccountStatusServer;
@@ -8202,6 +8204,8 @@ async function startServer() {
       businessAddress: acc.businessAddress,
       businessCity: acc.businessCity,
       businessDescription: acc.businessDescription,
+      logoUrl: acc.logoUrl || '',
+      receiptFooterNote: acc.receiptFooterNote || '',
       bankInfo: acc.bankInfo || '',
       username: acc.username,
       status: acc.status,
@@ -8712,6 +8716,88 @@ async function startServer() {
       mitraRole: auth.session.role,
       cashier: auth.cashier ? toPublicMitraCashier(auth.cashier) : null,
     });
+  });
+
+  // Protected Mitra OWNER: Perbarui profil, logo, brand usaha, alamat usaha & footer struk
+  app.put('/api/mitra/profile', async (req: Request, res: Response) => {
+    const auth = await verifyMitraAuthHeader(req.headers.authorization);
+    if (!auth) {
+      res.status(401).json({ error: 'Sesi Mitra tidak valid atau sudah berakhir.' });
+      return;
+    }
+    if (auth.session.role !== 'owner') {
+      res.status(403).json({ error: 'Hanya pemilik Mitra yang dapat mengubah profil dan logo usaha.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const accounts = await listMitraAccounts();
+    const idx = accounts.findIndex((a) => a.id === auth.account.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Akun Mitra tidak ditemukan.' });
+      return;
+    }
+    const existing = accounts[idx];
+    const nextBusinessName =
+      body.businessName !== undefined
+        ? sanitizeLogText(body.businessName, 100) || existing.businessName
+        : existing.businessName;
+    if (nextBusinessName.length < 2) {
+      res.status(400).json({ error: 'Nama brand usaha minimal 2 karakter.' });
+      return;
+    }
+    let nextLogoUrl = existing.logoUrl;
+    if (body.logoUrl !== undefined) {
+      const rawLogo = typeof body.logoUrl === 'string' ? body.logoUrl.trim() : '';
+      if (!rawLogo) {
+        nextLogoUrl = '';
+      } else {
+        const safeLogo = isSafeMitraImageUrl(rawLogo);
+        if (!safeLogo) {
+          res.status(400).json({ error: 'Format logo tidak valid atau ukuran melebihi batas (maks 2MB).' });
+          return;
+        }
+        nextLogoUrl = safeLogo;
+      }
+    }
+    const updated: ServerMitraAccount = {
+      ...existing,
+      businessName: nextBusinessName,
+      businessAddress:
+        body.businessAddress !== undefined
+          ? sanitizeLogText(body.businessAddress, 240)
+          : existing.businessAddress,
+      businessCity:
+        body.businessCity !== undefined
+          ? sanitizeLogText(body.businessCity, 80)
+          : existing.businessCity,
+      phone:
+        body.phone !== undefined
+          ? sanitizeLogText(body.phone, 32)
+          : existing.phone,
+      businessDescription:
+        body.businessDescription !== undefined
+          ? sanitizeLogText(body.businessDescription, 320)
+          : existing.businessDescription,
+      logoUrl: nextLogoUrl,
+      receiptFooterNote:
+        body.receiptFooterNote !== undefined
+          ? sanitizeLogText(body.receiptFooterNote, 200)
+          : existing.receiptFooterNote,
+      updatedAt: formatWibLogTimestamp(Date.now()),
+    };
+    const nextAccounts = [...accounts];
+    nextAccounts[idx] = updated;
+    await saveMitraAccounts(nextAccounts);
+
+    if (updated.businessName !== existing.businessName) {
+      const products = await listMitraProducts();
+      const synced = products.map((p) =>
+        p.mitraId === updated.id ? { ...p, mitraName: updated.businessName } : p
+      );
+      await saveMitraProducts(synced);
+    }
+
+    res.json({ mitra: toPublicMitraAccount(updated) });
   });
 
   // Protected Mitra OWNER: Daftar akun kasir milik vendor sendiri
@@ -9373,6 +9459,8 @@ async function startServer() {
       businessAddress,
       businessCity,
       businessDescription,
+      logoUrl: isSafeMitraImageUrl(body.logoUrl) || '',
+      receiptFooterNote: sanitizeLogText(body.receiptFooterNote, 200),
       bankInfo,
       username,
       status,
@@ -9506,6 +9594,16 @@ async function startServer() {
         body.businessDescription !== undefined
           ? sanitizeLogText(body.businessDescription, 320)
           : existing.businessDescription,
+      logoUrl:
+        body.logoUrl !== undefined
+          ? typeof body.logoUrl === 'string' && !body.logoUrl.trim()
+            ? ''
+            : isSafeMitraImageUrl(body.logoUrl) ?? existing.logoUrl
+          : existing.logoUrl,
+      receiptFooterNote:
+        body.receiptFooterNote !== undefined
+          ? sanitizeLogText(body.receiptFooterNote, 200)
+          : existing.receiptFooterNote,
       bankInfo: body.bankInfo !== undefined ? sanitizeLogText(body.bankInfo, 140) : existing.bankInfo,
       username: nextUsername,
       status: nextStatus,

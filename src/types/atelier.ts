@@ -1150,6 +1150,8 @@ export interface MitraAccount {
   businessAddress: string;
   businessCity: string;
   businessDescription: string;
+  logoUrl?: string;
+  receiptFooterNote?: string;
   bankInfo?: string;
   username: string;
   status: MitraAccountStatus;

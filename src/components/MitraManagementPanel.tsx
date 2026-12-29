@@ -8,6 +8,7 @@ import {
   MitraProduct,
 } from '../types/atelier';
 import { AtelierImage } from './AtelierImage';
+import { compressLogoFileToDataUrl } from '../utils/wirelessPrinter';
 
 type SubTab = 'products' | 'accounts' | 'orders';
 
@@ -86,6 +87,9 @@ export function MitraManagementPanel() {
   const [aBusinessAddress, setABusinessAddress] = useState('');
   const [aBusinessCity, setABusinessCity] = useState('');
   const [aBusinessDesc, setABusinessDesc] = useState('');
+  const [aLogoUrl, setALogoUrl] = useState('');
+  const [aReceiptFooterNote, setAReceiptFooterNote] = useState('');
+  const [uploadingAccLogo, setUploadingAccLogo] = useState(false);
   const [aBankInfo, setABankInfo] = useState('');
   const [aUsername, setAUsername] = useState('');
   const [aPassword, setAPassword] = useState('');
@@ -316,6 +320,8 @@ export function MitraManagementPanel() {
     setABusinessAddress('');
     setABusinessCity('');
     setABusinessDesc('');
+    setALogoUrl('');
+    setAReceiptFooterNote('');
     setABankInfo('');
     setAUsername('');
     setAPassword('');
@@ -336,6 +342,8 @@ export function MitraManagementPanel() {
     setABusinessAddress(acc.businessAddress || '');
     setABusinessCity(acc.businessCity || '');
     setABusinessDesc(acc.businessDescription || '');
+    setALogoUrl(acc.logoUrl || '');
+    setAReceiptFooterNote(acc.receiptFooterNote || '');
     setABankInfo(acc.bankInfo || '');
     setAUsername(acc.username);
     setAPassword('');
@@ -373,6 +381,8 @@ export function MitraManagementPanel() {
         businessAddress: aBusinessAddress.trim(),
         businessCity: aBusinessCity.trim(),
         businessDescription: aBusinessDesc.trim(),
+        logoUrl: aLogoUrl.trim(),
+        receiptFooterNote: aReceiptFooterNote.trim(),
         bankInfo: aBankInfo.trim(),
         username: aUsername.trim().toLowerCase(),
         ...(editingAccId ? (aPassword ? { newPassword: aPassword } : {}) : { password: aPassword }),
@@ -1070,6 +1080,66 @@ export function MitraManagementPanel() {
               placeholder="Deskripsi singkat usaha..."
               className="w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-body-md"
             />
+            <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/70 p-2.5 flex flex-col gap-2">
+              <p className="font-body text-[11px] font-semibold text-light-on-surface">
+                Logo Profil &amp; Footer Struk Belanja
+              </p>
+              <div className="flex items-center gap-2.5">
+                {aLogoUrl ? (
+                  <img
+                    src={aLogoUrl}
+                    alt="Logo Mitra"
+                    className="w-12 h-12 rounded-lg object-contain bg-white border border-light-outline-variant p-0.5 shrink-0"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-lg bg-light-surface-container-high border border-dashed border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+                    <span className="material-symbols-outlined text-[20px]">storefront</span>
+                  </div>
+                )}
+                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                  <label className="cursor-pointer px-2.5 py-1.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant hover:border-light-primary font-body text-[11px] font-semibold inline-flex items-center gap-1">
+                    <span className="material-symbols-outlined text-[15px]">upload</span>
+                    <span>{uploadingAccLogo ? 'Memproses...' : 'Upload Logo'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        setUploadingAccLogo(true);
+                        try {
+                          const dataUrl = await compressLogoFileToDataUrl(file, 480);
+                          setALogoUrl(dataUrl);
+                          showToast('Logo usaha berhasil dimuat');
+                        } catch (err: unknown) {
+                          showToast(err instanceof Error ? err.message : 'Gagal membaca logo');
+                        } finally {
+                          setUploadingAccLogo(false);
+                        }
+                      }}
+                    />
+                  </label>
+                  {aLogoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setALogoUrl('')}
+                      className="px-2 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-body text-[11px]"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+              </div>
+              <input
+                type="text"
+                value={aReceiptFooterNote}
+                onChange={(e) => setAReceiptFooterNote(e.target.value)}
+                placeholder="Catatan footer struk belanja (opsional)"
+                className="w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5 font-body text-xs"
+              />
+            </div>
 
             <p className="font-body text-[11px] font-semibold uppercase tracking-wide text-light-primary pt-1">
               Kredensial Login Panel Mitra
@@ -1205,7 +1275,19 @@ export function MitraManagementPanel() {
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          {acc.logoUrl ? (
+                            <img
+                              src={acc.logoUrl}
+                              alt={`Logo ${acc.businessName}`}
+                              className="w-11 h-11 rounded-lg object-contain bg-white border border-light-outline-variant p-0.5 shrink-0"
+                            />
+                          ) : (
+                            <div className="w-11 h-11 rounded-lg bg-light-surface-container-high border border-light-outline-variant/70 flex items-center justify-center text-light-on-surface-variant shrink-0">
+                              <span className="material-symbols-outlined text-[20px]">storefront</span>
+                            </div>
+                          )}
+                          <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
                             <h4 className="font-headline text-title-md text-light-on-surface">
                               {acc.businessName}
@@ -1233,6 +1315,7 @@ export function MitraManagementPanel() {
                           <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
                             {acc.fullName} · @{acc.username} · {acc.businessCategory}
                           </p>
+                          </div>
                         </div>
                         <span className="font-body text-[11px] text-light-on-surface-variant">
                           {prodCount} produk · Daftar {acc.createdAt}

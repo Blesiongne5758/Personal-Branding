@@ -1,11 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { MitraSalesReportView } from '../components/MitraSalesReportView';
+import { WirelessPrinterSettingsModal } from '../components/WirelessPrinterSettingsModal';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp, isSafeMediaUrl } from '../data/initialData';
-import { MitraCashierAccount, MitraOrderRecord, MitraProduct } from '../types/atelier';
+import { MitraAccount, MitraCashierAccount, MitraOrderRecord, MitraProduct } from '../types/atelier';
+import {
+  compressLogoFileToDataUrl,
+  exportReceiptPayloadPng,
+  loadWirelessPrinterSettings,
+  PrintableReceiptPayload,
+  printReceiptWithWirelessPrinter,
+  WirelessPrinterSettings,
+} from '../utils/wirelessPrinter';
 
-type MitraTab = 'products' | 'kasir' | 'report' | 'cashiers';
+type MitraTab = 'products' | 'kasir' | 'report' | 'cashiers' | 'profile';
 
 interface MitraCartLine {
   product: MitraProduct;
@@ -38,6 +47,7 @@ export function PanelMitraScreen() {
     activeMitraCashier,
     loginMitra,
     logoutMitra,
+    updateActiveMitraSession,
     mitraApiFetch,
     showToast,
   } = useAtelier();
@@ -101,6 +111,132 @@ export function PanelMitraScreen() {
   const [kasirNotes, setKasirNotes] = useState('');
   const [processingSale, setProcessingSale] = useState(false);
   const [receiptOrder, setReceiptOrder] = useState<MitraOrderRecord | null>(null);
+  const [printerModalOpen, setPrinterModalOpen] = useState(false);
+  const [printerSettings, setPrinterSettings] = useState<WirelessPrinterSettings>(() =>
+    loadWirelessPrinterSettings()
+  );
+  const [printingReceipt, setPrintingReceipt] = useState(false);
+  const [exportingMitraReceipt, setExportingMitraReceipt] = useState(false);
+
+  // Mitra Vendor Profile, Logo & Receipt Header Form
+  const [profLogoUrl, setProfLogoUrl] = useState('');
+  const [profBusinessName, setProfBusinessName] = useState('');
+  const [profAddress, setProfAddress] = useState('');
+  const [profCity, setProfCity] = useState('');
+  const [profPhone, setProfPhone] = useState('');
+  const [profDescription, setProfDescription] = useState('');
+  const [profFooterNote, setProfFooterNote] = useState('');
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  useEffect(() => {
+    if (!activeMitraSession) return;
+    setProfLogoUrl(activeMitraSession.logoUrl || '');
+    setProfBusinessName(activeMitraSession.businessName || '');
+    setProfAddress(activeMitraSession.businessAddress || '');
+    setProfCity(activeMitraSession.businessCity || '');
+    setProfPhone(activeMitraSession.phone || '');
+    setProfDescription(activeMitraSession.businessDescription || '');
+    setProfFooterNote(activeMitraSession.receiptFooterNote || '');
+  }, [activeMitraSession]);
+
+  const buildMitraReceiptPayload = useCallback(
+    (order: MitraOrderRecord): PrintableReceiptPayload => ({
+      brandName: activeMitraSession?.businessName || order.mitraName,
+      logoUrl: activeMitraSession?.logoUrl || undefined,
+      address: activeMitraSession?.businessAddress || undefined,
+      city: activeMitraSession?.businessCity || undefined,
+      phone: activeMitraSession?.phone || undefined,
+      subtitle: 'Mitra Resmi Bunawan Atelier',
+      invoiceId: order.id,
+      createdAt: order.createdAt,
+      cashierName: order.cashierName,
+      customerName: order.customerName,
+      items: order.items.map((it) => ({
+        name: it.name,
+        qty: it.qty,
+        unitPrice: it.sellPrice,
+        total: it.lineTotal,
+      })),
+      subtotal: order.subtotal,
+      discountLabel: 'Diskon',
+      discountAmount: order.discountAmount,
+      taxLabel: 'PPN',
+      taxRatePercent: order.ppnEnabled ? order.ppnRate : 0,
+      taxAmount: order.ppnEnabled ? order.ppnAmount : 0,
+      total: order.total,
+      paymentLabel: `Bayar (${order.paymentMethod})`,
+      cashReceived: order.cashReceived,
+      changeAmount: order.paymentMethod === 'Tunai' ? order.changeAmount : undefined,
+      notes: order.notes || undefined,
+      footerText:
+        activeMitraSession?.receiptFooterNote?.trim() || printerSettings.footerText,
+    }),
+    [activeMitraSession, printerSettings.footerText]
+  );
+
+  const handlePrintMitraOrder = useCallback(
+    async (order: MitraOrderRecord) => {
+      setPrintingReceipt(true);
+      try {
+        const latestSettings = loadWirelessPrinterSettings();
+        setPrinterSettings(latestSettings);
+        const result = await printReceiptWithWirelessPrinter(
+          buildMitraReceiptPayload(order),
+          latestSettings
+        );
+        showToast(result.message);
+      } finally {
+        setPrintingReceipt(false);
+      }
+    },
+    [buildMitraReceiptPayload, showToast]
+  );
+
+  const handleSaveMitraProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingProfile || isCashier) return;
+    if (profBusinessName.trim().length < 2) {
+      showToast('Nama brand usaha minimal 2 karakter');
+      return;
+    }
+    setSavingProfile(true);
+    try {
+      const res = await mitraApiFetch('/api/mitra/profile', {
+        method: 'PUT',
+        body: JSON.stringify({
+          logoUrl: profLogoUrl.trim(),
+          businessName: profBusinessName.trim(),
+          businessAddress: profAddress.trim(),
+          businessCity: profCity.trim(),
+          phone: profPhone.trim(),
+          businessDescription: profDescription.trim(),
+          receiptFooterNote: profFooterNote.trim(),
+        }),
+      });
+      if (res.status === 401) {
+        logoutMitra();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as {
+        mitra?: MitraAccount;
+        error?: string;
+      };
+      if (!res.ok || !data.mitra) {
+        showToast(data.error || 'Gagal menyimpan profil usaha & header struk');
+        return;
+      }
+      updateActiveMitraSession(data.mitra);
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.mitraId === data.mitra!.id ? { ...p, mitraName: data.mitra!.businessName } : p
+        )
+      );
+      showToast('Logo profil & format header struk berhasil disimpan');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const loadPanelData = useCallback(async () => {
     if (!isMitraAuthed) return;
@@ -571,6 +707,9 @@ export function PanelMitraScreen() {
       }
       setOrders((prev) => [data.order!, ...prev]);
       setReceiptOrder(data.order);
+      if (loadWirelessPrinterSettings().autoPrintAfterSale) {
+        void handlePrintMitraOrder(data.order);
+      }
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
@@ -730,9 +869,17 @@ export function PanelMitraScreen() {
       <header className="sticky top-0 z-30 bg-light-surface/95 backdrop-blur-md border-b border-light-outline-variant/50">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
-              <span className="material-symbols-outlined text-[22px]">storefront</span>
-            </div>
+            {activeMitraSession.logoUrl ? (
+              <img
+                src={activeMitraSession.logoUrl}
+                alt={`Logo ${activeMitraSession.businessName}`}
+                className="w-10 h-10 rounded-xl object-contain bg-white border border-light-outline-variant p-0.5 shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-light-primary text-light-on-primary flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-[22px]">storefront</span>
+              </div>
+            )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="font-headline text-title-lg text-light-on-surface truncate">
@@ -759,6 +906,15 @@ export function PanelMitraScreen() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPrinterModalOpen(true)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-champagne-cream/90 text-on-champagne-cream border border-light-outline-variant/60 font-body text-label-sm font-semibold hover:bg-champagne-cream"
+              title="Pengaturan Universal Wireless Printer"
+            >
+              <span className="material-symbols-outlined text-[16px]">print_connect</span>
+              <span className="hidden sm:inline">Printer</span>
+            </button>
             <button
               type="button"
               onClick={() => void loadPanelData()}
@@ -900,6 +1056,18 @@ export function PanelMitraScreen() {
                   {cashiers.length}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'profile'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">store_mall_directory</span>
+              <span>Profil &amp; Struk</span>
             </button>
           </div>
         )}
@@ -1779,6 +1947,226 @@ export function PanelMitraScreen() {
             </section>
           </div>
         )}
+
+        {/* ==================== TAB 5: PROFIL & FORMAT HEADER STRUK ==================== */}
+        {!isCashier && activeTab === 'profile' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            <form
+              onSubmit={handleSaveMitraProfile}
+              className="lg:col-span-7 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 sm:p-5 shadow-sm flex flex-col gap-3.5"
+            >
+              <div className="border-b border-light-outline-variant/50 pb-2.5">
+                <h2 className="font-headline text-title-md text-light-on-surface">
+                  Logo Profil Mitra &amp; Header Struk Belanja
+                </h2>
+                <p className="font-body text-label-sm text-light-on-surface-variant mt-0.5">
+                  Logo, nama brand usaha, dan alamat ini tampil pada profil Mitra serta header cetak struk belanja.
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/70 p-3 flex flex-wrap items-center gap-3.5">
+                {profLogoUrl ? (
+                  <img
+                    src={profLogoUrl}
+                    alt="Logo Usaha"
+                    className="w-20 h-20 rounded-xl object-contain bg-white border border-light-outline-variant p-1 shrink-0"
+                  />
+                ) : (
+                  <div className="w-20 h-20 rounded-xl bg-light-surface-container-high border border-dashed border-light-outline-variant flex items-center justify-center text-light-on-surface-variant shrink-0">
+                    <span className="material-symbols-outlined text-[28px]">storefront</span>
+                  </div>
+                )}
+                <div className="flex flex-col gap-2 min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="cursor-pointer px-3.5 py-2 rounded-lg bg-light-primary text-light-on-primary font-body text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90">
+                      <span className="material-symbols-outlined text-[16px]">upload</span>
+                      <span>{uploadingLogo ? 'Memproses...' : 'Upload Logo Usaha'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          setUploadingLogo(true);
+                          try {
+                            const dataUrl = await compressLogoFileToDataUrl(file, 480);
+                            setProfLogoUrl(dataUrl);
+                            showToast('Logo berhasil dipilih — klik Simpan untuk menerapkan');
+                          } catch (err: unknown) {
+                            showToast(err instanceof Error ? err.message : 'Gagal membaca file logo');
+                          } finally {
+                            setUploadingLogo(false);
+                          }
+                        }}
+                      />
+                    </label>
+                    {profLogoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setProfLogoUrl('')}
+                        className="px-3 py-2 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-body text-xs font-semibold"
+                      >
+                        Hapus Logo
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="url"
+                    value={profLogoUrl.startsWith('data:') ? '' : profLogoUrl}
+                    onChange={(e) => setProfLogoUrl(e.target.value)}
+                    placeholder="Atau tempel URL logo https://..."
+                    className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-1.5 font-body text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                    Nama Brand Usaha *
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={profBusinessName}
+                    onChange={(e) => setProfBusinessName(e.target.value)}
+                    className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-sm"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                    No. Telepon / WA Usaha
+                  </span>
+                  <input
+                    type="text"
+                    value={profPhone}
+                    onChange={(e) => setProfPhone(e.target.value)}
+                    placeholder="08xxxxxxxxxx"
+                    className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-sm"
+                  />
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                  Alamat Usaha (tampil pada header struk)
+                </span>
+                <textarea
+                  rows={2}
+                  value={profAddress}
+                  onChange={(e) => setProfAddress(e.target.value)}
+                  placeholder="Jl. Contoh No. 12, Kecamatan..."
+                  className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-sm"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                    Kota Usaha
+                  </span>
+                  <input
+                    type="text"
+                    value={profCity}
+                    onChange={(e) => setProfCity(e.target.value)}
+                    placeholder="Contoh: Jakarta Selatan"
+                    className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-sm"
+                  />
+                </label>
+                <label className="flex flex-col gap-1">
+                  <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                    Catatan Footer Struk
+                  </span>
+                  <input
+                    type="text"
+                    value={profFooterNote}
+                    onChange={(e) => setProfFooterNote(e.target.value)}
+                    placeholder="Terima kasih telah berbelanja!"
+                    className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-sm"
+                  />
+                </label>
+              </div>
+
+              <label className="flex flex-col gap-1">
+                <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                  Deskripsi Singkat Usaha
+                </span>
+                <textarea
+                  rows={2}
+                  value={profDescription}
+                  onChange={(e) => setProfDescription(e.target.value)}
+                  className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-sm"
+                />
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="px-5 py-2.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg inline-flex items-center gap-1.5 hover:opacity-90 disabled:opacity-60"
+                >
+                  <span className="material-symbols-outlined text-[18px]">save</span>
+                  <span>{savingProfile ? 'Menyimpan...' : 'Simpan Profil & Header Struk'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrinterModalOpen(true)}
+                  className="px-4 py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream border border-light-outline-variant font-body text-label-lg inline-flex items-center gap-1.5"
+                >
+                  <span className="material-symbols-outlined text-[18px]">print_connect</span>
+                  <span>Atur Printer Wireless</span>
+                </button>
+              </div>
+            </form>
+
+            {/* Live Receipt Header Preview */}
+            <aside className="lg:col-span-5 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm flex flex-col gap-3">
+              <h3 className="font-headline text-title-sm text-light-on-surface">
+                Pratinjau Header Struk Belanja
+              </h3>
+              <div className="rounded-xl bg-stone-100 border border-stone-200 p-4 flex justify-center">
+                <div className="w-full max-w-[280px] bg-white text-stone-900 rounded-xl shadow border border-stone-200 p-4 flex flex-col gap-2">
+                  <div className="text-center border-b border-dashed border-stone-300 pb-3 flex flex-col items-center gap-1">
+                    {profLogoUrl && (
+                      <img
+                        src={profLogoUrl}
+                        alt="Preview Logo"
+                        className="w-16 h-16 object-contain rounded-lg"
+                      />
+                    )}
+                    <h4 className="font-headline text-base font-bold leading-tight">
+                      {profBusinessName || 'Nama Brand Usaha'}
+                    </h4>
+                    <p className="font-body text-[10px] text-stone-500">
+                      Mitra Resmi Bunawan Atelier
+                    </p>
+                    {(profAddress || profCity) && (
+                      <p className="font-body text-[11px] text-stone-600 leading-snug">
+                        {[profAddress, profCity].filter(Boolean).join(', ')}
+                      </p>
+                    )}
+                    {profPhone && (
+                      <p className="font-body text-[11px] text-stone-600">Telp/WA: {profPhone}</p>
+                    )}
+                  </div>
+                  <div className="flex justify-between text-[11px] text-stone-700">
+                    <span>Contoh Produk × 1</span>
+                    <span className="font-mono">Rp100.000</span>
+                  </div>
+                  <div className="border-t border-dashed border-stone-300 pt-2 flex justify-between font-bold text-xs">
+                    <span>TOTAL</span>
+                    <span className="font-mono">Rp100.000</span>
+                  </div>
+                  <p className="text-center text-[10px] text-stone-500 border-t border-dashed border-stone-300 pt-2">
+                    {profFooterNote || printerSettings.footerText || 'Terima kasih telah berbelanja!'}
+                  </p>
+                </div>
+              </div>
+            </aside>
+          </div>
+        )}
       </main>
 
       {/* Receipt Preview Modal */}
@@ -1789,11 +2177,35 @@ export function PanelMitraScreen() {
           className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
         >
           <div className="w-full max-w-sm rounded-2xl bg-white text-stone-900 p-5 shadow-2xl flex flex-col gap-3">
-            <div className="text-center border-b border-dashed border-stone-300 pb-3">
-              <h3 className="font-headline text-title-lg">{receiptOrder.mitraName}</h3>
+            <div className="text-center border-b border-dashed border-stone-300 pb-3 flex flex-col items-center gap-0.5">
+              {printerSettings.showLogo && activeMitraSession.logoUrl && (
+                <img
+                  src={activeMitraSession.logoUrl}
+                  alt={`Logo ${activeMitraSession.businessName}`}
+                  className="w-16 h-16 object-contain rounded-lg mb-1"
+                />
+              )}
+              {printerSettings.showBrandName && (
+                <h3 className="font-headline text-title-lg leading-tight">
+                  {activeMitraSession.businessName || receiptOrder.mitraName}
+                </h3>
+              )}
               <p className="font-body text-[11px] text-stone-500">
                 Mitra Resmi Bunawan Atelier
               </p>
+              {printerSettings.showAddress &&
+                (activeMitraSession.businessAddress || activeMitraSession.businessCity) && (
+                  <p className="font-body text-[11px] text-stone-600 leading-snug">
+                    {[activeMitraSession.businessAddress, activeMitraSession.businessCity]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </p>
+                )}
+              {printerSettings.showPhone && activeMitraSession.phone && (
+                <p className="font-body text-[11px] text-stone-600">
+                  Telp/WA: {activeMitraSession.phone}
+                </p>
+              )}
               <p className="font-mono text-[11px] text-stone-600 mt-1">
                 {receiptOrder.id} · {receiptOrder.createdAt}
               </p>
@@ -1850,16 +2262,67 @@ export function PanelMitraScreen() {
                 </div>
               )}
             </div>
+            {(activeMitraSession.receiptFooterNote || printerSettings.footerText) && (
+              <p className="text-center font-body text-[11px] text-stone-500 border-t border-dashed border-stone-300 pt-2">
+                {activeMitraSession.receiptFooterNote || printerSettings.footerText}
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={exportingMitraReceipt}
+                onClick={async () => {
+                  setExportingMitraReceipt(true);
+                  try {
+                    await exportReceiptPayloadPng(
+                      buildMitraReceiptPayload(receiptOrder),
+                      printerSettings
+                    );
+                    showToast('Struk PNG berhasil disimpan');
+                  } finally {
+                    setExportingMitraReceipt(false);
+                  }
+                }}
+                className="py-2 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1"
+              >
+                <span className="material-symbols-outlined text-[15px]">download</span>
+                <span>{exportingMitraReceipt ? 'Menyimpan...' : 'Simpan PNG'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={printingReceipt}
+                onClick={() => void handlePrintMitraOrder(receiptOrder)}
+                className="py-2 rounded-full bg-[#981652] text-white font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1"
+              >
+                <span className="material-symbols-outlined text-[15px]">print</span>
+                <span>{printingReceipt ? 'Mencetak...' : 'Cetak Struk'}</span>
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setReceiptOrder(null)}
-              className="w-full mt-1 py-2.5 rounded-full bg-stone-900 text-white font-body text-label-lg"
+              className="w-full py-2.5 rounded-full bg-stone-900 text-white font-body text-label-lg"
             >
               Tutup Struk
             </button>
           </div>
         </div>
       )}
+
+      <WirelessPrinterSettingsModal
+        open={printerModalOpen}
+        onClose={() => setPrinterModalOpen(false)}
+        onSaved={(next) => setPrinterSettings(next)}
+        showToast={showToast}
+        defaultBrandName={activeMitraSession.businessName}
+        defaultLogoUrl={activeMitraSession.logoUrl || ''}
+        defaultAddress={[activeMitraSession.businessAddress, activeMitraSession.businessCity]
+          .filter(Boolean)
+          .join(', ')}
+        defaultPhone={activeMitraSession.phone || ''}
+        allowCustomHeader={false}
+        headerNote="Logo, nama brand usaha, alamat, dan telepon pada struk Mitra otomatis mengikuti tab Profil & Struk."
+      />
     </div>
   );
 }
