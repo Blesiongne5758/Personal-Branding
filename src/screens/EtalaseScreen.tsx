@@ -148,7 +148,7 @@ export function EtalaseScreen() {
       </header>
 
       {/* Main Scrollable Storefront */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-28 md:pb-12 flex flex-col gap-3.5 md:gap-5">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-6 md:pb-12 flex flex-col gap-3.5 md:gap-5">
         {/* Product Search Filter Bar */}
         <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-sm focus-within:border-light-primary">
           <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">
@@ -265,18 +265,7 @@ export function EtalaseScreen() {
         {spotlight && !searchTerm.trim() && availFilter === 'all' && (
           <section aria-label="Produk Pilihan">
             <article className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 md:p-5 flex items-center gap-3 md:gap-5 shadow-sm">
-              <div
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    navigate('detail', { productId: spotlight.id });
-                  }
-                }}
-                onClick={() => navigate('detail', { productId: spotlight.id })}
-                className="w-24 h-24 md:w-36 md:h-36 shrink-0 rounded-md overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant/40 cursor-pointer"
-              >
+              <div className="relative w-24 h-24 md:w-36 md:h-36 shrink-0 rounded-md overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant/40">
                 <ProductPhotoCarousel
                   images={getProductImages(spotlight)}
                   alt={spotlight.name}
@@ -285,7 +274,15 @@ export function EtalaseScreen() {
                   slidePaddingClass="p-1"
                   showDots
                   dotsPositionClass="bottom-1"
+                  previewActionLabel="Lihat Detail Produk"
+                  onPreviewAction={() => navigate('detail', { productId: spotlight.id })}
                 />
+                <span
+                  className="pointer-events-none absolute top-1 right-1 z-10 w-6 h-6 rounded-full bg-black/45 text-white flex items-center justify-center backdrop-blur-xs"
+                  aria-hidden="true"
+                >
+                  <span className="material-symbols-outlined text-[14px]">zoom_in</span>
+                </span>
               </div>
               <div className="flex-1 min-w-0 flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -378,17 +375,7 @@ export function EtalaseScreen() {
                   >
                     <div>
                       <div className="relative aspect-square bg-light-surface-container-low overflow-hidden">
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              navigate('detail', { productId: item.id });
-                            }
-                          }}
-                          className="w-full h-full cursor-pointer"
-                        >
+                        <div className="w-full h-full">
                           <ProductPhotoCarousel
                             images={getProductImages(item)}
                             alt={item.name}
@@ -398,9 +385,16 @@ export function EtalaseScreen() {
                             slidePaddingClass="p-1.5"
                             showDots
                             dotsPositionClass="bottom-1.5"
-                            onClickImage={() => navigate('detail', { productId: item.id })}
+                            previewActionLabel="Lihat Detail Produk"
+                            onPreviewAction={() => navigate('detail', { productId: item.id })}
                           />
                         </div>
+                        <span
+                          className="pointer-events-none absolute bottom-2 right-2 z-10 w-6 h-6 rounded-full bg-black/45 text-white flex items-center justify-center backdrop-blur-xs"
+                          aria-hidden="true"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">zoom_in</span>
+                        </span>
                         <span
                           className={`absolute top-2 left-2 px-2 py-0.5 rounded-full font-body text-[10px] font-semibold shadow-sm ${
                             isPreorder
@@ -485,8 +479,8 @@ export function EtalaseScreen() {
         </section>
       </main>
 
-      {/* Mobile Hot Categories Footer (Bottom Navigation Removed) */}
-      <footer className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]">
+      {/* Mobile Hot Categories Footer (Non-Floating / In-Flow) */}
+      <footer className="md:hidden mt-auto bg-light-surface border-t border-light-outline-variant/50 px-3 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)]">
         <section aria-label="Hot Categories Horizontal">
           <div className="flex items-center justify-between mb-1.5 px-1">
             <div className="flex items-center gap-1">

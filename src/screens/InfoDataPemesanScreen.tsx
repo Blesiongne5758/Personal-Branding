@@ -28,6 +28,7 @@ export function InfoDataPemesanScreen() {
   const [address, setAddress] = useState('Jl. Kemang Raya No. 48, Jakarta Selatan');
   const [city, setCity] = useState('Jakarta Selatan');
   const [zip, setZip] = useState('12730');
+  const [orderNote, setOrderNote] = useState('');
   const [locationCoords, setLocationCoords] = useState<{
     lat: number;
     lng: number;
@@ -51,6 +52,7 @@ export function InfoDataPemesanScreen() {
   const [proofFile, setProofFile] = useState<string>('');
   const [submittedOrderId, setSubmittedOrderId] = useState<string | null>(null);
   const [submittedCoords, setSubmittedCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [submittedNote, setSubmittedNote] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const isCartCheckout = !checkoutContext || checkoutContext.mode === 'cart';
@@ -294,6 +296,7 @@ export function InfoDataPemesanScreen() {
       wa: wa.trim(),
       email: email.trim(),
       address: `${address.trim()}${city ? `, ${city.trim()}` : ''}${zip ? ` (${zip.trim()})` : ''}`,
+      note: orderNote.trim() || undefined,
       ...(locationCoords
         ? {
             locationLat: locationCoords.lat,
@@ -316,6 +319,7 @@ export function InfoDataPemesanScreen() {
         : {}),
     });
     setSubmittedOrderId(created.id);
+    setSubmittedNote(created.note || null);
     setSubmittedCoords(
       typeof created.locationLat === 'number' && typeof created.locationLng === 'number'
         ? { lat: created.locationLat, lng: created.locationLng }
@@ -407,6 +411,11 @@ export function InfoDataPemesanScreen() {
               {submittedCoords && (
                 <p className="font-mono text-[11px] mt-1 opacity-90 tabular-nums">
                   Koordinat lokasi tersimpan: {submittedCoords.lat}, {submittedCoords.lng}
+                </p>
+              )}
+              {submittedNote && (
+                <p className="font-body text-label-sm mt-1 opacity-95 whitespace-pre-line">
+                  Catatan: {submittedNote}
                 </p>
               )}
               <button
@@ -524,6 +533,26 @@ export function InfoDataPemesanScreen() {
                 className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface tabular-nums focus:border-light-primary focus:outline-none"
               />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="cust-order-note" className="font-body text-label-lg text-light-on-surface">
+                Catatan Pemesanan <span className="text-light-on-surface-variant font-normal">(Opsional)</span>
+              </label>
+              <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                {orderNote.length}/500
+              </span>
+            </div>
+            <textarea
+              id="cust-order-note"
+              rows={2}
+              maxLength={500}
+              value={orderNote}
+              onChange={(e) => setOrderNote(e.target.value)}
+              placeholder="Contoh: request warna/ukuran, bungkus kado, kartu ucapan, atau patokan alamat untuk kurir..."
+              className="w-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant px-3 py-2 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/75 focus:border-light-primary focus:outline-none"
+            />
           </div>
 
           {/* Device GPS Coordinate Capture & Usage Information */}

@@ -17,6 +17,7 @@ import {
   MAX_PRODUCT_IMAGES,
   ProductPhotoCarousel,
 } from '../components/ProductPhotoCarousel';
+import { ProductPhotoLightbox } from '../components/ProductPhotoLightbox';
 import { ShareProductModal } from '../components/ShareProductModal';
 import { ShippingManagementPanel } from '../components/ShippingManagementPanel';
 import { WhatsAppAdminPanel } from '../components/WhatsAppAdminPanel';
@@ -482,6 +483,11 @@ export function DasborAdminScreen() {
   const [editProdImgLabel, setEditProdImgLabel] = useState('Tambah Foto');
   const [editProdScale, setEditProdScale] = useState<DiaryPhotoScaleMode>('scale-fit');
   const [shareProductTarget, setShareProductTarget] = useState<Product | null>(null);
+  const [adminPhotoPreview, setAdminPhotoPreview] = useState<{
+    images: string[];
+    initialIndex: number;
+    title: string;
+  } | null>(null);
 
   // Inline edit preloved state
   const [editingPreId, setEditingPreId] = useState<number | null>(null);
@@ -4402,6 +4408,19 @@ export function DasborAdminScreen() {
                       <p className="font-body text-label-sm text-light-on-surface-variant">
                         {o.address}
                       </p>
+                      {o.note && (
+                        <div className="mt-1 rounded-md bg-champagne-cream/40 border border-light-outline-variant/50 px-2.5 py-1.5 flex items-start gap-1.5">
+                          <span
+                            className="material-symbols-outlined text-[15px] text-light-primary shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          >
+                            sticky_note_2
+                          </span>
+                          <p className="font-body text-label-sm text-light-on-surface whitespace-pre-line">
+                            <strong className="font-semibold">Catatan:</strong> {o.note}
+                          </p>
+                        </div>
+                      )}
                       {typeof o.locationLat === 'number' && typeof o.locationLng === 'number' && (
                         <div className="mt-1.5 flex flex-col gap-2">
                           <div className="rounded-md bg-light-surface-container-low border border-light-outline-variant/60 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -5237,13 +5256,30 @@ export function DasborAdminScreen() {
                               </button>
                             </div>
                           </div>
-                          <div className="w-full h-40 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1.5 overflow-hidden">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setAdminPhotoPreview({
+                                images: newProdImages,
+                                initialIndex: safeNewIdx,
+                                title: newProdName.trim() || 'Foto Produk Baru',
+                              })
+                            }
+                            aria-label={`Perbesar pratinjau foto produk ${safeNewIdx + 1}`}
+                            className="relative w-full h-40 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1.5 overflow-hidden cursor-zoom-in"
+                          >
                             <img
                               src={activeNewUrl}
                               alt={`Pratinjau foto produk ${safeNewIdx + 1}`}
                               className={`${getFrameScaleClass(newProdPreviewScale)} rounded`}
                             />
-                          </div>
+                            <span
+                              className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-black/45 text-white flex items-center justify-center"
+                              aria-hidden="true"
+                            >
+                              <span className="material-symbols-outlined text-[14px]">zoom_in</span>
+                            </span>
+                          </button>
                         </>
                       )}
                     </div>
@@ -5922,13 +5958,30 @@ export function DasborAdminScreen() {
                                       </button>
                                     </div>
                                   </div>
-                                  <div className="w-full h-36 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1 overflow-hidden">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAdminPhotoPreview({
+                                        images: editSlots,
+                                        initialIndex: safeEditIdx,
+                                        title: editProdName.trim() || p.name,
+                                      })
+                                    }
+                                    aria-label={`Perbesar pratinjau ${p.name} foto ${safeEditIdx + 1}`}
+                                    className="relative w-full h-36 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1 overflow-hidden cursor-zoom-in"
+                                  >
                                     <img
                                       src={activeEditUrl}
                                       alt={`Pratinjau ${p.name} foto ${safeEditIdx + 1}`}
                                       className={`${getFrameScaleClass(editProdScale)} rounded`}
                                     />
-                                  </div>
+                                    <span
+                                      className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-black/45 text-white flex items-center justify-center"
+                                      aria-hidden="true"
+                                    >
+                                      <span className="material-symbols-outlined text-[14px]">zoom_in</span>
+                                    </span>
+                                  </button>
                                 </>
                               )}
                             </div>
@@ -6073,6 +6126,13 @@ export function DasborAdminScreen() {
               product={shareProductTarget}
               onClose={() => setShareProductTarget(null)}
               onNotify={showToast}
+            />
+            <ProductPhotoLightbox
+              open={!!adminPhotoPreview}
+              images={adminPhotoPreview?.images || []}
+              initialIndex={adminPhotoPreview?.initialIndex || 0}
+              title={adminPhotoPreview?.title || 'Foto Produk'}
+              onClose={() => setAdminPhotoPreview(null)}
             />
             </>
             )}

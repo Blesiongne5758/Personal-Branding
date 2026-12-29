@@ -151,6 +151,7 @@ export interface OrderRecord {
   wa: string;
   email: string;
   address: string;
+  note?: string;
   locationLat?: number;
   locationLng?: number;
   locationAccuracy?: number;

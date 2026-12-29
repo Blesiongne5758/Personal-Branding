@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AtelierImage } from './AtelierImage';
+import { ProductPhotoLightbox } from './ProductPhotoLightbox';
 
 export const MAX_PRODUCT_IMAGES = 3;
 
@@ -34,9 +35,12 @@ interface ProductPhotoCarouselProps {
   slidePaddingClass?: string;
   imageClassName?: string;
   className?: string;
-  onClickImage?: () => void;
+  onClickImage?: (index: number) => void;
   activeIndex?: number;
   onActiveIndexChange?: (idx: number) => void;
+  enableFullPreview?: boolean;
+  previewActionLabel?: string;
+  onPreviewAction?: () => void;
 }
 
 export function ProductPhotoCarousel({
@@ -55,12 +59,17 @@ export function ProductPhotoCarousel({
   onClickImage,
   activeIndex: controlledIndex,
   onActiveIndexChange,
+  enableFullPreview = true,
+  previewActionLabel,
+  onPreviewAction,
 }: ProductPhotoCarouselProps) {
   const slides = images.slice(0, MAX_PRODUCT_IMAGES).filter(Boolean);
   const count = slides.length;
   const [internalIndex, setInternalIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
+  const didSwipeRef = useRef(false);
   const isControlled = typeof controlledIndex === 'number';
   const activeIndex = isControlled
     ? Math.max(0, Math.min(controlledIndex, Math.max(0, count - 1)))
@@ -100,18 +109,50 @@ export function ProductPhotoCarousel({
     return null;
   }
 
+  const handleImageClick = (e: React.MouseEvent) => {
+    if (didSwipeRef.current) {
+      didSwipeRef.current = false;
+      e.stopPropagation();
+      return;
+    }
+    if (onClickImage) {
+      e.stopPropagation();
+      onClickImage(activeIndex);
+      return;
+    }
+    if (enableFullPreview) {
+      e.stopPropagation();
+      setLightboxOpen(true);
+    }
+  };
+
   if (count === 1) {
     return (
-      <div
-        className={`relative w-full h-full flex items-center justify-center overflow-hidden ${slidePaddingClass} ${className}`}
-        onClick={onClickImage}
-      >
-        <AtelierImage
-          src={slides[0]}
-          alt={alt}
-          className={`${scaleClass} ${imageClassName}`}
-        />
-      </div>
+      <>
+        <div
+          className={`relative w-full h-full flex items-center justify-center overflow-hidden ${
+            enableFullPreview || onClickImage ? 'cursor-zoom-in' : ''
+          } ${slidePaddingClass} ${className}`}
+          onClick={handleImageClick}
+        >
+          <AtelierImage
+            src={slides[0]}
+            alt={alt}
+            className={`${scaleClass} ${imageClassName}`}
+          />
+        </div>
+        {enableFullPreview && !onClickImage && (
+          <ProductPhotoLightbox
+            open={lightboxOpen}
+            images={slides}
+            initialIndex={0}
+            title={alt}
+            actionLabel={previewActionLabel}
+            onAction={onPreviewAction}
+            onClose={() => setLightboxOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
@@ -127,6 +168,7 @@ export function ProductPhotoCarousel({
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
+    didSwipeRef.current = false;
     setPaused(true);
   };
 
@@ -138,6 +180,7 @@ export function ProductPhotoCarousel({
     const endX = e.changedTouches[0]?.clientX ?? startX;
     const delta = endX - startX;
     if (Math.abs(delta) > 36) {
+      didSwipeRef.current = true;
       if (delta < 0) {
         setSlide((prev) => (prev + 1) % count);
       } else {
@@ -147,14 +190,17 @@ export function ProductPhotoCarousel({
   };
 
   return (
-    <div
-      className={`relative w-full h-full overflow-hidden select-none ${className}`}
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-      onClick={onClickImage}
-    >
+    <>
+      <div
+        className={`relative w-full h-full overflow-hidden select-none ${
+          enableFullPreview || onClickImage ? 'cursor-zoom-in' : ''
+        } ${className}`}
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onClick={handleImageClick}
+      >
       <div
         className="flex h-full w-full transition-transform duration-500 ease-out"
         style={{ transform: `translateX(-${activeIndex * 100}%)` }}
@@ -225,5 +271,17 @@ export function ProductPhotoCarousel({
         </div>
       )}
     </div>
+      {enableFullPreview && !onClickImage && (
+        <ProductPhotoLightbox
+          open={lightboxOpen}
+          images={slides}
+          initialIndex={activeIndex}
+          title={alt}
+          actionLabel={previewActionLabel}
+          onAction={onPreviewAction}
+          onClose={() => setLightboxOpen(false)}
+        />
+      )}
+    </>
   );
 }

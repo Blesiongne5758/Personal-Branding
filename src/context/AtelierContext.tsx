@@ -1153,6 +1153,7 @@ interface AtelierContextValue {
     wa: string;
     email: string;
     address: string;
+    note?: string;
     locationLat?: number;
     locationLng?: number;
     locationAccuracy?: number;
@@ -3076,6 +3077,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     wa: string;
     email: string;
     address: string;
+    note?: string;
     locationLat?: number;
     locationLng?: number;
     locationAccuracy?: number;
@@ -3119,6 +3121,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       wa: customer.wa,
       email: customer.email,
       address: customer.address,
+      ...(customer.note?.trim() ? { note: customer.note.trim().slice(0, 500) } : {}),
       ...(hasCoords
         ? {
             locationLat: customer.locationLat,

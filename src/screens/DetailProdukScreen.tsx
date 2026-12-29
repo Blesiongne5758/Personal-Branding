@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { getProductImages, ProductPhotoCarousel } from '../components/ProductPhotoCarousel';
+import { ProductPhotoLightbox } from '../components/ProductPhotoLightbox';
 import { ShareProductModal } from '../components/ShareProductModal';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
@@ -32,6 +33,7 @@ export function DetailProdukScreen() {
   const [qty, setQty] = useState(1);
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   useEffect(() => {
     if (!product) return;
@@ -199,7 +201,7 @@ export function DetailProdukScreen() {
       </header>
 
       {/* Main Product Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-24 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-10 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
         {/* Product Showcase Media */}
         <div className="md:col-span-6 flex flex-col gap-2.5">
           <div className="relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm">
@@ -217,7 +219,17 @@ export function DetailProdukScreen() {
               activeIndex={activePhotoIdx}
               onActiveIndexChange={setActivePhotoIdx}
             />
-            <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream shadow-sm">
+            <button
+              type="button"
+              onClick={() => setIsLightboxOpen(true)}
+              aria-label={`Perbesar foto ${product.name}`}
+              className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-black/45 hover:bg-black/65 text-white flex items-center justify-center backdrop-blur-xs shadow-sm transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                zoom_in
+              </span>
+            </button>
+            <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream shadow-sm pointer-events-none">
               <span
                 className="material-symbols-outlined material-symbols-filled text-[14px]"
                 aria-hidden="true"
@@ -226,7 +238,7 @@ export function DetailProdukScreen() {
               </span>
               <span className="font-body text-label-sm">Pilihan Karakter</span>
             </div>
-            <div className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-glass-surface/85 text-on-glass-surface backdrop-blur-md">
+            <div className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-glass-surface/85 text-on-glass-surface backdrop-blur-md pointer-events-none">
               <span
                 className="material-symbols-outlined material-symbols-filled text-[14px] text-champagne-cream"
                 aria-hidden="true"
@@ -244,9 +256,12 @@ export function DetailProdukScreen() {
                 <button
                   key={`${product.id}-thumb-${idx}`}
                   type="button"
-                  onClick={() => setActivePhotoIdx(idx)}
-                  aria-label={`Lihat foto ${idx + 1} ${product.name}`}
-                  className={`aspect-[4/3] rounded-lg overflow-hidden bg-light-surface-container-low p-1 flex items-center justify-center transition-all border-2 ${
+                  onClick={() => {
+                    setActivePhotoIdx(idx);
+                    setIsLightboxOpen(true);
+                  }}
+                  aria-label={`Perbesar foto ${idx + 1} ${product.name}`}
+                  className={`relative aspect-[4/3] rounded-lg overflow-hidden bg-light-surface-container-low p-1 flex items-center justify-center transition-all border-2 cursor-zoom-in ${
                     activePhotoIdx === idx
                       ? 'border-light-primary shadow-sm'
                       : 'border-light-outline-variant/50 hover:border-light-primary/50'
@@ -464,12 +479,12 @@ export function DetailProdukScreen() {
           </div>
         </section>
 
-        {/* Desktop Inline Action Buttons */}
-        <div className="hidden md:flex items-center gap-3 pt-2">
+        {/* Inline Action Buttons (Mobile & Desktop — Non-Floating) */}
+        <div className="flex items-center gap-2.5 md:gap-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+4px)]">
           <button
             type="button"
             onClick={() => navigate('booking')}
-            className="flex-1 py-3 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg text-center shadow-sm hover:opacity-95 transition-opacity duration-state-change"
+            className="flex-1 py-2.5 md:py-3 px-3 md:px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg text-center shadow-sm hover:opacity-95 transition-opacity duration-state-change"
           >
             Booking Jadwal
           </button>
@@ -477,7 +492,7 @@ export function DetailProdukScreen() {
             type="button"
             disabled={isOutOfStock}
             onClick={handleAddToCartAndGo}
-            className="flex-1 py-3 px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            className="flex-1 py-2.5 md:py-3 px-4 md:px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               shopping_bag
@@ -488,31 +503,17 @@ export function DetailProdukScreen() {
         </div>
       </main>
 
-      {/* Mobile Action Footer (Bottom Navigation Removed) */}
-      <footer className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] flex items-center gap-2.5">
-        <button
-          type="button"
-          onClick={() => navigate('booking')}
-          className="flex-1 py-2.5 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg text-center shadow-sm hover:opacity-95 transition-opacity duration-state-change"
-        >
-          Booking Jadwal
-        </button>
-        <button
-          type="button"
-          disabled={isOutOfStock}
-          onClick={handleAddToCartAndGo}
-          className="flex-1 py-2.5 px-4 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
-        >
-          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-            shopping_bag
-          </span>
-          <span>{isOutOfStock ? 'Stok Habis' : 'Tambah ke Tas'}</span>
-        </button>
-      </footer>
       <ShareProductModal
         product={isShareOpen ? product : null}
         onClose={() => setIsShareOpen(false)}
         onNotify={showToast}
+      />
+      <ProductPhotoLightbox
+        open={isLightboxOpen}
+        images={getProductImages(product)}
+        initialIndex={activePhotoIdx}
+        title={product.name}
+        onClose={() => setIsLightboxOpen(false)}
       />
     </div>
   );
