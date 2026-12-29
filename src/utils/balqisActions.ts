@@ -23,7 +23,7 @@ export interface BalqisTempYouTubeVideo {
 }
 
 export type BalqisUiEventType =
-  | { type: 'hiburan-control'; mode?: 'movies' | 'tv' | 'games'; gameId?: HiburanGameId; tvCategory?: string; tvChannelId?: number; movieId?: number; tempVideo?: BalqisTempYouTubeVideo; movieAction?: 'play' | 'pause' | 'next' | 'prev'; autoPlayNext?: boolean }
+  | { type: 'hiburan-control'; mode?: 'movies' | 'tv' | 'games' | 'songs'; gameId?: HiburanGameId; tvCategory?: string; tvChannelId?: number; movieId?: number; tempVideo?: BalqisTempYouTubeVideo; movieAction?: 'play' | 'pause' | 'next' | 'prev'; autoPlayNext?: boolean }
   | { type: 'checkout-control'; payMode?: 'bank' | 'qris'; downloadQris?: boolean; copyRek?: boolean; captureGps?: boolean; submitOrder?: boolean }
   | { type: 'cart-control'; applyPromo?: string; openCheckout?: boolean }
   | { type: 'detail-control'; addToCart?: boolean; qty?: number; toggleFavorite?: boolean }
@@ -113,6 +113,25 @@ export type BalqisUniversalAction =
       desc?: string;
       openHiburan?: boolean;
       autoPlay?: boolean;
+    }
+  | {
+      type: 'add-song-playlist';
+      query?: string;
+      title?: string;
+      artist?: string;
+      audioUrl?: string;
+      coverUrl?: string;
+      duration?: string;
+      genre?: string;
+      openHiburan?: boolean;
+      autoPlay?: boolean;
+    }
+  | {
+      type: 'control-song';
+      command: 'play' | 'pause' | 'toggle' | 'stop' | 'next' | 'prev';
+      songId?: number;
+      query?: string;
+      openHiburan?: boolean;
     }
   | {
       type: 'add-map-destination';
@@ -284,7 +303,12 @@ function convertJsonToBalqisAction(
     if (typeof obj.productId === 'number') params.productId = obj.productId;
     if (typeof obj.tripKey === 'string') params.tripKey = obj.tripKey;
     if (typeof obj.hiburanMode === 'string') {
-      if (obj.hiburanMode === 'movies' || obj.hiburanMode === 'tv' || obj.hiburanMode === 'games') {
+      if (
+        obj.hiburanMode === 'movies' ||
+        obj.hiburanMode === 'tv' ||
+        obj.hiburanMode === 'games' ||
+        obj.hiburanMode === 'songs'
+      ) {
         params.hiburanMode = obj.hiburanMode;
       }
     }
@@ -489,6 +513,49 @@ function convertJsonToBalqisAction(
       desc: typeof obj.desc === 'string' ? obj.desc.trim() : undefined,
       openHiburan: obj.openHiburan !== false,
       autoPlay: obj.autoPlay !== false,
+    };
+  }
+
+  if (kind === 'add_song_playlist' || kind === 'add_song' || kind === 'add_mp3') {
+    const audioUrl =
+      typeof obj.audioUrl === 'string'
+        ? obj.audioUrl.trim()
+        : typeof obj.url === 'string'
+          ? obj.url.trim()
+          : undefined;
+    const title = typeof obj.title === 'string' ? obj.title.trim() : undefined;
+    const query = typeof obj.query === 'string' ? obj.query.trim() : title;
+    if (!audioUrl && !query) return null;
+    return {
+      type: 'add-song-playlist',
+      query,
+      title,
+      artist: typeof obj.artist === 'string' ? obj.artist.trim() : undefined,
+      audioUrl,
+      coverUrl: typeof obj.coverUrl === 'string' ? obj.coverUrl.trim() : undefined,
+      duration: typeof obj.duration === 'string' ? obj.duration.trim() : undefined,
+      genre: typeof obj.genre === 'string' ? obj.genre.trim() : 'Musik',
+      openHiburan: Boolean(obj.openHiburan),
+      autoPlay: obj.autoPlay !== false,
+    };
+  }
+
+  if (kind === 'control_song' || kind === 'play_song' || kind === 'play_mp3') {
+    const rawCmd = String(obj.command || (kind === 'play_song' || kind === 'play_mp3' ? 'play' : 'toggle')).toLowerCase();
+    const command: 'play' | 'pause' | 'toggle' | 'stop' | 'next' | 'prev' =
+      rawCmd === 'pause' ||
+      rawCmd === 'toggle' ||
+      rawCmd === 'stop' ||
+      rawCmd === 'next' ||
+      rawCmd === 'prev'
+        ? rawCmd
+        : 'play';
+    return {
+      type: 'control-song',
+      command,
+      songId: typeof obj.songId === 'number' ? obj.songId : undefined,
+      query: typeof obj.query === 'string' ? obj.query.trim() : undefined,
+      openHiburan: Boolean(obj.openHiburan),
     };
   }
 

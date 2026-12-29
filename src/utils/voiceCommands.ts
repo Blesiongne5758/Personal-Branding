@@ -14,6 +14,7 @@ import {
 } from '../types/atelier';
 import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
 import { extractYouTubePlaylistId } from './youtube';
+import { DIRECT_AUDIO_URL_REGEX } from './songAudio';
 import { BalqisUniversalAction, HiburanGameId } from './balqisActions';
 import { buildSalesReportReply } from './salesSummary';
 
@@ -979,7 +980,87 @@ export function parseStylistVoiceCommand(
     };
   }
 
-  if (/\b(?:video\s+(?:berikutnya|selanjutnya)|lagu\s+(?:berikutnya|selanjutnya)|next\s+(?:video|lagu|youtube|track|playlist)|skip\s+(?:video|lagu|track)|lanjut\s+(?:video|lagu)|ganti\s+(?:video|lagu)|putar\s+(?:berikutnya|selanjutnya))\b/i.test(normalizedLower)) {
+  // Global MP3 / audio song controls (stay on current page!)
+  if (
+    !/\b(?:youtube|yt|video|my\s*channel|diary|backsound)\b/i.test(normalizedLower) &&
+    /\b(?:jeda|pause|tahan)\s+(?:lagu|musik|pemutar\s+lagu|audio)\b/i.test(normalizedLower)
+  ) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      stayOnCurrentScreen: true,
+      appAction: { type: 'control-song', command: 'pause', openHiburan: false },
+      actionLabel: 'Jeda Lagu',
+      replyText: 'Baik, lagunya Buna jeda sebentar ya.',
+    };
+  }
+
+  if (
+    !/\b(?:youtube|yt|video|my\s*channel|diary|backsound)\b/i.test(normalizedLower) &&
+    /\b(?:hentikan|stop|matikan|tutup)\s+(?:lagu|musik|pemutar\s+lagu|audio)\b/i.test(normalizedLower)
+  ) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      stayOnCurrentScreen: true,
+      appAction: { type: 'control-song', command: 'stop', openHiburan: false },
+      actionLabel: 'Hentikan Lagu',
+      replyText: 'Siap, pemutar lagu sudah Buna hentikan.',
+    };
+  }
+
+  if (
+    !/\b(?:youtube|yt|video|my\s*channel|diary|backsound)\b/i.test(normalizedLower) &&
+    /\b(?:lanjut(?:kan)?|resume)\s+(?:lagu|musik|pemutar\s+lagu|audio)\b/i.test(normalizedLower)
+  ) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      stayOnCurrentScreen: true,
+      appAction: { type: 'control-song', command: 'play', openHiburan: false },
+      actionLabel: 'Lanjutkan Lagu',
+      replyText: 'Oke, Buna lanjutkan lagunya lagi ya.',
+    };
+  }
+
+  if (
+    !/\b(?:youtube|yt|video|my\s*channel)\b/i.test(normalizedLower) &&
+    /\b(?:lagu\s+(?:berikutnya|selanjutnya)|next\s+(?:lagu|track|song)|skip\s+(?:lagu|track)|ganti\s+lagu)\b/i.test(
+      normalizedLower
+    )
+  ) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      stayOnCurrentScreen: true,
+      appAction: { type: 'control-song', command: 'next', openHiburan: false },
+      actionLabel: 'Lagu Berikutnya',
+      replyText: 'Baik, Buna pindah ke lagu berikutnya di playlist ya.',
+    };
+  }
+
+  if (
+    !/\b(?:youtube|yt|video|my\s*channel)\b/i.test(normalizedLower) &&
+    /\b(?:lagu\s+sebelumnya|previous\s+(?:lagu|track|song)|prev\s+lagu|balik\s+lagu)\b/i.test(
+      normalizedLower
+    )
+  ) {
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      stayOnCurrentScreen: true,
+      appAction: { type: 'control-song', command: 'prev', openHiburan: false },
+      actionLabel: 'Lagu Sebelumnya',
+      replyText: 'Oke, Buna putar kembali lagu sebelumnya ya.',
+    };
+  }
+
+  if (/\b(?:video\s+(?:berikutnya|selanjutnya)|next\s+(?:video|youtube|playlist)|skip\s+video|lanjut\s+video|ganti\s+video|putar\s+(?:berikutnya|selanjutnya))\b/i.test(normalizedLower)) {
     return {
       kind: 'app-action',
       screen: 'hiburan',
@@ -995,7 +1076,7 @@ export function parseStylistVoiceCommand(
     };
   }
 
-  if (/\b(?:video\s+sebelumnya|lagu\s+sebelumnya|previous\s+(?:video|lagu)|balik\s+(?:video|lagu)|putar\s+sebelumnya)\b/i.test(normalizedLower)) {
+  if (/\b(?:video\s+sebelumnya|previous\s+video|balik\s+video|putar\s+sebelumnya)\b/i.test(normalizedLower)) {
     return {
       kind: 'app-action',
       screen: 'hiburan',
@@ -1331,11 +1412,121 @@ export function parseStylistVoiceCommand(
     }
   }
 
-  // O. Kendali Penuh Balqis: Cari lagu/link/playlist YouTube & Tambahkan ke Playlist Bunawan Atelier (Auto-Play & Auto-Next otomatis aktif)
+  // O. Kendali Tab Lagu (MP3 / M4A / WAV / OGG / FLAC / direct audio URL) dari halaman mana saja
   const isSingingOrDiaryRequest =
-    /\b(?:nyanyi(?:in|kan)?|menyanyi|bernyanyi|karaoke\s+sendiri|my\s*diary|musik\s+diary|lagu\s+diary)\b/i.test(
+    /\b(?:nyanyi(?:in|kan)?|menyanyi|bernyanyi|karaoke\s+sendiri|my\s*diary|musik\s+diary|lagu\s+diary|backsound)\b/i.test(
       normalizedLower
     );
+  const mentionsYoutubeOrVideo =
+    /\b(?:youtube|yt|youtu\.be|my\s*channel|video|mv)\b/i.test(normalizedLower);
+  const mentionsSongTabOrMp3 =
+    /\b(?:tab\s+lagu|pemutar\s+lagu|playlist\s+lagu|mp3|m4a|wav|ogg|flac|aac|webm|audio\s+lagu)\b/i.test(
+      normalizedLower
+    );
+  const directAudioMatch = clean.match(DIRECT_AUDIO_URL_REGEX);
+
+  if (
+    !isSingingOrDiaryRequest &&
+    /\b(?:buka|lihat|tampilkan|ke)\s+(?:tab\s+lagu|pemutar\s+lagu|halaman\s+lagu|playlist\s+lagu)\b/i.test(
+      normalizedLower
+    )
+  ) {
+    return {
+      kind: 'navigate',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      actionLabel: 'Buka Tab Lagu',
+      replyText: 'Siap, Buna bukakan **Tab Lagu** di halaman Hiburan ya. Lagunya tetap jalan terus meski kamu pindah ke halaman lain.',
+    };
+  }
+
+  if (!isSingingOrDiaryRequest && directAudioMatch) {
+    const audioUrl = directAudioMatch[0];
+    const cleanTitle = clean
+      .replace(audioUrl, ' ')
+      .replace(
+        /\b(tolong|coba|silakan|buna|balqis|putar(?:kan)?|play|tambah(?:kan|in)?|masukkan|masukin|simpan|ke|di|tab|lagu|playlist|hiburan|link|url|mp3|dong|ya)\b/gi,
+        ' '
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      stayOnCurrentScreen: true,
+      appAction: {
+        type: 'add-song-playlist',
+        audioUrl,
+        title: cleanTitle.length >= 2 ? cleanTitle.slice(0, 80) : undefined,
+        openHiburan: false,
+        autoPlay: true,
+      },
+      actionLabel: 'Tambah & Putar Lagu Audio',
+      replyText: 'Sip, tautan lagu audionya langsung Buna simpan ke **Tab Lagu** dan putar sekarang ya. Tetap berjalan terus meski pindah halaman.',
+    };
+  }
+
+  const wantsSongTabAction =
+    !isSingingOrDiaryRequest &&
+    !mentionsYoutubeOrVideo &&
+    !/\b(?:komentar|keranjang|map|peta|alamat|gps)\b/i.test(normalizedLower) &&
+    (mentionsSongTabOrMp3 ||
+      /\b(?:putar(?:kan)?|play|setel|dengar(?:kan)?|cari(?:kan|in)?|tambah(?:kan|in)?|masukkan|masukin)\b.*\b(?:lagu|musik)\b/i.test(
+        normalizedLower
+      ));
+
+  if (wantsSongTabAction) {
+    const isExplicitAdd =
+      /\b(?:tambah(?:kan|in)?|masukkan|masukin|simpan|cari(?:kan|in)?)\b/i.test(normalizedLower);
+    const songQuery = clean
+      .replace(/https?:\/\/\S+/gi, ' ')
+      .replace(/\bbunawan\s+atelier\b/gi, ' ')
+      .replace(
+        /\b(tolong|coba|silakan|mohon|buna|balqis|admin|cari(?:kan|in)?|temukan|dan|lalu|tambah(?:kan|in)?|masukkan|masukin|simpan|putar(?:kan)?|play|setel|main(?:kan)?|dengar(?:kan)?|link|url|tautan|lagu|musik|audio|mp3|m4a|wav|ogg|flac|aac|webm|ke\s+dalam|ke|di|dalam|tab|pemutar|playlist|hiburan|dong|ya|otomatis)\b/gi,
+        ' '
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (songQuery.length >= 2 || isExplicitAdd) {
+      return {
+        kind: 'app-action',
+        screen: 'hiburan',
+        params: { hiburanMode: 'songs' },
+        stayOnCurrentScreen: true,
+        appAction: isExplicitAdd
+          ? {
+              type: 'add-song-playlist',
+              query: songQuery || undefined,
+              openHiburan: false,
+              autoPlay: true,
+            }
+          : {
+              type: 'control-song',
+              command: 'play',
+              query: songQuery || undefined,
+              openHiburan: false,
+            },
+        actionLabel: songQuery ? `Putar Lagu "${songQuery}"` : 'Putar Playlist Lagu',
+        replyText: songQuery
+          ? `Baik, Buna ${isExplicitAdd ? 'carikan dan tambahkan' : 'putarkan'} lagu **${songQuery}** di pemutar global ya. Lagunya tetap jalan terus walau kamu berpindah halaman.`
+          : 'Baik, Buna putarkan lagu dari playlist **Tab Lagu** sekarang ya.',
+      };
+    }
+
+    return {
+      kind: 'app-action',
+      screen: 'hiburan',
+      params: { hiburanMode: 'songs' },
+      stayOnCurrentScreen: true,
+      appAction: { type: 'control-song', command: 'play', openHiburan: false },
+      actionLabel: 'Putar Playlist Lagu',
+      replyText: 'Oke, Buna putarkan lagu dari playlist sekarang ya.',
+    };
+  }
+
+  // O2. Kendali Penuh Balqis: Cari lagu/link/playlist YouTube & Tambahkan ke Playlist Bunawan Atelier (Auto-Play & Auto-Next otomatis aktif)
   const addYoutubePlaylistIntent =
     !isSingingOrDiaryRequest &&
     !/\b(?:komentar|keranjang|map|peta|alamat|gps)\b/i.test(normalizedLower) &&

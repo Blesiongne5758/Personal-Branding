@@ -1574,7 +1574,9 @@ async function getOrInitVisitorAnalyticsStore(): Promise<ServerVisitorAnalyticsS
 }
 
 const DIARY_AUDIO_UPLOAD_DIR = path.resolve(__dirname, '.uploads', 'diary-audio');
+const SONGS_UPLOAD_DIR = path.resolve(__dirname, '.uploads', 'songs');
 const MAX_DIARY_AUDIO_BYTES = 20 * 1024 * 1024;
+const MAX_SONG_AUDIO_BYTES = 35 * 1024 * 1024;
 const ALLOWED_AUDIO_MIME_TO_EXT: Record<string, string> = {
   'audio/mpeg': '.mp3',
   'audio/mp3': '.mp3',
@@ -1582,14 +1584,29 @@ const ALLOWED_AUDIO_MIME_TO_EXT: Record<string, string> = {
   'audio/x-wav': '.wav',
   'audio/wave': '.wav',
   'audio/ogg': '.ogg',
+  'audio/opus': '.opus',
   'audio/mp4': '.m4a',
   'audio/m4a': '.m4a',
   'audio/x-m4a': '.m4a',
   'audio/aac': '.aac',
+  'audio/x-aac': '.aac',
+  'audio/flac': '.flac',
+  'audio/x-flac': '.flac',
   'audio/webm': '.webm',
 };
-const ALLOWED_AUDIO_EXTS = new Set(['.mp3', '.wav', '.ogg', '.m4a', '.aac', '.webm']);
+const ALLOWED_AUDIO_EXTS = new Set([
+  '.mp3',
+  '.wav',
+  '.ogg',
+  '.oga',
+  '.m4a',
+  '.aac',
+  '.flac',
+  '.webm',
+  '.opus',
+]);
 const SAFE_DIARY_AUDIO_FILENAME_RE = /^diary-audio-\d+-[a-f0-9]{12}\.(mp3|wav|ogg|m4a|aac|webm)$/i;
+const SAFE_SONG_AUDIO_FILENAME_RE = /^song-\d+-[a-f0-9]{12}\.(mp3|wav|ogg|oga|m4a|aac|flac|webm|opus)$/i;
 
 function resolveUploadedAudioExt(contentTypeHeader: string | undefined, fileNameHeader: string | undefined): string | null {
   const mime = String(contentTypeHeader || '').split(';')[0].trim().toLowerCase();
@@ -1683,6 +1700,7 @@ const TRIP_PHOTO_DB_SCOPE_PREFIX = 'trip_photo:';
 
 async function startServer() {
   fs.mkdirSync(DIARY_AUDIO_UPLOAD_DIR, { recursive: true });
+  fs.mkdirSync(SONGS_UPLOAD_DIR, { recursive: true });
   fs.mkdirSync(TRIP_PHOTO_UPLOAD_DIR, { recursive: true });
   fs.mkdirSync(APK_DIST_DIR, { recursive: true });
   const app = express();
@@ -1844,6 +1862,21 @@ async function startServer() {
     const resolved = path.resolve(DIARY_AUDIO_UPLOAD_DIR, rawName);
     if (!resolved.startsWith(DIARY_AUDIO_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
       res.status(404).json({ error: 'File audio tidak ditemukan.' });
+      return;
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.sendFile(resolved);
+  });
+
+  app.get('/uploads/songs/:filename', (req: Request, res: Response) => {
+    const rawName = String(req.params.filename || '').trim();
+    if (!SAFE_SONG_AUDIO_FILENAME_RE.test(rawName)) {
+      res.status(404).json({ error: 'File lagu tidak ditemukan.' });
+      return;
+    }
+    const resolved = path.resolve(SONGS_UPLOAD_DIR, rawName);
+    if (!resolved.startsWith(SONGS_UPLOAD_DIR + path.sep) || !fs.existsSync(resolved)) {
+      res.status(404).json({ error: 'File lagu tidak ditemukan.' });
       return;
     }
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2023,6 +2056,88 @@ async function startServer() {
       }
     }
   );
+
+  app.post(
+    '/api/admin/songs/upload-audio',
+    express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '36mb' }),
+    async (req: Request, res: Response) => {
+      const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+      if (!adminSession) {
+        res.status(401).json({ error: 'Sesi admin tidak valid. Silakan login ulang.' });
+        return;
+      }
+      if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('movies')) {
+        res.status(403).json({ error: 'Job desk Anda tidak memiliki akses ke manajemen playlist lagu.' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        res.status(400).json({ error: 'File audio kosong atau format tidak didukung.' });
+        return;
+      }
+      if (req.body.length > MAX_SONG_AUDIO_BYTES) {
+        res.status(413).json({ error: 'Ukuran file lagu maksimal 35 MB per file.' });
+        return;
+      }
+      const ext = resolveUploadedAudioExt(
+        req.headers['content-type'],
+        typeof req.headers['x-file-name'] === 'string' ? req.headers['x-file-name'] : undefined
+      );
+      if (!ext) {
+        res.status(400).json({
+          error: 'Format lagu tidak didukung. Gunakan MP3, M4A, WAV, OGG, AAC, FLAC, WebM, atau OPUS.',
+        });
+        return;
+      }
+      const fileName = `song-${Date.now()}-${crypto.randomBytes(6).toString('hex')}${ext}`;
+      const targetPath = path.resolve(SONGS_UPLOAD_DIR, fileName);
+      if (!targetPath.startsWith(SONGS_UPLOAD_DIR + path.sep)) {
+        res.status(400).json({ error: 'Lokasi file tidak valid.' });
+        return;
+      }
+      try {
+        await fs.promises.writeFile(targetPath, req.body);
+        const normalizedFormat = ext.replace('.', '').toLowerCase();
+        res.status(201).json({
+          ok: true,
+          url: `/uploads/songs/${fileName}`,
+          format: normalizedFormat === 'oga' ? 'ogg' : normalizedFormat === 'opus' ? 'webm' : normalizedFormat,
+          size: req.body.length,
+        });
+      } catch {
+        res.status(500).json({ error: 'Gagal menyimpan file lagu di server.' });
+      }
+    }
+  );
+
+  app.delete('/api/admin/songs/file/:filename', async (req: Request, res: Response) => {
+    const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
+    if (!adminSession) {
+      res.status(401).json({ error: 'Sesi admin tidak valid.' });
+      return;
+    }
+    if (adminSession.accountType !== 'owner' && !adminSession.allowedTabs.includes('movies')) {
+      res.status(403).json({ error: 'Akses ditolak.' });
+      return;
+    }
+    const rawName = String(req.params.filename || '').trim();
+    if (!SAFE_SONG_AUDIO_FILENAME_RE.test(rawName)) {
+      res.status(400).json({ error: 'Nama file tidak valid.' });
+      return;
+    }
+    const targetPath = path.resolve(SONGS_UPLOAD_DIR, rawName);
+    if (!targetPath.startsWith(SONGS_UPLOAD_DIR + path.sep)) {
+      res.status(400).json({ error: 'Lokasi file tidak valid.' });
+      return;
+    }
+    try {
+      if (fs.existsSync(targetPath)) {
+        await fs.promises.unlink(targetPath);
+      }
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Gagal menghapus file lagu dari server.' });
+    }
+  });
 
   app.get('/healthz', (_req: Request, res: Response) => {
     res.status(200).json({ ok: true });
@@ -2307,6 +2422,307 @@ async function startServer() {
       res.json({ ok: true, duplicate: false, item: newItem });
     } catch {
       res.status(500).json({ error: 'Gagal menyimpan lagu ke playlist publik saat ini.' });
+    }
+  });
+
+  const detectAudioFmtServer = (
+    u: string
+  ): 'mp3' | 'm4a' | 'wav' | 'ogg' | 'aac' | 'flac' | 'webm' | 'stream' => {
+    if (/\.mp3(\?|$|#)/i.test(u)) return 'mp3';
+    if (/\.m4a(\?|$|#)/i.test(u)) return 'm4a';
+    if (/\.wav(\?|$|#)/i.test(u)) return 'wav';
+    if (/\.ogg(\?|$|#)|\.oga(\?|$|#)/i.test(u)) return 'ogg';
+    if (/\.aac(\?|$|#)/i.test(u)) return 'aac';
+    if (/\.flac(\?|$|#)/i.test(u)) return 'flac';
+    if (/\.webm(\?|$|#)|\.opus(\?|$|#)/i.test(u)) return 'webm';
+    return 'stream';
+  };
+
+  const isSafeExternalAudioUrl = (raw: string): boolean => {
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        host === '::1' ||
+        host.endsWith('.local') ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const cleanSongSearchTerm = (raw: string): string =>
+    raw
+      .replace(
+        /\b(tolong|coba|buna|balqis|cari(?:kan|in)?|temukan|putar(?:kan)?|play|main(?:kan)?|setel|tambah(?:kan|in)?|masukkan|masukin|simpan|lagu|musik|audio|mp3|m4a|wav|ogg|flac|aac|link|url|tautan|ke|dalam|tab|hiburan|playlist|dong|ya)\b/gi,
+        ' '
+      )
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+
+  async function searchExternalAudioTracks(rawQuery: string) {
+    const cleaned = cleanSongSearchTerm(rawQuery) || rawQuery.trim().slice(0, 120);
+    if (cleaned.length < 2) return [];
+
+    type AudioSearchItem = {
+      title: string;
+      artist: string;
+      audioUrl: string;
+      format: 'mp3' | 'm4a' | 'wav' | 'ogg' | 'aac' | 'flac' | 'webm' | 'stream';
+      coverUrl?: string;
+      duration?: string;
+      genre?: string;
+      source: 'itunes' | 'archive';
+    };
+
+    const fetchItunes = async (): Promise<AudioSearchItem[]> => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3800);
+      try {
+        const resp = await fetch(
+          `https://itunes.apple.com/search?media=music&entity=song&limit=10&term=${encodeURIComponent(cleaned)}`,
+          { signal: ctrl.signal }
+        );
+        if (!resp.ok) return [];
+        const data = (await resp.json()) as {
+          results?: Array<{
+            trackName?: string;
+            artistName?: string;
+            previewUrl?: string;
+            artworkUrl100?: string;
+            trackTimeMillis?: number;
+            primaryGenreName?: string;
+          }>;
+        };
+        const out: AudioSearchItem[] = [];
+        for (const r of data.results || []) {
+          const url = typeof r.previewUrl === 'string' ? r.previewUrl.trim() : '';
+          if (!url || !isSafeExternalAudioUrl(url)) continue;
+          const cover =
+            typeof r.artworkUrl100 === 'string'
+              ? r.artworkUrl100.replace('100x100bb', '300x300bb')
+              : undefined;
+          const secs =
+            typeof r.trackTimeMillis === 'number' && r.trackTimeMillis > 0
+              ? Math.round(r.trackTimeMillis / 1000)
+              : 30;
+          const dur =
+            secs > 0 ? `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')} (preview)` : '0:30';
+          out.push({
+            title: (r.trackName || 'Lagu').slice(0, 140),
+            artist: (r.artistName || 'Artis').slice(0, 100),
+            audioUrl: url,
+            format: detectAudioFmtServer(url),
+            coverUrl: cover && /^https?:\/\//i.test(cover) ? cover : undefined,
+            duration: dur,
+            genre: (r.primaryGenreName || 'Musik').slice(0, 48),
+            source: 'itunes',
+          });
+        }
+        return out;
+      } catch {
+        return [];
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const fetchArchiveMp3 = async (): Promise<AudioSearchItem[]> => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 3800);
+      try {
+        const q = `(${cleaned}) AND mediatype:audio AND format:MP3`;
+        const resp = await fetch(
+          `https://archive.org/advancedsearch.php?q=${encodeURIComponent(q)}&fl[]=identifier,title,creator&rows=4&output=json`,
+          { signal: ctrl.signal }
+        );
+        if (!resp.ok) return [];
+        const data = (await resp.json()) as {
+          response?: { docs?: Array<{ identifier?: string; title?: string; creator?: string | string[] }> };
+        };
+        const docs = (data.response?.docs || []).filter((d) => typeof d.identifier === 'string' && d.identifier.trim());
+        const resolved = await Promise.allSettled(
+          docs.slice(0, 3).map(async (doc): Promise<AudioSearchItem | null> => {
+            const id = String(doc.identifier).trim();
+            if (!/^[A-Za-z0-9._-]+$/.test(id)) return null;
+            const metaCtrl = new AbortController();
+            const metaTimer = setTimeout(() => metaCtrl.abort(), 2500);
+            try {
+              const mr = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}/files`, {
+                signal: metaCtrl.signal,
+              });
+              if (!mr.ok) return null;
+              const md = (await mr.json()) as {
+                result?: Array<{ name?: string; format?: string; length?: string }>;
+              };
+              const mp3File = (md.result || []).find(
+                (f) => typeof f.name === 'string' && /\.mp3$/i.test(f.name)
+              );
+              if (!mp3File?.name) return null;
+              const audioUrl = `https://archive.org/download/${encodeURIComponent(id)}/${mp3File.name
+                .split('/')
+                .map((seg) => encodeURIComponent(seg))
+                .join('/')}`;
+              if (!isSafeExternalAudioUrl(audioUrl)) return null;
+              const rawCreator = Array.isArray(doc.creator) ? doc.creator[0] : doc.creator;
+              return {
+                title: String(doc.title || mp3File.name.replace(/\.mp3$/i, '')).slice(0, 140),
+                artist: String(rawCreator || 'Internet Archive').slice(0, 100),
+                audioUrl,
+                format: 'mp3',
+                duration: typeof mp3File.length === 'string' ? mp3File.length.slice(0, 20) : undefined,
+                genre: 'Archive MP3',
+                source: 'archive',
+              };
+            } catch {
+              return null;
+            } finally {
+              clearTimeout(metaTimer);
+            }
+          })
+        );
+        return resolved
+          .filter((r): r is PromiseFulfilledResult<AudioSearchItem | null> => r.status === 'fulfilled')
+          .map((r) => r.value)
+          .filter((v): v is AudioSearchItem => Boolean(v));
+      } catch {
+        return [];
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const [itunesRes, archiveRes] = await Promise.allSettled([fetchItunes(), fetchArchiveMp3()]);
+    const combined: AudioSearchItem[] = [];
+    const seen = new Set<string>();
+    const appendAll = (arr: AudioSearchItem[]) => {
+      for (const item of arr) {
+        const key = item.audioUrl.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          combined.push(item);
+        }
+      }
+    };
+    if (archiveRes.status === 'fulfilled') appendAll(archiveRes.value);
+    if (itunesRes.status === 'fulfilled') appendAll(itunesRes.value);
+    return combined.slice(0, 12);
+  }
+
+  app.get('/api/songs/search', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan pencarian lagu. Coba sebentar lagi.' });
+      return;
+    }
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 140) : '';
+    if (q.length < 2) {
+      res.status(400).json({ error: 'Kata kunci pencarian lagu minimal 2 karakter.' });
+      return;
+    }
+    try {
+      const items = await searchExternalAudioTracks(q);
+      res.json({ items });
+    } catch {
+      res.status(502).json({ error: 'Gagal mencari tautan lagu saat ini.', items: [] });
+    }
+  });
+
+  app.post('/api/public/songs/add', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan ke playlist lagu. Coba sebentar lagi.' });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      title?: string;
+      artist?: string;
+      audioUrl?: string;
+      coverUrl?: string;
+      duration?: string;
+      genre?: string;
+      addedBy?: 'admin' | 'buna';
+    };
+
+    const rawUrl = typeof body.audioUrl === 'string' ? body.audioUrl.trim().slice(0, 1000) : '';
+    if (!rawUrl || !isSafeExternalAudioUrl(rawUrl)) {
+      res.status(400).json({ error: 'Tautan audio lagu harus berupa URL http/https yang valid.' });
+      return;
+    }
+
+    const safeTitle =
+      typeof body.title === 'string' && body.title.trim()
+        ? body.title.trim().slice(0, 140)
+        : 'Lagu Audio';
+    const safeArtist =
+      typeof body.artist === 'string' && body.artist.trim()
+        ? body.artist.trim().slice(0, 100)
+        : 'Artis';
+    const safeCover =
+      typeof body.coverUrl === 'string' && isSafeExternalAudioUrl(body.coverUrl.trim())
+        ? body.coverUrl.trim().slice(0, 500)
+        : undefined;
+    const safeDuration =
+      typeof body.duration === 'string' && body.duration.trim()
+        ? body.duration.trim().slice(0, 24)
+        : undefined;
+    const safeGenre =
+      typeof body.genre === 'string' && body.genre.trim()
+        ? body.genre.trim().slice(0, 48)
+        : 'Musik';
+
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingSongs = Array.isArray(existingPublic.songs)
+        ? (existingPublic.songs as Array<Record<string, unknown>>)
+        : [];
+      const duplicate = existingSongs.find(
+        (s) => typeof s.audioUrl === 'string' && s.audioUrl.trim().toLowerCase() === rawUrl.toLowerCase()
+      );
+      if (duplicate) {
+        res.json({ ok: true, duplicate: true, item: duplicate });
+        return;
+      }
+
+      const newSong = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        title: safeTitle,
+        artist: safeArtist,
+        audioUrl: rawUrl,
+        format: detectAudioFmtServer(rawUrl),
+        coverUrl: safeCover,
+        duration: safeDuration,
+        genre: safeGenre,
+        published: true,
+        addedBy: body.addedBy === 'admin' ? 'admin' : 'buna',
+      };
+
+      const nextSongs = [newSong, ...existingSongs].slice(0, 150);
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        songs: nextSongs,
+      });
+
+      res.json({ ok: true, duplicate: false, item: newSong });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan lagu ke playlist saat ini.' });
     }
   });
 
@@ -2658,6 +3074,14 @@ async function startServer() {
         /\b(?:cari(?:kan|in)?|putar(?:kan)?|play|main(?:kan)?|setel|tambah(?:kan|in)?|masukkan|masukin|simpan|dengar(?:kan)?)\s+(?:lagu|musik|video\s+musik|klip|mv|ost|tembang)\b/i.test(
           lastUserText
         ));
+    const needsSongLookup =
+      !(/\b(youtube|yt|youtu\.be|my\s*channel|video)\b/i.test(lastUserText)) &&
+      (/\b(mp3|m4a|wav|ogg|flac|aac|tab\s+lagu|pemutar\s+lagu|playlist\s+lagu|audio)\b/i.test(
+        lastUserText
+      ) ||
+        /\b(?:cari(?:kan|in)?|putar(?:kan)?|play|main(?:kan)?|setel|tambah(?:kan|in)?|masukkan|masukin|simpan|dengar(?:kan)?)\s+(?:lagu|musik|track|tembang)\b/i.test(
+          lastUserText
+        ));
     const needsMapGeocode =
       Boolean(parseDirectGpsCoordinates(lastUserText)) ||
       /(?:maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)/i.test(
@@ -2685,7 +3109,7 @@ async function startServer() {
     const getExternalBundle = () => {
       if (!externalBundlePromise) {
         externalBundlePromise = (async () => {
-          const [extRes, ytResults, geoResults] = await Promise.all([
+          const [extRes, ytResults, songResults, geoResults] = await Promise.all([
             needsExternalSearch
               ? withTimeout(
                   fetchExternalFashionResearch(lastUserText),
@@ -2695,6 +3119,11 @@ async function startServer() {
               : Promise.resolve({ triggered: false, query: '', sources: [], contextText: '' }),
             needsYouTubeLookup
               ? withTimeout(searchExternalYouTube(lastUserText), 4_800, 'youtube-search').catch(
+                  () => []
+                )
+              : Promise.resolve([]),
+            needsSongLookup
+              ? withTimeout(searchExternalAudioTracks(lastUserText), 4_800, 'song-search').catch(
                   () => []
                 )
               : Promise.resolve([]),
@@ -2719,6 +3148,19 @@ async function startServer() {
             sections.push(extRes.contextText);
           }
           extRes.sources.forEach((s) => pushSource(s.title, s.url));
+
+          if (songResults.length > 0) {
+            sections.push(
+              [
+                '[HASIL PENCARIAN LAGU MP3/AUDIO TERVERIFIKASI UNTUK TAB LAGU HIBURAN]',
+                ...songResults.slice(0, 4).map(
+                  (s, i) =>
+                    `${i + 1}. Judul: "${s.title}" | Artis: ${s.artist} | Format: ${s.format.toUpperCase()} | Durasi: ${s.duration || '-'}\n   Audio URL: ${s.audioUrl}${s.coverUrl ? ` | Cover: ${s.coverUrl}` : ''}`
+                ),
+                'INSTRUKSI TAB LAGU (KENDALI PENUH BUNA): Kamu dapat menambahkan dan memutar lagu MP3/M4A/WAV/OGG langsung di pemutar lagu global (terus berjalan saat berpindah halaman!). Pilih hasil paling cocok lalu sertakan persis di akhir balasan:\n[[BALQIS_ACTION:{"type":"add_song_playlist","title":"JUDUL","artist":"ARTIS","audioUrl":"AUDIO_URL","coverUrl":"COVER_URL","duration":"DURASI","genre":"Musik","openHiburan":false,"autoPlay":true}]]',
+              ].join('\n')
+            );
+          }
 
           if (ytResults.length > 0) {
             const canAddPlaylist =
@@ -6000,6 +6442,27 @@ async function startServer() {
 
         if (canTab('orders') && 'orders' in incomingPriv) {
           nextPrivate.orders = incomingPriv.orders;
+        } else if (canTab('kasir-qr') && Array.isArray(incomingPriv.orders)) {
+          const existingOrders = Array.isArray(existingPrivate.orders)
+            ? (existingPrivate.orders as Array<Record<string, unknown>>)
+            : [];
+          const existingIds = new Set(
+            existingOrders
+              .map((o) => (o && typeof o.id === 'string' ? o.id : ''))
+              .filter(Boolean)
+          );
+          const newPosOrders = (incomingPriv.orders as Array<unknown>).filter((raw) => {
+            if (!raw || typeof raw !== 'object') return false;
+            const o = raw as Record<string, unknown>;
+            return (
+              typeof o.id === 'string' &&
+              o.id.startsWith('POS-') &&
+              !existingIds.has(o.id)
+            );
+          });
+          if (newPosOrders.length > 0) {
+            nextPrivate.orders = [...newPosOrders, ...existingOrders];
+          }
         }
         if (canTab('integrations')) {
           if ('wsSettings' in incomingPriv) nextPrivate.wsSettings = incomingPriv.wsSettings;

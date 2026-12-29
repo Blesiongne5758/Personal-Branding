@@ -87,6 +87,25 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: ({ url }) => url.pathname === '/api/store/public',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'bunawan-public-catalog-cache',
+                networkTimeoutSeconds: 4,
+                expiration: {
+                  maxEntries: 8,
+                  maxAgeSeconds: 60 * 60 * 24,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: ({ url }) => url.pathname.startsWith('/api/admin/'),
+              handler: 'NetworkOnly',
+            },
           ],
         },
         devOptions: {

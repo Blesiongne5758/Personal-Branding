@@ -386,8 +386,9 @@ export function BalqisSpeakingAvatar({
     aiSettings,
     aiStandbyActive,
     aiStandbySpeaking,
-    setAiStandbyActive,
+    toggleAiStandby,
     setAiStandbySpeaking,
+    showToast,
     screen,
   } = useAtelier();
   const [speechState, setSpeechState] = useState<BalqisSpeechUiState>(() => getBalqisSpeechUiState());
@@ -458,7 +459,7 @@ export function BalqisSpeakingAvatar({
       triggerHappyReaction(true);
       spawnSparkles(8);
       unlockBrowserSpeech();
-      setAiStandbyActive(!aiStandbyActive);
+      toggleAiStandby();
     },
   });
 
@@ -524,15 +525,112 @@ export function BalqisSpeakingAvatar({
 
   const isEmbedded = Boolean(embeddedVariant);
   const isSpeakingNow = Boolean(aiSettings.enabled && (speechState.speaking || aiStandbySpeaking));
+
+  // Floating frame drag-anywhere & double-tap-to-hide (non-home pages only)
+  const FLOATING_POS_KEY = 'bunawan-buna-avatar-pos-v1';
+  const [dismissedUntilSpeak, setDismissedUntilSpeak] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const floatingAsideRef = useRef<HTMLElement | null>(null);
+  const floatingPosRef = useRef<{ x: number; y: number } | null>(null);
+  const dragStateRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+  const dragSuppressClickRef = useRef(false);
+  const lastTapAtRef = useRef(0);
+  const hiddenAtRef = useRef(0);
+  const prevSpeakingRef = useRef(isSpeakingNow);
+  const prevStandbyForVisibilityRef = useRef(aiStandbyActive);
+
+  const clampFloatingPos = useCallback((x: number, y: number, el: HTMLElement | null) => {
+    const margin = 8;
+    const width = el?.offsetWidth || 180;
+    const height = el?.offsetHeight || 240;
+    const maxX = Math.max(margin, window.innerWidth - width - margin);
+    const maxY = Math.max(margin, window.innerHeight - height - margin);
+    return {
+      x: Math.round(Math.max(margin, Math.min(maxX, x))),
+      y: Math.round(Math.max(margin, Math.min(maxY, y))),
+    };
+  }, []);
+
+  const applyFloatingPos = useCallback((pos: { x: number; y: number } | null) => {
+    const el = floatingAsideRef.current;
+    if (!el || !pos) return;
+    el.style.left = `${pos.x}px`;
+    el.style.top = `${pos.y}px`;
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+  }, []);
+
+  // Load saved custom position once
+  useEffect(() => {
+    if (isEmbedded) return;
+    try {
+      const raw = localStorage.getItem(FLOATING_POS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
+          floatingPosRef.current = { x: parsed.x, y: parsed.y };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [isEmbedded]);
+
+  // Reappear automatically when Buna starts speaking again or a fresh Live Voice call begins
+  useEffect(() => {
+    if (isEmbedded) return;
+    const wasSpeaking = prevSpeakingRef.current;
+    prevSpeakingRef.current = isSpeakingNow;
+    const wasStandby = prevStandbyForVisibilityRef.current;
+    prevStandbyForVisibilityRef.current = aiStandbyActive;
+
+    if (dismissedUntilSpeak) {
+      const elapsedSinceHide = performance.now() - hiddenAtRef.current;
+      if ((!wasSpeaking && isSpeakingNow && elapsedSinceHide > 600) || (!wasStandby && aiStandbyActive)) {
+        setDismissedUntilSpeak(false);
+      }
+    }
+  }, [aiStandbyActive, dismissedUntilSpeak, isEmbedded, isSpeakingNow]);
+
   const isActiveVisible = isEmbedded
     ? true
-    : Boolean(aiSettings.enabled && screen !== 'home' && (speechState.speaking || aiStandbyActive));
+    : Boolean(
+        aiSettings.enabled &&
+          screen !== 'home' &&
+          !dismissedUntilSpeak &&
+          (speechState.speaking || aiStandbyActive)
+      );
 
   const [mounted, setMounted] = useState(isActiveVisible);
   const [visible, setVisible] = useState(isActiveVisible);
   const graceTimerRef = useRef<number | null>(null);
   const exitTimerRef = useRef<number | null>(null);
   const enterRafRef = useRef<number | null>(null);
+
+  // Re-apply and clamp saved position whenever floating frame mounts or viewport resizes
+  useEffect(() => {
+    if (isEmbedded || !mounted) return;
+    const syncPos = () => {
+      if (!floatingPosRef.current || !floatingAsideRef.current) return;
+      const clamped = clampFloatingPos(
+        floatingPosRef.current.x,
+        floatingPosRef.current.y,
+        floatingAsideRef.current
+      );
+      floatingPosRef.current = clamped;
+      applyFloatingPos(clamped);
+    };
+    syncPos();
+    window.addEventListener('resize', syncPos);
+    return () => window.removeEventListener('resize', syncPos);
+  }, [applyFloatingPos, clampFloatingPos, isEmbedded, mounted]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const portraitImgRef = useRef<HTMLImageElement | null>(null);
@@ -1560,11 +1658,101 @@ export function BalqisSpeakingAvatar({
     );
   }
 
+  const handleFloatingPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const aside = floatingAsideRef.current;
+    if (aside) {
+      const rect = aside.getBoundingClientRect();
+      dragStateRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: rect.left,
+        origY: rect.top,
+        moved: false,
+      };
+      dragSuppressClickRef.current = false;
+    }
+    balqisHold.bind.onPointerDown(e);
+  };
+
+  const handleFloatingPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    handleCardPointerMove(e);
+    const drag = dragStateRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 8) {
+      drag.moved = true;
+      dragSuppressClickRef.current = true;
+      balqisHold.cancel();
+      setIsDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore capture unsupported
+      }
+    }
+    if (drag.moved && floatingAsideRef.current) {
+      const clamped = clampFloatingPos(drag.origX + dx, drag.origY + dy, floatingAsideRef.current);
+      floatingPosRef.current = clamped;
+      applyFloatingPos(clamped);
+    }
+  };
+
+  const finishFloatingDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    if (drag && drag.pointerId === e.pointerId) {
+      if (drag.moved) {
+        setIsDragging(false);
+        try {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
+        } catch {
+          // ignore
+        }
+        if (floatingPosRef.current) {
+          try {
+            localStorage.setItem(FLOATING_POS_KEY, JSON.stringify(floatingPosRef.current));
+          } catch {
+            // ignore storage errors
+          }
+        }
+        window.setTimeout(() => {
+          dragSuppressClickRef.current = false;
+        }, 250);
+      }
+      dragStateRef.current = null;
+    }
+  };
+
+  const handleFloatingClick = balqisHold.wrapClick(() => {
+    if (dragSuppressClickRef.current) {
+      dragSuppressClickRef.current = false;
+      return;
+    }
+    const now = performance.now();
+    if (now - lastTapAtRef.current < 340) {
+      lastTapAtRef.current = 0;
+      hiddenAtRef.current = now;
+      setDismissedUntilSpeak(true);
+      showToast(`Frame ${assistantName} disembunyikan — muncul lagi saat ${assistantName} bicara`);
+      return;
+    }
+    lastTapAtRef.current = now;
+    triggerHappyReaction(true);
+  });
+
   return (
     <aside
+      ref={floatingAsideRef}
       aria-label={isSpeakingNow ? `${assistantName} sedang berbicara` : `${assistantName} siap mendengarkan`}
       aria-live="off"
-      className={`fixed z-[75] pointer-events-none transition-all duration-300 ease-out ${
+      className={`fixed z-[75] pointer-events-none ${
+        isDragging ? 'transition-none' : 'transition-[opacity,transform] duration-300 ease-out'
+      } ${
         isMapScreen
           ? 'bottom-[136px] left-3 md:bottom-6 md:left-5'
           : 'top-[68px] right-3 md:top-[84px] md:right-5'
@@ -1587,20 +1775,29 @@ export function BalqisSpeakingAvatar({
           }`}
         />
         <div
-          {...balqisHold.bind}
+          onPointerDown={handleFloatingPointerDown}
+          onPointerUp={(e) => {
+            finishFloatingDrag(e);
+            balqisHold.bind.onPointerUp();
+          }}
+          onPointerCancel={(e) => {
+            finishFloatingDrag(e);
+            balqisHold.bind.onPointerCancel();
+          }}
+          onContextMenu={balqisHold.bind.onContextMenu}
           onPointerEnter={handleCardPointerEnter}
-          onPointerMove={handleCardPointerMove}
+          onPointerMove={handleFloatingPointerMove}
           onPointerLeave={(e) => {
-            balqisHold.bind.onPointerLeave(e);
+            if (!dragStateRef.current?.moved) {
+              balqisHold.bind.onPointerLeave(e);
+            }
             handleCardPointerLeave();
           }}
-          onClick={balqisHold.wrapClick(() => triggerHappyReaction(true))}
-          title={
-            aiStandbyActive
-              ? `Panggilan 2 arah aktif · Tahan 3 detik atau ucapkan "tutup ${assistantName.toLowerCase()}" untuk menutup`
-              : `Tahan 3 detik untuk memulai panggilan suara 2 arah dengan ${assistantName}`
-          }
-          className={`relative w-[156px] sm:w-[178px] md:w-[208px] rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-2xl backdrop-blur-md transition-all duration-200 select-none touch-none ${
+          onClick={handleFloatingClick}
+          title={`Tahan & geser untuk pindah · Ketuk 2x untuk sembunyikan · Tahan diam 3 detik untuk panggilan suara`}
+          className={`relative w-[156px] sm:w-[178px] md:w-[208px] rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-2xl backdrop-blur-md transition-colors duration-200 select-none touch-none ${
+            isDragging ? 'cursor-grabbing scale-[1.02]' : 'cursor-grab'
+          } ${
             balqisHold.isHolding
               ? 'border-pink-300 scale-[1.03] atelier-pink-neon-hold shadow-[0_14px_42px_rgba(255,82,168,0.48)]'
               : isSpeakingNow
@@ -1756,8 +1953,8 @@ export function BalqisSpeakingAvatar({
             ) : (
               <p className="font-body text-[10.5px] sm:text-[11px] leading-snug text-white/90 line-clamp-2">
                 {aiStandbyActive
-                  ? `Panggilan 2 arah aktif · Ucapkan “tutup ${assistantName.toLowerCase()}” untuk mengakhiri.`
-                  : `Tahan gambar 3 detik untuk panggilan suara 2 arah bersama ${assistantName}.`}
+                  ? `Geser pindah · Ketuk 2x sembunyikan · “tutup ${assistantName.toLowerCase()}”`
+                  : `Geser pindah · Ketuk 2x sembunyikan · Tahan diam 3d panggil`}
               </p>
             )}
           </div>

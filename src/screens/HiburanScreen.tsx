@@ -9,6 +9,7 @@ import { OnetGame } from '../components/games/OnetGame';
 import { OthelloGame } from '../components/games/OthelloGame';
 import { PowPetGame } from '../components/games/PowPetGame';
 import { TetrisGame } from '../components/games/TetrisGame';
+import { HiburanSongsTab } from '../components/HiburanSongsTab';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { YouTubeChannelPlayer } from '../components/YouTubeChannelPlayer';
 import { useAtelier } from '../context/AtelierContext';
@@ -72,19 +73,21 @@ export function HiburanScreen() {
   const canTv = movieApiSettings.enableLiveTv;
 
   const initialMode =
-    params.hiburanMode === 'movies' && canMovies
-      ? 'movies'
-      : params.hiburanMode === 'tv' && canTv
-        ? 'tv'
-        : params.hiburanMode === 'games'
-          ? 'games'
-          : canMovies
-            ? 'movies'
-            : canTv
-              ? 'tv'
-              : 'games';
+    params.hiburanMode === 'songs'
+      ? 'songs'
+      : params.hiburanMode === 'movies' && canMovies
+        ? 'movies'
+        : params.hiburanMode === 'tv' && canTv
+          ? 'tv'
+          : params.hiburanMode === 'games'
+            ? 'games'
+            : canMovies
+              ? 'movies'
+              : canTv
+                ? 'tv'
+                : 'songs';
 
-  const [mode, setMode] = useState<'movies' | 'tv' | 'games'>(initialMode);
+  const [mode, setMode] = useState<'movies' | 'tv' | 'songs' | 'games'>(initialMode);
   const [activeGame, setActiveGame] = useState<'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello'>(
     params.gameId || 'onet'
   );
@@ -96,7 +99,8 @@ export function HiburanScreen() {
   );
 
   useEffect(() => {
-    if (params.hiburanMode === 'movies' && canMovies) setMode('movies');
+    if (params.hiburanMode === 'songs') setMode('songs');
+    else if (params.hiburanMode === 'movies' && canMovies) setMode('movies');
     else if (params.hiburanMode === 'tv' && canTv) setMode('tv');
     else if (params.hiburanMode === 'games') setMode('games');
     if (params.gameId) setActiveGame(params.gameId);
@@ -177,7 +181,8 @@ export function HiburanScreen() {
   useEffect(() => {
     return subscribeBalqisUiAction((evt) => {
       if (evt.type !== 'hiburan-control') return;
-      if (evt.mode === 'movies' && canMovies) setMode('movies');
+      if (evt.mode === 'songs') setMode('songs');
+      else if (evt.mode === 'movies' && canMovies) setMode('movies');
       else if (evt.mode === 'tv' && canTv) setMode('tv');
       else if (evt.mode === 'games') setMode('games');
       if (evt.gameId) setActiveGame(evt.gameId);
@@ -452,7 +457,7 @@ export function HiburanScreen() {
       hlsRef.current = null;
     }
 
-    if (mode === 'games') return;
+    if (mode === 'games' || mode === 'songs') return;
 
     const videoEl = videoRef.current;
     const url = activeMedia?.url;
@@ -629,23 +634,33 @@ export function HiburanScreen() {
             <span
               role="img"
               aria-label={
-                mode === 'games'
-                  ? 'Game 4 Fun'
-                  : mode === 'movies'
-                    ? 'YouTube HD'
-                    : movieApiSettings.defaultQuality
+                mode === 'songs'
+                  ? 'MP3 & Audio'
+                  : mode === 'games'
+                    ? 'Game 4 Fun'
+                    : mode === 'movies'
+                      ? 'YouTube HD'
+                      : movieApiSettings.defaultQuality
               }
               title={
-                mode === 'games'
-                  ? 'Game 4 Fun'
-                  : mode === 'movies'
-                    ? 'YouTube HD'
-                    : movieApiSettings.defaultQuality
+                mode === 'songs'
+                  ? 'MP3 & Audio'
+                  : mode === 'games'
+                    ? 'Game 4 Fun'
+                    : mode === 'movies'
+                      ? 'YouTube HD'
+                      : movieApiSettings.defaultQuality
               }
               className="w-9 h-9 rounded-full bg-champagne-cream text-on-champagne-cream flex items-center justify-center shrink-0"
             >
               <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                {mode === 'games' ? 'sports_esports' : mode === 'movies' ? 'hd' : 'high_quality'}
+                {mode === 'songs'
+                  ? 'music_note'
+                  : mode === 'games'
+                    ? 'sports_esports'
+                    : mode === 'movies'
+                      ? 'hd'
+                      : 'high_quality'}
               </span>
             </span>
           </div>
@@ -703,10 +718,26 @@ export function HiburanScreen() {
               </span>
               <span>Game 4 Fun</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setMode('songs')}
+              className={`flex-1 py-2 px-3 rounded-full font-body text-label-sm inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                mode === 'songs'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                music_note
+              </span>
+              <span>Lagu</span>
+            </button>
           </div>
         </div>
 
-        {mode === 'games' ? (
+        {mode === 'songs' ? (
+          <HiburanSongsTab />
+        ) : mode === 'games' ? (
           <section aria-label="Game 4 Fun Arcade" className="md:col-span-12 flex flex-col gap-4">
             {/* Game Selector Bar */}
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3.5 shadow-sm">

@@ -3,6 +3,7 @@ import { BalqisCameraModal } from './components/BalqisCameraModal';
 import { BalqisOrderReminderOverlay } from './components/BalqisOrderReminderOverlay';
 import { BalqisSpeakingAvatar } from './components/BalqisSpeakingAvatar';
 import { DesktopTopNav } from './components/DesktopTopNav';
+import { GlobalSongPlayer } from './components/GlobalSongPlayer';
 import { HolidayAnimationOverlay } from './components/HolidayAnimationOverlay';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { SilhouetteLoader } from './components/SilhouetteLoader';
@@ -322,6 +323,7 @@ function AtelierStage() {
         )}
 
         {aiStandbyActive && <StylistStandbyController />}
+        <GlobalSongPlayer />
         <BalqisSpeakingAvatar />
         <BalqisCameraModal />
         <BalqisOrderReminderOverlay />

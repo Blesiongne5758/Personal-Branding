@@ -1,10 +1,21 @@
 import React, { useMemo } from 'react';
 import { KasirQrPosModule } from '../components/KasirQrPosModule';
 import { useAtelier } from '../context/AtelierContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { resolveMainBranch } from '../utils/branchStock';
 
 export function KasirScreen() {
-  const { activeAdminSession, branches, logoutAdmin, navigate, showToast } = useAtelier();
+  const {
+    activeAdminSession,
+    branches,
+    logoutAdmin,
+    navigate,
+    showToast,
+    offlineKasirPendingCount,
+    isSyncingOfflineKasir,
+    syncOfflineKasirQueue,
+  } = useAtelier();
+  const isOnline = useOnlineStatus();
 
   const assignedBranch = useMemo(() => {
     if (activeAdminSession?.assignedBranchId) {
@@ -20,9 +31,15 @@ export function KasirScreen() {
   }, [activeAdminSession]);
 
   const handleLogout = () => {
+    if (offlineKasirPendingCount > 0) {
+      showToast(
+        `${offlineKasirPendingCount} transaksi offline tetap aman tersimpan di perangkat untuk disinkronkan`
+      );
+    } else {
+      showToast('Berhasil keluar dari halaman kasir');
+    }
     logoutAdmin();
     navigate('login-admin');
-    showToast('Berhasil keluar dari halaman kasir');
   };
 
   return (
@@ -56,7 +73,60 @@ export function KasirScreen() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div
+              className={`inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-lg border font-body text-[11px] font-semibold whitespace-nowrap ${
+                isSyncingOfflineKasir
+                  ? 'bg-sky-50 border-sky-200 text-sky-800'
+                  : !isOnline
+                    ? 'bg-amber-50 border-amber-300 text-amber-900'
+                    : offlineKasirPendingCount > 0
+                      ? 'bg-sky-50 border-sky-200 text-sky-800'
+                      : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  isSyncingOfflineKasir
+                    ? 'bg-sky-500 animate-pulse'
+                    : !isOnline
+                      ? 'bg-amber-500 animate-pulse'
+                      : offlineKasirPendingCount > 0
+                        ? 'bg-sky-500'
+                        : 'bg-emerald-500'
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {isSyncingOfflineKasir
+                  ? 'Menyinkronkan...'
+                  : !isOnline
+                    ? 'Mode Offline'
+                    : offlineKasirPendingCount > 0
+                      ? `${offlineKasirPendingCount} Antrean`
+                      : 'Online'}
+              </span>
+            </div>
+
+            {offlineKasirPendingCount > 0 && isOnline && (
+              <button
+                type="button"
+                disabled={isSyncingOfflineKasir}
+                onClick={() => void syncOfflineKasirQueue(true)}
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-light-primary text-light-on-primary font-body text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap hover:opacity-90 disabled:opacity-60"
+              >
+                <span
+                  className={`material-symbols-outlined text-[14px] ${
+                    isSyncingOfflineKasir ? 'animate-spin' : ''
+                  }`}
+                  aria-hidden="true"
+                >
+                  sync
+                </span>
+                <span>Sinkronkan</span>
+              </button>
+            )}
+
             {canAccessDashboard && (
               <button
                 type="button"

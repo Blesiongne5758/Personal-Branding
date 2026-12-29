@@ -4,6 +4,7 @@ import { AtelierImage } from './AtelierImage';
 import { ProductQrScanner } from './ProductQrScanner';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { OrderRecord, Product } from '../types/atelier';
 import { getProductBranchStock, resolveMainBranch } from '../utils/branchStock';
 import {
@@ -122,9 +123,13 @@ export function KasirQrPosModule({
     updateProduct,
     updateKasirTaxSettings,
     recordKasirSale,
+    offlineKasirPendingCount,
+    isSyncingOfflineKasir,
+    syncOfflineKasirQueue,
     navigate,
     showToast,
   } = useAtelier();
+  const isOnline = useOnlineStatus();
 
   const [subMode, setSubMode] = useState<KasirQrSubMode>(initialSubMode);
   const [activeBranchId, setActiveBranchId] = useState<string>(
@@ -704,6 +709,7 @@ export function KasirQrPosModule({
       cashReceived: effectiveCash,
       changeAmount: paymentMethod === 'Tunai' ? Math.max(0, effectiveCash - kasirTotal) : 0,
       notes: kasirNotes.trim() || undefined,
+      offlinePending: savedOrder.offlinePending,
     };
 
     const receiptQr = await generateQrDataUrl(`${summary.invoiceId}|${summary.total}`, 180).catch(
@@ -976,6 +982,7 @@ export function KasirQrPosModule({
               : undefined)
           : undefined,
       notes: notesMatch?.[1]?.trim() || undefined,
+      offlinePending: o.offlinePending,
     };
     const qrUrl = await generateQrDataUrl(`${summary.invoiceId}|${summary.total}`, 180).catch(
       () => ''
@@ -989,6 +996,60 @@ export function KasirQrPosModule({
   return (
     <section className="flex flex-col gap-3.5 sm:gap-4 min-w-0">
       {/* Sub-Mode Header & Switcher */}
+      {(!isOnline || offlineKasirPendingCount > 0 || isSyncingOfflineKasir) && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 ${
+            !isOnline
+              ? 'bg-amber-50 border-amber-300 text-amber-950'
+              : 'bg-sky-50 border-sky-200 text-sky-950'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`material-symbols-outlined text-[18px] shrink-0 ${
+                isSyncingOfflineKasir
+                  ? 'animate-spin text-sky-600'
+                  : !isOnline
+                    ? 'text-amber-600'
+                    : 'text-sky-600'
+              }`}
+              aria-hidden="true"
+            >
+              {isSyncingOfflineKasir ? 'sync' : !isOnline ? 'cloud_off' : 'cloud_upload'}
+            </span>
+            <p className="font-body text-xs leading-snug">
+              {isSyncingOfflineKasir
+                ? `Menyinkronkan ${offlineKasirPendingCount} transaksi kasir ke server...`
+                : !isOnline
+                  ? offlineKasirPendingCount > 0
+                    ? `Mode Offline aktif — ${offlineKasirPendingCount} transaksi tersimpan di perangkat dan akan sinkron otomatis saat online.`
+                    : 'Mode Offline aktif — Kasir tetap berjalan lancar. Semua transaksi baru disimpan di perangkat.'
+                  : `${offlineKasirPendingCount} transaksi kasir offline menunggu sinkronisasi ke server.`}
+            </p>
+          </div>
+          {isOnline && offlineKasirPendingCount > 0 && (
+            <button
+              type="button"
+              disabled={isSyncingOfflineKasir}
+              onClick={() => void syncOfflineKasirQueue(true)}
+              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-light-primary text-light-on-primary font-body text-label-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap hover:opacity-90 disabled:opacity-60"
+            >
+              <span
+                className={`material-symbols-outlined text-[15px] ${
+                  isSyncingOfflineKasir ? 'animate-spin' : ''
+                }`}
+                aria-hidden="true"
+              >
+                sync
+              </span>
+              <span>{isSyncingOfflineKasir ? 'Menyinkronkan...' : 'Sinkronkan Sekarang'}</span>
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/80 p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
         <div className="min-w-0">
           <h2 className="font-headline text-headline-md text-light-on-surface">
@@ -2180,9 +2241,19 @@ export function KasirQrPosModule({
                     className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
                     <div className="min-w-0">
-                      <p className="font-mono text-[12px] text-light-primary truncate">
-                        {o.id} · {o.name}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                        <p className="font-mono text-[12px] text-light-primary truncate">
+                          {o.id} · {o.name}
+                        </p>
+                        {o.offlinePending && (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 font-body text-[10px] font-semibold shrink-0">
+                            <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
+                              cloud_upload
+                            </span>
+                            Menunggu Sinkron
+                          </span>
+                        )}
+                      </div>
                       <p className="font-body text-label-sm text-light-on-surface-variant truncate">
                         {o.payment} · {o.createdAt}
                       </p>
@@ -2705,6 +2776,14 @@ export function KasirQrPosModule({
                 <p className="font-body text-xs text-neutral-700 mt-0.5">
                   Pelanggan: {activeReceipt.customerName}
                 </p>
+                {activeReceipt.offlinePending && (
+                  <p className="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-900 font-body text-[10px] font-semibold">
+                    <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                      cloud_upload
+                    </span>
+                    Tersimpan di perangkat · Menunggu sinkron saat online
+                  </p>
+                )}
               </div>
 
               <div className="flex flex-col gap-2 border-b border-dashed border-neutral-300 pb-3">

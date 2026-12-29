@@ -32,7 +32,7 @@ export interface ScreenParams {
   tripKey?: string;
   postId?: string;
   query?: string;
-  hiburanMode?: 'movies' | 'tv' | 'games';
+  hiburanMode?: 'movies' | 'tv' | 'games' | 'songs';
   movieId?: number;
   gameId?: 'onet' | 'tetris' | 'mario' | 'pow' | 'mahjong' | 'othello';
   tvChannelId?: number;
@@ -74,6 +74,21 @@ export interface Branch {
   notes?: string;
   lat?: number;
   lng?: number;
+}
+
+export type SongFormat = 'mp3' | 'm4a' | 'wav' | 'ogg' | 'aac' | 'flac' | 'webm' | 'stream';
+
+export interface SongItem {
+  id: number;
+  title: string;
+  artist: string;
+  audioUrl: string;
+  format?: SongFormat;
+  coverUrl?: string;
+  duration?: string;
+  genre?: string;
+  published: boolean;
+  addedBy?: 'admin' | 'buna';
 }
 
 export interface Product {
@@ -152,6 +167,8 @@ export interface OrderRecord {
   shippingStatus?: OrderShippingStatus;
   trackingNumber?: string;
   shippedAt?: string;
+  offlinePending?: boolean;
+  offlineQueuedAt?: string;
 }
 
 export type OrderShippingStatus = 'menunggu' | 'dikemas' | 'dikirim' | 'selesai';

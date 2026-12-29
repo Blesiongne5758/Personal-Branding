@@ -57,6 +57,7 @@ export interface KasirReceiptSummary {
   cashReceived?: number;
   changeAmount?: number;
   notes?: string;
+  offlinePending?: boolean;
 }
 
 export function getDefaultPublicQrBaseUrl(): string {

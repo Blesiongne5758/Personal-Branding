@@ -779,7 +779,7 @@ export function HomeShowcaseScreen() {
           <p className="font-body text-[10px] leading-tight font-medium text-on-glass-surface/95 drop-shadow-sm truncate w-full text-center">
             {holidayVisualTheme
               ? holidayVisualTheme.fashionStyleName.split('·')[0].trim()
-              : 'Tahan 3d untuk ngobrol'}
+              : 'Tahan 3d: Panggilan Buna'}
           </p>
           <button
             type="button"

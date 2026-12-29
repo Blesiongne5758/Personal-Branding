@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 const balqisAnimePortraitImg = '/assets/aistudio/file_00000000f71092119b4d0cd5cf9b28cc_5a291c8b.png';
+import { AdminSongsPanel } from '../components/AdminSongsPanel';
 import { AiAgentProfilesPanel } from '../components/AiAgentProfilesPanel';
 import { AtelierImage } from '../components/AtelierImage';
 import { BranchDetailsPanel } from '../components/BranchDetailsPanel';
@@ -259,6 +260,7 @@ export function DasborAdminScreen() {
     myTripSettings,
     movies,
     tvChannels,
+    songs,
     commentsByItem,
     deleteComment,
     paymentSettings,
@@ -529,7 +531,7 @@ export function DasborAdminScreen() {
   const [adminTripCountryPreview, setAdminTripCountryPreview] = useState<string>('all');
 
   // My Channel (YouTube), Free TV & Live TikTok form state
-  const [mediaSubTab, setMediaSubTab] = useState<'movie' | 'tv' | 'tiktok'>('movie');
+  const [mediaSubTab, setMediaSubTab] = useState<'movie' | 'tv' | 'songs' | 'tiktok'>('movie');
   const [editingMovieId, setEditingMovieId] = useState<number | null>(null);
   const [newMovieTitle, setNewMovieTitle] = useState('');
   const [newMovieGenre, setNewMovieGenre] = useState<string>('Vlog Atelier');
@@ -6860,6 +6862,17 @@ export function DasborAdminScreen() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setMediaSubTab('songs')}
+                  className={`px-3 py-1 rounded-full font-body text-label-sm whitespace-nowrap ${
+                    mediaSubTab === 'songs'
+                      ? 'bg-light-primary text-light-on-primary shadow-sm'
+                      : 'text-light-on-surface-variant'
+                  }`}
+                >
+                  Lagu MP3 ({songs.length})
+                </button>
+                <button
+                  type="button"
                   onClick={() => setMediaSubTab('tiktok')}
                   className={`px-3 py-1 rounded-full font-body text-label-sm whitespace-nowrap ${
                     mediaSubTab === 'tiktok'
@@ -7387,6 +7400,8 @@ export function DasborAdminScreen() {
                   ))}
                 </div>
               </>
+            ) : mediaSubTab === 'songs' ? (
+              <AdminSongsPanel />
             ) : (
               <>
                 {/* Pengaturan Channel & Siaran Live TikTok */}

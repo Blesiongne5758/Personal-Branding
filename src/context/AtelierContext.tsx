@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   extractTripCountry,
   formatRp,
@@ -38,6 +38,7 @@ import {
   isSafeHttpUrl,
   WEBAPP_THEMES,
 } from '../data/initialData';
+import { INITIAL_SONGS } from '../data/initialSongs';
 import {
   ActiveHolidayCelebration,
   normalizeHolidayAnimationSettings,
@@ -51,6 +52,18 @@ import {
   sanitizeBranchList,
   sumBranchStocks,
 } from '../utils/branchStock';
+import {
+  applyPendingStockDeltasToProducts,
+  clearCachedKasirSession,
+  enqueueOfflineKasirTx,
+  loadCachedKasirSession,
+  loadOfflineKasirQueue,
+  mergeQueuedOrdersIntoList,
+  OFFLINE_KASIR_QUEUE_EVENT,
+  removeOfflineKasirTxs,
+  saveCachedKasirSession,
+  updateOfflineKasirQueueStatus,
+} from '../utils/offlineKasirQueue';
 import {
   ActiveAdminSession,
   ActivityLogCategory,
@@ -106,6 +119,8 @@ import {
   ScreenParams,
   ShippingCourier,
   ShippingSettings,
+  SongFormat,
+  SongItem,
   StreamProtocol,
   TikTokLiveSettings,
   TvCategory,
@@ -122,6 +137,12 @@ import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externa
 import { extractYouTubePlaylistId, toYouTubeThumbnailUrl } from '../utils/youtube';
 import { BalqisUniversalAction, dispatchBalqisUiAction } from '../utils/balqisActions';
 import { recoverBalqisSpeechAudio } from '../utils/stylistSpeech';
+import {
+  detectSongFormat,
+  isSafeAudioUrl,
+  normalizeSongList,
+  type SongSearchResult,
+} from '../utils/songAudio';
 
 const STORAGE_KEY = 'bunawan_atelier_state_v1';
 const PUBLIC_CLEAN_V1_KEY = 'bunawan_public_clean_v1';
@@ -176,6 +197,40 @@ function mergeMissingById<T extends { id: string | number }>(current: T[], seeds
   return [...current, ...missing];
 }
 
+const SONGS_SEED_V2_KEY = 'bunawan_songs_full_mp3_60_v2';
+
+function isLegacyPreviewSeedSong(s: SongItem): boolean {
+  return s.id >= 900001 && s.id <= 900060;
+}
+
+function mergeMissingSongs(current: SongItem[], seeds: SongItem[]): SongItem[] {
+  const seenIds = new Set(current.map((item) => item.id));
+  const seenUrls = new Set(current.map((item) => item.audioUrl.trim().toLowerCase()));
+  const missing = seeds.filter(
+    (seed) =>
+      !seenIds.has(seed.id) &&
+      !seenUrls.has(seed.audioUrl.trim().toLowerCase())
+  );
+  return [...current, ...missing].slice(0, 150);
+}
+
+function hydrateSongsWithDefaultSeed(rawSongs: unknown): SongItem[] {
+  const normalized = normalizeSongList(rawSongs).filter((s) => !isLegacyPreviewSeedSong(s));
+  if (typeof window === 'undefined') {
+    return normalized.length > 0 ? normalized : INITIAL_SONGS;
+  }
+  try {
+    const alreadySeeded = localStorage.getItem(SONGS_SEED_V2_KEY) === '1';
+    if (!alreadySeeded || normalized.length === 0) {
+      localStorage.setItem(SONGS_SEED_V2_KEY, '1');
+      return mergeMissingSongs(normalized, INITIAL_SONGS);
+    }
+  } catch {
+    if (normalized.length === 0) return INITIAL_SONGS;
+  }
+  return normalized;
+}
+
 function normalizeThemeId(raw?: unknown): WebappThemeId {
   if (typeof raw === 'string' && raw in WEBAPP_THEMES) {
     return raw as WebappThemeId;
@@ -195,6 +250,7 @@ interface PersistedState {
   tripPosts: PublicTripPost[];
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
+  songs: SongItem[];
   commentsByItem: Record<string, CommentItem[]>;
   deletedCommentIds: string[];
   hotCategories: HotCategoryConfig[];
@@ -708,6 +764,7 @@ function loadInitialState(): PersistedState {
         tripPosts: Array.isArray(parsed.tripPosts) ? parsed.tripPosts : [],
         movies: migrateMovies(parsed.movies, true),
         tvChannels: migrateTvChannels(parsed.tvChannels, true),
+        songs: hydrateSongsWithDefaultSeed(parsed.songs),
         commentsByItem: (() => {
           const delSet = new Set(
             Array.isArray(parsed.deletedCommentIds) ? parsed.deletedCommentIds.map(String) : []
@@ -823,6 +880,7 @@ function loadInitialState(): PersistedState {
     tripPosts: [],
     movies: INITIAL_MOVIES,
     tvChannels: INITIAL_TV_CHANNELS,
+    songs: INITIAL_SONGS,
     commentsByItem: INITIAL_COMMENTS,
     deletedCommentIds: [],
     hotCategories: INITIAL_HOT_CATEGORIES,
@@ -896,6 +954,54 @@ interface AtelierContextValue {
   getAdminAuthHeaders: () => Record<string, string>;
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
+  songs: SongItem[];
+  activeSongId: number | null;
+  activeSong: SongItem | null;
+  isSongPlaying: boolean;
+  songAutoNext: boolean;
+  songVolume: number;
+  songCurrentTime: number;
+  songDuration: number;
+  songMiniHidden: boolean;
+  songAudioRef: React.MutableRefObject<HTMLAudioElement | null>;
+  setSongAutoNext: React.Dispatch<React.SetStateAction<boolean>>;
+  setSongVolume: (volume: number) => void;
+  setSongMiniHidden: React.Dispatch<React.SetStateAction<boolean>>;
+  setSongPlaybackTime: (currentTime: number, duration: number) => void;
+  playSong: (songOrId: number | SongItem) => void;
+  pauseSong: () => void;
+  toggleSongPlay: () => void;
+  stopSong: () => void;
+  nextSong: () => void;
+  prevSong: () => void;
+  seekSong: (seconds: number) => void;
+  addSong: (s: {
+    title: string;
+    artist?: string;
+    audioUrl: string;
+    coverUrl?: string;
+    duration?: string;
+    genre?: string;
+    addedBy?: 'admin' | 'buna';
+  }) => SongItem | null;
+  addPublicSong: (s: {
+    title: string;
+    artist?: string;
+    audioUrl: string;
+    coverUrl?: string;
+    duration?: string;
+    genre?: string;
+    addedBy?: 'admin' | 'buna';
+  }) => SongItem | null;
+  updateSong: (
+    id: number,
+    patch: Partial<Pick<SongItem, 'title' | 'artist' | 'audioUrl' | 'coverUrl' | 'duration' | 'genre' | 'published'>>
+  ) => void;
+  deleteSong: (id: number) => void;
+  toggleSongPublished: (id: number) => void;
+  uploadSongAudio: (
+    file: File
+  ) => Promise<{ ok: boolean; url?: string; format?: SongFormat; size?: number; error?: string }>;
   commentsByItem: Record<string, CommentItem[]>;
   hotCategories: HotCategoryConfig[];
   paymentSettings: PaymentSettings;
@@ -1013,6 +1119,10 @@ interface AtelierContextValue {
   deleteStaffAccount: (id: string) => Promise<{ ok: boolean; error?: string }>;
   isSyncingAdmin: boolean;
   lastSavedAt: string | null;
+  offlineKasirPendingCount: number;
+  isSyncingOfflineKasir: boolean;
+  offlineKasirLastSyncedAt: string | null;
+  syncOfflineKasirQueue: (manual?: boolean) => Promise<{ synced: number; remaining: number }>;
 
   toastMessage: string | null;
   showToast: (msg: string) => void;
@@ -1390,6 +1500,7 @@ function buildSyncPayloads(next: PersistedState) {
     myTripSettings: next.myTripSettings,
     movies: next.movies,
     tvChannels: next.tvChannels,
+    songs: next.songs,
     hotCategories: next.hotCategories,
     paymentSettings: next.paymentSettings,
     mapSettings: publicMapSettings,
@@ -1422,7 +1533,7 @@ function buildSyncPayloads(next: PersistedState) {
   };
 
   const adminPrivate = {
-    orders: next.orders,
+    orders: next.orders.map(({ offlinePending: _pending, offlineQueuedAt: _queuedAt, ...clean }) => clean),
     wsSettings: next.wsSettings,
     mapApiKey: next.mapSettings.apiKey || '',
     movieApiKey: next.movieApiSettings.apiKey || '',
@@ -1493,9 +1604,22 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [isSyncingAdmin, setIsSyncingAdmin] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [offlineKasirPendingCount, setOfflineKasirPendingCount] = useState<number>(
+    () => loadOfflineKasirQueue().length
+  );
+  const [isSyncingOfflineKasir, setIsSyncingOfflineKasir] = useState(false);
+  const [offlineKasirLastSyncedAt, setOfflineKasirLastSyncedAt] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [aiStandbyActive, setAiStandbyActiveState] = useState(false);
   const [aiStandbySpeaking, setAiStandbySpeaking] = useState(false);
+  const [activeSongId, setActiveSongId] = useState<number | null>(null);
+  const [isSongPlaying, setIsSongPlaying] = useState(false);
+  const [songAutoNext, setSongAutoNext] = useState(true);
+  const [songVolume, setSongVolumeState] = useState(0.85);
+  const [songCurrentTime, setSongCurrentTime] = useState(0);
+  const [songDuration, setSongDuration] = useState(0);
+  const [songMiniHidden, setSongMiniHidden] = useState(false);
+  const songAudioRef = useRef<HTMLAudioElement | null>(null);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>('disconnected');
   const [wsLastEvent, setWsLastEvent] = useState<string | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -1508,6 +1632,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const activeSessionRef = useRef<ActiveAdminSession | null>(null);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
+  const offlineKasirSyncInFlightRef = useRef<Promise<{ synced: number; remaining: number }> | null>(null);
+  const isOfflineSessionActiveRef = useRef<boolean>(false);
+  const syncOfflineKasirQueueRef = useRef<
+    ((manual?: boolean) => Promise<{ synced: number; remaining: number }>) | null
+  >(null);
   const visitorIdRef = useRef<string>(getOrCreateVisitorId());
 
   const lastPublicCatalogRawRef = useRef<string>('');
@@ -1753,6 +1882,19 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (Array.isArray(catalog.tvChannels)) {
         next.tvChannels = migrateTvChannels(catalog.tvChannels as TvChannelItem[], true);
       }
+      if (Array.isArray(catalog.songs)) {
+        const incomingSongs = normalizeSongList(catalog.songs).filter(
+          (s) => !isLegacyPreviewSeedSong(s)
+        );
+        const alreadyHasV2Seed = incomingSongs.some((s) => s.id >= 910001 && s.id <= 910060);
+        if (incomingSongs.length === 0) {
+          next.songs = next.songs.length > 0 ? next.songs : INITIAL_SONGS;
+        } else if (!alreadyHasV2Seed) {
+          next.songs = mergeMissingSongs(incomingSongs, INITIAL_SONGS);
+        } else {
+          next.songs = incomingSongs;
+        }
+      }
       if (Array.isArray(catalog.hotCategories)) {
         next.hotCategories = migrateHotCategories(catalog.hotCategories as HotCategoryConfig[]);
       }
@@ -1967,6 +2109,18 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
+    const pendingKasirQueue = loadOfflineKasirQueue();
+    if (pendingKasirQueue.length > 0) {
+      const incomingOrderIds = new Set(next.orders.map((o) => o.id));
+      next.orders = mergeQueuedOrdersIntoList(next.orders, pendingKasirQueue);
+      next.products = applyPendingStockDeltasToProducts(
+        next.products,
+        next.branches,
+        incomingOrderIds,
+        pendingKasirQueue
+      );
+    }
+
     return next;
   };
 
@@ -2065,12 +2219,24 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           credentials: 'same-origin',
           headers: { 'X-Requested-With': 'BunawanAdmin' },
         });
+        if (res.status === 401 || res.status === 403) {
+          clearCachedKasirSession();
+          isOfflineSessionActiveRef.current = false;
+          return;
+        }
         if (!res.ok) return;
         const data = (await res.json()) as {
           authenticated?: boolean;
           session?: ActiveAdminSession;
         };
-        if (cancelled || !data.authenticated || !data.session) return;
+        if (cancelled) return;
+        if (!data.authenticated || !data.session) {
+          clearCachedKasirSession();
+          isOfflineSessionActiveRef.current = false;
+          return;
+        }
+        isOfflineSessionActiveRef.current = false;
+        saveCachedKasirSession(data.session);
         activeSessionRef.current = data.session;
         setActiveAdminSession(data.session);
         isAdminAuthedRef.current = true;
@@ -2097,6 +2263,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
         if (cancelled) return;
         if (boot.session) {
+          saveCachedKasirSession(boot.session);
           activeSessionRef.current = boot.session;
           setActiveAdminSession(boot.session);
         }
@@ -2112,7 +2279,17 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             );
             if (boot.adminPrivate) {
               if (Array.isArray(boot.adminPrivate.orders)) {
-                next.orders = boot.adminPrivate.orders;
+                const pendingQueue = loadOfflineKasirQueue();
+                const serverOrderIds = new Set(boot.adminPrivate.orders.map((o) => o.id));
+                next.orders = mergeQueuedOrdersIntoList(boot.adminPrivate.orders, pendingQueue);
+                if (pendingQueue.length > 0 && Array.isArray(boot.publicCatalog?.products)) {
+                  next.products = applyPendingStockDeltasToProducts(
+                    migrateProducts(boot.publicCatalog.products as Product[], true),
+                    next.branches,
+                    serverOrderIds,
+                    pendingQueue
+                  );
+                }
               }
               if (boot.adminPrivate.wsSettings) {
                 next.wsSettings = { ...next.wsSettings, ...boot.adminPrivate.wsSettings };
@@ -2130,8 +2307,26 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             return next;
           });
         }
+        if (loadOfflineKasirQueue().length > 0) {
+          window.setTimeout(() => {
+            void syncOfflineKasirQueueRef.current?.(false);
+          }, 400);
+        }
       } catch {
-        // Keep current session state on transient network errors
+        // Network error / offline: allow cached cashier session metadata for offline POS continuity
+        const cached = loadCachedKasirSession();
+        if (
+          !cancelled &&
+          cached &&
+          !isAdminAuthedRef.current &&
+          (cached.accountType === 'owner' || cached.allowedTabs.includes('kasir-qr'))
+        ) {
+          isOfflineSessionActiveRef.current = true;
+          activeSessionRef.current = cached;
+          setActiveAdminSession(cached);
+          isAdminAuthedRef.current = true;
+          setIsAdminAuthed(true);
+        }
       }
     };
     void restoreSession();
@@ -2169,7 +2364,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
                 ) => {
                   const latestOrders = boot?.adminPrivate?.orders;
                   if (Array.isArray(latestOrders)) {
-                    setState((prev) => ({ ...prev, orders: latestOrders }));
+                    setState((prev) => ({
+                      ...prev,
+                      orders: mergeQueuedOrdersIntoList(latestOrders),
+                    }));
                   }
                 }
               )
@@ -2539,7 +2737,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const showToast = (msg: string) => setToastMessage(msg);
 
-  const setAiStandbyActive = (active: boolean) => {
+  const setAiStandbyActive = useCallback((active: boolean) => {
     if (active && !stateRef.current.aiSettings.enabled) {
       setToastMessage('My AI Assistant sedang dinonaktifkan admin');
       return;
@@ -2548,14 +2746,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     if (!active) {
       setAiStandbySpeaking(false);
     }
+    const assistantLabel = stateRef.current.aiSettings.assistantName?.trim() || 'Buna';
     setToastMessage(
       active
-        ? `${stateRef.current.aiSettings.assistantName || 'Balqis'} Standby Aktif — silakan berbicara`
-        : 'Mode Standby AI Stylist dimatikan'
+        ? `Panggilan suara 2 arah ${assistantLabel} dimulai — silakan berbicara`
+        : `Panggilan suara ${assistantLabel} ditutup`
     );
-  };
+  }, []);
 
-  const toggleAiStandby = () => {
+  const toggleAiStandby = useCallback(() => {
     setAiStandbyActiveState((prev) => {
       const next = !prev;
       if (next && !stateRef.current.aiSettings.enabled) {
@@ -2565,14 +2764,15 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (!next) {
         setAiStandbySpeaking(false);
       }
+      const assistantLabel = stateRef.current.aiSettings.assistantName?.trim() || 'Buna';
       setToastMessage(
         next
-          ? `${stateRef.current.aiSettings.assistantName || 'Balqis'} Standby Aktif — silakan berbicara`
-          : 'Mode Standby AI Stylist dimatikan'
+          ? `Panggilan suara 2 arah ${assistantLabel} dimulai — silakan berbicara`
+          : `Panggilan suara ${assistantLabel} ditutup`
       );
       return next;
     });
-  };
+  }, []);
 
   const current = history[history.length - 1];
 
@@ -3466,6 +3666,279 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     showToast(`Cabang ${target?.name || ''} dihapus`);
   };
 
+  const syncOfflineKasirQueue = async (
+    manual = false
+  ): Promise<{ synced: number; remaining: number }> => {
+    const currentQueue = loadOfflineKasirQueue();
+    setOfflineKasirPendingCount(currentQueue.length);
+
+    if (currentQueue.length === 0) {
+      if (manual) showToast('Semua transaksi kasir sudah tersinkron dengan server');
+      return { synced: 0, remaining: 0 };
+    }
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      if (manual) {
+        showToast(
+          `Perangkat masih offline — ${currentQueue.length} transaksi tersimpan aman di perangkat`
+        );
+      }
+      return { synced: 0, remaining: currentQueue.length };
+    }
+
+    if (offlineKasirSyncInFlightRef.current) {
+      return offlineKasirSyncInFlightRef.current;
+    }
+
+    const runner = (async (): Promise<{ synced: number; remaining: number }> => {
+      setIsSyncingOfflineKasir(true);
+      const queueIds = currentQueue.map((item) => item.queueId);
+      updateOfflineKasirQueueStatus(queueIds, 'syncing');
+
+      try {
+        // Confirm server session before pushing queued offline transactions
+        if (isOfflineSessionActiveRef.current && !adminTokenRef.current) {
+          const sessionRes = await fetch('/api/admin/session', {
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'BunawanAdmin' },
+          });
+          if (sessionRes.status === 401 || sessionRes.status === 403) {
+            clearCachedKasirSession();
+            isOfflineSessionActiveRef.current = false;
+            updateOfflineKasirQueueStatus(
+              queueIds,
+              'error',
+              'Sesi berakhir — login ulang untuk sinkronisasi',
+              true
+            );
+            setOfflineKasirPendingCount(loadOfflineKasirQueue().length);
+            showToast(
+              `Login ulang diperlukan untuk menyinkronkan ${currentQueue.length} transaksi kasir offline`
+            );
+            return { synced: 0, remaining: currentQueue.length };
+          }
+          if (sessionRes.ok) {
+            const sessionData = (await sessionRes.json()) as {
+              authenticated?: boolean;
+              session?: ActiveAdminSession;
+            };
+            if (!sessionData.authenticated || !sessionData.session) {
+              clearCachedKasirSession();
+              isOfflineSessionActiveRef.current = false;
+              updateOfflineKasirQueueStatus(
+                queueIds,
+                'error',
+                'Sesi berakhir — login ulang untuk sinkronisasi',
+                true
+              );
+              setOfflineKasirPendingCount(loadOfflineKasirQueue().length);
+              showToast(
+                `Login ulang diperlukan untuk menyinkronkan ${currentQueue.length} transaksi kasir offline`
+              );
+              return { synced: 0, remaining: currentQueue.length };
+            }
+            isOfflineSessionActiveRef.current = false;
+            saveCachedKasirSession(sessionData.session);
+            activeSessionRef.current = sessionData.session;
+            setActiveAdminSession(sessionData.session);
+            isAdminAuthedRef.current = true;
+            setIsAdminAuthed(true);
+          }
+        }
+
+        if (!hasAdminAuth()) {
+          updateOfflineKasirQueueStatus(
+            queueIds,
+            'error',
+            'Login kasir diperlukan untuk sinkronisasi',
+            true
+          );
+          if (manual) {
+            showToast(
+              `Login kasir diperlukan untuk menyinkronkan ${currentQueue.length} transaksi offline`
+            );
+          }
+          return { synced: 0, remaining: currentQueue.length };
+        }
+
+        const bootRes = await adminFetch('/api/admin/bootstrap');
+        if (bootRes.status === 401 || bootRes.status === 403) {
+          updateOfflineKasirQueueStatus(
+            queueIds,
+            'error',
+            'Sesi berakhir — login ulang untuk sinkronisasi',
+            true
+          );
+          if (manual) {
+            showToast('Sesi login berakhir — login ulang agar transaksi offline dapat disinkronkan');
+          }
+          return { synced: 0, remaining: currentQueue.length };
+        }
+
+        const latestQueue = loadOfflineKasirQueue();
+        if (latestQueue.length === 0) {
+          setOfflineKasirPendingCount(0);
+          return { synced: 0, remaining: 0 };
+        }
+
+        let baseState = stateRef.current;
+        let serverOrderIds = new Set<string>();
+
+        if (bootRes.ok) {
+          const boot = (await bootRes.json()) as {
+            publicCatalog?: Record<string, unknown> | null;
+            adminPrivate?: {
+              orders?: OrderRecord[];
+              wsSettings?: WebSocketSettings;
+              mapApiKey?: string;
+              movieApiKey?: string;
+            } | null;
+            adminMeta?: Record<string, unknown> | null;
+          };
+          const mergedFromServer = applyServerPublicCatalog(
+            baseState,
+            boot.publicCatalog || null,
+            boot.adminMeta || null
+          );
+          const serverBranches = mergedFromServer.branches;
+          const serverProducts = Array.isArray(boot.publicCatalog?.products)
+            ? migrateProducts(boot.publicCatalog.products as Product[], true)
+            : mergedFromServer.products;
+          const serverOrders = Array.isArray(boot.adminPrivate?.orders)
+            ? boot.adminPrivate.orders
+            : baseState.orders.filter((o) => !o.offlinePending);
+          serverOrderIds = new Set(serverOrders.map((o) => o.id));
+          baseState = {
+            ...mergedFromServer,
+            orders: mergeQueuedOrdersIntoList(serverOrders, latestQueue, {
+              stripOfflineFlags: true,
+            }),
+            products: applyPendingStockDeltasToProducts(
+              serverProducts,
+              serverBranches,
+              serverOrderIds,
+              latestQueue
+            ),
+          };
+        } else {
+          baseState = {
+            ...baseState,
+            orders: baseState.orders.map(
+              ({ offlinePending: _pending, offlineQueuedAt: _queuedAt, ...clean }) => clean
+            ),
+          };
+        }
+
+        const syncedOk = await executeSingleSync(baseState, false);
+        if (!syncedOk) {
+          updateOfflineKasirQueueStatus(
+            latestQueue.map((item) => item.queueId),
+            'error',
+            'Gagal terhubung ke server',
+            true
+          );
+          if (manual) {
+            showToast('Sinkronisasi gagal sementara — akan dicoba ulang otomatis saat online');
+          }
+          return { synced: 0, remaining: loadOfflineKasirQueue().length };
+        }
+
+        const syncedIds = latestQueue.map((item) => item.queueId);
+        const remainingQueue = removeOfflineKasirTxs(syncedIds);
+        setOfflineKasirPendingCount(remainingQueue.length);
+        const syncedAt = new Date().toISOString();
+        setOfflineKasirLastSyncedAt(syncedAt);
+
+        const syncedIdSet = new Set(syncedIds);
+        const finalizedState: PersistedState = {
+          ...baseState,
+          orders: baseState.orders.map((o) => {
+            if (!syncedIdSet.has(o.id) && !o.offlinePending) return o;
+            const { offlinePending: _pending, offlineQueuedAt: _queuedAt, ...clean } = o;
+            return clean;
+          }),
+        };
+        stateRef.current = finalizedState;
+        setState(finalizedState);
+
+        recordAdminActivity(
+          'order',
+          'Sinkronisasi Kasir Offline',
+          `${syncedIds.length} transaksi kasir offline berhasil disinkronkan ke server.`
+        );
+        showToast(
+          `${syncedIds.length} transaksi kasir offline berhasil disinkronkan ke server`
+        );
+        return { synced: syncedIds.length, remaining: remainingQueue.length };
+      } catch {
+        updateOfflineKasirQueueStatus(
+          queueIds,
+          'error',
+          'Koneksi terputus saat sinkronisasi',
+          true
+        );
+        if (manual) {
+          showToast('Koneksi terputus — transaksi tetap aman tersimpan di perangkat');
+        }
+        return { synced: 0, remaining: loadOfflineKasirQueue().length };
+      } finally {
+        setIsSyncingOfflineKasir(false);
+        offlineKasirSyncInFlightRef.current = null;
+      }
+    })();
+
+    offlineKasirSyncInFlightRef.current = runner;
+    return runner;
+  };
+
+  syncOfflineKasirQueueRef.current = syncOfflineKasirQueue;
+
+  useEffect(() => {
+    const syncQueueCount = () => {
+      setOfflineKasirPendingCount(loadOfflineKasirQueue().length);
+    };
+    const handleOnlineOrVisible = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (loadOfflineKasirQueue().length > 0 && hasAdminAuth()) {
+        void syncOfflineKasirQueueRef.current?.(false);
+      }
+    };
+    const handleOnline = () => {
+      if (loadOfflineKasirQueue().length > 0) {
+        if (hasAdminAuth()) {
+          void syncOfflineKasirQueueRef.current?.(false);
+        } else {
+          showToast(
+            `Koneksi kembali online — login kasir untuk menyinkronkan ${loadOfflineKasirQueue().length} transaksi offline`
+          );
+        }
+      }
+    };
+    window.addEventListener(OFFLINE_KASIR_QUEUE_EVENT, syncQueueCount);
+    window.addEventListener('storage', syncQueueCount);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', handleOnlineOrVisible);
+    document.addEventListener('visibilitychange', handleOnlineOrVisible);
+    return () => {
+      window.removeEventListener(OFFLINE_KASIR_QUEUE_EVENT, syncQueueCount);
+      window.removeEventListener('storage', syncQueueCount);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleOnlineOrVisible);
+      document.removeEventListener('visibilitychange', handleOnlineOrVisible);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (offlineKasirPendingCount <= 0 || !isAdminAuthed) return;
+    const retryTimer = window.setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        void syncOfflineKasirQueueRef.current?.(false);
+      }
+    }, 20000);
+    return () => window.clearInterval(retryTimer);
+  }, [offlineKasirPendingCount, isAdminAuthed]);
+
   const recordKasirSale = (sale: {
     customerName: string;
     customerWa?: string;
@@ -3549,6 +4022,14 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       sale.notes?.trim() ? `Catatan: ${sale.notes.trim()}` : '',
     ].filter(Boolean);
 
+    const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+    const queuedAtIso = now.toISOString();
+    const stockDeltas = Array.from(qtyByProdId.entries()).map(([productId, qty]) => ({
+      productId,
+      branchId: activeBranch?.id,
+      qty,
+    }));
+
     const newOrder: OrderRecord = {
       id: invoiceId,
       status: 'Lunas',
@@ -3569,17 +4050,23 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         ),
       ],
       createdAt: timeLabel,
+      offlinePending: isOfflineNow ? true : undefined,
+      offlineQueuedAt: isOfflineNow ? queuedAtIso : undefined,
     };
 
-    commitAdminState((prev) => ({
-      ...prev,
-      orders: [newOrder, ...prev.orders],
-      products: prev.products.map((p) => {
+    const nextState: PersistedState = {
+      ...stateRef.current,
+      orders: [newOrder, ...stateRef.current.orders],
+      products: stateRef.current.products.map((p) => {
         const boughtQty = qtyByProdId.get(p.id) || 0;
         if (boughtQty <= 0) return p;
         if (activeBranch) {
-          const normalized = getNormalizedBranchStocks(p, prev.branches);
-          const currentBranchStock = getProductBranchStock(p, activeBranch.id, prev.branches);
+          const normalized = getNormalizedBranchStocks(p, stateRef.current.branches);
+          const currentBranchStock = getProductBranchStock(
+            p,
+            activeBranch.id,
+            stateRef.current.branches
+          );
           const nextBranchStocks = {
             ...normalized,
             [activeBranch.id]: Math.max(0, currentBranchStock - boughtQty),
@@ -3587,7 +4074,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           return {
             ...p,
             branchStocks: nextBranchStocks,
-            stock: sumBranchStocks(nextBranchStocks, prev.branches, p.stock - boughtQty),
+            stock: sumBranchStocks(
+              nextBranchStocks,
+              stateRef.current.branches,
+              p.stock - boughtQty
+            ),
           };
         }
         return {
@@ -3595,7 +4086,46 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           stock: Math.max(0, p.stock - boughtQty),
         };
       }),
-    }));
+    };
+    stateRef.current = nextState;
+    setState(nextState);
+
+    const queueLocally = (reason?: string) => {
+      const updatedQueue = enqueueOfflineKasirTx({
+        order: newOrder,
+        stockDeltas,
+        cashierName,
+        branchTag,
+        createdAtIso: queuedAtIso,
+        lastError: reason,
+      });
+      setOfflineKasirPendingCount(updatedQueue.length);
+      setState((prev) => ({
+        ...prev,
+        orders: prev.orders.map((o) =>
+          o.id === invoiceId
+            ? { ...o, offlinePending: true, offlineQueuedAt: queuedAtIso }
+            : o
+        ),
+      }));
+    };
+
+    if (isOfflineNow || !hasAdminAuth() || isOfflineSessionActiveRef.current) {
+      queueLocally(isOfflineNow ? 'Mode offline aktif' : undefined);
+      showToast(
+        `Transaksi ${invoiceId} (${formatRp(netTotal)}) disimpan di perangkat — akan sinkron otomatis saat online`
+      );
+      return newOrder;
+    }
+
+    void syncStoreToServer(nextState, false).then((syncedOk) => {
+      if (!syncedOk) {
+        queueLocally('Koneksi ke server terputus');
+        showToast(
+          `Jaringan terputus — transaksi ${invoiceId} disimpan di perangkat & akan sinkron otomatis`
+        );
+      }
+    });
 
     recordAdminActivity(
       'order',
@@ -4355,6 +4885,352 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       ),
     }));
   };
+
+  const setSongVolume = useCallback((volume: number) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.85));
+    setSongVolumeState(clamped);
+    if (songAudioRef.current) {
+      songAudioRef.current.volume = clamped;
+    }
+  }, []);
+
+  const setSongPlaybackTime = useCallback((currentTime: number, duration: number) => {
+    setSongCurrentTime(Number.isFinite(currentTime) && currentTime >= 0 ? currentTime : 0);
+    setSongDuration(Number.isFinite(duration) && duration >= 0 ? duration : 0);
+  }, []);
+
+  const addPublicSong = useCallback(
+    (s: {
+      title: string;
+      artist?: string;
+      audioUrl: string;
+      coverUrl?: string;
+      duration?: string;
+      genre?: string;
+      addedBy?: 'admin' | 'buna';
+    }): SongItem | null => {
+      const cleanUrl = (s.audioUrl || '').trim();
+      if (!isSafeAudioUrl(cleanUrl)) {
+        showToast('Tautan lagu harus berupa URL http/https yang valid');
+        return null;
+      }
+      const existing = stateRef.current.songs.find(
+        (item) => item.audioUrl.trim().toLowerCase() === cleanUrl.toLowerCase()
+      );
+      if (existing) {
+        return existing;
+      }
+      const created: SongItem = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        title: (s.title || '').trim().slice(0, 140) || 'Lagu Audio',
+        artist: (s.artist || '').trim().slice(0, 100) || 'Artis',
+        audioUrl: cleanUrl,
+        format: detectSongFormat(cleanUrl),
+        coverUrl:
+          s.coverUrl && /^https?:\/\//i.test(s.coverUrl.trim())
+            ? s.coverUrl.trim().slice(0, 500)
+            : undefined,
+        duration: s.duration?.trim().slice(0, 24) || undefined,
+        genre: (s.genre || '').trim().slice(0, 48) || 'Musik',
+        published: true,
+        addedBy: s.addedBy === 'admin' ? 'admin' : 'buna',
+      };
+      setState((prev) => ({
+        ...prev,
+        songs: [created, ...prev.songs].slice(0, 150),
+      }));
+      void fetch('/api/public/songs/add', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: created.title,
+          artist: created.artist,
+          audioUrl: created.audioUrl,
+          coverUrl: created.coverUrl,
+          duration: created.duration,
+          genre: created.genre,
+          addedBy: created.addedBy,
+        }),
+      }).catch(() => {});
+      return created;
+    },
+    []
+  );
+
+  const addSong = useCallback(
+    (s: {
+      title: string;
+      artist?: string;
+      audioUrl: string;
+      coverUrl?: string;
+      duration?: string;
+      genre?: string;
+      addedBy?: 'admin' | 'buna';
+    }): SongItem | null => {
+      const cleanUrl = (s.audioUrl || '').trim();
+      if (!isSafeAudioUrl(cleanUrl)) {
+        showToast('Tautan audio lagu harus berupa URL http/https yang valid');
+        return null;
+      }
+      const existing = stateRef.current.songs.find(
+        (item) => item.audioUrl.trim().toLowerCase() === cleanUrl.toLowerCase()
+      );
+      if (existing) {
+        showToast(`Lagu "${existing.title}" sudah ada di playlist`);
+        return existing;
+      }
+      const created: SongItem = {
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        title: (s.title || '').trim().slice(0, 140) || 'Lagu Audio',
+        artist: (s.artist || '').trim().slice(0, 100) || 'Artis',
+        audioUrl: cleanUrl,
+        format: detectSongFormat(cleanUrl),
+        coverUrl:
+          s.coverUrl && /^https?:\/\//i.test(s.coverUrl.trim())
+            ? s.coverUrl.trim().slice(0, 500)
+            : undefined,
+        duration: s.duration?.trim().slice(0, 24) || undefined,
+        genre: (s.genre || '').trim().slice(0, 48) || 'Musik',
+        published: true,
+        addedBy: s.addedBy || 'admin',
+      };
+      const canPersistAdmin =
+        isAdminAuthedRef.current &&
+        !(
+          activeSessionRef.current?.accountType === 'staff' &&
+          !activeSessionRef.current.allowedTabs.includes('movies')
+        );
+      if (canPersistAdmin) {
+        commitAdminState((prev) => ({
+          ...prev,
+          songs: [created, ...prev.songs].slice(0, 150),
+        }));
+      } else {
+        addPublicSong(s);
+      }
+      showToast(`Lagu "${created.title}" ditambahkan ke playlist`);
+      return created;
+    },
+    [addPublicSong]
+  );
+
+  const updateSong = useCallback(
+    (
+      id: number,
+      patch: Partial<Pick<SongItem, 'title' | 'artist' | 'audioUrl' | 'coverUrl' | 'duration' | 'genre' | 'published'>>
+    ) => {
+      if (patch.audioUrl !== undefined && !isSafeAudioUrl(patch.audioUrl)) {
+        showToast('Tautan audio lagu tidak valid');
+        return;
+      }
+      commitAdminState((prev) => ({
+        ...prev,
+        songs: prev.songs.map((s) => {
+          if (s.id !== id) return s;
+          const nextUrl = patch.audioUrl !== undefined ? patch.audioUrl.trim() : s.audioUrl;
+          return {
+            ...s,
+            ...patch,
+            title: patch.title !== undefined ? patch.title.trim().slice(0, 140) || s.title : s.title,
+            artist: patch.artist !== undefined ? patch.artist.trim().slice(0, 100) || s.artist : s.artist,
+            genre: patch.genre !== undefined ? patch.genre.trim().slice(0, 48) || 'Musik' : s.genre,
+            duration: patch.duration !== undefined ? patch.duration.trim().slice(0, 24) || undefined : s.duration,
+            coverUrl:
+              patch.coverUrl !== undefined
+                ? patch.coverUrl.trim() && /^https?:\/\//i.test(patch.coverUrl.trim())
+                  ? patch.coverUrl.trim().slice(0, 500)
+                  : undefined
+                : s.coverUrl,
+            audioUrl: nextUrl,
+            format: patch.audioUrl !== undefined ? detectSongFormat(nextUrl) : s.format,
+          };
+        }),
+      }));
+      showToast('Perubahan lagu disimpan ke playlist');
+    },
+    []
+  );
+
+  const deleteSong = useCallback((id: number) => {
+    const target = stateRef.current.songs.find((s) => s.id === id);
+    if (target?.audioUrl && target.audioUrl.startsWith('/uploads/songs/')) {
+      const fname = target.audioUrl.replace('/uploads/songs/', '');
+      if (fname && hasAdminAuth()) {
+        void adminFetch(`/api/admin/songs/file/${encodeURIComponent(fname)}`, {
+          method: 'DELETE',
+        }).catch(() => {});
+      }
+    }
+    commitAdminState((prev) => ({
+      ...prev,
+      songs: prev.songs.filter((s) => s.id !== id),
+    }));
+    setActiveSongId((cur) => {
+      if (cur === id) {
+        setIsSongPlaying(false);
+        setSongCurrentTime(0);
+        setSongDuration(0);
+        return null;
+      }
+      return cur;
+    });
+    showToast(`Lagu "${target?.title || ''}" dihapus`);
+  }, []);
+
+  const toggleSongPublished = useCallback((id: number) => {
+    commitAdminState((prev) => ({
+      ...prev,
+      songs: prev.songs.map((s) => (s.id === id ? { ...s, published: !s.published } : s)),
+    }));
+  }, []);
+
+  const uploadSongAudio = useCallback(
+    async (
+      file: File
+    ): Promise<{ ok: boolean; url?: string; format?: SongFormat; size?: number; error?: string }> => {
+      const maxBytes = 35 * 1024 * 1024;
+      if (file.size > maxBytes) {
+        return { ok: false, error: 'Ukuran file lagu maksimal 35 MB per file.' };
+      }
+      const lowerName = file.name.toLowerCase();
+      const hasAudioExt = /\.(mp3|wav|ogg|oga|m4a|aac|flac|webm|opus)$/i.test(lowerName);
+      if (!file.type.startsWith('audio/') && !hasAudioExt) {
+        return {
+          ok: false,
+          error: 'Format lagu tidak didukung. Gunakan MP3, M4A, WAV, OGG, AAC, FLAC, WebM, atau OPUS.',
+        };
+      }
+      if (!hasAdminAuth()) {
+        return {
+          ok: false,
+          error: 'Sesi admin belum aktif. Silakan login ulang untuk mengunggah file lagu.',
+        };
+      }
+      try {
+        const res = await adminFetch('/api/admin/songs/upload-audio', {
+          method: 'POST',
+          headers: {
+            'Content-Type': file.type || 'audio/mpeg',
+            'X-File-Name': encodeURIComponent(file.name),
+          },
+          body: file,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          url?: string;
+          format?: SongFormat;
+          size?: number;
+          error?: string;
+        };
+        if (res.ok && data.ok && data.url) {
+          return { ok: true, url: data.url, format: data.format, size: data.size };
+        }
+        return {
+          ok: false,
+          error: data.error || 'Gagal mengunggah file lagu ke server.',
+        };
+      } catch {
+        return {
+          ok: false,
+          error: 'Koneksi gagal saat mengunggah file lagu.',
+        };
+      }
+    },
+    []
+  );
+
+  const playSong = useCallback((songOrId: number | SongItem) => {
+    let targetId: number | null = null;
+    if (typeof songOrId === 'number') {
+      const found = stateRef.current.songs.find((s) => s.id === songOrId);
+      if (!found) return;
+      targetId = found.id;
+    } else {
+      const saved =
+        stateRef.current.songs.find(
+          (s) => s.audioUrl.trim().toLowerCase() === songOrId.audioUrl.trim().toLowerCase()
+        ) || songOrId;
+      targetId = saved.id;
+      if (!stateRef.current.songs.some((s) => s.id === saved.id)) {
+        setState((prev) => ({
+          ...prev,
+          songs: [saved, ...prev.songs].slice(0, 150),
+        }));
+      }
+    }
+    setSongMiniHidden(false);
+    setActiveSongId(targetId);
+    setIsSongPlaying(true);
+  }, []);
+
+  const pauseSong = useCallback(() => {
+    setIsSongPlaying(false);
+    if (songAudioRef.current) {
+      songAudioRef.current.pause();
+    }
+  }, []);
+
+  const toggleSongPlay = useCallback(() => {
+    const publishedSongs = stateRef.current.songs.filter((s) => s.published);
+    setIsSongPlaying((prev) => {
+      const next = !prev;
+      if (next && !activeSongId && publishedSongs[0]) {
+        setSongMiniHidden(false);
+        setActiveSongId(publishedSongs[0].id);
+      }
+      return next;
+    });
+  }, [activeSongId]);
+
+  const stopSong = useCallback(() => {
+    setIsSongPlaying(false);
+    setActiveSongId(null);
+    setSongCurrentTime(0);
+    setSongDuration(0);
+    if (songAudioRef.current) {
+      songAudioRef.current.pause();
+      songAudioRef.current.currentTime = 0;
+    }
+  }, []);
+
+  const nextSong = useCallback(() => {
+    const list = stateRef.current.songs.filter((s) => s.published);
+    if (list.length === 0) return;
+    setActiveSongId((cur) => {
+      const idx = list.findIndex((s) => s.id === cur);
+      const nextIdx = idx < 0 ? 0 : (idx + 1) % list.length;
+      setSongMiniHidden(false);
+      setIsSongPlaying(true);
+      setSongCurrentTime(0);
+      return list[nextIdx].id;
+    });
+  }, []);
+
+  const prevSong = useCallback(() => {
+    const list = stateRef.current.songs.filter((s) => s.published);
+    if (list.length === 0) return;
+    setActiveSongId((cur) => {
+      const idx = list.findIndex((s) => s.id === cur);
+      const prevIdx = idx <= 0 ? list.length - 1 : idx - 1;
+      setSongMiniHidden(false);
+      setIsSongPlaying(true);
+      setSongCurrentTime(0);
+      return list[prevIdx].id;
+    });
+  }, []);
+
+  const seekSong = useCallback((seconds: number) => {
+    const audio = songAudioRef.current;
+    if (!audio || !Number.isFinite(seconds)) return;
+    const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : seconds;
+    const clamped = Math.max(0, Math.min(seconds, maxDur));
+    try {
+      audio.currentTime = clamped;
+      setSongCurrentTime(clamped);
+    } catch {
+      // ignore seek errors before metadata loads
+    }
+  }, []);
 
   const mapGroupTitleToTvCategory = (groupRaw: string): TvCategory => {
     const g = groupRaw.toLowerCase();
@@ -5444,7 +6320,9 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
       adminTokenRef.current = data.token;
       isAdminAuthedRef.current = true;
+      isOfflineSessionActiveRef.current = false;
       const loginSession = data.session || null;
+      if (loginSession) saveCachedKasirSession(loginSession);
       activeSessionRef.current = loginSession;
       setActiveAdminSession(loginSession);
       setIsAdminAuthed(true);
@@ -5474,6 +6352,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
 
         if (boot.session) {
+          saveCachedKasirSession(boot.session);
           activeSessionRef.current = boot.session;
           setActiveAdminSession(boot.session);
           resolvedDisplayName = boot.session.displayName || resolvedDisplayName;
@@ -5499,7 +6378,17 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             );
             if (boot.adminPrivate) {
               if (Array.isArray(boot.adminPrivate.orders)) {
-                next.orders = boot.adminPrivate.orders;
+                const pendingQueue = loadOfflineKasirQueue();
+                const serverOrderIds = new Set(boot.adminPrivate.orders.map((o) => o.id));
+                next.orders = mergeQueuedOrdersIntoList(boot.adminPrivate.orders, pendingQueue);
+                if (pendingQueue.length > 0 && Array.isArray(boot.publicCatalog?.products)) {
+                  next.products = applyPendingStockDeltasToProducts(
+                    migrateProducts(boot.publicCatalog.products as Product[], true),
+                    next.branches,
+                    serverOrderIds,
+                    pendingQueue
+                  );
+                }
               }
               if (boot.adminPrivate.wsSettings) {
                 next.wsSettings = { ...next.wsSettings, ...boot.adminPrivate.wsSettings };
@@ -5528,6 +6417,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         loginSession.allowedTabs.includes('analytics')
       ) {
         void refreshAnalytics();
+      }
+      if (loadOfflineKasirQueue().length > 0) {
+        window.setTimeout(() => {
+          void syncOfflineKasirQueueRef.current?.(false);
+        }, 400);
       }
 
       return {
@@ -5589,6 +6483,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }).catch(() => {});
     adminTokenRef.current = null;
     isAdminAuthedRef.current = false;
+    isOfflineSessionActiveRef.current = false;
+    clearCachedKasirSession();
     activeSessionRef.current = null;
     setActiveAdminSession(null);
     setStaffAccounts([]);
@@ -6517,6 +7413,197 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      case 'add-song-playlist': {
+        const openSongsTabIfAsked = () => {
+          if (action.openHiburan === true) {
+            navigate('hiburan', { hiburanMode: 'songs', autoPlay: action.autoPlay !== false });
+          }
+        };
+
+        const directUrl = (action.audioUrl || '').trim();
+        if (directUrl && isSafeAudioUrl(directUrl)) {
+          const canPersistAdmin =
+            isAdminAuthedRef.current &&
+            !(
+              activeSessionRef.current?.accountType === 'staff' &&
+              !activeSessionRef.current.allowedTabs.includes('movies')
+            );
+          const added = canPersistAdmin
+            ? addSong({
+                title: action.title || 'Lagu Audio',
+                artist: action.artist || 'Artis',
+                audioUrl: directUrl,
+                coverUrl: action.coverUrl,
+                duration: action.duration,
+                genre: action.genre || 'Musik',
+                addedBy: 'buna',
+              })
+            : addPublicSong({
+                title: action.title || 'Lagu Audio',
+                artist: action.artist || 'Artis',
+                audioUrl: directUrl,
+                coverUrl: action.coverUrl,
+                duration: action.duration,
+                genre: action.genre || 'Musik',
+                addedBy: 'buna',
+              });
+          if (added) {
+            if (action.autoPlay !== false) {
+              playSong(added);
+            }
+            showToast(`Lagu "${added.title}" masuk Tab Lagu & siap diputar`);
+            openSongsTabIfAsked();
+            return {
+              handled: true,
+              feedback: `Lagu "${added.title}" berhasil ditambahkan ke Tab Lagu dan ${
+                action.autoPlay === false ? 'siap diputar kapan saja' : 'sedang diputar terus meski berpindah halaman'
+              }.`,
+            };
+          }
+        }
+
+        const q = (action.query || action.title || '').trim();
+        if (!q) return { handled: false };
+
+        void (async () => {
+          try {
+            const res = await fetch(`/api/songs/search?q=${encodeURIComponent(q)}`);
+            const data = (await res.json().catch(() => ({}))) as { items?: SongSearchResult[] };
+            const first = data.items?.[0];
+            if (!first || !isSafeAudioUrl(first.audioUrl)) {
+              showToast(`Maaf, tautan audio untuk "${q}" belum ditemukan`);
+              return;
+            }
+            const added = addPublicSong({
+              title: action.title || first.title,
+              artist: action.artist || first.artist,
+              audioUrl: first.audioUrl,
+              coverUrl: action.coverUrl || first.coverUrl,
+              duration: action.duration || first.duration,
+              genre: action.genre || first.genre || 'Musik',
+              addedBy: 'buna',
+            });
+            if (added) {
+              if (action.autoPlay !== false) {
+                playSong(added);
+              }
+              showToast(`"${added.title}" ditambahkan & diputar (${added.format?.toUpperCase() || 'AUDIO'})`);
+              openSongsTabIfAsked();
+            }
+          } catch {
+            showToast('Gagal mencari tautan lagu di server');
+          }
+        })();
+
+        return {
+          handled: true,
+          feedback: `Sedang mencari tautan lagu "${q}" untuk ditambahkan ke Tab Lagu dan diputar otomatis.`,
+        };
+      }
+
+      case 'control-song': {
+        if (action.openHiburan === true) {
+          navigate('hiburan', { hiburanMode: 'songs' });
+        }
+        const publishedSongs = stateRef.current.songs.filter((s) => s.published);
+        if (action.command === 'pause') {
+          pauseSong();
+          showToast('Pemutar lagu dijeda');
+          return { handled: true, feedback: 'Lagu dijeda sementara.' };
+        }
+        if (action.command === 'toggle') {
+          toggleSongPlay();
+          return { handled: true, feedback: 'Status putar lagu diubah.' };
+        }
+        if (action.command === 'stop') {
+          stopSong();
+          showToast('Pemutar lagu dihentikan');
+          return { handled: true, feedback: 'Pemutar lagu dihentikan.' };
+        }
+        if (action.command === 'next') {
+          if (publishedSongs.length === 0) {
+            showToast('Playlist lagu masih kosong');
+            return { handled: true, feedback: 'Playlist lagu masih kosong.' };
+          }
+          nextSong();
+          return { handled: true, feedback: 'Berpindah ke lagu berikutnya.' };
+        }
+        if (action.command === 'prev') {
+          if (publishedSongs.length === 0) {
+            showToast('Playlist lagu masih kosong');
+            return { handled: true, feedback: 'Playlist lagu masih kosong.' };
+          }
+          prevSong();
+          return { handled: true, feedback: 'Kembali ke lagu sebelumnya.' };
+        }
+
+        // command === 'play'
+        const q = (action.query || '').trim().toLowerCase();
+        const byId = action.songId
+          ? publishedSongs.find((s) => s.id === action.songId)
+          : undefined;
+        const byQuery =
+          !byId && q.length >= 2
+            ? publishedSongs.find(
+                (s) =>
+                  s.title.toLowerCase().includes(q) ||
+                  s.artist.toLowerCase().includes(q) ||
+                  (s.genre || '').toLowerCase().includes(q)
+              )
+            : undefined;
+
+        if (byId || byQuery) {
+          const picked = byId || byQuery!;
+          playSong(picked);
+          showToast(`Memutar "${picked.title}"`);
+          return { handled: true, feedback: `Memutar lagu "${picked.title}" oleh ${picked.artist}.` };
+        }
+
+        if (q.length >= 2) {
+          // Search and add automatically from any page!
+          void (async () => {
+            try {
+              const res = await fetch(`/api/songs/search?q=${encodeURIComponent(action.query!.trim())}`);
+              const data = (await res.json().catch(() => ({}))) as { items?: SongSearchResult[] };
+              const first = data.items?.[0];
+              if (!first || !isSafeAudioUrl(first.audioUrl)) {
+                showToast(`Lagu "${action.query}" belum ditemukan`);
+                return;
+              }
+              const added = addPublicSong({
+                title: first.title,
+                artist: first.artist,
+                audioUrl: first.audioUrl,
+                coverUrl: first.coverUrl,
+                duration: first.duration,
+                genre: first.genre || 'Musik',
+                addedBy: 'buna',
+              });
+              if (added) {
+                playSong(added);
+                showToast(`Memutar "${added.title}" — tetap jalan saat pindah halaman`);
+              }
+            } catch {
+              showToast('Gagal mencari lagu di server');
+            }
+          })();
+          return {
+            handled: true,
+            feedback: `Mencari lagu "${action.query}" dan langsung memutarnya di pemutar global.`,
+          };
+        }
+
+        if (publishedSongs.length > 0) {
+          const target =
+            publishedSongs.find((s) => s.id === activeSongId) || publishedSongs[0];
+          playSong(target);
+          showToast(`Memutar "${target.title}"`);
+          return { handled: true, feedback: `Memutar lagu "${target.title}".` };
+        }
+        showToast('Playlist lagu masih kosong — minta Buna cari lagu dulu');
+        return { handled: true, feedback: 'Playlist lagu masih kosong.' };
+      }
+
       case 'add-map-destination': {
         const dispatchMapSelect = (pin: { id: string; lat: number; lng: number; name: string }) => {
           if (action.openMap === false) return;
@@ -6854,6 +7941,33 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         getAdminAuthHeaders,
         movies: state.movies,
         tvChannels: state.tvChannels,
+        songs: state.songs,
+        activeSongId,
+        activeSong: state.songs.find((s) => s.id === activeSongId) || null,
+        isSongPlaying,
+        songAutoNext,
+        songVolume,
+        songCurrentTime,
+        songDuration,
+        songMiniHidden,
+        songAudioRef,
+        setSongAutoNext,
+        setSongVolume,
+        setSongMiniHidden,
+        setSongPlaybackTime,
+        playSong,
+        pauseSong,
+        toggleSongPlay,
+        stopSong,
+        nextSong,
+        prevSong,
+        seekSong,
+        addSong,
+        addPublicSong,
+        updateSong,
+        deleteSong,
+        toggleSongPublished,
+        uploadSongAudio,
         commentsByItem: state.commentsByItem,
         hotCategories: state.hotCategories,
         paymentSettings: state.paymentSettings,
@@ -6910,6 +8024,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         setIsAdminAuthed,
         isSyncingAdmin,
         lastSavedAt,
+        offlineKasirPendingCount,
+        isSyncingOfflineKasir,
+        offlineKasirLastSyncedAt,
+        syncOfflineKasirQueue,
         toastMessage,
         showToast,
         aiStandbyActive,

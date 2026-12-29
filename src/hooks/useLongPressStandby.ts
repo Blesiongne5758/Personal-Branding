@@ -23,6 +23,8 @@ export function useLongPressStandby({
   const warmupTimerRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
   const suppressNextClickRef = useRef(false);
+  const suppressResetTimerRef = useRef<number | null>(null);
+  const isPointerDownRef = useRef(false);
   const onLongPressRef = useRef(onLongPress);
   const onHoldWarmupRef = useRef(onHoldWarmup);
 
@@ -33,6 +35,18 @@ export function useLongPressStandby({
   useEffect(() => {
     onHoldWarmupRef.current = onHoldWarmup;
   }, [onHoldWarmup]);
+
+  const scheduleSuppressReset = useCallback((delayMs = 450) => {
+    if (suppressResetTimerRef.current !== null) {
+      window.clearTimeout(suppressResetTimerRef.current);
+    }
+    suppressResetTimerRef.current = window.setTimeout(() => {
+      suppressResetTimerRef.current = null;
+      if (!isPointerDownRef.current) {
+        suppressNextClickRef.current = false;
+      }
+    }, delayMs);
+  }, []);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -56,10 +70,17 @@ export function useLongPressStandby({
   }, []);
 
   useEffect(() => {
-    const handleWindowBlur = () => clearTimers();
+    const handleWindowBlur = () => {
+      isPointerDownRef.current = false;
+      clearTimers();
+    };
     window.addEventListener('blur', handleWindowBlur);
     return () => {
       window.removeEventListener('blur', handleWindowBlur);
+      if (suppressResetTimerRef.current !== null) {
+        window.clearTimeout(suppressResetTimerRef.current);
+        suppressResetTimerRef.current = null;
+      }
       clearTimers();
     };
   }, [clearTimers]);
@@ -69,7 +90,12 @@ export function useLongPressStandby({
       if (disabled) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
 
+      if (suppressResetTimerRef.current !== null) {
+        window.clearTimeout(suppressResetTimerRef.current);
+        suppressResetTimerRef.current = null;
+      }
       clearTimers();
+      isPointerDownRef.current = true;
       suppressNextClickRef.current = false;
       startTimeRef.current = Date.now();
       unlockBrowserSpeech();
@@ -103,33 +129,44 @@ export function useLongPressStandby({
           // ignore vibration unsupported
         }
         onLongPressRef.current();
-        window.setTimeout(() => {
-          suppressNextClickRef.current = false;
-        }, 400);
+        if (!isPointerDownRef.current) {
+          scheduleSuppressReset(450);
+        }
       }, durationMs);
     },
-    [clearTimers, disabled, durationMs]
+    [clearTimers, disabled, durationMs, scheduleSuppressReset]
   );
 
   const handlePointerUp = useCallback(() => {
+    isPointerDownRef.current = false;
     if (!suppressNextClickRef.current) {
       unlockBrowserSpeech();
+    } else {
+      scheduleSuppressReset(450);
     }
     clearTimers();
-  }, [clearTimers]);
+  }, [clearTimers, scheduleSuppressReset]);
 
   const handlePointerLeave = useCallback(
     (e: React.PointerEvent) => {
       // On touchscreens and styluses a tiny 1px drift can fire pointerleave prematurely during a 3s hold
       if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
+      isPointerDownRef.current = false;
+      if (suppressNextClickRef.current) {
+        scheduleSuppressReset(450);
+      }
       clearTimers();
     },
-    [clearTimers]
+    [clearTimers, scheduleSuppressReset]
   );
 
   const handlePointerCancel = useCallback(() => {
+    isPointerDownRef.current = false;
+    if (suppressNextClickRef.current) {
+      scheduleSuppressReset(450);
+    }
     clearTimers();
-  }, [clearTimers]);
+  }, [clearTimers, scheduleSuppressReset]);
 
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => {
@@ -145,6 +182,10 @@ export function useLongPressStandby({
       unlockBrowserSpeech();
       if (suppressNextClickRef.current) {
         suppressNextClickRef.current = false;
+        if (suppressResetTimerRef.current !== null) {
+          window.clearTimeout(suppressResetTimerRef.current);
+          suppressResetTimerRef.current = null;
+        }
         return;
       }
       normalAction();
@@ -155,6 +196,7 @@ export function useLongPressStandby({
   return {
     isHolding,
     holdProgress,
+    cancel: clearTimers,
     wrapClick,
     bind: {
       onPointerDown: handlePointerDown,

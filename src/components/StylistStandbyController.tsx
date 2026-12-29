@@ -50,6 +50,10 @@ import { AtelierImage } from './AtelierImage';
 const STOP_STANDBY_PATTERN =
   /^(?:off|selesai|sudah\s+selesai|matikan|nonaktifkan|tutup|stop|berhenti|cukup(?:\s+dulu)?)(?:\s+(?:panggilan(?:\s+ini)?|buna|bu\s*na|boona|balqis|my\s*ai|ai|standby|suara|asisten|live(?:\s+voice)?))?$|(?:\b(?:tutup|matikan|nonaktifkan|hentikan|berhenti|stop|akhiri|putus|selesai|off)\s+(?:panggilan\s+)?(?:mode\s+)?(?:standby|buna|bu\s*na|boona|balqis|my\s*ai|asisten|panggilan|live(?:\s+voice)?)\b|\b(?:buna|bu\s*na|boona|standby|balqis|my\s*ai)\s+(?:tutup|off|mati|selesai|stop|berhenti|akhiri)\b|\bsudah\s+selesai\b)/i;
 
+// Stricter pattern for streaming Gemini Live transcripts so partial words like "tutup" mid-sentence never hang up accidentally
+const LIVE_STREAM_STOP_PATTERN =
+  /(?:\b(?:tutup|matikan|nonaktifkan|hentikan|berhenti|stop|akhiri|putus|selesai|off)\s+(?:panggilan\s+)?(?:mode\s+)?(?:standby|buna|bu\s*na|boona|balqis|my\s*ai|asisten|panggilan|live(?:\s+voice)?)\b|\b(?:buna|bu\s*na|boona|standby|balqis|my\s*ai)\s+(?:tutup|off|mati|selesai|stop|berhenti|akhiri)\b|\bsudah\s+selesai\b)/i;
+
 function arrayBufferToBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
   let binary = '';
@@ -1119,6 +1123,9 @@ export function StylistStandbyController() {
   const playLivePcmChunkRef = useRef(playLivePcmChunk);
   playLivePcmChunkRef.current = playLivePcmChunk;
 
+  const stopLiveWsResourcesRef = useRef(stopLiveWsResources);
+  stopLiveWsResourcesRef.current = stopLiveWsResources;
+
   useEffect(() => {
     if (!aiStandbyActive || !aiSettings.enabled) {
       fatalErrorRef.current = false;
@@ -1130,7 +1137,7 @@ export function StylistStandbyController() {
       setAiStandbySpeakingRef.current(false);
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
-      stopLiveWsResources();
+      stopLiveWsResourcesRef.current();
       stopRecognitionOnlyRef.current();
       cancelAllBrowserSpeech();
       setInterimText('');
@@ -1139,6 +1146,21 @@ export function StylistStandbyController() {
     }
 
     let cancelled = false;
+    let fallbackTriggered = false;
+    let wsConnectTimer: number | null = null;
+    const clearWsConnectTimer = () => {
+      if (wsConnectTimer !== null) {
+        window.clearTimeout(wsConnectTimer);
+        wsConnectTimer = null;
+      }
+    };
+    const triggerFallbackOnce = () => {
+      clearWsConnectTimer();
+      if (cancelled || endingByVoiceRef.current || !activeRef.current || fallbackTriggered) return;
+      fallbackTriggered = true;
+      startBrowserVoiceLoopFallbackRef.current();
+    };
+
     fatalErrorRef.current = false;
     endingByVoiceRef.current = false;
     consecutiveNetErrorsRef.current = 0;
@@ -1153,10 +1175,16 @@ export function StylistStandbyController() {
     const initGlobalTwoWayCall = async () => {
       let liveAvailable = false;
       try {
-        const res = await fetch('/api/ai/status');
-        if (res.ok) {
-          const data = (await res.json()) as { liveAvailable?: boolean };
-          liveAvailable = Boolean(data.liveAvailable);
+        const statusCtrl = new AbortController();
+        const statusTimer = window.setTimeout(() => statusCtrl.abort(), 3500);
+        try {
+          const res = await fetch('/api/ai/status', { signal: statusCtrl.signal });
+          if (res.ok) {
+            const data = (await res.json()) as { liveAvailable?: boolean };
+            liveAvailable = Boolean(data.liveAvailable);
+          }
+        } finally {
+          window.clearTimeout(statusTimer);
         }
       } catch {
         liveAvailable = false;
@@ -1165,7 +1193,7 @@ export function StylistStandbyController() {
       if (cancelled || !activeRef.current || endingByVoiceRef.current) return;
 
       if (!liveAvailable) {
-        startBrowserVoiceLoopFallbackRef.current();
+        triggerFallbackOnce();
         return;
       }
 
@@ -1181,7 +1209,8 @@ export function StylistStandbyController() {
 
         const playbackCtx = createResilientAudioContext(24000);
         if (!playbackCtx) throw new Error('AudioContext tidak tersedia');
-        void playbackCtx.resume().catch(() => {});
+        await playbackCtx.resume().catch(() => {});
+        if (cancelled || !activeRef.current || endingByVoiceRef.current) return;
         livePlaybackCtxRef.current = playbackCtx;
         liveNextPlayTimeRef.current = playbackCtx.currentTime;
         liveOutputBufRef.current = '';
@@ -1195,6 +1224,13 @@ export function StylistStandbyController() {
         });
         const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live?${qs.toString()}`);
         liveWsRef.current = ws;
+
+        // Prevent hanging indefinitely on "Menghubungkan..." if WS handshake stalls
+        wsConnectTimer = window.setTimeout(() => {
+          if (!liveWsReadyRef.current) {
+            triggerFallbackOnce();
+          }
+        }, 6000);
 
         ws.onmessage = (evt) => {
           if (cancelled || endingByVoiceRef.current) return;
@@ -1211,7 +1247,7 @@ export function StylistStandbyController() {
 
             if (msg.error) {
               if (!liveWsReadyRef.current) {
-                startBrowserVoiceLoopFallbackRef.current();
+                triggerFallbackOnce();
                 return;
               }
               setErrorDetail(msg.error);
@@ -1219,40 +1255,62 @@ export function StylistStandbyController() {
             }
 
             if (msg.ready) {
+              clearWsConnectTimer();
               liveWsReadyRef.current = true;
               setCallTransport('live-ws');
               setStandbyPhase('listening');
+              const bunaLabel = assistantNameRef.current?.trim() || 'Buna';
               setLastReplyText(
-                `Panggilan suara 2 arah aktif. Silakan bicara langsung dengan ${assistantNameRef.current?.trim() || 'Buna'}, atau ucapkan “tutup ${(assistantNameRef.current?.trim() || 'Buna').toLowerCase()}” untuk mengakhiri.`
+                `Panggilan suara 2 arah aktif. Silakan bicara langsung dengan ${bunaLabel}, atau ucapkan “tutup ${bunaLabel.toLowerCase()}” untuk mengakhiri.`
               );
 
               const inputCtx = createResilientAudioContext(16000);
-              if (!inputCtx) return;
-              void inputCtx.resume().catch(() => {});
-              liveInputCtxRef.current = inputCtx;
-              const source = inputCtx.createMediaStreamSource(stream);
-              const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-              liveProcessorRef.current = processor;
+              if (inputCtx) {
+                liveInputCtxRef.current = inputCtx;
+                void inputCtx
+                  .resume()
+                  .catch(() => {})
+                  .then(() => {
+                    if (cancelled || endingByVoiceRef.current || !liveWsReadyRef.current) return;
+                    const source = inputCtx.createMediaStreamSource(stream);
+                    const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+                    const silentGain = inputCtx.createGain();
+                    silentGain.gain.value = 0;
+                    liveProcessorRef.current = processor;
 
-              processor.onaudioprocess = (audioEvt) => {
-                if (
-                  cancelled ||
-                  endingByVoiceRef.current ||
-                  !activeRef.current ||
-                  !liveWsReadyRef.current ||
-                  micMutedRef.current
-                ) {
-                  return;
-                }
-                if (!liveWsRef.current || liveWsRef.current.readyState !== WebSocket.OPEN) return;
-                const samples = audioEvt.inputBuffer.getChannelData(0);
-                const pcm16 = downsampleTo16kPcm(samples, inputCtx.sampleRate);
-                const base64 = arrayBufferToBase64(pcm16.buffer as ArrayBuffer);
-                liveWsRef.current.send(JSON.stringify({ audio: base64 }));
-              };
+                    processor.onaudioprocess = (audioEvt) => {
+                      if (
+                        cancelled ||
+                        endingByVoiceRef.current ||
+                        !activeRef.current ||
+                        !liveWsReadyRef.current ||
+                        micMutedRef.current
+                      ) {
+                        return;
+                      }
+                      if (!liveWsRef.current || liveWsRef.current.readyState !== WebSocket.OPEN) {
+                        return;
+                      }
+                      const samples = audioEvt.inputBuffer.getChannelData(0);
+                      const pcm16 = downsampleTo16kPcm(samples, inputCtx.sampleRate);
+                      const base64 = arrayBufferToBase64(pcm16.buffer as ArrayBuffer);
+                      liveWsRef.current.send(JSON.stringify({ audio: base64 }));
+                    };
 
-              source.connect(processor);
-              processor.connect(inputCtx.destination);
+                    source.connect(processor);
+                    processor.connect(silentGain);
+                    silentGain.connect(inputCtx.destination);
+                  });
+              }
+
+              // Greet user immediately so they hear Buna right away when the call connects
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(
+                  JSON.stringify({
+                    text: `Halo ${bunaLabel}, sapa aku dengan hangat, lembut, dan singkat dalam satu kalimat untuk memulai panggilan suara 2 arah ini, lalu persilakan aku berbicara langsung.`,
+                  })
+                );
+              }
             }
 
             if (msg.inputTranscript) {
@@ -1261,13 +1319,10 @@ export function StylistStandbyController() {
                 const combined = `${liveInputBufRef.current} ${piece}`
                   .replace(/\s+/g, ' ')
                   .trim()
-                  .slice(-140);
+                  .slice(-160);
                 liveInputBufRef.current = combined;
                 setLastHeardText(combined);
-                if (
-                  STOP_STANDBY_PATTERN.test(piece) ||
-                  STOP_STANDBY_PATTERN.test(combined)
-                ) {
+                if (LIVE_STREAM_STOP_PATTERN.test(combined)) {
                   endCallByVoiceCommandRef.current();
                   return;
                 }
@@ -1328,23 +1383,19 @@ export function StylistStandbyController() {
 
         ws.onerror = () => {
           if (cancelled || endingByVoiceRef.current) return;
-          if (!liveWsReadyRef.current) {
-            startBrowserVoiceLoopFallbackRef.current();
-          }
+          triggerFallbackOnce();
         };
 
         ws.onclose = () => {
+          clearWsConnectTimer();
           if (cancelled || endingByVoiceRef.current) return;
-          if (!liveWsReadyRef.current && activeRef.current) {
-            startBrowserVoiceLoopFallbackRef.current();
-          } else if (activeRef.current) {
-            setAiStandbySpeakingRef.current(false);
-            setAiStandbyActive(false);
+          if (activeRef.current) {
+            triggerFallbackOnce();
           }
         };
       } catch {
         if (!cancelled && activeRef.current && !endingByVoiceRef.current) {
-          startBrowserVoiceLoopFallbackRef.current();
+          triggerFallbackOnce();
         }
       }
     };
@@ -1353,14 +1404,15 @@ export function StylistStandbyController() {
 
     return () => {
       cancelled = true;
+      clearWsConnectTimer();
       setAiStandbySpeakingRef.current(false);
       speechHandleRef.current?.cancel();
       speechHandleRef.current = null;
-      stopLiveWsResources();
+      stopLiveWsResourcesRef.current();
       stopRecognitionOnlyRef.current();
       cancelAllBrowserSpeech();
     };
-  }, [aiSettings.enabled, aiStandbyActive, setAiStandbyActive, stopLiveWsResources]);
+  }, [aiSettings.enabled, aiStandbyActive]);
 
   if (!aiStandbyActive || !aiSettings.enabled) return null;
 
