@@ -12,6 +12,12 @@ import { KasirQrPosModule } from '../components/KasirQrPosModule';
 import { MarketingManagementPanel } from '../components/MarketingManagementPanel';
 import { MitraManagementPanel } from '../components/MitraManagementPanel';
 import { OpenSourceMap } from '../components/OpenSourceMap';
+import {
+  getProductImages,
+  MAX_PRODUCT_IMAGES,
+  ProductPhotoCarousel,
+} from '../components/ProductPhotoCarousel';
+import { ShareProductModal } from '../components/ShareProductModal';
 import { ShippingManagementPanel } from '../components/ShippingManagementPanel';
 import { WhatsAppAdminPanel } from '../components/WhatsAppAdminPanel';
 import { useAtelier } from '../context/AtelierContext';
@@ -83,6 +89,7 @@ import {
   MovieItem,
   MyTripDisplayMode,
   PrelovedItem,
+  Product,
   ProductAvailability,
   StreamingProviderPreset,
   StreamProtocol,
@@ -470,8 +477,11 @@ export function DasborAdminScreen() {
   const [editProdEdition, setEditProdEdition] = useState('');
   const [editProdDesc, setEditProdDesc] = useState('');
   const [editProdImg, setEditProdImg] = useState<string | undefined>(undefined);
-  const [editProdImgLabel, setEditProdImgLabel] = useState('Ganti Foto');
+  const [editProdImages, setEditProdImages] = useState<string[]>([]);
+  const [editProdActiveImgIdx, setEditProdActiveImgIdx] = useState(0);
+  const [editProdImgLabel, setEditProdImgLabel] = useState('Tambah Foto');
   const [editProdScale, setEditProdScale] = useState<DiaryPhotoScaleMode>('scale-fit');
+  const [shareProductTarget, setShareProductTarget] = useState<Product | null>(null);
 
   // Inline edit preloved state
   const [editingPreId, setEditingPreId] = useState<number | null>(null);
@@ -499,7 +509,9 @@ export function DasborAdminScreen() {
   const [newProdDesc, setNewProdDesc] = useState('');
   const [newProdShowcase, setNewProdShowcase] = useState(false);
   const [newProdImg, setNewProdImg] = useState<string | undefined>(undefined);
-  const [newProdImgLabel, setNewProdImgLabel] = useState('Upload Foto');
+  const [newProdImages, setNewProdImages] = useState<string[]>([]);
+  const [newProdActiveImgIdx, setNewProdActiveImgIdx] = useState(0);
+  const [newProdImgLabel, setNewProdImgLabel] = useState('Upload Foto (Maks. 3)');
 
   // Comment moderation state
   const [confirmDeleteCommentKey, setConfirmDeleteCommentKey] = useState<string | null>(null);
@@ -1202,6 +1214,30 @@ export function DasborAdminScreen() {
     return list.length > 0 ? list : ['Signature', 'Champagne'];
   };
 
+  const appendProductImagesFromFiles = (
+    files: FileList | null,
+    current: string[],
+    onUpdate: (next: string[], focusIdx: number) => void
+  ) => {
+    if (!files || files.length === 0) return;
+    const remaining = MAX_PRODUCT_IMAGES - current.length;
+    if (remaining <= 0) return;
+    const picked = Array.from(files).slice(0, remaining);
+    let nextList = [...current];
+    let doneCount = 0;
+    picked.forEach((file) => {
+      readImageFile(file, (url) => {
+        doneCount += 1;
+        if (!nextList.includes(url) && nextList.length < MAX_PRODUCT_IMAGES) {
+          nextList = [...nextList, url];
+        }
+        if (doneCount === picked.length) {
+          onUpdate(nextList, Math.max(0, nextList.length - 1));
+        }
+      });
+    });
+  };
+
   const handleAddProduct = () => {
     const hasBranchInput = branches.some((b) => (newProdBranchStocks[b.id] || '').trim() !== '');
     const parsedBranchStocks: Record<string, number> | undefined = hasBranchInput
@@ -1212,6 +1248,13 @@ export function DasborAdminScreen() {
     const totalFromBranches = parsedBranchStocks
       ? sumBranchStocks(parsedBranchStocks, branches, Number(newProdStock) || 0)
       : Number(newProdStock) || 10;
+
+    const finalNewImages =
+      newProdImages.length > 0
+        ? newProdImages.slice(0, MAX_PRODUCT_IMAGES)
+        : newProdImg
+          ? [newProdImg]
+          : undefined;
 
     addProduct({
       name: newProdName.trim() || 'Produk Baru Bunawan',
@@ -1229,7 +1272,8 @@ export function DasborAdminScreen() {
       careNote: newProdCareNote.trim() || undefined,
       editionLabel: newProdEdition.trim() || undefined,
       showcase: newProdShowcase,
-      img: newProdImg,
+      img: finalNewImages?.[0],
+      images: finalNewImages,
       photoScaleMode: newProdPreviewScale,
     });
     setNewProdName('');
@@ -1247,7 +1291,9 @@ export function DasborAdminScreen() {
     setNewProdDesc('');
     setNewProdShowcase(false);
     setNewProdImg(undefined);
-    setNewProdImgLabel('Upload Foto');
+    setNewProdImages([]);
+    setNewProdActiveImgIdx(0);
+    setNewProdImgLabel('Upload Foto (Maks. 3)');
     setNewProdPreviewScale('scale-fit');
   };
 
@@ -4956,21 +5002,43 @@ export function DasborAdminScreen() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center">
                   <label
                     htmlFor="new-prod-img"
-                    className="cursor-pointer py-2 px-3 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm text-center truncate"
+                    className={`py-2 px-3 rounded-md bg-champagne-cream text-on-champagne-cream font-body text-label-sm text-center truncate ${
+                      newProdImages.length >= MAX_PRODUCT_IMAGES
+                        ? 'opacity-50 cursor-not-allowed'
+                        : 'cursor-pointer hover:opacity-90'
+                    }`}
                   >
-                    <span>📷 {newProdImgLabel}</span>
+                    <span>
+                      📷{' '}
+                      {newProdImages.length >= MAX_PRODUCT_IMAGES
+                        ? `Maks. ${MAX_PRODUCT_IMAGES}/${MAX_PRODUCT_IMAGES} Foto`
+                        : `${newProdImgLabel} (${newProdImages.length}/${MAX_PRODUCT_IMAGES})`}
+                    </span>
                     <input
                       id="new-prod-img"
                       type="file"
                       accept="image/*"
+                      multiple
+                      disabled={newProdImages.length >= MAX_PRODUCT_IMAGES}
                       className="hidden"
                       onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) readImageFile(f, (url, name) => {
-                          setNewProdImg(url);
-                          setNewProdImgLabel(name);
-                          setNewProdPreviewScale('scale-fit');
-                        });
+                        const inputEl = e.currentTarget;
+                        appendProductImagesFromFiles(
+                          inputEl.files,
+                          newProdImages,
+                          (next, focusIdx) => {
+                            setNewProdImages(next);
+                            setNewProdImg(next[0]);
+                            setNewProdActiveImgIdx(focusIdx);
+                            setNewProdImgLabel(
+                              next.length >= MAX_PRODUCT_IMAGES
+                                ? 'Foto Lengkap'
+                                : 'Tambah Foto'
+                            );
+                            setNewProdPreviewScale('scale-fit');
+                          }
+                        );
+                        inputEl.value = '';
                       }}
                     />
                   </label>
@@ -4987,72 +5055,200 @@ export function DasborAdminScreen() {
                   </button>
                 </div>
 
-                {newProdImg && isSafeMediaUrl(newProdImg) && (
-                  <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2.5 flex flex-col gap-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => void handleRotateCatalogPhoto(newProdImg, -90, setNewProdImg)}
-                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
-                        >
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            rotate_left
-                          </span>
-                          <span>-90°</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRotateCatalogPhoto(newProdImg, 90, setNewProdImg)}
-                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
-                        >
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            rotate_right
-                          </span>
-                          <span>+90°</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleRotateCatalogPhoto(newProdImg, 180, setNewProdImg)}
-                          className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface"
-                        >
-                          180°
-                        </button>
+                {newProdImages.length > 0 && (() => {
+                  const safeNewIdx = Math.min(newProdActiveImgIdx, newProdImages.length - 1);
+                  const activeNewUrl = newProdImages[safeNewIdx];
+                  return (
+                    <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2.5 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-body text-[11px] font-medium text-light-on-surface">
+                          Foto Produk ({newProdImages.length}/{MAX_PRODUCT_IMAGES}) • Bergulir di katalog
+                        </span>
+                        <span className="font-body text-[10px] text-light-on-surface-variant">
+                          Ketuk foto untuk edit/putar
+                        </span>
                       </div>
-                      <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
-                        <button
-                          type="button"
-                          onClick={() => setNewProdPreviewScale('shrink-fit')}
-                          className={`px-2 py-0.5 rounded font-body text-[10px] ${
-                            newProdPreviewScale === 'shrink-fit'
-                              ? 'bg-light-primary text-light-on-primary'
-                              : 'text-light-on-surface-variant'
-                          }`}
-                        >
-                          Shrink to Fit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setNewProdPreviewScale('scale-fit')}
-                          className={`px-2 py-0.5 rounded font-body text-[10px] ${
-                            newProdPreviewScale === 'scale-fit'
-                              ? 'bg-light-primary text-light-on-primary'
-                              : 'text-light-on-surface-variant'
-                          }`}
-                        >
-                          Scale Max to Fit
-                        </button>
+                      <div className="grid grid-cols-3 gap-2">
+                        {Array.from({ length: MAX_PRODUCT_IMAGES }).map((_, slotIdx) => {
+                          const slotUrl = newProdImages[slotIdx];
+                          const isSelected = slotIdx === safeNewIdx && !!slotUrl;
+                          if (!slotUrl) {
+                            return (
+                              <label
+                                key={`new-slot-empty-${slotIdx}`}
+                                htmlFor="new-prod-img"
+                                className="cursor-pointer h-20 rounded-md border border-dashed border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container-high flex flex-col items-center justify-center gap-0.5 text-light-on-surface-variant transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                                  add_photo_alternate
+                                </span>
+                                <span className="font-body text-[10px]">Foto {slotIdx + 1}</span>
+                              </label>
+                            );
+                          }
+                          return (
+                            <div
+                              key={`new-slot-${slotIdx}-${slotUrl.slice(0, 24)}`}
+                              className={`relative h-20 rounded-md overflow-hidden border-2 bg-light-surface-container-high transition-colors ${
+                                isSelected
+                                  ? 'border-light-primary shadow-sm'
+                                  : 'border-light-outline-variant/60'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => setNewProdActiveImgIdx(slotIdx)}
+                                className="w-full h-full flex items-center justify-center p-1"
+                              >
+                                {isSafeMediaUrl(slotUrl) && (
+                                  <img
+                                    src={slotUrl}
+                                    alt={`Foto produk ${slotIdx + 1}`}
+                                    className="w-full h-full object-contain rounded-sm"
+                                  />
+                                )}
+                              </button>
+                              <span
+                                className={`absolute top-1 left-1 px-1.5 py-0.5 rounded font-body text-[9px] font-semibold pointer-events-none ${
+                                  slotIdx === 0
+                                    ? 'bg-light-primary text-light-on-primary'
+                                    : 'bg-black/55 text-white'
+                                }`}
+                              >
+                                {slotIdx === 0 ? 'Utama' : `#${slotIdx + 1}`}
+                              </span>
+                              <button
+                                type="button"
+                                aria-label={`Hapus foto ${slotIdx + 1}`}
+                                onClick={() => {
+                                  const next = newProdImages.filter((_, i) => i !== slotIdx);
+                                  setNewProdImages(next);
+                                  setNewProdImg(next[0]);
+                                  setNewProdActiveImgIdx((prev) =>
+                                    Math.max(0, Math.min(prev, next.length - 1))
+                                  );
+                                  if (next.length === 0) setNewProdImgLabel('Upload Foto (Maks. 3)');
+                                  else setNewProdImgLabel('Tambah Foto');
+                                }}
+                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-light-error text-white flex items-center justify-center text-[12px] leading-none shadow"
+                              >
+                                ×
+                              </button>
+                              {slotIdx > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = [
+                                      slotUrl,
+                                      ...newProdImages.filter((_, i) => i !== slotIdx),
+                                    ];
+                                    setNewProdImages(next);
+                                    setNewProdImg(next[0]);
+                                    setNewProdActiveImgIdx(0);
+                                  }}
+                                  className="absolute bottom-1 left-1 right-1 mx-auto w-fit px-1.5 py-0.5 rounded bg-light-surface/90 text-light-primary font-body text-[9px] font-semibold shadow-sm"
+                                >
+                                  Jadikan Utama
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
+
+                      {activeNewUrl && isSafeMediaUrl(activeNewUrl) && (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/40">
+                            <div className="flex flex-wrap items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRotateCatalogPhoto(activeNewUrl, -90, (rotated) => {
+                                    const next = newProdImages.map((u, i) =>
+                                      i === safeNewIdx ? rotated : u
+                                    );
+                                    setNewProdImages(next);
+                                    setNewProdImg(next[0]);
+                                  })
+                                }
+                                className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
+                              >
+                                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                  rotate_left
+                                </span>
+                                <span>-90°</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRotateCatalogPhoto(activeNewUrl, 90, (rotated) => {
+                                    const next = newProdImages.map((u, i) =>
+                                      i === safeNewIdx ? rotated : u
+                                    );
+                                    setNewProdImages(next);
+                                    setNewProdImg(next[0]);
+                                  })
+                                }
+                                className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface inline-flex items-center gap-1"
+                              >
+                                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                  rotate_right
+                                </span>
+                                <span>+90°</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleRotateCatalogPhoto(activeNewUrl, 180, (rotated) => {
+                                    const next = newProdImages.map((u, i) =>
+                                      i === safeNewIdx ? rotated : u
+                                    );
+                                    setNewProdImages(next);
+                                    setNewProdImg(next[0]);
+                                  })
+                                }
+                                className="px-2 py-1 rounded bg-light-surface-container-high hover:bg-light-primary-container/40 font-body text-[11px] text-light-on-surface"
+                              >
+                                180°
+                              </button>
+                            </div>
+                            <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
+                              <button
+                                type="button"
+                                onClick={() => setNewProdPreviewScale('shrink-fit')}
+                                className={`px-2 py-0.5 rounded font-body text-[10px] ${
+                                  newProdPreviewScale === 'shrink-fit'
+                                    ? 'bg-light-primary text-light-on-primary'
+                                    : 'text-light-on-surface-variant'
+                                }`}
+                              >
+                                Shrink to Fit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNewProdPreviewScale('scale-fit')}
+                                className={`px-2 py-0.5 rounded font-body text-[10px] ${
+                                  newProdPreviewScale === 'scale-fit'
+                                    ? 'bg-light-primary text-light-on-primary'
+                                    : 'text-light-on-surface-variant'
+                                }`}
+                              >
+                                Scale Max to Fit
+                              </button>
+                            </div>
+                          </div>
+                          <div className="w-full h-40 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1.5 overflow-hidden">
+                            <img
+                              src={activeNewUrl}
+                              alt={`Pratinjau foto produk ${safeNewIdx + 1}`}
+                              className={`${getFrameScaleClass(newProdPreviewScale)} rounded`}
+                            />
+                          </div>
+                        </>
+                      )}
                     </div>
-                    <div className="w-full h-40 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1.5 overflow-hidden">
-                      <img
-                        src={newProdImg}
-                        alt="Pratinjau foto produk"
-                        className={`${getFrameScaleClass(newProdPreviewScale)} rounded`}
-                      />
-                    </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* Ready / Pre-Order Selector for New Product */}
                 <div className="flex items-center justify-between gap-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-2.5 py-1.5">
@@ -5150,12 +5346,19 @@ export function DasborAdminScreen() {
                     className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/70 p-2.5 shadow-sm flex flex-col gap-2"
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-16 h-16 rounded-md shrink-0 bg-light-surface-container-low border border-light-outline-variant/40 flex items-center justify-center p-0.5 overflow-hidden">
-                        <AtelierImage
-                          src={p.img}
+                      <div className="relative w-16 h-16 rounded-md shrink-0 bg-light-surface-container-low border border-light-outline-variant/40 flex items-center justify-center p-0.5 overflow-hidden">
+                        <ProductPhotoCarousel
+                          images={getProductImages(p)}
                           alt={p.name}
-                          className={`${getFrameScaleClass(p.photoScaleMode)} rounded-sm`}
+                          scaleClass={getFrameScaleClass(p.photoScaleMode)}
+                          autoPlayMs={3200}
+                          showDots={false}
                         />
+                        {getProductImages(p).length > 1 && (
+                          <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/60 text-white font-mono text-[9px] leading-tight tabular-nums">
+                            {getProductImages(p).length}f
+                          </span>
+                        )}
                       </div>
                       <div className="flex-1 min-w-0 flex flex-col gap-0.5">
                         <div className="flex items-center justify-between gap-1">
@@ -5444,21 +5647,43 @@ export function DasborAdminScreen() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <label
                             htmlFor={`edit-prod-img-${p.id}`}
-                            className="cursor-pointer py-1 px-2.5 rounded-full bg-champagne-cream/80 text-on-champagne-cream font-body text-label-sm truncate max-w-[180px]"
+                            className={`py-1 px-2.5 rounded-full bg-champagne-cream/80 text-on-champagne-cream font-body text-label-sm truncate max-w-[200px] ${
+                              editProdImages.length >= MAX_PRODUCT_IMAGES
+                                ? 'opacity-50 cursor-not-allowed'
+                                : 'cursor-pointer hover:opacity-90'
+                            }`}
                           >
-                            <span>📷 {editProdImgLabel}</span>
+                            <span>
+                              📷{' '}
+                              {editProdImages.length >= MAX_PRODUCT_IMAGES
+                                ? `Maks. ${MAX_PRODUCT_IMAGES}/${MAX_PRODUCT_IMAGES} Foto`
+                                : `${editProdImgLabel} (${editProdImages.length}/${MAX_PRODUCT_IMAGES})`}
+                            </span>
                             <input
                               id={`edit-prod-img-${p.id}`}
                               type="file"
                               accept="image/*"
+                              multiple
+                              disabled={editProdImages.length >= MAX_PRODUCT_IMAGES}
                               className="hidden"
                               onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                if (f) readImageFile(f, (url, name) => {
-                                  setEditProdImg(url);
-                                  setEditProdImgLabel(name);
-                                  setEditProdScale('scale-fit');
-                                });
+                                const inputEl = e.currentTarget;
+                                appendProductImagesFromFiles(
+                                  inputEl.files,
+                                  editProdImages,
+                                  (next, focusIdx) => {
+                                    setEditProdImages(next);
+                                    setEditProdImg(next[0]);
+                                    setEditProdActiveImgIdx(focusIdx);
+                                    setEditProdImgLabel(
+                                      next.length >= MAX_PRODUCT_IMAGES
+                                        ? 'Foto Lengkap'
+                                        : 'Tambah Foto'
+                                    );
+                                    setEditProdScale('scale-fit');
+                                  }
+                                );
+                                inputEl.value = '';
                               }}
                             />
                           </label>
@@ -5479,6 +5704,10 @@ export function DasborAdminScreen() {
                                     Math.max(0, Math.floor(Number(editProdBranchStocks[b.id]) || 0)),
                                   ])
                                 );
+                                const nextImages =
+                                  editProdImages.length > 0
+                                    ? editProdImages.slice(0, MAX_PRODUCT_IMAGES)
+                                    : getProductImages(p);
                                 updateProduct(p.id, {
                                   name: editProdName.trim() || p.name,
                                   catLabel: editProdCat,
@@ -5497,7 +5726,8 @@ export function DasborAdminScreen() {
                                   careNote: editProdCareNote.trim() || undefined,
                                   editionLabel: editProdEdition.trim() || undefined,
                                   desc: editProdDesc.trim() || p.desc,
-                                  img: editProdImg || p.img,
+                                  img: nextImages[0] || p.img,
+                                  images: nextImages,
                                   photoScaleMode: editProdScale,
                                 });
                                 setEditingProdId(null);
@@ -5512,84 +5742,198 @@ export function DasborAdminScreen() {
                           </div>
                         </div>
 
-                        {(editProdImg || p.img) && isSafeMediaUrl(editProdImg || p.img) && (
-                          <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2 flex flex-col gap-1.5">
-                            <div className="flex flex-wrap items-center justify-between gap-1.5">
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleRotateCatalogPhoto(editProdImg || p.img, -90, (next) =>
-                                      setEditProdImg(next)
-                                    )
+                        {(() => {
+                          const editSlots =
+                            editProdImages.length > 0 ? editProdImages : getProductImages(p);
+                          const safeEditIdx = Math.min(
+                            editProdActiveImgIdx,
+                            Math.max(0, editSlots.length - 1)
+                          );
+                          const activeEditUrl = editSlots[safeEditIdx];
+                          return (
+                            <div className="rounded-md bg-light-surface-container-lowest border border-light-outline-variant p-2 flex flex-col gap-2">
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {Array.from({ length: MAX_PRODUCT_IMAGES }).map((_, slotIdx) => {
+                                  const slotUrl = editSlots[slotIdx];
+                                  const isSelected = slotIdx === safeEditIdx && !!slotUrl;
+                                  if (!slotUrl) {
+                                    return (
+                                      <label
+                                        key={`edit-slot-empty-${p.id}-${slotIdx}`}
+                                        htmlFor={`edit-prod-img-${p.id}`}
+                                        className="cursor-pointer h-16 rounded-md border border-dashed border-light-outline-variant bg-light-surface-container-low hover:bg-light-surface-container-high flex flex-col items-center justify-center gap-0.5 text-light-on-surface-variant"
+                                      >
+                                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                                          add_photo_alternate
+                                        </span>
+                                        <span className="font-body text-[9px]">Foto {slotIdx + 1}</span>
+                                      </label>
+                                    );
                                   }
-                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
-                                >
-                                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                                    rotate_left
-                                  </span>
-                                  <span>-90°</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleRotateCatalogPhoto(editProdImg || p.img, 90, (next) =>
-                                      setEditProdImg(next)
-                                    )
-                                  }
-                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
-                                >
-                                  <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                                    rotate_right
-                                  </span>
-                                  <span>+90°</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handleRotateCatalogPhoto(editProdImg || p.img, 180, (next) =>
-                                      setEditProdImg(next)
-                                    )
-                                  }
-                                  className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface"
-                                >
-                                  180°
-                                </button>
+                                  return (
+                                    <div
+                                      key={`edit-slot-${p.id}-${slotIdx}-${slotUrl.slice(0, 20)}`}
+                                      className={`relative h-16 rounded-md overflow-hidden border-2 bg-light-surface-container-high ${
+                                        isSelected
+                                          ? 'border-light-primary'
+                                          : 'border-light-outline-variant/60'
+                                      }`}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditProdActiveImgIdx(slotIdx)}
+                                        className="w-full h-full flex items-center justify-center p-0.5"
+                                      >
+                                        {isSafeMediaUrl(slotUrl) && (
+                                          <img
+                                            src={slotUrl}
+                                            alt={`${p.name} foto ${slotIdx + 1}`}
+                                            className="w-full h-full object-contain rounded-sm"
+                                          />
+                                        )}
+                                      </button>
+                                      <span
+                                        className={`absolute top-0.5 left-0.5 px-1 rounded font-body text-[8px] font-semibold pointer-events-none ${
+                                          slotIdx === 0
+                                            ? 'bg-light-primary text-light-on-primary'
+                                            : 'bg-black/55 text-white'
+                                        }`}
+                                      >
+                                        {slotIdx === 0 ? 'Utama' : `#${slotIdx + 1}`}
+                                      </span>
+                                      {editSlots.length > 1 && (
+                                        <button
+                                          type="button"
+                                          aria-label={`Hapus foto ${slotIdx + 1}`}
+                                          onClick={() => {
+                                            const next = editSlots.filter((_, i) => i !== slotIdx);
+                                            setEditProdImages(next);
+                                            setEditProdImg(next[0]);
+                                            setEditProdActiveImgIdx((prev) =>
+                                              Math.max(0, Math.min(prev, next.length - 1))
+                                            );
+                                            setEditProdImgLabel('Tambah Foto');
+                                          }}
+                                          className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-light-error text-white flex items-center justify-center text-[10px] leading-none"
+                                        >
+                                          ×
+                                        </button>
+                                      )}
+                                      {slotIdx > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = [
+                                              slotUrl,
+                                              ...editSlots.filter((_, i) => i !== slotIdx),
+                                            ];
+                                            setEditProdImages(next);
+                                            setEditProdImg(next[0]);
+                                            setEditProdActiveImgIdx(0);
+                                          }}
+                                          className="absolute bottom-0.5 left-0.5 right-0.5 mx-auto w-fit px-1 rounded bg-light-surface/90 text-light-primary font-body text-[8px] font-semibold"
+                                        >
+                                          Utama
+                                        </button>
+                                      )}
+                                    </div>
+                                  );
+                                })}
                               </div>
-                              <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditProdScale('shrink-fit')}
-                                  className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
-                                    editProdScale === 'shrink-fit'
-                                      ? 'bg-light-primary text-light-on-primary'
-                                      : 'text-light-on-surface-variant'
-                                  }`}
-                                >
-                                  Shrink to Fit
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditProdScale('scale-fit')}
-                                  className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
-                                    editProdScale === 'scale-fit'
-                                      ? 'bg-light-primary text-light-on-primary'
-                                      : 'text-light-on-surface-variant'
-                                  }`}
-                                >
-                                  Scale Max to Fit
-                                </button>
-                              </div>
+
+                              {activeEditUrl && isSafeMediaUrl(activeEditUrl) && (
+                                <>
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleRotateCatalogPhoto(activeEditUrl, -90, (rotated) => {
+                                            const next = editSlots.map((u, i) =>
+                                              i === safeEditIdx ? rotated : u
+                                            );
+                                            setEditProdImages(next);
+                                            setEditProdImg(next[0]);
+                                          })
+                                        }
+                                        className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                                      >
+                                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                          rotate_left
+                                        </span>
+                                        <span>-90°</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleRotateCatalogPhoto(activeEditUrl, 90, (rotated) => {
+                                            const next = editSlots.map((u, i) =>
+                                              i === safeEditIdx ? rotated : u
+                                            );
+                                            setEditProdImages(next);
+                                            setEditProdImg(next[0]);
+                                          })
+                                        }
+                                        className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface inline-flex items-center gap-0.5"
+                                      >
+                                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                          rotate_right
+                                        </span>
+                                        <span>+90°</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleRotateCatalogPhoto(activeEditUrl, 180, (rotated) => {
+                                            const next = editSlots.map((u, i) =>
+                                              i === safeEditIdx ? rotated : u
+                                            );
+                                            setEditProdImages(next);
+                                            setEditProdImg(next[0]);
+                                          })
+                                        }
+                                        className="px-1.5 py-0.5 rounded bg-light-surface-container-high font-body text-[10px] text-light-on-surface"
+                                      >
+                                        180°
+                                      </button>
+                                    </div>
+                                    <div className="inline-flex items-center gap-1 p-0.5 rounded bg-light-surface-container-high border border-light-outline-variant/60">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditProdScale('shrink-fit')}
+                                        className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
+                                          editProdScale === 'shrink-fit'
+                                            ? 'bg-light-primary text-light-on-primary'
+                                            : 'text-light-on-surface-variant'
+                                        }`}
+                                      >
+                                        Shrink to Fit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditProdScale('scale-fit')}
+                                        className={`px-1.5 py-0.5 rounded font-body text-[10px] ${
+                                          editProdScale === 'scale-fit'
+                                            ? 'bg-light-primary text-light-on-primary'
+                                            : 'text-light-on-surface-variant'
+                                        }`}
+                                      >
+                                        Scale Max to Fit
+                                      </button>
+                                    </div>
+                                  </div>
+                                  <div className="w-full h-36 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1 overflow-hidden">
+                                    <img
+                                      src={activeEditUrl}
+                                      alt={`Pratinjau ${p.name} foto ${safeEditIdx + 1}`}
+                                      className={`${getFrameScaleClass(editProdScale)} rounded`}
+                                    />
+                                  </div>
+                                </>
+                              )}
                             </div>
-                            <div className="w-full h-36 rounded bg-light-surface-container-high border border-light-outline-variant/40 flex items-center justify-center p-1 overflow-hidden">
-                              <img
-                                src={editProdImg || p.img}
-                                alt={`Pratinjau ${p.name}`}
-                                className={`${getFrameScaleClass(editProdScale)} rounded`}
-                              />
-                            </div>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -5638,6 +5982,17 @@ export function DasborAdminScreen() {
                         )}
                         <button
                           type="button"
+                          onClick={() => setShareProductTarget(p)}
+                          aria-label={`Bagikan link ${p.name}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-light-surface-container-high border border-light-outline-variant/60 text-light-on-surface font-body text-label-sm hover:border-light-primary hover:text-light-primary whitespace-nowrap"
+                        >
+                          <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                            share
+                          </span>
+                          <span>Bagikan</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             if (isEditing) {
                               setEditingProdId(null);
@@ -5661,8 +6016,15 @@ export function DasborAdminScreen() {
                               setEditProdCareNote(p.careNote || '');
                               setEditProdEdition(p.editionLabel || '');
                               setEditProdDesc(p.desc || '');
-                              setEditProdImg(undefined);
-                              setEditProdImgLabel('Ganti Foto');
+                              const initialEditImages = getProductImages(p);
+                              setEditProdImg(initialEditImages[0]);
+                              setEditProdImages(initialEditImages);
+                              setEditProdActiveImgIdx(0);
+                              setEditProdImgLabel(
+                                initialEditImages.length >= MAX_PRODUCT_IMAGES
+                                  ? 'Foto Lengkap'
+                                  : 'Tambah Foto'
+                              );
                               setEditProdScale(p.photoScaleMode || 'scale-fit');
                             }
                           }}
@@ -5707,6 +6069,11 @@ export function DasborAdminScreen() {
                 );
               })}
             </div>
+            <ShareProductModal
+              product={shareProductTarget}
+              onClose={() => setShareProductTarget(null)}
+              onNotify={showToast}
+            />
             </>
             )}
           </section>

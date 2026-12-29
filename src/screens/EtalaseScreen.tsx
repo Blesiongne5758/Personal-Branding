@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
-import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
+import { getProductImages, ProductPhotoCarousel } from '../components/ProductPhotoCarousel';
+import { ShareProductModal } from '../components/ShareProductModal';
 import { useAtelier } from '../context/AtelierContext';
 import { CATEGORY_META, formatRp } from '../data/initialData';
-import { CategoryId, ProductAvailability } from '../types/atelier';
+import { CategoryId, Product, ProductAvailability } from '../types/atelier';
 import { getFrameScaleClass } from '../utils/imageTransform';
 
 type CatFilter = 'all' | CategoryId;
@@ -19,7 +20,9 @@ export function EtalaseScreen() {
     addToCart,
     favorites,
     toggleFavorite,
+    showToast,
   } = useAtelier();
+  const [shareProduct, setShareProduct] = useState<Product | null>(null);
 
   const resolveCat = (raw?: string): CatFilter => {
     if (!raw || raw === 'all') return 'all';
@@ -145,7 +148,7 @@ export function EtalaseScreen() {
       </header>
 
       {/* Main Scrollable Storefront */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-60 md:pb-12 flex flex-col gap-3.5 md:gap-5">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-5 pb-28 md:pb-12 flex flex-col gap-3.5 md:gap-5">
         {/* Product Search Filter Bar */}
         <div className="flex items-center gap-2 px-3 py-2 rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-sm focus-within:border-light-primary">
           <span className="material-symbols-outlined text-[18px] text-light-primary shrink-0" aria-hidden="true">
@@ -262,17 +265,28 @@ export function EtalaseScreen() {
         {spotlight && !searchTerm.trim() && availFilter === 'all' && (
           <section aria-label="Produk Pilihan">
             <article className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 md:p-5 flex items-center gap-3 md:gap-5 shadow-sm">
-              <button
-                type="button"
+              <div
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate('detail', { productId: spotlight.id });
+                  }
+                }}
                 onClick={() => navigate('detail', { productId: spotlight.id })}
-                className="w-24 h-24 md:w-36 md:h-36 shrink-0 rounded-md overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant/40 flex items-center justify-center p-1"
+                className="w-24 h-24 md:w-36 md:h-36 shrink-0 rounded-md overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant/40 cursor-pointer"
               >
-                <AtelierImage
-                  src={spotlight.img}
+                <ProductPhotoCarousel
+                  images={getProductImages(spotlight)}
                   alt={spotlight.name}
-                  className={`${getFrameScaleClass(spotlight.photoScaleMode)} rounded-sm`}
+                  scaleClass={getFrameScaleClass(spotlight.photoScaleMode)}
+                  autoPlayMs={2800}
+                  slidePaddingClass="p-1"
+                  showDots
+                  dotsPositionClass="bottom-1"
                 />
-              </button>
+              </div>
               <div className="flex-1 min-w-0 flex flex-col gap-1">
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="inline-flex w-fit px-2 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm">
@@ -300,25 +314,38 @@ export function EtalaseScreen() {
                 <p className="font-body text-label-lg text-light-primary tabular-nums">
                   {formatRp(spotlight.price)}
                 </p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    addToCart({
-                      productId: spotlight.id,
-                      name: spotlight.name,
-                      variant: spotlight.variants[0] || 'Signature',
-                      price: spotlight.price,
-                      qty: 1,
-                      img: spotlight.img,
-                    })
-                  }
-                  className="mt-1 inline-flex w-fit items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change"
-                >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    add_shopping_cart
-                  </span>
-                  <span>Tambah ke Tas</span>
-                </button>
+                <div className="mt-1 flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addToCart({
+                        productId: spotlight.id,
+                        name: spotlight.name,
+                        variant: spotlight.variants[0] || 'Signature',
+                        price: spotlight.price,
+                        qty: 1,
+                        img: spotlight.img,
+                      })
+                    }
+                    className="inline-flex w-fit items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      add_shopping_cart
+                    </span>
+                    <span>Tambah ke Tas</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShareProduct(spotlight)}
+                    aria-label={`Bagikan ${spotlight.name}`}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-light-surface-container-highest border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary hover:text-light-primary transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      share
+                    </span>
+                    <span>Bagikan</span>
+                  </button>
+                </div>
               </div>
             </article>
           </section>
@@ -340,7 +367,7 @@ export function EtalaseScreen() {
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-5 items-stretch">
-              {filteredProducts.map((item) => {
+              {filteredProducts.map((item, idx) => {
                 const favKey = `prod-${item.id}`;
                 const isFav = favorites.includes(favKey);
                 const isPreorder = item.availability === 'preorder';
@@ -351,17 +378,29 @@ export function EtalaseScreen() {
                   >
                     <div>
                       <div className="relative aspect-square bg-light-surface-container-low overflow-hidden">
-                        <button
-                          type="button"
-                          onClick={() => navigate('detail', { productId: item.id })}
-                          className="w-full h-full flex items-center justify-center p-1.5"
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              navigate('detail', { productId: item.id });
+                            }
+                          }}
+                          className="w-full h-full cursor-pointer"
                         >
-                          <AtelierImage
-                            src={item.img}
+                          <ProductPhotoCarousel
+                            images={getProductImages(item)}
                             alt={item.name}
-                            className={`${getFrameScaleClass(item.photoScaleMode)} rounded-sm`}
+                            scaleClass={getFrameScaleClass(item.photoScaleMode)}
+                            autoPlayMs={2800}
+                            staggerIndex={idx}
+                            slidePaddingClass="p-1.5"
+                            showDots
+                            dotsPositionClass="bottom-1.5"
+                            onClickImage={() => navigate('detail', { productId: item.id })}
                           />
-                        </button>
+                        </div>
                         <span
                           className={`absolute top-2 left-2 px-2 py-0.5 rounded-full font-body text-[10px] font-semibold shadow-sm ${
                             isPreorder
@@ -371,21 +410,36 @@ export function EtalaseScreen() {
                         >
                           {isPreorder ? 'Pre-Order' : 'Ready'}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => toggleFavorite(favKey)}
-                          aria-label={`Favoritkan ${item.name}`}
-                          className="absolute top-2 right-2 w-7 h-7 rounded-full bg-light-surface/85 flex items-center justify-center text-light-primary"
-                        >
-                          <span
-                            className={`material-symbols-outlined text-[16px] ${
-                              isFav ? 'material-symbols-filled' : ''
-                            }`}
-                            aria-hidden="true"
+                        <div className="absolute top-2 right-2 z-10 flex flex-col gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => toggleFavorite(favKey)}
+                            aria-label={`Favoritkan ${item.name}`}
+                            className="w-7 h-7 rounded-full bg-light-surface/85 backdrop-blur-xs shadow-sm flex items-center justify-center text-light-primary hover:bg-light-surface transition-colors"
                           >
-                            favorite
-                          </span>
-                        </button>
+                            <span
+                              className={`material-symbols-outlined text-[16px] ${
+                                isFav ? 'material-symbols-filled' : ''
+                              }`}
+                              aria-hidden="true"
+                            >
+                              favorite
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setShareProduct(item);
+                            }}
+                            aria-label={`Bagikan link ${item.name}`}
+                            className="w-7 h-7 rounded-full bg-light-surface/85 backdrop-blur-xs shadow-sm flex items-center justify-center text-light-on-surface hover:text-light-primary hover:bg-light-surface transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              share
+                            </span>
+                          </button>
+                        </div>
                       </div>
                       <div className="p-2.5">
                         <p className="font-body text-label-sm text-light-on-surface-variant truncate">
@@ -431,12 +485,8 @@ export function EtalaseScreen() {
         </section>
       </main>
 
-      {/* Mobile Floating Bottom Nav Above Hot Categories Footer */}
-      <MobileFloatingFooterDock
-        activeScreen="etalase"
-        variant="store"
-        footerClassName="px-3 pt-2 pb-2"
-      >
+      {/* Mobile Hot Categories Footer (Bottom Navigation Removed) */}
+      <footer className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]">
         <section aria-label="Hot Categories Horizontal">
           <div className="flex items-center justify-between mb-1.5 px-1">
             <div className="flex items-center gap-1">
@@ -490,7 +540,12 @@ export function EtalaseScreen() {
             })}
           </div>
         </section>
-      </MobileFloatingFooterDock>
+      </footer>
+      <ShareProductModal
+        product={shareProduct}
+        onClose={() => setShareProduct(null)}
+        onNotify={showToast}
+      />
     </div>
   );
 }

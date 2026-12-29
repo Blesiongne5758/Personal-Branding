@@ -10,7 +10,6 @@ import { OthelloGame } from '../components/games/OthelloGame';
 import { PowPetGame } from '../components/games/PowPetGame';
 import { TetrisGame } from '../components/games/TetrisGame';
 import { HiburanSongsTab } from '../components/HiburanSongsTab';
-import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { YouTubeChannelPlayer } from '../components/YouTubeChannelPlayer';
 import { useAtelier } from '../context/AtelierContext';
 import { MovieItem } from '../types/atelier';
@@ -668,7 +667,7 @@ export function HiburanScreen() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-48 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
+      <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-12 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
         {/* Top Mode Switcher: My Channel / Free TV Live / Game 4 Fun */}
         <div className="md:col-span-12">
           <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 p-1 rounded-full bg-light-surface-container-high max-w-2xl">
@@ -1329,9 +1328,6 @@ export function HiburanScreen() {
           </>
         )}
       </main>
-
-      {/* Mobile Floating Bottom Navigation Above Footer */}
-      <MobileFloatingFooterDock activeScreen="hiburan" variant="home" />
 
       {/* Public One-Time Per-User VPN Information for International Free TV Live */}
       <FreeTvVpnNoticeModal open={showVpnNotice && mode === 'tv'} onClose={handleCloseVpnNotice} />

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { BalqisSpeakingAvatar } from '../components/BalqisSpeakingAvatar';
 import { HolidayBackdropLayer } from '../components/HolidayBackdropLayer';
+import { getProductImages, ProductPhotoCarousel } from '../components/ProductPhotoCarousel';
 import { SharedBottomNav } from '../components/SharedBottomNav';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp, IMAGES } from '../data/initialData';
@@ -1048,15 +1049,24 @@ export function HomeShowcaseScreen() {
                     }}
                     className="flex flex-col items-start gap-1 p-1.5 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/70 border border-on-glass-surface/15 transition-colors duration-state-change text-left"
                   >
-                    <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/50 bg-black/20 flex items-center justify-center p-1">
-                      <AtelierImage
-                        src={prod.img}
+                    <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/50 bg-black/20">
+                      <ProductPhotoCarousel
+                        images={getProductImages(prod)}
                         alt={prod.name}
-                        className={`${getFrameScaleClass(prod.photoScaleMode)} rounded-sm`}
+                        scaleClass={getFrameScaleClass(prod.photoScaleMode)}
+                        autoPlayMs={2600}
+                        staggerIndex={idx}
+                        slidePaddingClass="p-1"
+                        showDots={false}
                       />
                       {idx === 0 && (
-                        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">
+                        <span className="absolute top-1 left-1 z-10 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">
                           Terbaru
+                        </span>
+                      )}
+                      {getProductImages(prod).length > 1 && (
+                        <span className="absolute bottom-1 right-1 z-10 px-1 py-0.5 rounded bg-black/55 text-white font-mono text-[8px] leading-none tabular-nums">
+                          {getProductImages(prod).length} foto
                         </span>
                       )}
                     </div>
@@ -1515,15 +1525,24 @@ export function HomeShowcaseScreen() {
                       }}
                       className="flex flex-col items-start gap-1.5 p-2 rounded-lg bg-on-glass-surface/10 hover:bg-light-primary-container/70 border border-on-glass-surface/15 transition-colors duration-state-change text-left"
                     >
-                      <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/55 bg-black/20 flex items-center justify-center p-1">
-                        <AtelierImage
-                          src={prod.img}
+                      <div className="relative w-full aspect-square rounded-md overflow-hidden border border-champagne-cream/55 bg-black/20">
+                        <ProductPhotoCarousel
+                          images={getProductImages(prod)}
                           alt={prod.name}
-                          className={`${getFrameScaleClass(prod.photoScaleMode)} rounded-sm`}
+                          scaleClass={getFrameScaleClass(prod.photoScaleMode)}
+                          autoPlayMs={2600}
+                          staggerIndex={idx}
+                          slidePaddingClass="p-1"
+                          showDots={false}
                         />
                         {idx === 0 && (
-                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">
+                          <span className="absolute top-1 left-1 z-10 px-1.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[9px] font-semibold">
                             Terbaru
+                          </span>
+                        )}
+                        {getProductImages(prod).length > 1 && (
+                          <span className="absolute bottom-1 right-1 z-10 px-1 py-0.5 rounded bg-black/55 text-white font-mono text-[8px] leading-none tabular-nums">
+                            {getProductImages(prod).length} foto
                           </span>
                         )}
                       </div>

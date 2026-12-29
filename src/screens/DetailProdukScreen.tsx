@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AtelierImage } from '../components/AtelierImage';
-import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
+import { getProductImages, ProductPhotoCarousel } from '../components/ProductPhotoCarousel';
+import { ShareProductModal } from '../components/ShareProductModal';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 import { getFrameScaleClass } from '../utils/imageTransform';
@@ -30,11 +30,14 @@ export function DetailProdukScreen() {
     product?.variants[0] || 'Signature'
   );
   const [qty, setQty] = useState(1);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
+  const [isShareOpen, setIsShareOpen] = useState(false);
 
   useEffect(() => {
     if (!product) return;
     setSelectedVariant(product.variants[0] || 'Signature');
     setQty(1);
+    setActivePhotoIdx(0);
   }, [product?.id]);
 
   useEffect(() => {
@@ -85,7 +88,7 @@ export function DetailProdukScreen() {
             </div>
           </div>
         </header>
-        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-48 md:pb-12">
+        <main className="flex-1 w-full max-w-2xl mx-auto px-4 py-12 flex flex-col items-center justify-center text-center gap-3 pb-12">
           <span className="material-symbols-outlined text-[42px] text-light-primary" aria-hidden="true">
             inventory_2
           </span>
@@ -103,7 +106,6 @@ export function DetailProdukScreen() {
             Kembali ke Etalase
           </button>
         </main>
-        <MobileFloatingFooterDock activeScreen="etalase" variant="store" />
       </div>
     );
   }
@@ -156,6 +158,16 @@ export function DetailProdukScreen() {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setIsShareOpen(true)}
+              aria-label={`Bagikan link ${product.name}`}
+              className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:text-light-primary transition-colors"
+            >
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                share
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => toggleFavorite(favKey)}
               aria-label="Simpan ke Wishlist"
               className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-primary"
@@ -187,34 +199,68 @@ export function DetailProdukScreen() {
       </header>
 
       {/* Main Product Content */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-52 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-24 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
         {/* Product Showcase Media */}
-        <div className="md:col-span-6 relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm flex items-center justify-center p-2 sm:p-3">
-          <AtelierImage
-            src={product.img}
-            alt={product.name}
-            className={`${getFrameScaleClass(product.photoScaleMode)} rounded-lg`}
-          />
-          <div className="absolute top-3 left-3 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream shadow-sm">
-            <span
-              className="material-symbols-outlined material-symbols-filled text-[14px]"
-              aria-hidden="true"
-            >
-              auto_awesome
-            </span>
-            <span className="font-body text-label-sm">Pilihan Karakter</span>
+        <div className="md:col-span-6 flex flex-col gap-2.5">
+          <div className="relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm">
+            <ProductPhotoCarousel
+              images={getProductImages(product)}
+              alt={product.name}
+              scaleClass={getFrameScaleClass(product.photoScaleMode)}
+              autoPlayMs={3200}
+              slidePaddingClass="p-2 sm:p-3"
+              imageClassName="rounded-lg"
+              showArrows
+              showDots
+              showCounter
+              dotsPositionClass="bottom-3"
+              activeIndex={activePhotoIdx}
+              onActiveIndexChange={setActivePhotoIdx}
+            />
+            <div className="absolute top-3 left-3 z-10 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-champagne-cream text-on-champagne-cream shadow-sm">
+              <span
+                className="material-symbols-outlined material-symbols-filled text-[14px]"
+                aria-hidden="true"
+              >
+                auto_awesome
+              </span>
+              <span className="font-body text-label-sm">Pilihan Karakter</span>
+            </div>
+            <div className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-glass-surface/85 text-on-glass-surface backdrop-blur-md">
+              <span
+                className="material-symbols-outlined material-symbols-filled text-[14px] text-champagne-cream"
+                aria-hidden="true"
+              >
+                star
+              </span>
+              <span className="font-body text-label-sm tabular-nums">
+                {product.rating} ({product.reviews})
+              </span>
+            </div>
           </div>
-          <div className="absolute bottom-3 right-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-glass-surface/85 text-on-glass-surface backdrop-blur-md">
-            <span
-              className="material-symbols-outlined material-symbols-filled text-[14px] text-champagne-cream"
-              aria-hidden="true"
-            >
-              star
-            </span>
-            <span className="font-body text-label-sm tabular-nums">
-              {product.rating} ({product.reviews})
-            </span>
-          </div>
+          {getProductImages(product).length > 1 && (
+            <div className="grid grid-cols-3 gap-2">
+              {getProductImages(product).map((imgUrl, idx) => (
+                <button
+                  key={`${product.id}-thumb-${idx}`}
+                  type="button"
+                  onClick={() => setActivePhotoIdx(idx)}
+                  aria-label={`Lihat foto ${idx + 1} ${product.name}`}
+                  className={`aspect-[4/3] rounded-lg overflow-hidden bg-light-surface-container-low p-1 flex items-center justify-center transition-all border-2 ${
+                    activePhotoIdx === idx
+                      ? 'border-light-primary shadow-sm'
+                      : 'border-light-outline-variant/50 hover:border-light-primary/50'
+                  }`}
+                >
+                  <img
+                    src={imgUrl}
+                    alt={`${product.name} - foto ${idx + 1}`}
+                    className="w-full h-full object-contain rounded"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Right Purchase Column */}
@@ -243,9 +289,21 @@ export function DetailProdukScreen() {
           <h2 className="font-headline text-headline-lg text-light-on-surface text-balance">
             {product.name}
           </h2>
-          <p className="font-body text-headline-md text-light-primary tabular-nums">
-            {formatRp(product.price)}
-          </p>
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <p className="font-body text-headline-md text-light-primary tabular-nums">
+              {formatRp(product.price)}
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsShareOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container-high border border-light-outline-variant/70 text-light-on-surface font-body text-label-sm hover:border-light-primary hover:text-light-primary transition-colors"
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                share
+              </span>
+              <span>Bagikan Link</span>
+            </button>
+          </div>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty whitespace-pre-line mt-1">
             {product.desc}
           </p>
@@ -430,12 +488,8 @@ export function DetailProdukScreen() {
         </div>
       </main>
 
-      {/* Mobile Floating Bottom Nav Above Action Footer */}
-      <MobileFloatingFooterDock
-        activeScreen="etalase"
-        variant="store"
-        footerClassName="px-4 py-2.5 flex items-center gap-2.5"
-      >
+      {/* Mobile Action Footer (Bottom Navigation Removed) */}
+      <footer className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-light-surface/95 backdrop-blur-md border-t border-light-outline-variant/50 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] flex items-center gap-2.5">
         <button
           type="button"
           onClick={() => navigate('booking')}
@@ -454,7 +508,12 @@ export function DetailProdukScreen() {
           </span>
           <span>{isOutOfStock ? 'Stok Habis' : 'Tambah ke Tas'}</span>
         </button>
-      </MobileFloatingFooterDock>
+      </footer>
+      <ShareProductModal
+        product={isShareOpen ? product : null}
+        onClose={() => setIsShareOpen(false)}
+        onNotify={showToast}
+      />
     </div>
   );
 }

@@ -461,10 +461,18 @@ function migrateProducts(rawProducts?: Product[], allowEmpty = false): Product[]
       p.id === 13 && p.name.endsWith('Velvet Lip Set') && p.name !== 'Atelier Velvet Lip Set'
         ? 'Atelier Velvet Lip Set'
         : p.name;
+    const primaryImg = !p.img || isExpiredAidaUrl(p.img) ? seedMatch?.img || IMAGES.bag : p.img;
+    const rawImages = Array.isArray(p.images)
+      ? p.images
+          .map((u) => (typeof u === 'string' ? u.trim() : ''))
+          .filter((u) => Boolean(u) && !isExpiredAidaUrl(u))
+      : [];
+    const dedupedImages = Array.from(new Set([primaryImg, ...rawImages])).slice(0, 3);
     return {
       ...p,
       name: cleanName,
-      img: !p.img || isExpiredAidaUrl(p.img) ? seedMatch?.img || IMAGES.bag : p.img,
+      img: dedupedImages[0] || primaryImg,
+      images: dedupedImages,
       availability: p.availability || (p.catId === 'jastip-pony' ? 'preorder' : 'ready'),
     };
   });
@@ -1194,6 +1202,7 @@ interface AtelierContextValue {
     editionLabel?: string;
     showcase?: boolean;
     img?: string;
+    images?: string[];
     photoScaleMode?: DiaryPhotoScaleMode;
   }) => void;
   updateProduct: (
@@ -1217,6 +1226,7 @@ interface AtelierContextValue {
         | 'editionLabel'
         | 'showcase'
         | 'img'
+        | 'images'
         | 'photoScaleMode'
       >
     >
@@ -3367,6 +3377,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     editionLabel?: string;
     showcase?: boolean;
     img?: string;
+    images?: string[];
     photoScaleMode?: DiaryPhotoScaleMode;
   }) => {
     const catId = CAT_LABEL_TO_ID[p.catLabel] || 'aksesori-kepala';
@@ -3413,7 +3424,19 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       careNote: p.careNote?.trim() || undefined,
       editionLabel: p.editionLabel?.trim() || undefined,
       variants: cleanVariants.length > 0 ? cleanVariants : ['Signature', 'Champagne'],
-      img: p.img || INITIAL_PRODUCTS[0].img,
+      ...(() => {
+        const supplied = Array.isArray(p.images)
+          ? p.images.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean)
+          : [];
+        const fallbackImg = p.img?.trim() || supplied[0] || INITIAL_PRODUCTS[0].img;
+        const mergedImages = Array.from(
+          new Set([fallbackImg, ...supplied])
+        ).slice(0, 3);
+        return {
+          img: mergedImages[0] || INITIAL_PRODUCTS[0].img,
+          images: mergedImages,
+        };
+      })(),
       photoScaleMode: p.photoScaleMode || 'scale-fit',
     };
     const pubNotif: PublicNotificationItem = {
@@ -3455,6 +3478,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         | 'editionLabel'
         | 'showcase'
         | 'img'
+        | 'images'
         | 'photoScaleMode'
       >
     >
@@ -3479,9 +3503,26 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         const nextStock = patch.branchStocks
           ? sumBranchStocks(nextBranchStocks, prev.branches, p.stock)
           : patch.stock ?? p.stock;
+        const nextImages = patch.images
+          ? Array.from(
+              new Set(
+                patch.images
+                  .map((u) => (typeof u === 'string' ? u.trim() : ''))
+                  .filter(Boolean)
+              )
+            ).slice(0, 3)
+          : patch.img
+            ? Array.from(
+                new Set([patch.img.trim(), ...(Array.isArray(p.images) ? p.images.slice(1) : [])].filter(Boolean))
+              ).slice(0, 3)
+            : p.images;
+        const nextPrimaryImg =
+          (nextImages && nextImages[0]) || patch.img || p.img;
         return {
           ...p,
           ...patch,
+          img: nextPrimaryImg,
+          images: nextImages && nextImages.length > 0 ? nextImages : [nextPrimaryImg],
           stock: Math.max(0, Math.floor(Number(nextStock) || 0)),
           branchStocks: nextBranchStocks,
           catLabel: nextCatLabel,

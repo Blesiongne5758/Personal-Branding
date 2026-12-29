@@ -115,6 +115,7 @@ export interface Product {
   postedAt?: number;
   variants: string[];
   img: string;
+  images?: string[];
   photoScaleMode?: DiaryPhotoScaleMode;
 }
 
