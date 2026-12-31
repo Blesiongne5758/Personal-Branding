@@ -288,7 +288,7 @@ export function HomeShowcaseScreen() {
       </div>
 
       {/* Mobile Floating Top App Bar */}
-      <header className="md:hidden fixed top-2.5 inset-x-3 z-40 rounded-full bg-glass-surface/80 backdrop-blur-md border border-champagne-cream/35 px-2.5 py-1.5 shadow-2xl flex items-center gap-2">
+      <header className="liquid-glass-nav md:hidden fixed top-2.5 inset-x-3 z-40 rounded-full px-2.5 py-1.5 flex items-center gap-2">
         <button
           type="button"
           onClick={() => {
@@ -304,7 +304,7 @@ export function HomeShowcaseScreen() {
             alt={adminProfile.displayName}
             className="w-9 h-9 rounded-full object-cover border-2 border-champagne-cream shadow-md"
           />
-          <span className="w-5 h-5 rounded-full bg-glass-surface/75 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center text-on-glass-surface">
+          <span className="liquid-glass-btn w-5 h-5 rounded-full flex items-center justify-center text-on-glass-surface">
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               expand_more
             </span>
@@ -313,10 +313,10 @@ export function HomeShowcaseScreen() {
 
         <form
           onSubmit={handleSearchSubmit}
-          className="flex-1 min-w-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30"
+          className="liquid-glass-btn flex-1 min-w-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full"
         >
           <span
-            className="material-symbols-outlined text-[16px] text-on-glass-surface/80 shrink-0"
+            className="material-symbols-outlined text-[16px] text-on-glass-surface/85 shrink-0"
             aria-hidden="true"
           >
             search
@@ -331,41 +331,45 @@ export function HomeShowcaseScreen() {
         </form>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setNotifOpen((v) => !v);
-              setProfileOpen(false);
-              setQuickMenuOpen(false);
-            }}
-            aria-label="Notifikasi"
-            className="relative w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center hover:bg-light-primary-container/80 transition-colors"
-          >
-            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-              notifications
-            </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setNotifOpen((v) => !v);
+                setProfileOpen(false);
+                setQuickMenuOpen(false);
+              }}
+              aria-label="Notifikasi"
+              className="liquid-glass-btn w-8 h-8 rounded-full flex items-center justify-center text-on-glass-surface"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                notifications
+              </span>
+            </button>
             {unreadPublicNotifCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
+              <span className="pointer-events-none absolute -top-1 -right-1 z-10 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
                 {unreadPublicNotifCount}
               </span>
             )}
-          </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('cart')}
-            aria-label="Keranjang Belanja"
-            className="relative w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center hover:bg-light-primary-container/80 transition-colors"
-          >
-            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-              shopping_bag
-            </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => navigate('cart')}
+              aria-label="Keranjang Belanja"
+              className="liquid-glass-btn w-8 h-8 rounded-full flex items-center justify-center text-on-glass-surface"
+            >
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                shopping_bag
+              </span>
+            </button>
             {cartCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
+              <span className="pointer-events-none absolute -top-1 -right-1 z-10 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-label-sm flex items-center justify-center tabular-nums">
                 {cartCount}
               </span>
             )}
-          </button>
+          </div>
 
           <button
             type="button"
@@ -375,7 +379,7 @@ export function HomeShowcaseScreen() {
               setNotifOpen(false);
             }}
             aria-label="Menu"
-            className="w-8 h-8 rounded-full bg-glass-surface/70 backdrop-blur-md border border-on-glass-surface/30 flex items-center justify-center hover:bg-light-primary-container/80 transition-colors"
+            className="liquid-glass-btn w-8 h-8 rounded-full flex items-center justify-center text-on-glass-surface"
           >
             <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
               menu
@@ -785,9 +789,9 @@ export function HomeShowcaseScreen() {
           <button
             type="button"
             onClick={() => navigate('my-diary')}
-            className="w-full cursor-pointer inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-lg hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
+            className="liquid-glass-btn-accent btn-shimmer w-full cursor-pointer inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-full active:scale-95 whitespace-nowrap shrink-0"
           >
-            <span className="font-body text-[11px] font-semibold leading-none">My Diary</span>
+            <span className="font-body text-[11px] font-bold leading-none">My Diary</span>
             <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
               arrow_forward
             </span>
@@ -799,10 +803,10 @@ export function HomeShowcaseScreen() {
           <button
             type="button"
             onClick={() => setLabelsVisible((v) => !v)}
-            className={`w-11 py-1.5 rounded-lg backdrop-blur-md border flex flex-col items-center gap-0.5 text-on-glass-surface transition-colors duration-state-change ${
+            className={`w-11 py-1.5 rounded-xl flex flex-col items-center gap-0.5 ${
               labelsVisible
-                ? 'bg-glass-surface/70 border-on-glass-surface/30 hover:bg-light-primary-container/80'
-                : 'bg-light-primary-container/90 border-champagne-cream'
+                ? 'liquid-glass-btn text-on-glass-surface'
+                : 'liquid-glass-btn-accent'
             }`}
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -825,15 +829,15 @@ export function HomeShowcaseScreen() {
             aria-label="Pilih Aksesoris Lainnya"
             className="pointer-events-auto absolute top-[3%] right-3 flex items-center gap-1.5 group whitespace-nowrap"
           >
-            <span className="w-8 h-8 rounded-full bg-glass-surface/85 backdrop-blur-md border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+            <span className="w-8 h-8 rounded-full bg-glass-surface/65 backdrop-blur-md border-2 border-champagne-cream/90 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
                 src={newestProductsByCat['aksesori-kepala'][0]?.img || IMAGES.sunhat}
                 alt="Aksesoris Lainnya"
                 className="w-full h-full rounded-full object-cover"
               />
             </span>
-            <span className="px-2.5 py-0.5 rounded-full bg-glass-surface/85 backdrop-blur-md border border-on-glass-surface/35 font-body text-[11px] text-on-glass-surface shadow-md">
-              Aksesoris Lainnya ›
+            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full font-body text-[11px] text-on-glass-surface">
+              <span>Aksesoris Lainnya ›</span>
             </span>
           </button>
 
@@ -844,15 +848,15 @@ export function HomeShowcaseScreen() {
             aria-label="Pilih Kecantikan"
             className="pointer-events-auto absolute top-[14%] right-3 flex items-center gap-1 group whitespace-nowrap"
           >
-            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+            <span className="w-8 h-8 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
                 src={newestProductsByCat.kecantikan[0]?.img || IMAGES.beauty}
                 alt="Kecantikan"
                 className="w-full h-full rounded-full object-cover"
               />
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
-              Kecantikan
+            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full font-body text-[11px] text-on-glass-surface">
+              <span>Kecantikan</span>
             </span>
           </button>
 
@@ -863,15 +867,15 @@ export function HomeShowcaseScreen() {
             aria-label="Pilih Pakaian"
             className="pointer-events-auto absolute top-[40%] right-3 flex items-center gap-1 group whitespace-nowrap"
           >
-            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+            <span className="w-8 h-8 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
                 src={newestProductsByCat.pakaian[0]?.img || IMAGES.dress}
                 alt="Pakaian"
                 className="w-full h-full rounded-full object-cover"
               />
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
-              Pakaian
+            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full font-body text-[11px] text-on-glass-surface">
+              <span>Pakaian</span>
             </span>
           </button>
 
@@ -882,15 +886,15 @@ export function HomeShowcaseScreen() {
             aria-label="Pilih Tas"
             className="pointer-events-auto absolute top-[50%] right-16 flex items-center gap-1 group whitespace-nowrap"
           >
-            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+            <span className="w-8 h-8 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
                 src={newestProductsByCat.tas[0]?.img || IMAGES.bag}
                 alt="Tas"
                 className="w-full h-full rounded-full object-cover"
               />
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-glass-surface/80 font-body text-[11px] text-on-glass-surface">
-              Tas
+            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full font-body text-[11px] text-on-glass-surface">
+              <span>Tas</span>
             </span>
           </button>
 
@@ -901,15 +905,15 @@ export function HomeShowcaseScreen() {
             aria-label="Pilih Sepatu"
             className="pointer-events-auto absolute top-[70%] right-4 flex items-center gap-1 group whitespace-nowrap"
           >
-            <span className="w-8 h-8 rounded-full bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/50 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+            <span className="w-8 h-8 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-md overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <AtelierImage
                 src={newestProductsByCat.sepatu[0]?.img || IMAGES.heels}
                 alt="Sepatu"
                 className="w-full h-full rounded-full object-cover"
               />
             </span>
-            <span className="px-2 py-0.5 rounded-full bg-glass-surface/85 font-body text-[11px] text-on-glass-surface">
-              Sepatu
+            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full font-body text-[11px] text-on-glass-surface">
+              <span>Sepatu</span>
             </span>
           </button>
 
@@ -920,7 +924,7 @@ export function HomeShowcaseScreen() {
               onClick={() => handleHotspot('cake', 'cake')}
               aria-label={`Lihat ${activeCakeTitle}`}
               style={{ borderColor: activeCompanionAccentHex }}
-              className="pointer-events-auto -translate-y-11 inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-xl hover:bg-light-primary-container/85 transition-colors duration-state-change max-w-[168px] text-left shrink-0"
+              className="liquid-glass-btn pointer-events-auto -translate-y-11 inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl text-on-glass-surface max-w-[168px] text-left shrink-0"
             >
               <div
                 className="relative w-9 h-9 rounded-lg overflow-hidden border shrink-0"
@@ -952,7 +956,7 @@ export function HomeShowcaseScreen() {
               onClick={() => handleHotspot('pony', 'pony')}
               aria-label={`Lihat ${activePonyTitle}`}
               style={{ borderColor: activeCompanionAccentHex }}
-              className="pointer-events-auto inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-xl hover:bg-light-primary-container/85 transition-colors duration-state-change max-w-[168px] text-left shrink-0"
+              className="liquid-glass-btn pointer-events-auto inline-flex items-center gap-2 p-1.5 pr-2.5 rounded-xl text-on-glass-surface max-w-[168px] text-left shrink-0"
             >
               <div
                 className="relative w-9 h-9 rounded-lg overflow-hidden border shrink-0"
@@ -1087,7 +1091,7 @@ export function HomeShowcaseScreen() {
                 setActiveRadial(null);
                 navigate('etalase', { cat });
               }}
-              className="mt-2.5 w-full py-2 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1 hover:opacity-95 shrink-0"
+              className="liquid-glass-btn-accent mt-2.5 w-full py-2 px-3 rounded-full font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1 shrink-0"
             >
               <span>Lihat Semua ({radialProducts.length})</span>
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
@@ -1126,9 +1130,9 @@ export function HomeShowcaseScreen() {
               <button
                 type="button"
                 onClick={() => navigate('my-diary')}
-                className="mt-1 w-fit cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream/95 text-on-champagne-cream shadow-md hover:opacity-95 active:scale-95 transition-transform duration-state-change whitespace-nowrap shrink-0"
+                className="liquid-glass-btn-accent btn-shimmer mt-1 w-fit cursor-pointer inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full active:scale-95 whitespace-nowrap shrink-0"
               >
-                <span className="font-body text-label-sm font-semibold leading-none">My Diary</span>
+                <span className="font-body text-label-sm font-bold leading-none">My Diary</span>
                 <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                   arrow_forward
                 </span>
@@ -1139,7 +1143,7 @@ export function HomeShowcaseScreen() {
           {/* Quick Product Search */}
           <form
             onSubmit={handleSearchSubmit}
-            className="flex items-center gap-2 px-3.5 lg:px-4 py-1.5 lg:py-2 rounded-full bg-glass-surface/75 border border-on-glass-surface/30 focus-within:border-champagne-cream transition-colors"
+            className="liquid-glass-nav flex items-center gap-2 px-3.5 lg:px-4 py-1.5 lg:py-2 rounded-full focus-within:border-champagne-cream transition-colors"
           >
             <span
               className="material-symbols-outlined text-[18px] text-champagne-cream/90 shrink-0"
@@ -1152,13 +1156,13 @@ export function HomeShowcaseScreen() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari produk atelier, tas, gaun..."
-              className="w-full min-w-0 bg-transparent border-none p-0 font-body text-label-sm lg:text-label-lg text-on-glass-surface placeholder:text-on-glass-surface/70 focus:outline-none focus:ring-0"
+              className="w-full min-w-0 bg-transparent border-none p-0 font-body text-label-sm lg:text-label-lg text-on-glass-surface placeholder:text-on-glass-surface/75 focus:outline-none focus:ring-0"
             />
             <button
               type="submit"
-              className="px-2.5 lg:px-3 py-1 rounded-full bg-light-primary-container text-on-glass-surface font-body text-label-sm whitespace-nowrap shrink-0 hover:bg-light-primary transition-colors"
+              className="liquid-glass-btn-accent px-3 py-1 rounded-full font-body text-label-sm font-semibold whitespace-nowrap shrink-0"
             >
-              Cari
+              <span>Cari</span>
             </button>
           </form>
 
@@ -1167,7 +1171,7 @@ export function HomeShowcaseScreen() {
             <button
               type="button"
               onClick={() => navigate('etalase', { cat: 'all' })}
-              className="inline-flex items-center gap-1.5 lg:gap-2 px-4 lg:px-6 py-2 lg:py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream shadow-lg hover:opacity-95 transition-opacity duration-state-change whitespace-nowrap shrink-0"
+              className="liquid-glass-btn-accent inline-flex items-center gap-1.5 lg:gap-2 px-4 lg:px-6 py-2 lg:py-2.5 rounded-full font-semibold active:scale-95 whitespace-nowrap shrink-0"
             >
               <span className="font-body text-label-sm lg:text-label-lg">Start Shopping</span>
               <span className="material-symbols-outlined text-[16px] lg:text-[18px]" aria-hidden="true">
@@ -1177,7 +1181,7 @@ export function HomeShowcaseScreen() {
             <button
               type="button"
               onClick={() => navigate('mytrip')}
-              className="inline-flex items-center gap-1.5 lg:gap-2 px-4 lg:px-5 py-2 lg:py-2.5 rounded-full bg-glass-surface/80 border border-champagne-cream/60 text-on-glass-surface font-body text-label-sm lg:text-label-lg hover:bg-light-primary-container transition-colors duration-state-change whitespace-nowrap shrink-0"
+              className="liquid-glass-btn inline-flex items-center gap-1.5 lg:gap-2 px-4 lg:px-5 py-2 lg:py-2.5 rounded-full text-on-glass-surface font-body text-label-sm lg:text-label-lg active:scale-95 whitespace-nowrap shrink-0"
             >
               <span
                 className="material-symbols-outlined text-[16px] lg:text-[18px] text-champagne-cream"
@@ -1189,90 +1193,72 @@ export function HomeShowcaseScreen() {
             </button>
           </div>
 
-          {/* Quiet Inline Quick Access Links */}
-          <div className="flex flex-wrap items-center gap-2 lg:gap-3 pt-2.5 lg:pt-3 border-t border-on-glass-surface/15 font-body text-[11px] lg:text-label-sm text-on-glass-surface/85">
+          {/* Liquid Glass Quick Access Buttons */}
+          <div className="flex flex-wrap items-center gap-1.5 lg:gap-2 pt-2.5 lg:pt-3 border-t border-white/20 font-body text-[11px] lg:text-label-sm">
             <button
               type="button"
               onClick={() => navigate('booking')}
-              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="liquid-glass-btn px-2.5 py-1 rounded-full text-on-glass-surface/95 inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[14px] text-champagne-cream" aria-hidden="true">
                 calendar_month
               </span>
               <span>Booking Fitting</span>
             </button>
-            <span aria-hidden="true" className="text-on-glass-surface/40">
-              ·
-            </span>
             <button
               type="button"
               onClick={() => navigate('pemesan')}
-              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="liquid-glass-btn px-2.5 py-1 rounded-full text-on-glass-surface/95 inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[14px] text-champagne-cream" aria-hidden="true">
                 receipt_long
               </span>
               <span>Daftar Pemesan</span>
             </button>
-            <span aria-hidden="true" className="text-on-glass-surface/40">
-              ·
-            </span>
             <button
               type="button"
               onClick={() => navigate('komentar')}
-              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="liquid-glass-btn px-2.5 py-1 rounded-full text-on-glass-surface/95 inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[14px] text-champagne-cream" aria-hidden="true">
                 forum
               </span>
               <span>Komentar Showcase</span>
             </button>
-            <span aria-hidden="true" className="text-on-glass-surface/40">
-              ·
-            </span>
             <button
               type="button"
               onClick={() => navigate('my-diary')}
-              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="liquid-glass-btn-accent btn-shimmer px-2.5 py-1 rounded-full font-semibold inline-flex items-center gap-1 whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 auto_stories
               </span>
               <span>My Diary</span>
             </button>
-            <span aria-hidden="true" className="text-on-glass-surface/40">
-              ·
-            </span>
             <button
               type="button"
               onClick={() => navigate('kalender')}
-              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="liquid-glass-btn px-2.5 py-1 rounded-full text-on-glass-surface/95 inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[14px] text-champagne-cream" aria-hidden="true">
                 event_note
               </span>
               <span>Kalender</span>
             </button>
-            <span aria-hidden="true" className="text-on-glass-surface/40">
-              ·
-            </span>
             <button
               type="button"
               onClick={() => navigate('3d-showroom')}
-              className="hover:text-champagne-cream transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="liquid-glass-btn px-2.5 py-1 rounded-full text-on-glass-surface/95 inline-flex items-center gap-1 whitespace-nowrap"
             >
-              <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[14px] text-champagne-cream" aria-hidden="true">
                 diamond
               </span>
               <span>High Value &amp; Branded</span>
             </button>
-            <span aria-hidden="true" className="text-on-glass-surface/40">
-              ·
-            </span>
             <button
               type="button"
               onClick={() => navigate('download-apk')}
-              className="text-emerald-300 hover:underline transition-colors inline-flex items-center gap-1 whitespace-nowrap"
+              className="liquid-glass-btn px-2.5 py-1 rounded-full text-emerald-200 inline-flex items-center gap-1 whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                 android
@@ -1288,10 +1274,10 @@ export function HomeShowcaseScreen() {
           <button
             type="button"
             onClick={() => setLabelsVisible((v) => !v)}
-            className={`absolute top-0 right-0 z-30 inline-flex items-center gap-1.5 px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-full backdrop-blur-md border font-body text-[11px] lg:text-label-sm transition-colors duration-state-change whitespace-nowrap shrink-0 ${
+            className={`absolute top-0 right-0 z-30 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-body text-[11px] lg:text-label-sm whitespace-nowrap shrink-0 ${
               labelsVisible
-                ? 'bg-glass-surface/75 border-on-glass-surface/30 text-on-glass-surface hover:bg-light-primary-container/80'
-                : 'bg-light-primary-container border-champagne-cream text-on-glass-surface'
+                ? 'liquid-glass-btn text-on-glass-surface'
+                : 'liquid-glass-btn-accent font-semibold'
             }`}
           >
             <span className="material-symbols-outlined text-[15px] lg:text-[16px]" aria-hidden="true">
@@ -1311,15 +1297,15 @@ export function HomeShowcaseScreen() {
               onClick={() => handleHotspot('wanita', 'topi')}
               className="absolute top-[8%] right-2 lg:right-4 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border-2 border-champagne-cream shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/65 backdrop-blur-md border-2 border-champagne-cream/90 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={newestProductsByCat['aksesori-kepala'][0]?.img || IMAGES.sunhat}
                   alt="Aksesoris Lainnya"
                   className="w-full h-full rounded-full object-cover"
                 />
               </span>
-              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 border border-on-glass-surface/35 font-body text-[11px] lg:text-label-lg text-on-glass-surface shadow-md">
-                Aksesoris Lainnya ›
+              <span className="liquid-glass-btn px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full font-body text-[11px] lg:text-label-lg text-on-glass-surface">
+                <span>Aksesoris Lainnya ›</span>
               </span>
             </button>
 
@@ -1329,15 +1315,15 @@ export function HomeShowcaseScreen() {
               onClick={() => handleHotspot('wanita', 'kecantikan')}
               className="absolute top-[22%] right-1 lg:right-3 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={newestProductsByCat.kecantikan[0]?.img || IMAGES.beauty}
                   alt="Kecantikan"
                   className="w-full h-full rounded-full object-cover"
                 />
               </span>
-              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
-                Kecantikan
+              <span className="liquid-glass-btn px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                <span>Kecantikan</span>
               </span>
             </button>
 
@@ -1347,15 +1333,15 @@ export function HomeShowcaseScreen() {
               onClick={() => handleHotspot('wanita', 'pakaian')}
               className="absolute top-[38%] right-1 lg:right-3 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={newestProductsByCat.pakaian[0]?.img || IMAGES.dress}
                   alt="Pakaian & Gaun"
                   className="w-full h-full rounded-full object-cover"
                 />
               </span>
-              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
-                Pakaian &amp; Gaun
+              <span className="liquid-glass-btn px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                <span>Pakaian &amp; Gaun</span>
               </span>
             </button>
 
@@ -1365,15 +1351,15 @@ export function HomeShowcaseScreen() {
               onClick={() => handleHotspot('wanita', 'tas')}
               className="absolute top-[54%] right-1 lg:right-3 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={newestProductsByCat.tas[0]?.img || IMAGES.bag}
                   alt="Tas & Clutch"
                   className="w-full h-full rounded-full object-cover"
                 />
               </span>
-              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
-                Tas &amp; Clutch
+              <span className="liquid-glass-btn px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                <span>Tas &amp; Clutch</span>
               </span>
             </button>
 
@@ -1383,15 +1369,15 @@ export function HomeShowcaseScreen() {
               onClick={() => handleHotspot('wanita', 'sepatu')}
               className="absolute top-[68%] right-2 lg:right-4 flex items-center gap-1.5 lg:gap-2 group whitespace-nowrap"
             >
-              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/85 border border-on-glass-surface/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
+              <span className="w-8 h-8 lg:w-10 lg:h-10 rounded-full bg-glass-surface/65 backdrop-blur-md border border-white/60 shadow-lg overflow-hidden p-0.5 group-hover:scale-105 transition-transform shrink-0">
                 <AtelierImage
                   src={newestProductsByCat.sepatu[0]?.img || IMAGES.heels}
                   alt="Sepatu"
                   className="w-full h-full rounded-full object-cover"
                 />
               </span>
-              <span className="px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full bg-glass-surface/85 font-body text-[11px] lg:text-label-sm text-on-glass-surface">
-                Sepatu &amp; Heels
+              <span className="liquid-glass-btn px-2.5 lg:px-3 py-0.5 lg:py-1 rounded-full font-body text-[11px] lg:text-label-sm text-on-glass-surface">
+                <span>Sepatu &amp; Heels</span>
               </span>
             </button>
 
@@ -1402,7 +1388,7 @@ export function HomeShowcaseScreen() {
                 onClick={() => handleHotspot('cake', 'cake')}
                 aria-label={`Lihat ${activeCakeTitle}`}
                 style={{ borderColor: activeCompanionAccentHex }}
-                className="pointer-events-auto -translate-y-12 md:-translate-y-16 lg:-translate-y-36 xl:-translate-y-44 -translate-x-1 lg:-translate-x-2 inline-flex items-center gap-2.5 p-2 pr-3 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-2xl hover:bg-light-primary-container/90 transition-colors max-w-[230px] text-left shrink-0"
+                className="liquid-glass-btn pointer-events-auto -translate-y-12 md:-translate-y-16 lg:-translate-y-36 xl:-translate-y-44 -translate-x-1 lg:-translate-x-2 inline-flex items-center gap-2.5 p-2 pr-3 rounded-xl text-on-glass-surface max-w-[230px] text-left shrink-0"
               >
                 <div
                   className="relative w-11 h-11 lg:w-12 lg:h-12 rounded-lg overflow-hidden border shrink-0"
@@ -1437,7 +1423,7 @@ export function HomeShowcaseScreen() {
                 onClick={() => handleHotspot('pony', 'pony')}
                 aria-label={`Lihat ${activePonyTitle}`}
                 style={{ borderColor: activeCompanionAccentHex }}
-                className="pointer-events-auto -translate-x-2 md:-translate-x-4 lg:-translate-x-32 xl:-translate-x-52 inline-flex items-center gap-2.5 p-2 pr-3 rounded-xl bg-glass-surface/88 backdrop-blur-md border text-on-glass-surface shadow-2xl hover:bg-light-primary-container/90 transition-colors max-w-[230px] text-left shrink-0"
+                className="liquid-glass-btn pointer-events-auto -translate-x-2 md:-translate-x-4 lg:-translate-x-32 xl:-translate-x-52 inline-flex items-center gap-2.5 p-2 pr-3 rounded-xl text-on-glass-surface max-w-[230px] text-left shrink-0"
               >
                 <div
                   className="relative w-11 h-11 lg:w-12 lg:h-12 rounded-lg overflow-hidden border shrink-0"
@@ -1563,7 +1549,7 @@ export function HomeShowcaseScreen() {
                   setActiveRadial(null);
                   navigate('etalase', { cat });
                 }}
-                className="mt-3 w-full py-2 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-95"
+                className="liquid-glass-btn-accent mt-3 w-full py-2 px-3 rounded-full font-body text-label-sm font-semibold inline-flex items-center justify-center gap-1.5"
               >
                 <span>Lihat Semua {radialMeta.title} ({radialProducts.length})</span>
                 <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -1605,7 +1591,7 @@ export function HomeShowcaseScreen() {
               }}
               aria-label="Buka Hot Categories ke kanan"
               title="Hot Categories"
-              className="w-10 h-10 rounded-r-full rounded-l-lg bg-glass-surface/90 backdrop-blur-md border border-champagne-cream/55 text-champagne-cream shadow-xl hover:bg-light-primary-container transition-colors flex items-center justify-center"
+              className="liquid-glass-btn w-10 h-10 rounded-r-full rounded-l-lg text-champagne-cream flex items-center justify-center"
             >
               <span
                 className="material-symbols-outlined material-symbols-filled text-[20px]"
@@ -1628,7 +1614,7 @@ export function HomeShowcaseScreen() {
             {/* Tablet & Desktop Hot Categories Bar */}
             <section
               aria-label="Hot Categories Desktop"
-              className="hidden md:flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-3 rounded-xl bg-glass-surface/85 backdrop-blur-md border border-on-glass-surface/25 px-3.5 lg:px-4 py-2.5 shadow-2xl"
+              className="liquid-glass-nav hidden md:flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 lg:gap-3 rounded-xl px-3.5 lg:px-4 py-2.5"
             >
               <div className="flex items-center justify-between lg:justify-start gap-3 shrink-0">
                 <div className="flex items-center gap-2">
@@ -1648,7 +1634,7 @@ export function HomeShowcaseScreen() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 p-1 rounded-lg bg-on-glass-surface/10">
+                <div className="flex items-center gap-1 p-1 rounded-full bg-white/10 border border-white/15">
                   {(['wanita', 'cake', 'pony'] as ObjectKey[]).map((key) => (
                     <button
                       key={key}
@@ -1658,13 +1644,13 @@ export function HomeShowcaseScreen() {
                         setActiveRadial(null);
                         bumpHotCatsActivity();
                       }}
-                      className={`px-2.5 py-1 rounded-md font-body text-[11px] transition-colors whitespace-nowrap shrink-0 ${
+                      className={`px-2.5 py-1 rounded-full font-body text-[11px] transition-colors whitespace-nowrap shrink-0 ${
                         activeObject === key
-                          ? 'bg-champagne-cream text-on-champagne-cream font-semibold'
-                          : 'text-on-glass-surface/80 hover:text-on-glass-surface'
+                          ? 'liquid-glass-btn-accent font-semibold'
+                          : 'text-on-glass-surface/85 hover:bg-white/15 hover:text-on-glass-surface'
                       }`}
                     >
-                      {OBJECT_MENUS[key].shortTab}
+                      <span>{OBJECT_MENUS[key].shortTab}</span>
                     </button>
                   ))}
                 </div>
@@ -1693,7 +1679,7 @@ export function HomeShowcaseScreen() {
                       type="button"
                       onClick={() => navigate('etalase', { cat: cat.id })}
                       title={themedCatTitle}
-                      className="shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-glass-surface/75 border border-on-glass-surface/30 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+                      className="liquid-glass-btn shrink-0 inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-on-glass-surface"
                     >
                       <AtelierImage
                         src={themedCatImg}
@@ -1712,7 +1698,7 @@ export function HomeShowcaseScreen() {
                 <button
                   type="button"
                   onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm lg:text-label-lg hover:opacity-95 whitespace-nowrap"
+                  className="liquid-glass-btn-accent inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full font-body text-label-sm lg:text-label-lg font-semibold whitespace-nowrap"
                 >
                   <span>Lihat Semua</span>
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -1724,7 +1710,7 @@ export function HomeShowcaseScreen() {
                   onClick={() => setHotCatsOpen(false)}
                   aria-label="Sembunyikan Hot Categories ke pojok kiri"
                   title="Sembunyikan ke kiri"
-                  className="w-8 h-8 rounded-full bg-on-glass-surface/15 text-champagne-cream hover:bg-on-glass-surface/25 flex items-center justify-center transition-colors"
+                  className="liquid-glass-btn w-8 h-8 rounded-full text-champagne-cream flex items-center justify-center"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                     chevron_left
@@ -1736,7 +1722,7 @@ export function HomeShowcaseScreen() {
             {/* Mobile Hot Categories Dock */}
             <section
               aria-label="Hot Categories Mobile"
-              className="md:hidden rounded-xl bg-glass-surface/80 backdrop-blur-md border border-on-glass-surface/30 p-2 shadow-xl"
+              className="liquid-glass-nav md:hidden rounded-xl p-2"
             >
               <div className="flex items-center justify-between mb-1.5 px-1 gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
@@ -1757,7 +1743,7 @@ export function HomeShowcaseScreen() {
                   <button
                     type="button"
                     onClick={() => navigate('etalase', { cat: currentMenu.seeAllCat })}
-                    className="inline-flex items-center gap-0.5 font-body text-[11px] text-champagne-cream hover:underline whitespace-nowrap"
+                    className="liquid-glass-btn-accent inline-flex items-center gap-0.5 px-2.5 py-0.5 rounded-full font-body text-[11px] font-semibold whitespace-nowrap"
                   >
                     <span>See All</span>
                     <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
@@ -1768,7 +1754,7 @@ export function HomeShowcaseScreen() {
                     type="button"
                     onClick={() => setHotCatsOpen(false)}
                     aria-label="Sembunyikan Hot Categories ke pojok kiri"
-                    className="w-6 h-6 rounded-full bg-on-glass-surface/15 text-champagne-cream flex items-center justify-center"
+                    className="liquid-glass-btn w-6 h-6 rounded-full text-champagne-cream flex items-center justify-center"
                   >
                     <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                       chevron_left
@@ -1800,7 +1786,7 @@ export function HomeShowcaseScreen() {
                       type="button"
                       onClick={() => navigate('etalase', { cat: cat.id })}
                       title={themedCatTitle}
-                      className="shrink-0 w-[72px] min-w-0 rounded-md bg-glass-surface/65 border border-on-glass-surface/30 p-1.5 flex flex-col items-center gap-1 text-on-glass-surface hover:border-champagne-cream transition-colors duration-state-change"
+                      className="liquid-glass-btn shrink-0 w-[72px] min-w-0 rounded-lg p-1.5 flex flex-col items-center gap-1 text-on-glass-surface"
                     >
                       <AtelierImage
                         src={themedCatImg}

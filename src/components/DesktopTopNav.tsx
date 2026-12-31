@@ -75,10 +75,10 @@ export function DesktopTopNav() {
 
   return (
     <header
-      className={`hidden md:block sticky top-0 z-40 w-full backdrop-blur-md border-b transition-colors ${
+      className={`hidden md:block sticky top-0 z-40 w-full border-b transition-colors ${
         isHome
-          ? 'bg-glass-surface/90 text-on-glass-surface border-on-glass-surface/15'
-          : 'bg-light-surface/95 text-light-on-surface border-light-outline-variant/40'
+          ? 'liquid-glass-nav border-white/25 text-on-glass-surface'
+          : 'backdrop-blur-md bg-light-surface/95 text-light-on-surface border-light-outline-variant/40'
       }`}
     >
       <div className="max-w-7xl mx-auto px-3 lg:px-8 h-14 lg:h-16 flex items-center justify-between gap-2 lg:gap-6">
@@ -90,7 +90,9 @@ export function DesktopTopNav() {
             aria-expanded={brandMenuOpen}
             aria-haspopup="menu"
             className={`inline-flex items-center gap-1 font-display italic text-[16px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
-              isHome ? 'text-champagne-cream' : 'text-light-primary'
+              isHome
+                ? 'liquid-glass-btn rounded-full px-3 py-1 text-champagne-cream'
+                : 'text-light-primary'
             }`}
           >
             <span>Bunawan Atelier</span>
@@ -295,7 +297,7 @@ export function DesktopTopNav() {
         </div>
 
         {/* Zone 2: Single-line Navigation Links (auto-collapses secondary links below xl so preview panes never overflow) */}
-        <nav aria-label="Navigasi Desktop" className="flex items-center gap-2 lg:gap-3.5 xl:gap-4 min-w-0">
+        <nav aria-label="Navigasi Desktop" className="flex items-center gap-1.5 lg:gap-2 min-w-0">
           {PRIMARY_LINKS.map((link) => {
             const active = screen === link.id;
             return (
@@ -305,17 +307,17 @@ export function DesktopTopNav() {
                 onClick={() => navigate(link.id, link.params)}
                 className={`${
                   link.collapseOnTablet ? 'hidden lg:inline-flex' : 'inline-flex'
-                } font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                  active
-                    ? isHome
-                      ? 'text-champagne-cream border-champagne-cream'
-                      : 'text-light-primary border-light-primary'
-                    : isHome
-                      ? 'text-on-glass-surface/85 border-transparent hover:text-on-glass-surface hover:border-on-glass-surface/30'
-                      : 'text-light-on-surface-variant border-transparent hover:text-light-on-surface hover:border-light-outline-variant'
+                } font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 transition-colors ${
+                  isHome
+                    ? active
+                      ? 'liquid-glass-btn-accent rounded-full px-3 py-1 font-semibold'
+                      : 'liquid-glass-btn rounded-full px-2.5 lg:px-3 py-1 text-on-glass-surface/95'
+                    : active
+                      ? 'py-1 border-b-2 text-light-primary border-light-primary'
+                      : 'py-1 border-b-2 text-light-on-surface-variant border-transparent hover:text-light-on-surface hover:border-light-outline-variant'
                 }`}
               >
-                {link.label}
+                <span>{link.label}</span>
               </button>
             );
           })}
@@ -327,17 +329,17 @@ export function DesktopTopNav() {
                 key={link.id}
                 type="button"
                 onClick={() => navigate(link.id, link.params)}
-                className={`hidden xl:inline-flex font-body text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                  active
-                    ? isHome
-                      ? 'text-champagne-cream border-champagne-cream'
-                      : 'text-light-primary border-light-primary'
-                    : isHome
-                      ? 'text-on-glass-surface/85 border-transparent hover:text-on-glass-surface hover:border-on-glass-surface/30'
-                      : 'text-light-on-surface-variant border-transparent hover:text-light-on-surface hover:border-light-outline-variant'
+                className={`hidden xl:inline-flex font-body text-label-lg whitespace-nowrap shrink-0 transition-colors ${
+                  isHome
+                    ? active
+                      ? 'liquid-glass-btn-accent rounded-full px-3 py-1 font-semibold'
+                      : 'liquid-glass-btn rounded-full px-3 py-1 text-on-glass-surface/95'
+                    : active
+                      ? 'py-1 border-b-2 text-light-primary border-light-primary'
+                      : 'py-1 border-b-2 text-light-on-surface-variant border-transparent hover:text-light-on-surface hover:border-light-outline-variant'
                 }`}
               >
-                {link.label}
+                <span>{link.label}</span>
               </button>
             );
           })}
@@ -347,14 +349,14 @@ export function DesktopTopNav() {
               type="button"
               onClick={() => setMoreMenuOpen((v) => !v)}
               aria-expanded={moreMenuOpen}
-              className={`inline-flex items-center gap-0.5 font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 py-1 border-b-2 transition-colors ${
-                isSecondaryActive
-                  ? isHome
-                    ? 'text-champagne-cream border-champagne-cream'
-                    : 'text-light-primary border-light-primary'
-                  : isHome
-                    ? 'text-on-glass-surface/85 border-transparent hover:text-on-glass-surface'
-                    : 'text-light-on-surface-variant border-transparent hover:text-light-on-surface'
+              className={`inline-flex items-center gap-0.5 font-body text-[12px] lg:text-label-lg whitespace-nowrap shrink-0 transition-colors ${
+                isHome
+                  ? isSecondaryActive
+                    ? 'liquid-glass-btn-accent rounded-full px-3 py-1 font-semibold'
+                    : 'liquid-glass-btn rounded-full px-2.5 lg:px-3 py-1 text-on-glass-surface/95'
+                  : isSecondaryActive
+                    ? 'py-1 border-b-2 text-light-primary border-light-primary'
+                    : 'py-1 border-b-2 text-light-on-surface-variant border-transparent hover:text-light-on-surface'
               }`}
             >
               <span>Lainnya</span>
@@ -434,21 +436,21 @@ export function DesktopTopNav() {
               type="button"
               onClick={() => setNotifOpen((v) => !v)}
               aria-label="Notifikasi Etalase & Perjalanan"
-              className={`relative w-8 h-8 lg:w-9 lg:h-9 rounded-full flex items-center justify-center transition-colors ${
+              className={`w-8 h-8 lg:w-9 lg:h-9 rounded-full flex items-center justify-center transition-colors ${
                 isHome
-                  ? 'bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25'
+                  ? 'liquid-glass-btn text-on-glass-surface'
                   : 'bg-light-surface-container-high text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container'
               }`}
             >
               <span className="material-symbols-outlined text-[18px] lg:text-[19px]" aria-hidden="true">
                 notifications
               </span>
-              {unreadPublicNotifCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-[10px] flex items-center justify-center tabular-nums">
-                  {unreadPublicNotifCount}
-                </span>
-              )}
             </button>
+            {unreadPublicNotifCount > 0 && (
+              <span className="pointer-events-none absolute -top-1 -right-1 z-10 w-4 h-4 rounded-full bg-light-error text-light-on-error font-mono text-[10px] flex items-center justify-center tabular-nums">
+                {unreadPublicNotifCount}
+              </span>
+            )}
 
             {notifOpen && (
               <div
@@ -563,39 +565,41 @@ export function DesktopTopNav() {
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => navigate('cart')}
-            aria-label="Keranjang Belanja"
-            className={`relative w-8 h-8 lg:w-9 lg:h-9 rounded-full flex items-center justify-center transition-colors ${
-              isHome
-                ? 'bg-on-glass-surface/15 text-on-glass-surface hover:bg-on-glass-surface/25'
-                : 'bg-light-surface-container-high text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[18px] lg:text-[19px]" aria-hidden="true">
-              shopping_bag
-            </span>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => navigate('cart')}
+              aria-label="Keranjang Belanja"
+              className={`w-8 h-8 lg:w-9 lg:h-9 rounded-full flex items-center justify-center transition-colors ${
+                isHome
+                  ? 'liquid-glass-btn text-on-glass-surface'
+                  : 'bg-light-surface-container-high text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px] lg:text-[19px]" aria-hidden="true">
+                shopping_bag
+              </span>
+            </button>
             {cartCount > 0 && (
-              <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-light-primary text-light-on-primary font-mono text-[10px] flex items-center justify-center tabular-nums">
+              <span className="pointer-events-none absolute -top-1 -right-1 z-10 w-4 h-4 rounded-full bg-light-primary text-light-on-primary font-mono text-[10px] flex items-center justify-center tabular-nums">
                 {cartCount}
               </span>
             )}
-          </button>
+          </div>
 
           <button
             type="button"
             onClick={() => navigate(isAdminAuthed ? 'admin' : 'login-admin')}
             className={`inline-flex items-center gap-1.5 lg:gap-2 pl-1.5 pr-2.5 lg:pr-3.5 py-1 rounded-full font-body text-[11px] lg:text-label-lg whitespace-nowrap shrink-0 transition-colors ${
               isHome
-                ? 'bg-champagne-cream text-on-champagne-cream hover:opacity-95'
+                ? 'liquid-glass-btn-accent font-semibold'
                 : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
             }`}
           >
             <AtelierImage
               src={adminProfile.avatarUrl}
               alt={isAdminAuthed ? activeAdminSession?.displayName || adminProfile.displayName : adminProfile.displayName}
-              className="w-5 h-5 lg:w-6 lg:h-6 rounded-full object-cover border border-white/40"
+              className="w-5 h-5 lg:w-6 lg:h-6 rounded-full object-cover border border-white/60"
             />
             <span className="max-w-[130px] truncate">
               {isAdminAuthed
