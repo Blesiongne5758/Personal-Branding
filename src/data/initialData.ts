@@ -1724,7 +1724,7 @@ export const WEBAPP_THEMES: Record<WebappThemeId, WebappThemePreset> = {
     heroDesktop: IMAGES.heroDesktop,
     heroMobileObjClass: 'w-[110%] h-full max-w-none object-cover object-top',
     heroDesktopObjClass: 'w-full h-full object-cover object-[78%_20%] lg:object-[72%_center]',
-    swatches: ['#FFF4F8', '#DB3B82', '#821D4C', '#FFE0EC'],
+    swatches: ['#FFF4F8', '#C22A70', '#821D4C', '#FFE0EC'],
     cakeTitle: 'Sakura Rose Macaron Cake',
     cakeStyleDesc: 'Kue mawar sakura pastel dengan makaron champagne dan buttercream pink.',
     cakeImg: IMAGES.cakePastelCouture,

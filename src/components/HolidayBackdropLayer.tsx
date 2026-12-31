@@ -7,7 +7,12 @@ interface HolidayBackdropLayerProps {
   contained?: boolean;
 }
 
-function renderScenicSvgPattern(themeId: HolidayAnimationThemeId) {
+function renderScenicSvgPattern(themeId: HolidayAnimationThemeId, uid: string) {
+  const merahId = `holMerahWave-${uid}`;
+  const putihId = `holPutihWave-${uid}`;
+  const ketupatId = `holKetupatLattice-${uid}`;
+  const kawungId = `holKawungMotif-${uid}`;
+
   switch (themeId) {
     case 'kemerdekaan':
       return (
@@ -18,18 +23,18 @@ function renderScenicSvgPattern(themeId: HolidayAnimationThemeId) {
           aria-hidden="true"
         >
           <defs>
-            <linearGradient id="holMerahWave" x1="0" y1="0" x2="1" y2="0.4">
+            <linearGradient id={merahId} x1="0" y1="0" x2="1" y2="0.4">
               <stop offset="0%" stopColor="#CE1126" stopOpacity="0.46" />
               <stop offset="100%" stopColor="#CE1126" stopOpacity="0" />
             </linearGradient>
-            <linearGradient id="holPutihWave" x1="1" y1="0" x2="0" y2="0.5">
+            <linearGradient id={putihId} x1="1" y1="0" x2="0" y2="0.5">
               <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.34" />
               <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
             </linearGradient>
           </defs>
-          <path d="M0 0H1200V120C930 220 520 55 0 190V0Z" fill="url(#holMerahWave)" />
-          <path d="M0 190C520 55 930 220 1200 120V195C910 295 510 130 0 265V190Z" fill="url(#holPutihWave)" />
-          <path d="M0 615C380 545 810 660 1200 570V720H0V615Z" fill="url(#holMerahWave)" />
+          <path d="M0 0H1200V120C930 220 520 55 0 190V0Z" fill={`url(#${merahId})`} />
+          <path d="M0 190C520 55 930 220 1200 120V195C910 295 510 130 0 265V190Z" fill={`url(#${putihId})`} />
+          <path d="M0 615C380 545 810 660 1200 570V720H0V615Z" fill={`url(#${merahId})`} />
         </svg>
       );
 
@@ -43,7 +48,7 @@ function renderScenicSvgPattern(themeId: HolidayAnimationThemeId) {
           aria-hidden="true"
         >
           <defs>
-            <pattern id="holKetupatLattice" width="84" height="84" patternUnits="userSpaceOnUse">
+            <pattern id={ketupatId} width="84" height="84" patternUnits="userSpaceOnUse">
               <path
                 d="M42 6L78 42L42 78L6 42L42 6Z"
                 fill="none"
@@ -54,7 +59,7 @@ function renderScenicSvgPattern(themeId: HolidayAnimationThemeId) {
               <circle cx="42" cy="42" r="3" fill="#E5BC5B" fillOpacity="0.24" />
             </pattern>
           </defs>
-          <rect width="1200" height="720" fill="url(#holKetupatLattice)" opacity="0.5" />
+          <rect width="1200" height="720" fill={`url(#${ketupatId})`} opacity="0.5" />
           <path
             d="M120 720V300C120 160 270 70 600 40C930 70 1080 160 1080 300V720"
             fill="none"
@@ -139,14 +144,14 @@ function renderScenicSvgPattern(themeId: HolidayAnimationThemeId) {
           aria-hidden="true"
         >
           <defs>
-            <pattern id="holKawungMotif" width="96" height="96" patternUnits="userSpaceOnUse">
+            <pattern id={kawungId} width="96" height="96" patternUnits="userSpaceOnUse">
               <ellipse cx="48" cy="24" rx="10" ry="20" fill="none" stroke={strokeHex} strokeOpacity="0.32" />
               <ellipse cx="48" cy="72" rx="10" ry="20" fill="none" stroke={strokeHex} strokeOpacity="0.32" />
               <ellipse cx="24" cy="48" rx="20" ry="10" fill="none" stroke={strokeHex} strokeOpacity="0.32" />
               <ellipse cx="72" cy="48" rx="20" ry="10" fill="none" stroke={strokeHex} strokeOpacity="0.32" />
             </pattern>
           </defs>
-          <rect width="1200" height="720" fill="url(#holKawungMotif)" opacity="0.45" />
+          <rect width="1200" height="720" fill={`url(#${kawungId})`} opacity="0.45" />
         </svg>
       );
     }
@@ -182,6 +187,8 @@ function renderScenicSvgPattern(themeId: HolidayAnimationThemeId) {
 }
 
 export function HolidayBackdropLayer({ themeId, contained = false }: HolidayBackdropLayerProps) {
+  const reactId = React.useId();
+  const uid = reactId.replace(/[^a-zA-Z0-9_-]/g, '');
   const spec = HOLIDAY_ANIMATION_THEMES[themeId];
   if (!spec) return null;
 
@@ -193,7 +200,7 @@ export function HolidayBackdropLayer({ themeId, contained = false }: HolidayBack
       } pointer-events-none overflow-hidden select-none`}
       style={{ backgroundImage: spec.backgroundWashCss }}
     >
-      {renderScenicSvgPattern(themeId)}
+      {renderScenicSvgPattern(themeId, uid)}
     </div>
   );
 }

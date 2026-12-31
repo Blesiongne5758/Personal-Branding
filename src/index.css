@@ -195,7 +195,46 @@
   }
 }
 
-:root[data-atelier-theme="kebaya-joglo-pink"] {
+.atelier-theme-scope[data-atelier-theme="royal-atelier"] {
+  --color-champagne-cream: #F5DFBB;
+  --color-on-champagne-cream: #241A00;
+  --color-royal-glow: #FF84AE;
+  --color-glass-surface: #5A1134;
+  --color-on-glass-surface: #FFFFFF;
+
+  --color-light-primary: #981652;
+  --color-light-on-primary: #FFFFFF;
+  --color-light-primary-container: #B8336A;
+  --color-light-on-primary-container: #FFDFE6;
+  --color-light-secondary: #735C00;
+  --color-light-on-secondary: #FFFFFF;
+  --color-light-secondary-container: #FED65B;
+  --color-light-on-secondary-container: #745C00;
+  --color-light-tertiary: #5B34B0;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #744FCA;
+  --color-light-on-tertiary-container: #EDE2FF;
+  --color-light-background: #FFF8F8;
+  --color-light-on-background: #24181C;
+  --color-light-surface: #FFF8F8;
+  --color-light-surface-dim: #EBD5D9;
+  --color-light-surface-bright: #FFF8F8;
+  --color-light-surface-container-lowest: #FFFFFF;
+  --color-light-surface-container-low: #FFF0F2;
+  --color-light-surface-container: #FFE8ED;
+  --color-light-surface-container-high: #F9E3E7;
+  --color-light-surface-container-highest: #F3DDE1;
+  --color-light-on-surface: #24181C;
+  --color-light-surface-variant: #FADBE2;
+  --color-light-on-surface-variant: #574147;
+  --color-light-outline: #8A7177;
+  --color-light-outline-variant: #DDBFC6;
+  --color-light-inverse-surface: #3A2D30;
+  --color-light-inverse-on-surface: #FFECEF;
+  --color-light-inverse-primary: #FFB1C7;
+}
+
+:is(:root, .atelier-theme-scope)[data-atelier-theme="kebaya-joglo-pink"] {
   --color-champagne-cream: #FFD6E7;
   --color-on-champagne-cream: #4A0D29;
   --color-royal-glow: #FF85BC;
@@ -204,7 +243,7 @@
 
   --color-light-primary: #C8236E;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #E5498F;
+  --color-light-primary-container: #A81B5B;
   --color-light-on-primary-container: #FFF0F6;
   --color-light-secondary: #8F3D62;
   --color-light-on-secondary: #FFFFFF;
@@ -234,21 +273,25 @@
   --color-light-inverse-primary: #FF9EC7;
 }
 
-:root[data-atelier-theme="sakura-blush-pink"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="sakura-blush-pink"] {
   --color-champagne-cream: #FFE0EC;
   --color-on-champagne-cream: #450F28;
   --color-royal-glow: #FF94C4;
   --color-glass-surface: #821D4C;
   --color-on-glass-surface: #FFFFFF;
 
-  --color-light-primary: #DB3B82;
+  --color-light-primary: #C22A70;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #F062A2;
+  --color-light-primary-container: #A11E5B;
   --color-light-on-primary-container: #FFF2F7;
   --color-light-secondary: #914164;
   --color-light-on-secondary: #FFFFFF;
   --color-light-secondary-container: #FFD9E9;
   --color-light-on-secondary-container: #5A1837;
+  --color-light-tertiary: #8E3568;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #6E244E;
+  --color-light-on-tertiary-container: #FDEBF5;
   --color-light-background: #FFF4F8;
   --color-light-on-background: #2D131E;
   --color-light-surface: #FFF4F8;
@@ -269,7 +312,7 @@
   --color-light-inverse-primary: #FFA6CD;
 }
 
-:root[data-atelier-theme="kebaya-joglo-champagne"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="kebaya-joglo-champagne"] {
   --color-champagne-cream: #F5DFBB;
   --color-on-champagne-cream: #2B1A08;
   --color-royal-glow: #E8B478;
@@ -278,12 +321,16 @@
 
   --color-light-primary: #8B5229;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #AB6D3E;
+  --color-light-primary-container: #73421E;
   --color-light-on-primary-container: #FFF3E6;
   --color-light-secondary: #6D5037;
   --color-light-on-secondary: #FFFFFF;
   --color-light-secondary-container: #F6DEC2;
   --color-light-on-secondary-container: #422813;
+  --color-light-tertiary: #6E4735;
+  --color-light-on-tertiary: #FFFFFF;
+  --color-light-tertiary-container: #553425;
+  --color-light-on-tertiary-container: #FAF0EA;
   --color-light-background: #FCF7F1;
   --color-light-on-background: #261A12;
   --color-light-surface: #FCF7F1;
@@ -304,7 +351,7 @@
   --color-light-inverse-primary: #E9BA8D;
 }
 
-:root[data-atelier-theme="hijab-modern-luxury"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="hijab-modern-luxury"] {
   --color-champagne-cream: #F6DFC6;
   --color-on-champagne-cream: #3A1A22;
   --color-royal-glow: #F29AB2;
@@ -313,7 +360,7 @@
 
   --color-light-primary: #9E4259;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #BD5C73;
+  --color-light-primary-container: #843146;
   --color-light-on-primary-container: #FFF2F5;
   --color-light-secondary: #7E5649;
   --color-light-on-secondary: #FFFFFF;
@@ -343,7 +390,7 @@
   --color-light-inverse-primary: #F2ADBE;
 }
 
-:root[data-atelier-theme="hijab-karir-office"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="hijab-karir-office"] {
   --color-champagne-cream: #F2DFC4;
   --color-on-champagne-cream: #1C2536;
   --color-royal-glow: #7AA8E6;
@@ -382,7 +429,7 @@
   --color-light-inverse-primary: #A6C8F5;
 }
 
-:root[data-atelier-theme="non-hijab-karir-office"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="non-hijab-karir-office"] {
   --color-champagne-cream: #F3DFC6;
   --color-on-champagne-cream: #231A16;
   --color-royal-glow: #D9A77C;
@@ -421,7 +468,7 @@
   --color-light-inverse-primary: #E0BCA4;
 }
 
-:root[data-atelier-theme="paris-haute-couture"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="paris-haute-couture"] {
   --color-champagne-cream: #EAD3A8;
   --color-on-champagne-cream: #211912;
   --color-royal-glow: #D4B47C;
@@ -460,7 +507,7 @@
   --color-light-inverse-primary: #DFC79C;
 }
 
-:root[data-atelier-theme="korean-street-chic"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="korean-street-chic"] {
   --color-champagne-cream: #E5D8FA;
   --color-on-champagne-cream: #24193A;
   --color-royal-glow: #B59CEB;
@@ -499,7 +546,7 @@
   --color-light-inverse-primary: #D2C0F7;
 }
 
-:root[data-atelier-theme="resort-old-money"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="resort-old-money"] {
   --color-champagne-cream: #F0DCB8;
   --color-on-champagne-cream: #1B291E;
   --color-royal-glow: #8CB89A;
@@ -539,7 +586,7 @@
 }
 
 /* ==================== TEMA WEBAPP HARI LIBUR NASIONAL & PERINGATAN RI ==================== */
-:root[data-holiday-webapp-theme="new-year"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="new-year"] {
   --color-champagne-cream: #F5DEA8;
   --color-on-champagne-cream: #241908;
   --color-royal-glow: #E9B949;
@@ -578,7 +625,7 @@
   --color-light-inverse-primary: #EAC77D;
 }
 
-:root[data-holiday-webapp-theme="imlek"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="imlek"] {
   --color-champagne-cream: #F8DFAA;
   --color-on-champagne-cream: #3A0A0E;
   --color-royal-glow: #F4C44E;
@@ -617,7 +664,7 @@
   --color-light-inverse-primary: #FFB3AE;
 }
 
-:root[data-holiday-webapp-theme="islamic-lantern"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="islamic-lantern"] {
   --color-champagne-cream: #F3DFB4;
   --color-on-champagne-cream: #132A22;
   --color-royal-glow: #D4A03E;
@@ -656,7 +703,7 @@
   --color-light-inverse-primary: #9FD6C5;
 }
 
-:root[data-holiday-webapp-theme="nyepi"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="nyepi"] {
   --color-champagne-cream: #EAE3CF;
   --color-on-champagne-cream: #181D2E;
   --color-royal-glow: #A7B8D9;
@@ -695,7 +742,7 @@
   --color-light-inverse-primary: #BAC7EE;
 }
 
-:root[data-holiday-webapp-theme="idul-fitri"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="idul-fitri"] {
   --color-champagne-cream: #F3E0B4;
   --color-on-champagne-cream: #102B1E;
   --color-royal-glow: #E5BC5B;
@@ -734,7 +781,7 @@
   --color-light-inverse-primary: #98DCBA;
 }
 
-:root[data-holiday-webapp-theme="paskah"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="paskah"] {
   --color-champagne-cream: #EFE2C4;
   --color-on-champagne-cream: #291E32;
   --color-royal-glow: #E9D39D;
@@ -773,7 +820,7 @@
   --color-light-inverse-primary: #D4BEE3;
 }
 
-:root[data-holiday-webapp-theme="waisak"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="waisak"] {
   --color-champagne-cream: #F7DEBC;
   --color-on-champagne-cream: #341920;
   --color-royal-glow: #E59A46;
@@ -782,7 +829,7 @@
 
   --color-light-primary: #9E5114;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #BE6822;
+  --color-light-primary-container: #82400E;
   --color-light-on-primary-container: #FFF3E5;
   --color-light-secondary: #7D4058;
   --color-light-on-secondary: #FFFFFF;
@@ -812,7 +859,7 @@
   --color-light-inverse-primary: #F5B883;
 }
 
-:root[data-holiday-webapp-theme="kemerdekaan"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="kemerdekaan"] {
   --color-champagne-cream: #F7E3C6;
   --color-on-champagne-cream: #3B0910;
   --color-royal-glow: #F27C88;
@@ -851,7 +898,7 @@
   --color-light-inverse-primary: #FFB2B8;
 }
 
-:root[data-holiday-webapp-theme="natal"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="natal"] {
   --color-champagne-cream: #F4DEC0;
   --color-on-champagne-cream: #132C20;
   --color-royal-glow: #E9C46A;
@@ -890,7 +937,7 @@
   --color-light-inverse-primary: #9FD8BD;
 }
 
-:root[data-holiday-webapp-theme="kasih-sayang"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="kasih-sayang"] {
   --color-champagne-cream: #FAD9E6;
   --color-on-champagne-cream: #3A0E22;
   --color-royal-glow: #F287AF;
@@ -899,7 +946,7 @@
 
   --color-light-primary: #B2275A;
   --color-light-on-primary: #FFFFFF;
-  --color-light-primary-container: #CF3E73;
+  --color-light-primary-container: #951B48;
   --color-light-on-primary-container: #FFF0F5;
   --color-light-secondary: #7D3E58;
   --color-light-on-secondary: #FFFFFF;
@@ -929,7 +976,7 @@
   --color-light-inverse-primary: #FFAEC9;
 }
 
-:root[data-holiday-webapp-theme="wanita-kartini-ibu"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="wanita-kartini-ibu"] {
   --color-champagne-cream: #F5DFBB;
   --color-on-champagne-cream: #341022;
   --color-royal-glow: #E285AE;
@@ -968,7 +1015,7 @@
   --color-light-inverse-primary: #FBB1CE;
 }
 
-:root[data-holiday-webapp-theme="batik-bumi"] {
+:is(:root, .atelier-theme-scope)[data-holiday-webapp-theme="batik-bumi"] {
   --color-champagne-cream: #F1D8A8;
   --color-on-champagne-cream: #2B1A0B;
   --color-royal-glow: #D4A154;
@@ -1141,20 +1188,22 @@
 
 @keyframes atelier-hol-fall-contained {
   0% {
-    transform: translate3d(0, -24px, 0) rotate(0deg);
+    transform: translate3d(0, -28px, 0) rotate(0deg);
     opacity: 0;
   }
-  15% {
+  12% {
     opacity: 0.92;
   }
   50% {
-    transform: translate3d(var(--hol-drift, 14px), 120px, 0) rotate(130deg);
+    transform: translate3d(var(--hol-drift, 14px), 220px, 0) rotate(130deg);
+    transform: translate3d(var(--hol-drift, 14px), 52cqh, 0) rotate(130deg);
   }
   88% {
     opacity: 0.85;
   }
   100% {
-    transform: translate3d(calc(var(--hol-drift, 14px) * -0.7), 240px, 0) rotate(260deg);
+    transform: translate3d(calc(var(--hol-drift, 14px) * -0.7), 460px, 0) rotate(260deg);
+    transform: translate3d(calc(var(--hol-drift, 14px) * -0.7), 106cqh, 0) rotate(260deg);
     opacity: 0;
   }
 }
@@ -1181,14 +1230,16 @@
 
 @keyframes atelier-hol-rise-contained {
   0% {
-    transform: translate3d(0, 220px, 0) scale(0.84);
+    transform: translate3d(0, 420px, 0) scale(0.84);
+    transform: translate3d(0, 102cqh, 0) scale(0.84);
     opacity: 0;
   }
   18% {
     opacity: 0.9;
   }
   50% {
-    transform: translate3d(var(--hol-drift, 12px), 100px, 0) scale(1);
+    transform: translate3d(var(--hol-drift, 12px), 190px, 0) scale(1);
+    transform: translate3d(var(--hol-drift, 12px), 48cqh, 0) scale(1);
   }
   85% {
     opacity: 0.82;
@@ -1530,9 +1581,9 @@
     background: linear-gradient(
       90deg,
       transparent 0%,
-      rgba(255, 255, 255, 0.16) 28%,
-      rgba(255, 255, 255, 0.56) 50%,
-      rgba(255, 255, 255, 0.16) 72%,
+      color-mix(in srgb, var(--color-champagne-cream) 22%, transparent) 28%,
+      color-mix(in srgb, white 60%, var(--color-champagne-cream)) 50%,
+      color-mix(in srgb, var(--color-champagne-cream) 22%, transparent) 72%,
       transparent 100%
     );
     transform: translateX(-140%) skewX(-22deg);
@@ -1555,17 +1606,17 @@
     overflow: hidden;
     background: linear-gradient(
       135deg,
-      rgba(255, 255, 255, 0.4) 0%,
-      rgba(255, 255, 255, 0.16) 52%,
-      rgba(255, 240, 246, 0.26) 100%
+      color-mix(in srgb, var(--color-light-surface-container-lowest) 62%, transparent) 0%,
+      color-mix(in srgb, var(--color-light-surface-container-low) 44%, transparent) 52%,
+      color-mix(in srgb, var(--color-champagne-cream) 50%, transparent) 100%
     );
-    backdrop-filter: blur(12px) saturate(180%);
-    -webkit-backdrop-filter: blur(12px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, 0.62);
+    backdrop-filter: blur(16px) saturate(185%);
+    -webkit-backdrop-filter: blur(16px) saturate(185%);
+    border: 1px solid color-mix(in srgb, var(--color-light-surface-container-lowest) 76%, transparent);
     box-shadow:
-      0 8px 24px rgba(36, 18, 28, 0.18),
-      inset 0 1px 0 rgba(255, 255, 255, 0.78),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.22);
+      0 8px 26px color-mix(in srgb, var(--color-glass-surface) 24%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--color-light-surface-container-lowest) 88%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-champagne-cream) 28%, transparent);
   }
 
   .liquid-glass-price::before {
@@ -1574,8 +1625,8 @@
     inset: 0;
     background: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.34) 0%,
-      rgba(255, 255, 255, 0.04) 42%,
+      color-mix(in srgb, white 46%, transparent) 0%,
+      color-mix(in srgb, var(--color-champagne-cream) 8%, transparent) 42%,
       transparent 65%
     );
     pointer-events: none;
@@ -1586,17 +1637,17 @@
     overflow: hidden;
     background: linear-gradient(
       145deg,
-      rgba(255, 255, 255, 0.42) 0%,
-      rgba(255, 255, 255, 0.2) 52%,
-      rgba(255, 240, 246, 0.3) 100%
+      color-mix(in srgb, var(--color-light-surface-container-lowest) 64%, transparent) 0%,
+      color-mix(in srgb, var(--color-light-surface-container-low) 48%, transparent) 52%,
+      color-mix(in srgb, var(--color-champagne-cream) 54%, transparent) 100%
     );
-    backdrop-filter: blur(14px) saturate(180%);
-    -webkit-backdrop-filter: blur(14px) saturate(180%);
-    border: 1px solid rgba(255, 255, 255, 0.65);
+    backdrop-filter: blur(18px) saturate(185%);
+    -webkit-backdrop-filter: blur(18px) saturate(185%);
+    border: 1px solid color-mix(in srgb, var(--color-light-surface-container-lowest) 78%, transparent);
     box-shadow:
-      0 10px 28px rgba(24, 10, 18, 0.2),
-      inset 0 1px 0 rgba(255, 255, 255, 0.8),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.24);
+      0 10px 30px color-mix(in srgb, var(--color-glass-surface) 26%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--color-light-surface-container-lowest) 90%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-champagne-cream) 30%, transparent);
   }
 
   .liquid-glass-card::before {
@@ -1605,8 +1656,8 @@
     inset: 0;
     background: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.34) 0%,
-      rgba(255, 255, 255, 0.04) 40%,
+      color-mix(in srgb, white 46%, transparent) 0%,
+      color-mix(in srgb, var(--color-champagne-cream) 8%, transparent) 40%,
       transparent 68%
     );
     pointer-events: none;
@@ -1615,17 +1666,17 @@
   .liquid-glass-nav {
     background: linear-gradient(
       145deg,
-      rgba(48, 22, 34, 0.42) 0%,
-      rgba(28, 12, 20, 0.28) 52%,
-      rgba(68, 30, 48, 0.38) 100%
+      color-mix(in srgb, var(--color-glass-surface) 44%, transparent) 0%,
+      color-mix(in srgb, var(--color-glass-surface) 30%, transparent) 52%,
+      color-mix(in srgb, var(--color-light-primary) 36%, transparent) 100%
     );
     backdrop-filter: blur(18px) saturate(185%);
     -webkit-backdrop-filter: blur(18px) saturate(185%);
-    border: 1px solid rgba(255, 255, 255, 0.32);
+    border: 1px solid color-mix(in srgb, var(--color-on-glass-surface) 32%, transparent);
     box-shadow:
-      0 10px 30px rgba(12, 4, 8, 0.28),
-      inset 0 1px 0 rgba(255, 255, 255, 0.48),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.14);
+      0 10px 30px color-mix(in srgb, var(--color-glass-surface) 32%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--color-on-glass-surface) 48%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-champagne-cream) 16%, transparent);
   }
 
   .liquid-glass-btn {
@@ -1634,17 +1685,17 @@
     isolation: isolate;
     background: linear-gradient(
       145deg,
-      rgba(255, 255, 255, 0.26) 0%,
-      rgba(255, 255, 255, 0.1) 52%,
-      rgba(40, 18, 28, 0.22) 100%
+      color-mix(in srgb, var(--color-on-glass-surface) 24%, transparent) 0%,
+      color-mix(in srgb, var(--color-on-glass-surface) 10%, transparent) 52%,
+      color-mix(in srgb, var(--color-glass-surface) 26%, transparent) 100%
     );
     backdrop-filter: blur(14px) saturate(185%);
     -webkit-backdrop-filter: blur(14px) saturate(185%);
-    border: 1px solid rgba(255, 255, 255, 0.42);
+    border: 1px solid color-mix(in srgb, var(--color-on-glass-surface) 42%, transparent);
     box-shadow:
-      0 6px 20px rgba(16, 6, 12, 0.22),
-      inset 0 1px 0 rgba(255, 255, 255, 0.58),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+      0 6px 20px color-mix(in srgb, var(--color-glass-surface) 26%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--color-on-glass-surface) 58%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-champagne-cream) 14%, transparent);
     transition: background 180ms ease, border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
   }
 
@@ -1654,8 +1705,8 @@
     inset: 0;
     background: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.36) 0%,
-      rgba(255, 255, 255, 0.06) 44%,
+      color-mix(in srgb, var(--color-on-glass-surface) 36%, transparent) 0%,
+      color-mix(in srgb, var(--color-on-glass-surface) 6%, transparent) 44%,
       transparent 72%
     );
     pointer-events: none;
@@ -1665,15 +1716,15 @@
   .liquid-glass-btn:hover {
     background: linear-gradient(
       145deg,
-      rgba(255, 255, 255, 0.36) 0%,
-      rgba(255, 255, 255, 0.16) 52%,
-      rgba(152, 22, 82, 0.28) 100%
+      color-mix(in srgb, var(--color-on-glass-surface) 34%, transparent) 0%,
+      color-mix(in srgb, var(--color-champagne-cream) 18%, transparent) 52%,
+      color-mix(in srgb, var(--color-light-primary-container) 34%, transparent) 100%
     );
-    border-color: rgba(255, 240, 214, 0.72);
+    border-color: color-mix(in srgb, var(--color-champagne-cream) 76%, transparent);
     box-shadow:
-      0 8px 24px rgba(16, 6, 12, 0.28),
-      inset 0 1px 0 rgba(255, 255, 255, 0.75),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.18);
+      0 8px 24px color-mix(in srgb, var(--color-glass-surface) 32%, transparent),
+      inset 0 1px 0 color-mix(in srgb, var(--color-on-glass-surface) 75%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-champagne-cream) 20%, transparent);
   }
 
   .liquid-glass-btn > * {
@@ -1687,18 +1738,18 @@
     isolation: isolate;
     background: linear-gradient(
       145deg,
-      rgba(255, 242, 216, 0.56) 0%,
-      rgba(245, 223, 187, 0.3) 50%,
-      rgba(255, 236, 206, 0.44) 100%
+      color-mix(in srgb, var(--color-champagne-cream) 64%, transparent) 0%,
+      color-mix(in srgb, var(--color-champagne-cream) 40%, transparent) 50%,
+      color-mix(in srgb, var(--color-champagne-cream) 54%, transparent) 100%
     );
     backdrop-filter: blur(16px) saturate(195%);
     -webkit-backdrop-filter: blur(16px) saturate(195%);
-    border: 1px solid rgba(255, 248, 232, 0.78);
+    border: 1px solid color-mix(in srgb, var(--color-champagne-cream) 86%, white);
     box-shadow:
-      0 8px 26px rgba(36, 16, 24, 0.26),
-      inset 0 1px 0 rgba(255, 255, 255, 0.9),
-      inset 0 -1px 0 rgba(245, 223, 187, 0.35);
-    color: #2B171D;
+      0 8px 26px color-mix(in srgb, var(--color-glass-surface) 28%, transparent),
+      inset 0 1px 0 color-mix(in srgb, white 90%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--color-champagne-cream) 40%, transparent);
+    color: var(--color-on-champagne-cream);
     transition: background 180ms ease, border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
   }
 
@@ -1708,8 +1759,8 @@
     inset: 0;
     background: linear-gradient(
       165deg,
-      rgba(255, 255, 255, 0.52) 0%,
-      rgba(255, 255, 255, 0.08) 42%,
+      color-mix(in srgb, white 52%, transparent) 0%,
+      color-mix(in srgb, var(--color-champagne-cream) 10%, transparent) 42%,
       transparent 70%
     );
     pointer-events: none;
@@ -1719,15 +1770,15 @@
   .liquid-glass-btn-accent:hover {
     background: linear-gradient(
       145deg,
-      rgba(255, 246, 224, 0.7) 0%,
-      rgba(245, 223, 187, 0.44) 50%,
-      rgba(255, 240, 214, 0.56) 100%
+      color-mix(in srgb, var(--color-champagne-cream) 76%, white) 0%,
+      color-mix(in srgb, var(--color-champagne-cream) 52%, transparent) 50%,
+      color-mix(in srgb, var(--color-champagne-cream) 66%, white) 100%
     );
-    border-color: rgba(255, 255, 255, 0.95);
+    border-color: color-mix(in srgb, var(--color-light-surface-container-lowest) 94%, var(--color-champagne-cream));
     box-shadow:
-      0 10px 30px rgba(36, 16, 24, 0.3),
-      inset 0 1px 0 rgba(255, 255, 255, 1),
-      inset 0 -1px 0 rgba(245, 223, 187, 0.42);
+      0 10px 30px color-mix(in srgb, var(--color-glass-surface) 32%, transparent),
+      inset 0 1px 0 white,
+      inset 0 -1px 0 color-mix(in srgb, var(--color-champagne-cream) 46%, transparent);
   }
 
   .liquid-glass-btn-accent > * {

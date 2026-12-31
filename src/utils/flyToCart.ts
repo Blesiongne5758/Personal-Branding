@@ -65,8 +65,8 @@ export function animateFlyToCart({ sourceEl, imageUrl, onArrive }: FlyToCartOpti
   flyer.style.pointerEvents = 'none';
   flyer.style.zIndex = '220';
   flyer.style.border = '2px solid rgba(255,255,255,0.92)';
-  flyer.style.boxShadow = '0 14px 30px rgba(152,22,82,0.38)';
-  flyer.style.background = '#ffffff';
+  flyer.style.boxShadow = '0 14px 30px color-mix(in srgb, var(--color-light-primary) 42%, transparent)';
+  flyer.style.background = 'var(--color-light-surface-container-lowest, #ffffff)';
   flyer.style.willChange = 'transform, opacity';
 
   if (imageUrl) {
@@ -78,7 +78,7 @@ export function animateFlyToCart({ sourceEl, imageUrl, onArrive }: FlyToCartOpti
     img.style.objectFit = 'cover';
     flyer.appendChild(img);
   } else {
-    flyer.style.background = 'linear-gradient(135deg, #981652, #F5DFBB)';
+    flyer.style.background = 'linear-gradient(135deg, var(--color-light-primary), var(--color-champagne-cream))';
   }
 
   document.body.appendChild(flyer);

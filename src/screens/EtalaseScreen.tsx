@@ -474,28 +474,28 @@ export function EtalaseScreen() {
                       >
                         <div className="relative z-10 flex items-start justify-between gap-2.5">
                           <div className="min-w-0 flex-1">
-                            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.1em] text-[#5A2A3B]/85 truncate">
+                            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.1em] text-light-on-surface-variant truncate">
                               {item.catLabel}
                               {item.sub && item.sub !== 'Semua' ? ` • ${item.sub}` : ''}
                             </p>
-                            <h3 className="font-headline text-title-md sm:text-headline-md font-bold text-[#24181C] leading-snug line-clamp-2 drop-shadow-[0_1px_0_rgba(255,255,255,0.75)]">
+                            <h3 className="font-headline text-title-md sm:text-headline-md font-bold text-light-on-surface leading-snug line-clamp-2 drop-shadow-[0_1px_0_rgba(255,255,255,0.75)]">
                               {item.name}
                             </h3>
                           </div>
                           <div className="shrink-0 text-right">
-                            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.1em] text-[#5A2A3B]/80 leading-none">
+                            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.1em] text-light-on-surface-variant leading-none">
                               Harga
                             </p>
-                            <p className="font-headline text-title-md sm:text-headline-md font-bold text-[#7A1042] tabular-nums leading-tight drop-shadow-[0_1px_0_rgba(255,255,255,0.8)]">
+                            <p className="font-headline text-title-md sm:text-headline-md font-bold text-light-primary tabular-nums leading-tight drop-shadow-[0_1px_0_rgba(255,255,255,0.8)]">
                               {formatRp(item.price)}
                             </p>
                           </div>
                         </div>
 
-                        <div className="relative z-10 flex items-center justify-between gap-2 pt-1.5 border-t border-[#24181C]/12 text-[#331E26]">
+                        <div className="relative z-10 flex items-center justify-between gap-2 pt-1.5 border-t border-light-on-surface/15 text-light-on-surface">
                           <span className="inline-flex items-center gap-1 font-body text-label-sm font-semibold tabular-nums">
                             <span
-                              className="material-symbols-outlined text-[15px] text-[#7A1042]"
+                              className="material-symbols-outlined text-[15px] text-light-primary"
                               aria-hidden="true"
                             >
                               inventory_2
@@ -506,7 +506,7 @@ export function EtalaseScreen() {
                                 ? 'Stok Habis'
                                 : `Stok: ${item.stock} pcs`}
                           </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#3B212A] bg-white/55 px-2 py-0.5 rounded-full border border-white/75">
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-light-on-surface bg-light-surface-container-lowest/65 px-2 py-0.5 rounded-full border border-light-surface-container-lowest/80">
                             SKU: {item.sku}
                           </span>
                         </div>

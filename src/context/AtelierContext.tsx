@@ -6784,14 +6784,27 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
   const updateThemeId = (id: WebappThemeId) => {
     const resolved = normalizeThemeId(id);
+    const wasHolidayOverriding = Boolean(
+      activeHolidayCelebration && stateRef.current.holidayAnimationSettings.syncWebappTheme
+    );
     if (typeof document !== 'undefined') {
       document.documentElement.setAttribute('data-atelier-theme', resolved);
+      if (wasHolidayOverriding) {
+        document.documentElement.removeAttribute('data-holiday-webapp-theme');
+      }
     }
     commitAdminState((prev) => ({
       ...prev,
       themeId: resolved,
+      holidayAnimationSettings: wasHolidayOverriding
+        ? { ...prev.holidayAnimationSettings, syncWebappTheme: false }
+        : prev.holidayAnimationSettings,
     }));
-    showToast(`Tema webapp diubah ke "${WEBAPP_THEMES[resolved].name}"`);
+    showToast(
+      wasHolidayOverriding
+        ? `Tema webapp diubah ke "${WEBAPP_THEMES[resolved].name}" (palet hari libur dinonaktifkan agar tema ini tampil langsung)`
+        : `Tema webapp diubah ke "${WEBAPP_THEMES[resolved].name}"`
+    );
   };
 
   const updateHolidayAnimationSettings = (nextSettings: HolidayAnimationSettings) => {
@@ -6855,13 +6868,31 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
       case 'set-theme': {
         const resolved = normalizeThemeId(action.themeId);
+        const wasHolidayOverriding = Boolean(
+          activeHolidayCelebration && snapshot.holidayAnimationSettings.syncWebappTheme
+        );
         if (typeof document !== 'undefined') {
           document.documentElement.setAttribute('data-atelier-theme', resolved);
+          if (wasHolidayOverriding) {
+            document.documentElement.removeAttribute('data-holiday-webapp-theme');
+          }
         }
         if (isAdminAuthed) {
-          commitAdminState((prev) => ({ ...prev, themeId: resolved }));
+          commitAdminState((prev) => ({
+            ...prev,
+            themeId: resolved,
+            holidayAnimationSettings: wasHolidayOverriding
+              ? { ...prev.holidayAnimationSettings, syncWebappTheme: false }
+              : prev.holidayAnimationSettings,
+          }));
         } else {
-          setState((prev) => ({ ...prev, themeId: resolved }));
+          setState((prev) => ({
+            ...prev,
+            themeId: resolved,
+            holidayAnimationSettings: wasHolidayOverriding
+              ? { ...prev.holidayAnimationSettings, syncWebappTheme: false }
+              : prev.holidayAnimationSettings,
+          }));
         }
         showToast(`Tema diubah ke "${WEBAPP_THEMES[resolved].name}"`);
         return {

@@ -645,14 +645,19 @@ export function DasborAdminScreen() {
   const [qrisPreviewOpen, setQrisPreviewOpen] = useState(false);
   const [diaryPhotoBroken, setDiaryPhotoBroken] = useState(false);
   const [themePreviewId, setThemePreviewId] = useState<WebappThemeId>(themeId);
+  const [themePreviewSource, setThemePreviewSource] = useState<'base' | 'holiday'>(() =>
+    activeHolidayCelebration && holidayAnimationSettings.syncWebappTheme ? 'holiday' : 'base'
+  );
+  const [themePreviewSurface, setThemePreviewSurface] = useState<'home' | 'catalog'>('home');
   const [themePreviewViewport, setThemePreviewViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const themePreviewFrameRef = useRef<HTMLDivElement | null>(null);
   const [holEnabled, setHolEnabled] = useState(holidayAnimationSettings.enabled);
   const [holMode, setHolMode] = useState<HolidayAnimationMode>(holidayAnimationSettings.mode);
   const [holManualThemeId, setHolManualThemeId] = useState<HolidayAnimationThemeId>(
     holidayAnimationSettings.manualThemeId
   );
   const [holPreviewThemeId, setHolPreviewThemeId] = useState<HolidayAnimationThemeId>(
-    holidayAnimationSettings.manualThemeId
+    activeHolidayCelebration?.themeId || holidayAnimationSettings.manualThemeId
   );
   const [holIncludeObservances, setHolIncludeObservances] = useState(
     holidayAnimationSettings.includeObservances
@@ -943,13 +948,16 @@ export function DasborAdminScreen() {
     setHolEnabled(holidayAnimationSettings.enabled);
     setHolMode(holidayAnimationSettings.mode);
     setHolManualThemeId(holidayAnimationSettings.manualThemeId);
-    setHolPreviewThemeId(holidayAnimationSettings.manualThemeId);
+    setHolPreviewThemeId(activeHolidayCelebration?.themeId || holidayAnimationSettings.manualThemeId);
     setHolIncludeObservances(holidayAnimationSettings.includeObservances);
     setHolShowGreeting(holidayAnimationSettings.showGreetingBanner);
     setHolSyncBackground(holidayAnimationSettings.syncBackground);
     setHolSyncWebappTheme(holidayAnimationSettings.syncWebappTheme);
     setHolIntensity(holidayAnimationSettings.intensity);
-  }, [holidayAnimationSettings]);
+    setThemePreviewSource(
+      activeHolidayCelebration && holidayAnimationSettings.syncWebappTheme ? 'holiday' : 'base'
+    );
+  }, [holidayAnimationSettings, activeHolidayCelebration?.themeId]);
 
   useEffect(() => {
     setMapProvider(mapSettings.provider);
@@ -11991,12 +11999,21 @@ export function DasborAdminScreen() {
         {/* TAB: Pilihan Tema & Pratinjau Webapp */}
         {activeTab === 'theme' && (() => {
           const previewPreset = WEBAPP_THEMES[themePreviewId] || activeTheme;
-          const isPreviewActive = previewPreset.id === themeId;
+          const isHolidayOverridingLive = Boolean(
+            activeHolidayCelebration && holidayAnimationSettings.syncWebappTheme
+          );
+          const isPreviewHolidayActive = Boolean(
+            isHolidayOverridingLive && activeHolidayCelebration?.themeId === holPreviewThemeId
+          );
+          const isPreviewActive =
+            themePreviewSource === 'holiday'
+              ? isPreviewHolidayActive
+              : previewPreset.id === themeId && !isHolidayOverridingLive;
           const previewHolidaySpec =
-            holEnabled && holMode !== 'off'
+            themePreviewSource === 'holiday'
               ? HOLIDAY_ANIMATION_THEMES[holPreviewThemeId] || null
               : null;
-          const isHolidayThemeInPreview = Boolean(previewHolidaySpec && holSyncWebappTheme);
+          const isHolidayThemeInPreview = Boolean(previewHolidaySpec);
           const [bgHex, primaryHex, glassHex, accentHex] = isHolidayThemeInPreview && previewHolidaySpec
             ? previewHolidaySpec.webappSwatches
             : previewPreset.swatches;
@@ -12016,6 +12033,48 @@ export function DasborAdminScreen() {
             isHolidayThemeInPreview && previewHolidaySpec
               ? previewHolidaySpec.ponyImg
               : previewPreset.ponyImg;
+          const previewHeroDesktop =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.heroDesktop
+              : previewPreset.heroDesktop;
+          const previewHeroDesktopClass =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.heroDesktopObjClass
+              : previewPreset.heroDesktopObjClass;
+          const previewHeroMobile =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.heroMobile
+              : previewPreset.heroMobile;
+          const previewHeroMobileClass =
+            isHolidayThemeInPreview && previewHolidaySpec
+              ? previewHolidaySpec.heroMobileObjClass
+              : previewPreset.heroMobileObjClass;
+          const previewSampleProduct = products.find((p) => p.img) || products[0] || null;
+          const scrollToThemePreview = () => {
+            window.setTimeout(() => {
+              themePreviewFrameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }, 40);
+          };
+          const applyPreviewedHolidayTheme = () => {
+            setHolEnabled(true);
+            setHolMode('manual');
+            setHolManualThemeId(holPreviewThemeId);
+            setHolSyncWebappTheme(true);
+            setHolSyncBackground(true);
+            setThemePreviewSource('holiday');
+            updateHolidayAnimationSettings({
+              enabled: true,
+              mode: 'manual',
+              manualThemeId: holPreviewThemeId,
+              includeObservances: holIncludeObservances,
+              showGreetingBanner: holShowGreeting,
+              syncBackground: true,
+              syncWebappTheme: true,
+              intensity: holIntensity,
+            });
+            setHolSaved(true);
+            window.setTimeout(() => setHolSaved(false), 2600);
+          };
 
           return (
           <section className="flex flex-col gap-5">
@@ -12054,72 +12113,164 @@ export function DasborAdminScreen() {
             </div>
 
             {/* Interactive Desktop & Mobile Webapp Pratinjau Frame */}
-            <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/80 p-4 flex flex-col gap-4 shadow-sm">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-body text-label-sm text-light-on-surface-variant">
-                    Pratinjau Langsung:
-                  </span>
-                  {(Object.keys(WEBAPP_THEMES) as WebappThemeId[]).map((key) => {
-                    const p = WEBAPP_THEMES[key];
-                    const selected = themePreviewId === p.id;
-                    return (
+            <div
+              ref={themePreviewFrameRef}
+              className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/80 p-4 flex flex-col gap-4 shadow-sm scroll-mt-20"
+            >
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Source Toggle: Base vs Holiday */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-body text-label-sm text-light-on-surface-variant mr-1">
+                      Pratinjau Langsung:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setThemePreviewSource('base')}
+                      className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors whitespace-nowrap ${
+                        themePreviewSource === 'base'
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                      }`}
+                    >
+                      Tema Dasar (10)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setThemePreviewSource('holiday')}
+                      className={`px-3 py-1 rounded-full font-body text-label-sm font-semibold transition-colors whitespace-nowrap ${
+                        themePreviewSource === 'holiday'
+                          ? 'bg-light-primary text-light-on-primary shadow-sm'
+                          : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                      }`}
+                    >
+                      Tema Libur (12)
+                    </button>
+                  </div>
+
+                  {/* Surface & Viewport Toggles */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-1 p-1 rounded-lg bg-light-surface-container-high">
                       <button
-                        key={p.id}
                         type="button"
-                        onClick={() => setThemePreviewId(p.id)}
-                        className={`px-3 py-1 rounded-full font-body text-label-sm transition-colors whitespace-nowrap shrink-0 ${
-                          selected
-                            ? 'bg-light-primary text-light-on-primary'
-                            : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                        onClick={() => setThemePreviewSurface('home')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
+                          themePreviewSurface === 'home'
+                            ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
+                            : 'text-light-on-surface-variant'
                         }`}
                       >
-                        {p.name.split('·')[0].trim()}
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          home
+                        </span>
+                        <span>Beranda</span>
                       </button>
-                    );
-                  })}
+                      <button
+                        type="button"
+                        onClick={() => setThemePreviewSurface('catalog')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
+                          themePreviewSurface === 'catalog'
+                            ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
+                            : 'text-light-on-surface-variant'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          storefront
+                        </span>
+                        <span>Katalog</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-1 p-1 rounded-lg bg-light-surface-container-high">
+                      <button
+                        type="button"
+                        onClick={() => setThemePreviewViewport('desktop')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
+                          themePreviewViewport === 'desktop'
+                            ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
+                            : 'text-light-on-surface-variant'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          desktop_windows
+                        </span>
+                        <span>Desktop</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setThemePreviewViewport('mobile')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
+                          themePreviewViewport === 'mobile'
+                            ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
+                            : 'text-light-on-surface-variant'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          smartphone
+                        </span>
+                        <span>Mobile</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 p-1 rounded-lg bg-light-surface-container-high self-start lg:self-auto shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setThemePreviewViewport('desktop')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
-                      themePreviewViewport === 'desktop'
-                        ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
-                        : 'text-light-on-surface-variant'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      desktop_windows
-                    </span>
-                    <span>Desktop</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setThemePreviewViewport('mobile')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-body text-label-sm transition-colors whitespace-nowrap ${
-                      themePreviewViewport === 'mobile'
-                        ? 'bg-light-surface-container-lowest text-light-primary shadow-sm font-semibold'
-                        : 'text-light-on-surface-variant'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                      smartphone
-                    </span>
-                    <span>Mobile</span>
-                  </button>
+                {/* Quick Chips for Active Preview Source (All 10 Base or All 12 Holiday Themes) */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {themePreviewSource === 'base'
+                    ? (Object.keys(WEBAPP_THEMES) as WebappThemeId[]).map((key) => {
+                        const p = WEBAPP_THEMES[key];
+                        const selected = themePreviewId === p.id;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => {
+                              setThemePreviewId(p.id);
+                              setThemePreviewSource('base');
+                            }}
+                            className={`px-3 py-1 rounded-full font-body text-label-sm transition-colors whitespace-nowrap shrink-0 ${
+                              selected
+                                ? 'bg-light-primary text-light-on-primary shadow-xs'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            {p.name.split('·')[0].trim()}
+                          </button>
+                        );
+                      })
+                    : HOLIDAY_ANIMATION_THEME_IDS.map((hId) => {
+                        const spec = HOLIDAY_ANIMATION_THEMES[hId];
+                        const selected = holPreviewThemeId === hId;
+                        return (
+                          <button
+                            key={hId}
+                            type="button"
+                            onClick={() => {
+                              setHolPreviewThemeId(hId);
+                              setThemePreviewSource('holiday');
+                            }}
+                            className={`px-3 py-1 rounded-full font-body text-label-sm transition-colors whitespace-nowrap shrink-0 ${
+                              selected
+                                ? 'bg-light-primary text-light-on-primary shadow-xs'
+                                : 'bg-light-surface-container-high text-light-on-surface-variant hover:text-light-on-surface'
+                            }`}
+                          >
+                            {spec.webappThemeName}
+                          </button>
+                        );
+                      })}
                 </div>
               </div>
 
-              {/* Simulated Browser / Mobile Viewport Frame */}
+              {/* Simulated Browser / Mobile Viewport Frame (100% Scoped to Previewed Theme CSS Variables) */}
               <div className="rounded-xl bg-light-surface-container-low/70 border border-light-outline-variant/60 p-3 md:p-5 flex justify-center">
                 {themePreviewViewport === 'desktop' ? (
                   <div
-                    className="w-full max-w-4xl rounded-xl overflow-hidden border border-light-outline-variant shadow-lg flex flex-col"
-                    style={{ backgroundColor: glassHex }}
+                    data-atelier-theme={previewPreset.id}
+                    data-holiday-webapp-theme={isHolidayThemeInPreview ? holPreviewThemeId : undefined}
+                    className="atelier-theme-scope w-full max-w-4xl rounded-xl overflow-hidden border border-light-outline-variant shadow-lg flex flex-col bg-glass-surface"
                   >
-                    {/* Browser Chrome + Desktop Top Nav */}
+                    {/* Browser Chrome */}
                     <div className="bg-neutral-900/90 px-3 py-1.5 flex items-center justify-between gap-3 text-white/75 text-[11px]">
                       <div className="flex items-center gap-1.5">
                         <span className="w-2.5 h-2.5 rounded-full bg-rose-400" />
@@ -12127,283 +12278,343 @@ export function DasborAdminScreen() {
                         <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
                       </div>
                       <span className="font-mono text-[10px] truncate opacity-80">
-                        {typeof window !== 'undefined' ? window.location.origin : 'https://bunawan-atelier.app'}
+                        {typeof window !== 'undefined' ? window.location.origin : 'https://bunawan.biz.id'}
+                        {themePreviewSurface === 'catalog' ? '/katalog' : ''}
                       </span>
                       <span className="font-body text-[10px] text-white/60">1440px</span>
                     </div>
 
-                    <div
-                      className="px-4 py-2 flex items-center justify-between gap-4 border-b border-white/15"
-                      style={{ backgroundColor: glassHex, color: '#FFFFFF' }}
-                    >
-                      <span className="font-display italic text-sm" style={{ color: accentHex }}>
-                        Bunawan Atelier
-                      </span>
-                      <div className="hidden sm:flex items-center gap-3 text-[11px] opacity-90">
-                        <span className="border-b border-current pb-0.5">Home</span>
-                        <span>Shop</span>
-                        <span>Preloved</span>
-                        <span>Jastip</span>
-                        <span>Kalender</span>
-                      </div>
-                      <span
-                        className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold"
-                        style={{ backgroundColor: accentHex, color: '#24181C' }}
-                      >
-                        Dasbor
-                      </span>
-                    </div>
-
-                    <div className="relative aspect-[16/9] w-full overflow-hidden">
-                      <AtelierImage
-                        src={
-                          isHolidayThemeInPreview && previewHolidaySpec
-                            ? previewHolidaySpec.heroDesktop
-                            : previewPreset.heroDesktop
-                        }
-                        alt={`Pratinjau Desktop ${
-                          isHolidayThemeInPreview && previewHolidaySpec
-                            ? previewHolidaySpec.label
-                            : previewPreset.name
-                        }`}
-                        className={
-                          isHolidayThemeInPreview && previewHolidaySpec
-                            ? previewHolidaySpec.heroDesktopObjClass
-                            : previewPreset.heroDesktopObjClass
-                        }
-                      />
-                      <div
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `linear-gradient(90deg, ${glassHex}CC 0%, ${glassHex}44 45%, transparent 100%)`,
-                        }}
-                      />
-                      {holEnabled && holMode !== 'off' && (
-                        <>
-                          {holSyncBackground && (
-                            <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
-                          )}
-                          <HolidayAnimationOverlay
-                            previewThemeId={holPreviewThemeId}
-                            previewIntensity={holIntensity}
-                            contained
-                          />
-                        </>
-                      )}
-                      <div className="absolute left-4 sm:left-6 top-1/2 -translate-y-1/2 max-w-[275px] rounded-xl p-3.5 backdrop-blur-sm border border-white/25 text-white shadow-xl"
-                        style={{ backgroundColor: `${glassHex}85` }}
-                      >
-                        <p className="text-[9px] tracking-wide" style={{ color: accentHex }}>
-                          {isHolidayThemeInPreview && previewHolidaySpec
-                            ? `${previewHolidaySpec.label} · ${previewHolidaySpec.fashionStyleName}`
-                            : 'Koleksi Kurasi · Jastip Resmi'}
-                        </p>
-                        <div className="mt-1.5 flex items-center gap-2.5">
-                          <img
-                            src={balqisAnimePortraitImg}
-                            alt="Balqis Anime"
-                            className="w-12 h-16 rounded-lg object-cover object-top border shrink-0 shadow-md"
-                            style={{ borderColor: accentHex }}
-                          />
-                          <div className="min-w-0">
-                            <p className="font-display italic text-base leading-tight" style={{ color: accentHex }}>
-                              Balqis
-                            </p>
-                            <p className="text-[10px] text-white/85 mt-0.5 line-clamp-2">
-                              {isHolidayThemeInPreview && previewHolidaySpec
-                                ? previewHolidaySpec.defaultGreeting
-                                : 'AI Stylist & Personal Shopper Bunawan Atelier'}
-                            </p>
-                            <span
-                              className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[9px] font-semibold"
-                              style={{ backgroundColor: accentHex, color: '#24181C' }}
-                            >
-                              My Diary ›
-                            </span>
-                          </div>
-                        </div>
-                        <div className="mt-2.5 flex items-center gap-1.5">
-                          <span
-                            className="px-2.5 py-1 rounded-full text-[10px] font-semibold"
-                            style={{ backgroundColor: accentHex, color: '#24181C' }}
-                          >
-                            Start Shopping
-                          </span>
-                          <span
-                            className="px-2.5 py-1 rounded-full text-[10px] border text-white"
-                            style={{ borderColor: accentHex }}
-                          >
-                            My Trip
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Desktop Live Preview Companion Cards: Cake & Little Pony */}
-                      <div className="absolute right-3 bottom-3 sm:right-4 sm:bottom-4 z-10 flex items-center gap-2">
-                        <div
-                          className="rounded-lg p-1.5 pr-2.5 backdrop-blur-md border text-white flex items-center gap-2 shadow-lg max-w-[168px]"
-                          style={{ backgroundColor: `${glassHex}CC`, borderColor: accentHex }}
-                        >
-                          <AtelierImage
-                            src={previewCakeImg}
-                            alt={previewCakeTitle}
-                            className="w-9 h-9 rounded-md object-cover border border-white/50 shrink-0"
-                          />
-                          <div className="min-w-0 leading-tight">
-                            <span className="text-[8px] uppercase tracking-wider block" style={{ color: accentHex }}>
-                              Cake
-                            </span>
-                            <span className="text-[10px] font-semibold truncate block">
-                              {previewCakeTitle}
-                            </span>
-                          </div>
-                        </div>
-
-                        <div
-                          className="rounded-lg p-1.5 pr-2.5 backdrop-blur-md border text-white flex items-center gap-2 shadow-lg max-w-[168px]"
-                          style={{ backgroundColor: `${glassHex}CC`, borderColor: accentHex }}
-                        >
-                          <AtelierImage
-                            src={previewPonyImg}
-                            alt={previewPonyTitle}
-                            className="w-9 h-9 rounded-md object-cover border border-white/50 shrink-0"
-                          />
-                          <div className="min-w-0 leading-tight">
-                            <span className="text-[8px] uppercase tracking-wider block" style={{ color: accentHex }}>
-                              Little Pony
-                            </span>
-                            <span className="text-[10px] font-semibold truncate block">
-                              {previewPonyTitle}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    className="w-[260px] rounded-[28px] p-2 bg-neutral-900 shadow-2xl border-2 border-neutral-700"
-                  >
-                    <div
-                      className="relative aspect-[9/16] w-full rounded-[20px] overflow-hidden flex flex-col justify-between"
-                      style={{ backgroundColor: glassHex }}
-                    >
-                      <AtelierImage
-                        src={
-                          isHolidayThemeInPreview && previewHolidaySpec
-                            ? previewHolidaySpec.heroMobile
-                            : previewPreset.heroMobile
-                        }
-                        alt={`Pratinjau Mobile ${
-                          isHolidayThemeInPreview && previewHolidaySpec
-                            ? previewHolidaySpec.label
-                            : previewPreset.name
-                        }`}
-                        className={`absolute inset-0 ${
-                          isHolidayThemeInPreview && previewHolidaySpec
-                            ? previewHolidaySpec.heroMobileObjClass
-                            : previewPreset.heroMobileObjClass
-                        }`}
-                      />
-                      <div
-                        className="absolute inset-0 pointer-events-none"
-                        style={{
-                          background: `linear-gradient(180deg, ${glassHex}55 0%, transparent 45%, ${glassHex}CC 100%)`,
-                        }}
-                      />
-                      {holEnabled && holMode !== 'off' && (
-                        <>
-                          {holSyncBackground && (
-                            <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
-                          )}
-                          <HolidayAnimationOverlay
-                            previewThemeId={holPreviewThemeId}
-                            previewIntensity={holIntensity}
-                            contained
-                          />
-                        </>
-                      )}
-                      <div
-                        className="relative z-10 m-2.5 px-2.5 py-1.5 rounded-full border border-white/30 flex items-center justify-between text-white text-[10px]"
-                        style={{ backgroundColor: `${glassHex}CC` }}
-                      >
-                        <span className="font-display italic" style={{ color: accentHex }}>
-                          Atelier
-                        </span>
-                        <span className="opacity-80">Cari produk...</span>
-                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                          shopping_bag
-                        </span>
-                      </div>
-
-                      <div className="relative z-10 mx-2.5 p-2 rounded-lg border border-white/25 max-w-[132px] flex flex-col items-center gap-1"
-                        style={{ backgroundColor: `${glassHex}85` }}
-                      >
-                        <img
-                          src={balqisAnimePortraitImg}
-                          alt="Balqis Anime"
-                          className="w-14 h-[74px] rounded-lg object-cover object-top border shadow-md"
-                          style={{ borderColor: accentHex }}
+                    {themePreviewSurface === 'home' ? (
+                      <div className="relative aspect-[16/9] w-full overflow-hidden bg-glass-surface">
+                        <AtelierImage
+                          src={previewHeroDesktop}
+                          alt={`Pratinjau Desktop ${
+                            isHolidayThemeInPreview && previewHolidaySpec
+                              ? previewHolidaySpec.label
+                              : previewPreset.name
+                          }`}
+                          className={previewHeroDesktopClass}
                         />
-                        <p className="font-display italic text-[11px] leading-tight" style={{ color: accentHex }}>
-                          Balqis
-                        </p>
-                        <span
-                          className="inline-block px-2 py-0.5 rounded-full text-[9px] font-semibold"
-                          style={{ backgroundColor: accentHex, color: '#24181C' }}
-                        >
-                          My Diary ›
-                        </span>
-                      </div>
+                        <div className="absolute inset-0 pointer-events-none bg-gradient-to-r from-glass-surface/80 via-glass-surface/28 to-transparent" />
+                        {isHolidayThemeInPreview && (
+                          <>
+                            <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
+                            <HolidayAnimationOverlay
+                              previewThemeId={holPreviewThemeId}
+                              previewIntensity={holIntensity}
+                              contained
+                            />
+                          </>
+                        )}
 
-                      <div className="relative z-10 m-2.5 flex flex-col gap-1.5">
-                        {/* Mobile Live Preview Cake & Little Pony */}
-                        <div className="grid grid-cols-2 gap-1.5">
-                          <div
-                            className="rounded-lg p-1 border text-white flex items-center gap-1.5 backdrop-blur-sm"
-                            style={{ backgroundColor: `${glassHex}C8`, borderColor: accentHex }}
-                          >
+                        {/* Real Liquid Glass Top Navigation */}
+                        <div className="liquid-glass-nav absolute top-2.5 inset-x-3 z-20 rounded-full px-3.5 py-1.5 flex items-center justify-between gap-3 text-on-glass-surface">
+                          <span className="font-display italic text-sm text-champagne-cream shrink-0">
+                            Bunawan Atelier
+                          </span>
+                          <div className="hidden sm:flex items-center gap-1.5 text-[10px]">
+                            <span className="liquid-glass-btn-accent px-2.5 py-0.5 rounded-full font-semibold">
+                              Home
+                            </span>
+                            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full text-on-glass-surface/95">
+                              Shop
+                            </span>
+                            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full text-on-glass-surface/95">
+                              Preloved
+                            </span>
+                            <span className="liquid-glass-btn px-2.5 py-0.5 rounded-full text-on-glass-surface/95">
+                              Jastip
+                            </span>
+                          </div>
+                          <span className="liquid-glass-btn-accent px-2.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0">
+                            Dasbor
+                          </span>
+                        </div>
+
+                        {/* Hero Card with Liquid Glass & Shimmer My Diary */}
+                        <div className="liquid-glass-nav absolute left-4 sm:left-6 top-[56%] -translate-y-1/2 z-10 max-w-[275px] rounded-xl p-3.5 text-on-glass-surface">
+                          <p className="text-[9px] tracking-wide text-champagne-cream">
+                            {isHolidayThemeInPreview && previewHolidaySpec
+                              ? `${previewHolidaySpec.label} · ${previewHolidaySpec.fashionStyleName}`
+                              : previewPreset.subtitle}
+                          </p>
+                          <div className="mt-1.5 flex items-center gap-2.5">
+                            <img
+                              src={balqisAnimePortraitImg}
+                              alt="Balqis"
+                              className="w-12 h-16 rounded-lg object-cover object-top border border-champagne-cream shrink-0 shadow-md"
+                            />
+                            <div className="min-w-0">
+                              <p className="font-display italic text-base leading-tight text-champagne-cream">
+                                Balqis
+                              </p>
+                              <p className="text-[10px] text-on-glass-surface/85 mt-0.5 line-clamp-2">
+                                {isHolidayThemeInPreview && previewHolidaySpec
+                                  ? previewHolidaySpec.defaultGreeting
+                                  : previewPreset.name}
+                              </p>
+                              <span className="liquid-glass-btn-accent btn-shimmer inline-block mt-1.5 px-2.5 py-0.5 rounded-full text-[9px] font-semibold">
+                                <span>My Diary ›</span>
+                              </span>
+                            </div>
+                          </div>
+                          <div className="mt-2.5 flex items-center gap-1.5">
+                            <span className="liquid-glass-btn-accent px-2.5 py-1 rounded-full text-[10px] font-semibold">
+                              <span>Start Shopping</span>
+                            </span>
+                            <span className="liquid-glass-btn px-2.5 py-1 rounded-full text-[10px] text-on-glass-surface">
+                              <span>My Trip</span>
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Desktop Companion Cards */}
+                        <div className="absolute right-3 bottom-3 sm:right-4 sm:bottom-4 z-10 flex items-center gap-2">
+                          <div className="liquid-glass-btn rounded-lg p-1.5 pr-2.5 text-on-glass-surface flex items-center gap-2 max-w-[168px]">
                             <AtelierImage
                               src={previewCakeImg}
                               alt={previewCakeTitle}
-                              className="w-6 h-6 rounded-sm object-cover shrink-0"
+                              className="w-9 h-9 rounded-md object-cover border border-champagne-cream/70 shrink-0"
                             />
-                            <span className="text-[8px] font-medium truncate">
-                              {previewCakeTitle}
-                            </span>
+                            <div className="min-w-0 leading-tight">
+                              <span className="text-[8px] uppercase tracking-wider block text-champagne-cream">
+                                Cake
+                              </span>
+                              <span className="text-[10px] font-semibold truncate block">
+                                {previewCakeTitle}
+                              </span>
+                            </div>
                           </div>
-                          <div
-                            className="rounded-lg p-1 border text-white flex items-center gap-1.5 backdrop-blur-sm"
-                            style={{ backgroundColor: `${glassHex}C8`, borderColor: accentHex }}
-                          >
+
+                          <div className="liquid-glass-btn rounded-lg p-1.5 pr-2.5 text-on-glass-surface flex items-center gap-2 max-w-[168px]">
                             <AtelierImage
                               src={previewPonyImg}
                               alt={previewPonyTitle}
-                              className="w-6 h-6 rounded-sm object-cover shrink-0"
+                              className="w-9 h-9 rounded-md object-cover border border-champagne-cream/70 shrink-0"
                             />
-                            <span className="text-[8px] font-medium truncate">
-                              {previewPonyTitle}
+                            <div className="min-w-0 leading-tight">
+                              <span className="text-[8px] uppercase tracking-wider block text-champagne-cream">
+                                Little Pony
+                              </span>
+                              <span className="text-[10px] font-semibold truncate block">
+                                {previewPonyTitle}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Desktop Catalog / Liquid Glass Card Preview */
+                      <div className="bg-light-surface text-light-on-surface p-4 flex flex-col gap-3">
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant/60">
+                          <div className="flex items-center gap-2">
+                            <span className="w-2.5 h-2.5 rounded-full bg-light-primary" />
+                            <span className="font-headline text-sm font-semibold text-light-on-surface">
+                              Pratinjau Katalog · Shop &amp; Preloved
+                            </span>
+                          </div>
+                          <span className="px-2.5 py-0.5 rounded-full bg-light-primary text-light-on-primary text-[10px] font-semibold">
+                            Ready Stock
+                          </span>
+                        </div>
+                        <div className="max-w-md mx-auto w-full rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/70 overflow-hidden shadow-md">
+                          <div className="relative aspect-[4/3] w-full overflow-hidden bg-light-surface-container-low">
+                            <AtelierImage
+                              src={previewSampleProduct?.img || previewHeroDesktop}
+                              alt={previewSampleProduct?.name || previewPreset.name}
+                              className="w-full h-full object-cover"
+                            />
+                            <span className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-light-tertiary text-light-on-tertiary text-[10px] font-semibold shadow-sm">
+                              Pre-Order
+                            </span>
+                            <div className="liquid-glass-card absolute bottom-2.5 inset-x-2.5 rounded-2xl p-3 flex flex-col gap-1.5">
+                              <div className="relative z-10 flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <p className="text-[9px] font-semibold uppercase tracking-[0.1em] text-light-on-surface-variant truncate">
+                                    {previewSampleProduct?.catLabel || 'Koleksi Atelier'}
+                                  </p>
+                                  <p className="font-headline text-sm font-bold text-light-on-surface truncate">
+                                    {previewSampleProduct?.name || 'Kebaya Silk Couture'}
+                                  </p>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <p className="text-[9px] uppercase tracking-[0.1em] text-light-on-surface-variant">
+                                    Harga
+                                  </p>
+                                  <p className="font-headline text-sm font-bold text-light-primary tabular-nums">
+                                    {formatRp(previewSampleProduct?.price || 890000)}
+                                  </p>
+                                </div>
+                              </div>
+                              <div className="relative z-10 flex items-center justify-between pt-1 border-t border-light-on-surface/15 text-[10px] text-light-on-surface">
+                                <span className="font-semibold">
+                                  Stok: {previewSampleProduct?.stock ?? 5} pcs
+                                </span>
+                                <span className="font-mono font-semibold bg-light-surface-container-lowest/65 px-2 py-0.5 rounded-full border border-light-surface-container-lowest/80">
+                                  SKU: {previewSampleProduct?.sku || 'BNA-001'}
+                                </span>
+                              </div>
+                              <div className="relative z-10 flex justify-center pt-0.5">
+                                <span className="btn-shimmer px-5 py-1.5 rounded-full bg-light-primary text-light-on-primary text-[11px] font-semibold shadow-md inline-flex items-center gap-1.5">
+                                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                                    shopping_cart
+                                  </span>
+                                  <span>Beli</span>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="p-2.5 flex justify-center">
+                            <span className="w-full py-1.5 rounded-full border border-light-outline-variant text-light-on-surface text-[11px] font-semibold text-center bg-light-surface-container-low">
+                              Detail Produk
                             </span>
                           </div>
                         </div>
-
-                        <div
-                          className="rounded-lg px-2 py-1.5 border border-white/25 text-white text-[10px] flex items-center justify-between"
-                          style={{ backgroundColor: `${glassHex}D0` }}
-                        >
-                          <span>Hot Categories</span>
-                          <span style={{ color: accentHex }}>Lihat ›</span>
-                        </div>
-                        <div
-                          className="rounded-full px-3 py-1.5 border border-white/30 flex items-center justify-around text-white text-[9px]"
-                          style={{ backgroundColor: `${glassHex}E6` }}
-                        >
-                          <span style={{ color: accentHex }}>Home</span>
-                          <span>Shop</span>
-                          <span>Preloved</span>
-                          <span>Hiburan</span>
-                        </div>
                       </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="w-[268px] rounded-[28px] p-2 bg-neutral-900 shadow-2xl border-2 border-neutral-700">
+                    <div
+                      data-atelier-theme={previewPreset.id}
+                      data-holiday-webapp-theme={isHolidayThemeInPreview ? holPreviewThemeId : undefined}
+                      className="atelier-theme-scope relative aspect-[9/16] w-full rounded-[20px] overflow-hidden flex flex-col justify-between bg-glass-surface"
+                    >
+                      {themePreviewSurface === 'home' ? (
+                        <>
+                          <AtelierImage
+                            src={previewHeroMobile}
+                            alt={`Pratinjau Mobile ${
+                              isHolidayThemeInPreview && previewHolidaySpec
+                                ? previewHolidaySpec.label
+                                : previewPreset.name
+                            }`}
+                            className={`absolute inset-0 ${previewHeroMobileClass}`}
+                          />
+                          <div className="absolute inset-0 pointer-events-none bg-gradient-to-b from-glass-surface/30 via-transparent to-glass-surface/80" />
+                          {isHolidayThemeInPreview && (
+                            <>
+                              <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
+                              <HolidayAnimationOverlay
+                                previewThemeId={holPreviewThemeId}
+                                previewIntensity={holIntensity}
+                                contained
+                              />
+                            </>
+                          )}
+                          <div className="liquid-glass-nav relative z-10 m-2.5 px-2.5 py-1.5 rounded-full flex items-center justify-between text-on-glass-surface text-[10px]">
+                            <span className="font-display italic text-champagne-cream">Atelier</span>
+                            <span className="opacity-85">Cari produk...</span>
+                            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                              shopping_bag
+                            </span>
+                          </div>
+
+                          <div className="liquid-glass-nav relative z-10 mx-2.5 p-2 rounded-lg max-w-[136px] flex flex-col items-center gap-1">
+                            <img
+                              src={balqisAnimePortraitImg}
+                              alt="Balqis"
+                              className="w-14 h-[74px] rounded-lg object-cover object-top border border-champagne-cream shadow-md"
+                            />
+                            <p className="font-display italic text-[11px] leading-tight text-champagne-cream">
+                              Balqis
+                            </p>
+                            <span className="liquid-glass-btn-accent btn-shimmer inline-block px-2.5 py-0.5 rounded-full text-[9px] font-semibold">
+                              <span>My Diary ›</span>
+                            </span>
+                          </div>
+
+                          <div className="relative z-10 m-2.5 flex flex-col gap-1.5">
+                            <div className="grid grid-cols-2 gap-1.5">
+                              <div className="liquid-glass-btn rounded-lg p-1 text-on-glass-surface flex items-center gap-1.5">
+                                <AtelierImage
+                                  src={previewCakeImg}
+                                  alt={previewCakeTitle}
+                                  className="w-6 h-6 rounded-sm object-cover shrink-0 border border-champagne-cream/60"
+                                />
+                                <span className="text-[8px] font-medium truncate">
+                                  {previewCakeTitle}
+                                </span>
+                              </div>
+                              <div className="liquid-glass-btn rounded-lg p-1 text-on-glass-surface flex items-center gap-1.5">
+                                <AtelierImage
+                                  src={previewPonyImg}
+                                  alt={previewPonyTitle}
+                                  className="w-6 h-6 rounded-sm object-cover shrink-0 border border-champagne-cream/60"
+                                />
+                                <span className="text-[8px] font-medium truncate">
+                                  {previewPonyTitle}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="liquid-glass-nav rounded-lg px-2 py-1.5 text-on-glass-surface text-[10px] flex items-center justify-between">
+                              <span>Hot Categories</span>
+                              <span className="text-champagne-cream">Lihat ›</span>
+                            </div>
+                            <div className="liquid-glass-nav rounded-full px-3 py-1.5 flex items-center justify-around text-on-glass-surface text-[9px]">
+                              <span className="liquid-glass-btn-accent px-2 py-0.5 rounded-full font-semibold">
+                                Home
+                              </span>
+                              <span>Shop</span>
+                              <span>Preloved</span>
+                              <span>Hiburan</span>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        /* Mobile Catalog / Liquid Glass Card Preview */
+                        <div className="w-full h-full bg-light-surface text-light-on-surface p-2.5 flex flex-col gap-2">
+                          <div className="flex items-center justify-between px-1 pt-0.5">
+                            <span className="font-headline text-xs font-semibold text-light-on-surface">
+                              Shop &amp; Preloved
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-light-primary text-light-on-primary text-[9px] font-semibold">
+                              Ready
+                            </span>
+                          </div>
+                          <div className="flex-1 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/70 overflow-hidden shadow-sm flex flex-col">
+                            <div className="relative flex-1 overflow-hidden bg-light-surface-container-low">
+                              <AtelierImage
+                                src={previewSampleProduct?.img || previewHeroMobile}
+                                alt={previewSampleProduct?.name || previewPreset.name}
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="liquid-glass-card absolute bottom-2 inset-x-2 rounded-xl p-2.5 flex flex-col gap-1.5">
+                                <div className="relative z-10 flex items-start justify-between gap-1.5">
+                                  <p className="font-headline text-xs font-bold text-light-on-surface leading-tight line-clamp-2">
+                                    {previewSampleProduct?.name || 'Kebaya Silk Couture'}
+                                  </p>
+                                  <p className="font-headline text-xs font-bold text-light-primary tabular-nums shrink-0">
+                                    {formatRp(previewSampleProduct?.price || 890000)}
+                                  </p>
+                                </div>
+                                <div className="relative z-10 flex items-center justify-between pt-1 border-t border-light-on-surface/15 text-[9px] text-light-on-surface">
+                                  <span className="font-semibold">
+                                    Stok: {previewSampleProduct?.stock ?? 5}
+                                  </span>
+                                  <span className="font-mono bg-light-surface-container-lowest/65 px-1.5 py-0.5 rounded-full border border-light-surface-container-lowest/80">
+                                    {previewSampleProduct?.sku || 'BNA-001'}
+                                  </span>
+                                </div>
+                                <div className="relative z-10 flex justify-center">
+                                  <span className="btn-shimmer px-4 py-1 rounded-full bg-light-primary text-light-on-primary text-[10px] font-semibold inline-flex items-center gap-1">
+                                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                                      shopping_cart
+                                    </span>
+                                    <span>Beli</span>
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="p-2">
+                              <span className="block w-full py-1.5 rounded-full border border-light-outline-variant text-light-on-surface text-[10px] font-semibold text-center bg-light-surface-container-low">
+                                Detail Produk
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -12412,40 +12623,57 @@ export function DasborAdminScreen() {
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="flex items-center gap-1 shrink-0" title="Palet warna tema pratinjau">
-                    {[bgHex, primaryHex, glassHex, accentHex].map((hex) => (
+                    {[bgHex, primaryHex, glassHex, accentHex].map((hex, idx) => (
                       <span
-                        key={hex}
+                        key={`${hex}-${idx}`}
                         style={{ backgroundColor: hex }}
                         className="w-4 h-4 rounded-full border border-light-outline-variant"
                       />
                     ))}
                   </div>
                   <p className="font-body text-label-sm text-light-on-surface truncate">
-                    <strong>{previewPreset.name}</strong>
                     {isHolidayThemeInPreview && previewHolidaySpec ? (
-                      <span className="text-light-primary font-medium">
-                        {' '}
-                        + Tema Libur: {previewHolidaySpec.webappThemeName}
-                      </span>
-                    ) : null}
+                      <>
+                        <strong>{previewHolidaySpec.webappThemeName}</strong>
+                        <span className="text-light-primary font-medium">
+                          {' '}
+                          · Tema Libur: {previewHolidaySpec.label}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <strong>{previewPreset.name}</strong>
+                        <span className="text-light-on-surface-variant"> · Tema Dasar</span>
+                      </>
+                    )}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => updateThemeId(previewPreset.id)}
+                    onClick={() =>
+                      themePreviewSource === 'holiday'
+                        ? applyPreviewedHolidayTheme()
+                        : updateThemeId(previewPreset.id)
+                    }
                     disabled={isPreviewActive}
                     className={`px-4 py-1.5 rounded-full font-body text-label-sm transition-colors inline-flex items-center gap-1.5 whitespace-nowrap ${
                       isPreviewActive
                         ? 'bg-champagne-cream text-on-champagne-cream cursor-default'
-                        : 'bg-light-primary text-light-on-primary hover:bg-light-primary-container'
+                        : 'btn-shimmer bg-light-primary text-light-on-primary hover:bg-light-primary-container'
                     }`}
                   >
                     <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                       {isPreviewActive ? 'check_circle' : 'palette'}
                     </span>
-                    <span>{isPreviewActive ? 'Sudah Aktif di Webapp' : 'Terapkan Tema Pratinjau'}</span>
+                    <span>
+                      {isPreviewActive
+                        ? 'Sudah Aktif di Webapp'
+                        : themePreviewSource === 'holiday'
+                          ? 'Terapkan Tema Libur Pratinjau'
+                          : 'Terapkan Tema Pratinjau'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -12454,14 +12682,19 @@ export function DasborAdminScreen() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 lg:gap-5">
               {(Object.keys(WEBAPP_THEMES) as WebappThemeId[]).map((key) => {
                 const preset = WEBAPP_THEMES[key];
-                const isSelected = themeId === preset.id;
+                const isSelected = themeId === preset.id && !isHolidayOverridingLive;
+                const isOverriddenByHoliday = themeId === preset.id && isHolidayOverridingLive;
+                const isPreviewingCard =
+                  themePreviewSource === 'base' && themePreviewId === preset.id;
                 return (
                   <article
                     key={preset.id}
                     className={`rounded-lg border overflow-hidden flex flex-col justify-between transition-all ${
                       isSelected
                         ? 'bg-light-surface-container-low border-light-primary shadow-md'
-                        : 'bg-light-surface-container-lowest border-light-outline-variant/80 hover:border-light-primary/60'
+                        : isPreviewingCard
+                          ? 'bg-light-surface-container-lowest border-light-primary/80 shadow-sm'
+                          : 'bg-light-surface-container-lowest border-light-outline-variant/80 hover:border-light-primary/60'
                     }`}
                   >
                     <div>
@@ -12504,9 +12737,9 @@ export function DasborAdminScreen() {
                             Palet Warna Tema
                           </span>
                           <div className="flex items-center gap-1.5" aria-label={`Palet warna ${preset.name}`}>
-                            {preset.swatches.map((hex) => (
+                            {preset.swatches.map((hex, idx) => (
                               <span
-                                key={hex}
+                                key={`${hex}-${idx}`}
                                 title={hex}
                                 style={{ backgroundColor: hex }}
                                 className="w-5 h-5 rounded-full border border-light-outline-variant shadow-xs"
@@ -12554,14 +12787,26 @@ export function DasborAdminScreen() {
                     <div className="px-4 pb-4 flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => setThemePreviewId(preset.id)}
-                        className="px-3.5 py-2.5 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm hover:border-light-primary transition-colors whitespace-nowrap shrink-0"
+                        onClick={() => {
+                          setThemePreviewId(preset.id);
+                          setThemePreviewSource('base');
+                          scrollToThemePreview();
+                        }}
+                        className={`px-3.5 py-2.5 rounded-full border font-body text-label-sm transition-colors whitespace-nowrap shrink-0 ${
+                          isPreviewingCard
+                            ? 'bg-light-primary-container text-light-on-primary-container border-light-primary'
+                            : 'bg-light-surface-container-high border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                        }`}
                       >
                         Pratinjau
                       </button>
                       <button
                         type="button"
-                        onClick={() => updateThemeId(preset.id)}
+                        onClick={() => {
+                          setThemePreviewId(preset.id);
+                          setThemePreviewSource('base');
+                          updateThemeId(preset.id);
+                        }}
                         disabled={isSelected}
                         className={`flex-1 py-2.5 px-4 rounded-full font-body text-label-lg transition-colors inline-flex items-center justify-center gap-1.5 ${
                           isSelected
@@ -12572,7 +12817,13 @@ export function DasborAdminScreen() {
                         <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
                           {isSelected ? 'check_circle' : 'palette'}
                         </span>
-                        <span>{isSelected ? 'Tema Sedang Aktif' : 'Terapkan Tema Ini'}</span>
+                        <span>
+                          {isSelected
+                            ? 'Tema Sedang Aktif'
+                            : isOverriddenByHoliday
+                              ? 'Tampilkan Tema Ini'
+                              : 'Terapkan Tema Ini'}
+                        </span>
                       </button>
                     </div>
                   </article>
@@ -12632,23 +12883,7 @@ export function DasborAdminScreen() {
               };
 
               const handleApplySelectedHolidayNow = () => {
-                setHolEnabled(true);
-                setHolMode('manual');
-                setHolManualThemeId(holPreviewThemeId);
-                setHolSyncWebappTheme(true);
-                setHolSyncBackground(true);
-                updateHolidayAnimationSettings({
-                  enabled: true,
-                  mode: 'manual',
-                  manualThemeId: holPreviewThemeId,
-                  includeObservances: holIncludeObservances,
-                  showGreetingBanner: holShowGreeting,
-                  syncBackground: true,
-                  syncWebappTheme: true,
-                  intensity: holIntensity,
-                });
-                setHolSaved(true);
-                window.setTimeout(() => setHolSaved(false), 2600);
+                applyPreviewedHolidayTheme();
               };
 
               const handleSwitchToAutoCalendar = () => {
@@ -12823,6 +13058,7 @@ export function DasborAdminScreen() {
                           });
                           if (match) {
                             setHolPreviewThemeId(match.themeId);
+                            setThemePreviewSource('holiday');
                           }
                         }}
                         aria-label="Simulasi tanggal kalender hari libur Indonesia"
@@ -12854,6 +13090,7 @@ export function DasborAdminScreen() {
                               });
                               if (match) {
                                 setHolPreviewThemeId(match.themeId);
+                                setThemePreviewSource('holiday');
                               }
                             }}
                             className={`px-2.5 py-1 rounded-full font-body text-[11px] font-medium border transition-colors whitespace-nowrap ${
@@ -12897,6 +13134,7 @@ export function DasborAdminScreen() {
                               onClick={() => {
                                 setHolPreviewThemeId(id);
                                 setHolManualThemeId(id);
+                                setThemePreviewSource('holiday');
                               }}
                               className={`text-left rounded-xl p-2.5 border transition-colors flex items-center gap-2.5 min-h-[68px] ${
                                 isPreviewing || (holMode === 'manual' && isManualTarget)
@@ -12937,9 +13175,9 @@ export function DasborAdminScreen() {
                                     </span>
                                   </div>
                                   <div className="flex items-center gap-1 shrink-0" aria-hidden="true">
-                                    {spec.webappSwatches.map((hex) => (
+                                    {spec.webappSwatches.map((hex, idx) => (
                                       <span
-                                        key={hex}
+                                        key={`${hex}-${idx}`}
                                         style={{ backgroundColor: hex }}
                                         className="w-3 h-3 rounded-full border border-light-outline-variant"
                                       />
@@ -12959,10 +13197,9 @@ export function DasborAdminScreen() {
                         Pratinjau Visual Wanita, Fashion Style, Background &amp; Animasi
                       </span>
                       <div
-                        className="relative flex-1 min-h-[310px] rounded-xl overflow-hidden border border-light-outline-variant/80 shadow-inner flex flex-col justify-end p-4"
-                        style={{
-                          background: `linear-gradient(155deg, ${selectedPreviewSpec.webappSwatches[2]} 0%, #24181C 62%, ${selectedPreviewSpec.webappSwatches[1]}66 100%)`,
-                        }}
+                        data-atelier-theme={previewPreset.id}
+                        data-holiday-webapp-theme={holPreviewThemeId}
+                        className="atelier-theme-scope relative flex-1 min-h-[310px] rounded-xl overflow-hidden border border-light-outline-variant/80 shadow-inner flex flex-col justify-end p-4 bg-glass-surface"
                       >
                         <AtelierImage
                           src={selectedPreviewSpec.heroDesktop}
@@ -12978,18 +13215,18 @@ export function DasborAdminScreen() {
                           previewIntensity={holIntensity}
                           contained
                         />
-                        <div className="relative z-10 rounded-xl bg-black/55 backdrop-blur-sm border border-white/15 p-3 text-white flex flex-col gap-2">
+                        <div className="liquid-glass-nav relative z-10 rounded-xl p-3 text-on-glass-surface flex flex-col gap-2">
                           <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5 text-[11px] text-white/90 min-w-0">
+                            <div className="flex items-center gap-1.5 text-[11px] text-champagne-cream min-w-0">
                               <span className="material-symbols-outlined text-[15px] shrink-0" aria-hidden="true">
                                 {selectedPreviewSpec.bannerIcon}
                               </span>
                               <span className="font-semibold truncate">{selectedPreviewSpec.fashionStyleName}</span>
                             </div>
                             <div className="flex items-center gap-1 shrink-0">
-                              {selectedPreviewSpec.webappSwatches.map((hex) => (
+                              {selectedPreviewSpec.webappSwatches.map((hex, idx) => (
                                 <span
-                                  key={hex}
+                                  key={`${hex}-${idx}`}
                                   style={{ backgroundColor: hex }}
                                   className="w-3.5 h-3.5 rounded-full border border-white/70"
                                 />
@@ -13043,11 +13280,7 @@ export function DasborAdminScreen() {
                             <button
                               type="button"
                               onClick={handleApplySelectedHolidayNow}
-                              className="px-3 py-1.5 rounded-full font-body text-[11px] font-semibold transition-colors whitespace-nowrap inline-flex items-center gap-1"
-                              style={{
-                                backgroundColor: selectedPreviewSpec.webappSwatches[3],
-                                color: '#1F1416',
-                              }}
+                              className="liquid-glass-btn-accent btn-shimmer px-3 py-1.5 rounded-full font-body text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1"
                             >
                               <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                                 palette

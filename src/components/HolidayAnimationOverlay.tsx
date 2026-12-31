@@ -515,6 +515,7 @@ export function HolidayAnimationOverlay({
       {/* Ambient Holiday Animation Canvas */}
       <div
         aria-hidden="true"
+        style={contained ? { containerType: 'size' } : undefined}
         className={`${
           contained ? 'absolute inset-0' : 'fixed inset-0 z-30'
         } pointer-events-none overflow-hidden select-none`}
