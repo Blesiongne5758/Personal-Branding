@@ -46,6 +46,7 @@ export interface ScreenParams {
   destLng?: number;
   destName?: string;
   adminTab?: AdminTab;
+  agendaTab?: 'public' | 'personal';
   autoAction?: string;
 }
 
@@ -263,7 +264,9 @@ export interface CustomMapDestination {
   lat: number;
   lng: number;
   categoryLabel?: string;
-  addedBy?: 'user' | 'balqis';
+  addedBy?: 'user' | 'balqis' | 'mitra';
+  mitraId?: string;
+  address?: string;
   createdAt?: string;
 }
 
@@ -1234,4 +1237,48 @@ export interface MitraOrderRecord {
   timestamp: number;
 }
 
+export type DailyAgendaCategory =
+  | 'meeting'
+  | 'tugas'
+  | 'fitting'
+  | 'followup'
+  | 'pengiriman'
+  | 'konten'
+  | 'pribadi'
+  | 'lainnya';
 
+export type DailyAgendaPriority = 'rendah' | 'normal' | 'tinggi';
+export type DailyAgendaStatus = 'terjadwal' | 'berjalan' | 'selesai' | 'batal';
+
+export interface DailyAgendaItem {
+  id: string;
+  ownerKey: string;
+  ownerName: string;
+  ownerRole: string;
+  accountKind: 'owner' | 'staff' | 'mitra';
+  date: string; // YYYY-MM-DD (WIB)
+  startTime: string; // HH:mm
+  endTime?: string; // HH:mm
+  title: string;
+  notes?: string;
+  location?: string;
+  category: DailyAgendaCategory;
+  priority: DailyAgendaPriority;
+  status: DailyAgendaStatus;
+  createdByBuna?: boolean;
+  visibility?: 'pribadi' | 'tim';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OnlineAccountEntry {
+  actorKey: string;
+  accountKind: 'owner' | 'staff' | 'mitra';
+  displayName: string;
+  roleLabel: string;
+  businessName?: string;
+  isCashier: boolean;
+  currentScreen?: string;
+  lastSeenAt: number;
+  isSelf?: boolean;
+}

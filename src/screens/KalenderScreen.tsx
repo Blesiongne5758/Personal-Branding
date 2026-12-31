@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { AccountAgendaCalendarPanel } from '../components/AccountAgendaCalendarPanel';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
@@ -86,7 +87,15 @@ const ACTION_TARGET_META: Record<CalendarActionTarget, { label: string; icon: st
 };
 
 export function KalenderScreen() {
-  const { goBack, navigate, calendarEvents, calendarSettings, showToast } = useAtelier();
+  const {
+    goBack,
+    navigate,
+    params,
+    calendarEvents,
+    calendarSettings,
+    isEligibleForAgenda,
+    showToast,
+  } = useAtelier();
   const todayKey = useMemo(() => getWibTodayKey(), []);
   const initialDateParts = useMemo(() => {
     const [y, m] = todayKey.split('-').map(Number);
@@ -97,6 +106,17 @@ export function KalenderScreen() {
   const [viewMonth, setViewMonth] = useState<number>(initialDateParts.month);
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
   const [activeFilter, setActiveFilter] = useState<CalendarFilterId>('all');
+  const [agendaMode, setAgendaMode] = useState<'public' | 'personal'>(() =>
+    params.agendaTab === 'personal' && isEligibleForAgenda ? 'personal' : 'public'
+  );
+
+  useEffect(() => {
+    if (!isEligibleForAgenda) {
+      setAgendaMode('public');
+    } else if (params.agendaTab === 'personal') {
+      setAgendaMode('personal');
+    }
+  }, [isEligibleForAgenda, params.agendaTab]);
 
   const publishedEvents = useMemo(
     () =>
@@ -276,6 +296,39 @@ export function KalenderScreen() {
       </header>
 
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-5 pb-48 md:pb-16 flex flex-col gap-6">
+        {isEligibleForAgenda && (
+          <div className="flex flex-wrap items-center gap-2 p-1 rounded-full bg-light-surface-container-high border border-light-outline-variant/60 w-fit">
+            <button
+              type="button"
+              onClick={() => setAgendaMode('public')}
+              className={`px-4 py-1.5 rounded-full font-body text-label-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                agendaMode === 'public'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">public</span>
+              <span>Kalender Butik (Publik)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAgendaMode('personal')}
+              className={`px-4 py-1.5 rounded-full font-body text-label-sm font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                agendaMode === 'personal'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">lock_clock</span>
+              <span>Agenda Harian Akun</span>
+            </button>
+          </div>
+        )}
+
+        {isEligibleForAgenda && agendaMode === 'personal' ? (
+          <AccountAgendaCalendarPanel />
+        ) : (
+          <>
         {/* Feminine Editorial Banner */}
         <section
           aria-label="Sorotan Kalender Bulan Ini"
@@ -907,6 +960,8 @@ export function KalenderScreen() {
             </div>
           )}
         </section>
+          </>
+        )}
       </main>
 
       <MobileFloatingFooterDock activeScreen="kalender" variant="home" />

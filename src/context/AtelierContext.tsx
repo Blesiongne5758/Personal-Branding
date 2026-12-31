@@ -65,6 +65,12 @@ import {
   updateOfflineKasirQueueStatus,
 } from '../utils/offlineKasirQueue';
 import {
+  computeEstimatedCartTotals,
+  findBestCatalogMatch,
+  matchVariantFromQuery,
+  simulateCartWithAddedItem,
+} from '../utils/cartSummary';
+import {
   ActiveAdminSession,
   ActivityLogCategory,
   AdminJobDeskKey,
@@ -103,6 +109,7 @@ import {
   MapApiSettings,
   MitraAccount,
   MitraCashierAccount,
+  OnlineAccountEntry,
   MitraRole,
   MovieApiSettings,
   MovieItem,
@@ -959,6 +966,7 @@ interface AtelierContextValue {
     addedBy?: 'user' | 'balqis';
   }) => CustomMapDestination;
   removeCustomMapDestination: (id: string) => void;
+  updateCustomMapDestinationName: (id: string, name: string) => void;
   getAdminAuthHeaders: () => Record<string, string>;
   movies: MovieItem[];
   tvChannels: TvChannelItem[];
@@ -1486,6 +1494,11 @@ interface AtelierContextValue {
   updateActiveMitraSession: (mitra: MitraAccount) => void;
   adminMitraFetch: (path: string, init?: RequestInit) => Promise<Response>;
   mitraApiFetch: (path: string, init?: RequestInit) => Promise<Response>;
+  isEligibleForAgenda: boolean;
+  onlineAccounts: OnlineAccountEntry[];
+  refreshOnlineAccounts: () => Promise<OnlineAccountEntry[]>;
+  getAccountAuthHeaders: () => Record<string, string>;
+  agendaFetch: (path: string, init?: RequestInit) => Promise<Response>;
   saveAllAdminSettings: () => Promise<boolean>;
   resetDemoData: () => void;
 }
@@ -1662,6 +1675,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const [activeMitraSession, setActiveMitraSession] = useState<MitraAccount | null>(null);
   const [activeMitraRole, setActiveMitraRole] = useState<MitraRole>('owner');
   const [activeMitraCashier, setActiveMitraCashier] = useState<MitraCashierAccount | null>(null);
+  const [onlineAccounts, setOnlineAccounts] = useState<OnlineAccountEntry[]>([]);
   const activeSessionRef = useRef<ActiveAdminSession | null>(null);
   const syncInFlightRef = useRef<Promise<boolean> | null>(null);
   const pendingSyncRef = useRef<{ next: PersistedState; includeAdminMeta: boolean } | null>(null);
@@ -4726,6 +4740,29 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return newItem;
   };
 
+  const updateCustomMapDestinationName = (id: string, name: string) => {
+    const safeName = name.trim().slice(0, 120);
+    if (!id || !safeName) return;
+    setState((prev) => ({
+      ...prev,
+      customMapDestinations: (prev.customMapDestinations || []).map((d) =>
+        d.id === id ? { ...d, name: safeName } : d
+      ),
+    }));
+    void fetch(`/api/map/destinations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: safeName }),
+    })
+      .then((res) => {
+        if (res.ok) lastPublicCatalogRawRef.current = '';
+      })
+      .catch(() => {
+        // Keep updated name locally even if offline
+      });
+    showToast(`Nama pin diperbarui menjadi "${safeName}"`);
+  };
+
   const removeCustomMapDestination = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -6638,10 +6675,19 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logoutMitra = () => {
+    if (mitraTokenRef.current) {
+      void fetch('/api/presence/logout', {
+        method: 'POST',
+        headers: { 'X-Mitra-Authorization': `Bearer ${mitraTokenRef.current}` },
+      }).catch(() => {});
+    }
     mitraTokenRef.current = null;
     setActiveMitraSession(null);
     setActiveMitraRole('owner');
     setActiveMitraCashier(null);
+    if (!isAdminAuthedRef.current) {
+      setOnlineAccounts([]);
+    }
   };
 
   const updateActiveMitraSession = (mitra: MitraAccount) => {
@@ -6672,6 +6718,89 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     }
     return fetch(path, { ...init, headers });
   };
+
+  const getAccountAuthHeaders = useCallback((): Record<string, string> => {
+    const headers: Record<string, string> = {};
+    if (adminTokenRef.current) {
+      headers['X-Requested-With'] = 'BunawanAdmin';
+      headers.Authorization = `Bearer ${adminTokenRef.current}`;
+    }
+    if (mitraTokenRef.current) {
+      headers['X-Mitra-Authorization'] = `Bearer ${mitraTokenRef.current}`;
+      if (!headers.Authorization) {
+        headers.Authorization = `Bearer ${mitraTokenRef.current}`;
+      }
+    }
+    return headers;
+  }, []);
+
+  const agendaFetch = useCallback(
+    (path: string, init: RequestInit = {}): Promise<Response> => {
+      if (!path.startsWith('/api/agenda/') && !path.startsWith('/api/presence/')) {
+        return Promise.reject(new Error('Endpoint agenda tidak valid.'));
+      }
+      const headers = new Headers(init.headers);
+      const authHeaders = getAccountAuthHeaders();
+      Object.entries(authHeaders).forEach(([k, v]) => {
+        if (!headers.has(k)) headers.set(k, v);
+      });
+      if (init.body && !headers.has('Content-Type')) {
+        headers.set('Content-Type', 'application/json');
+      }
+      return fetch(path, {
+        ...init,
+        credentials: 'same-origin',
+        headers,
+      });
+    },
+    [getAccountAuthHeaders]
+  );
+
+  const isEligibleForAgenda = useMemo(() => {
+    if (isAdminAuthed && activeAdminSession) {
+      return true;
+    }
+    if (Boolean(activeMitraSession) && activeMitraRole === 'owner') {
+      return true;
+    }
+    return false;
+  }, [isAdminAuthed, activeAdminSession, activeMitraSession, activeMitraRole]);
+
+  const refreshOnlineAccounts = useCallback(async (): Promise<OnlineAccountEntry[]> => {
+    if (!isAdminAuthedRef.current && !mitraTokenRef.current) {
+      setOnlineAccounts([]);
+      return [];
+    }
+    try {
+      const res = await agendaFetch('/api/presence/online');
+      if (!res.ok) return [];
+      const data = (await res.json().catch(() => ({}))) as { accounts?: OnlineAccountEntry[] };
+      const list = Array.isArray(data.accounts) ? data.accounts : [];
+      setOnlineAccounts(list);
+      return list;
+    } catch {
+      return [];
+    }
+  }, [agendaFetch]);
+
+  useEffect(() => {
+    const loggedInAny = isAdminAuthed || Boolean(activeMitraSession);
+    if (!loggedInAny) {
+      setOnlineAccounts([]);
+      return;
+    }
+    const ping = () => {
+      void agendaFetch('/api/presence/heartbeat', {
+        method: 'POST',
+        body: JSON.stringify({ currentScreen: current.screen }),
+      })
+        .then(() => refreshOnlineAccounts())
+        .catch(() => {});
+    };
+    ping();
+    const timer = window.setInterval(ping, 45_000);
+    return () => window.clearInterval(timer);
+  }, [isAdminAuthed, activeMitraSession, activeMitraRole, current.screen, agendaFetch, refreshOnlineAccounts]);
 
   const saveAllAdminSettings = async (): Promise<boolean> => {
     const ok = await syncStoreToServer(stateRef.current, true);
@@ -6903,32 +7032,23 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
 
       case 'add-to-cart': {
         const qty = Math.max(1, Math.min(20, action.qty || 1));
-        const q = (action.query || '').trim().toLowerCase();
+        const q = (action.query || '').trim();
 
         let targetPreloved =
           typeof action.prelovedId === 'number'
-            ? snapshot.preloved.find((p) => p.id === action.prelovedId)
+            ? snapshot.preloved.find((p) => p.id === action.prelovedId && !p.sold)
             : undefined;
         let targetProduct =
           typeof action.productId === 'number'
             ? snapshot.products.find((p) => p.id === action.productId)
             : undefined;
+        let matchedVariant: string | undefined;
 
         if (!targetProduct && !targetPreloved && q) {
-          targetProduct =
-            snapshot.products.find((p) => p.active && p.name.toLowerCase().includes(q)) ||
-            snapshot.products.find(
-              (p) =>
-                p.active &&
-                `${p.catLabel} ${p.sub} ${p.desc}`.toLowerCase().includes(q)
-            );
-          if (!targetProduct) {
-            targetPreloved = snapshot.preloved.find(
-              (p) =>
-                !p.sold &&
-                (p.name.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))
-            );
-          }
+          const hit = findBestCatalogMatch(q, snapshot.products, snapshot.preloved);
+          targetProduct = hit.product;
+          targetPreloved = hit.preloved;
+          matchedVariant = hit.matchedVariant;
         }
 
         if (
@@ -6940,34 +7060,65 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           targetProduct = snapshot.products.find((p) => p.id === activeEntry.params.productId);
         }
 
+        const cartTotalsInput = {
+          cart: snapshot.cart,
+          promoCode: snapshot.promoCode,
+          discountVouchers: snapshot.discountVouchers,
+          shippingCouriers: snapshot.shippingCouriers,
+          shippingSettings: snapshot.shippingSettings,
+        };
+
         if (targetProduct) {
+          const chosenVariant = action.variant
+            ? matchVariantFromQuery(targetProduct, action.variant)
+            : matchedVariant || targetProduct.variants[0] || 'Signature';
+          const { totals } = simulateCartWithAddedItem(cartTotalsInput, {
+            name: targetProduct.name,
+            variant: chosenVariant,
+            price: targetProduct.price,
+            qty,
+          });
           addToCart({
             productId: targetProduct.id,
             name: targetProduct.name,
-            variant: targetProduct.variants[0] || 'Signature',
+            variant: chosenVariant,
             price: targetProduct.price,
             qty,
             img: targetProduct.img,
           });
+          showToast(
+            `${targetProduct.name} masuk tas · Est. total ${formatRp(totals.total)} (${totals.itemCount} pcs)`
+          );
           if (action.openCart) navigate('cart');
           return {
             handled: true,
-            feedback: `${targetProduct.name} masuk ke keranjang.`,
+            feedback: `${targetProduct.name} (${chosenVariant}, ${qty}x) masuk ke keranjang. Subtotal ${formatRp(totals.subtotal)}, estimasi total pembelian ${formatRp(totals.total)} (${totals.itemCount} pcs).`,
           };
         }
 
         if (targetPreloved) {
+          const preName = `${targetPreloved.name} (Preloved)`;
+          const preVariant = targetPreloved.cond || 'Preloved';
+          const { totals } = simulateCartWithAddedItem(cartTotalsInput, {
+            name: preName,
+            variant: preVariant,
+            price: targetPreloved.price,
+            qty: 1,
+          });
           addToCart({
-            name: `${targetPreloved.name} (Preloved)`,
-            variant: targetPreloved.cond || 'Preloved',
+            name: preName,
+            variant: preVariant,
             price: targetPreloved.price,
             qty: 1,
             img: targetPreloved.img,
           });
+          showToast(
+            `${targetPreloved.name} masuk tas · Est. total ${formatRp(totals.total)} (${totals.itemCount} pcs)`
+          );
           if (action.openCart) navigate('cart');
           return {
             handled: true,
-            feedback: `${targetPreloved.name} masuk ke keranjang.`,
+            feedback: `${targetPreloved.name} masuk ke keranjang. Subtotal ${formatRp(totals.subtotal)}, estimasi total pembelian ${formatRp(totals.total)} (${totals.itemCount} pcs).`,
           };
         }
 
@@ -6977,7 +7128,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         }
 
         showToast('Produk belum ditemukan, membuka Etalase...');
-        navigate('etalase', q ? { query: action.query } : {});
+        navigate('etalase', q ? { query: q } : {});
         return { handled: true, feedback: 'Produk belum ketemu, aku bukain Etalase dulu ya.' };
       }
 
@@ -6989,11 +7140,33 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             : undefined) || snapshot.cart[0];
         if (!item) {
           showToast('Keranjang masih kosong.');
-          return { handled: false, feedback: 'Keranjang kamu masih kosong bestie.' };
+          return { handled: false, feedback: 'Keranjang kamu masih kosong.' };
         }
+        const nextQty = Math.max(0, item.qty + action.delta);
+        const nextCart =
+          nextQty <= 0
+            ? snapshot.cart.filter((c) => c.id !== item.id)
+            : snapshot.cart.map((c) => (c.id === item.id ? { ...c, qty: nextQty } : c));
+        const totals = computeEstimatedCartTotals({
+          cart: nextCart,
+          promoCode: snapshot.promoCode,
+          discountVouchers: snapshot.discountVouchers,
+          shippingCouriers: snapshot.shippingCouriers,
+          shippingSettings: snapshot.shippingSettings,
+        });
         updateCartQty(item.id, action.delta);
-        showToast(`Jumlah ${item.name} diperbarui`);
-        return { handled: true, feedback: `Jumlah ${item.name} sudah diperbarui.` };
+        showToast(
+          totals.itemCount > 0
+            ? `Jumlah ${item.name} diperbarui · Est. total ${formatRp(totals.total)}`
+            : `${item.name} dihapus · Keranjang kosong`
+        );
+        return {
+          handled: true,
+          feedback:
+            totals.itemCount > 0
+              ? `Jumlah ${item.name} diperbarui. Estimasi total pembelian sekarang ${formatRp(totals.total)} (${totals.itemCount} pcs).`
+              : `${item.name} dihapus. Keranjang belanja sekarang kosong.`,
+        };
       }
 
       case 'remove-cart-item': {
@@ -7011,9 +7184,27 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           showToast('Keranjang sudah kosong');
           return { handled: false, feedback: 'Keranjang memang sudah kosong.' };
         }
+        const nextCart = snapshot.cart.filter((c) => c.id !== item.id);
+        const totals = computeEstimatedCartTotals({
+          cart: nextCart,
+          promoCode: snapshot.promoCode,
+          discountVouchers: snapshot.discountVouchers,
+          shippingCouriers: snapshot.shippingCouriers,
+          shippingSettings: snapshot.shippingSettings,
+        });
         removeFromCart(item.id);
-        showToast(`${item.name} dihapus dari keranjang`);
-        return { handled: true, feedback: `${item.name} sudah dihapus dari keranjang.` };
+        showToast(
+          totals.itemCount > 0
+            ? `${item.name} dihapus · Est. total ${formatRp(totals.total)}`
+            : `${item.name} dihapus · Keranjang kosong`
+        );
+        return {
+          handled: true,
+          feedback:
+            totals.itemCount > 0
+              ? `${item.name} dihapus. Estimasi total pembelian sekarang ${formatRp(totals.total)} (${totals.itemCount} pcs).`
+              : `${item.name} dihapus. Keranjang belanja sekarang kosong.`,
+        };
       }
 
       case 'apply-promo': {
@@ -8010,6 +8201,54 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      case 'agenda-create': {
+        if (!isEligibleForAgenda) {
+          showToast('Agenda Harian khusus Owner, Staf Bunawan, dan Pemilik Mitra yang login');
+          return {
+            handled: false,
+            feedback: 'Fitur Kalender & Agenda Harian khusus Owner, seluruh Staf Bunawan, dan Pemilik Mitra yang sudah login ya.',
+          };
+        }
+        void agendaFetch('/api/agenda/items', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: action.title,
+            date: action.date,
+            startTime: action.startTime || '09:00',
+            endTime: action.endTime,
+            category: action.category || 'lainnya',
+            priority: action.priority || 'normal',
+            location: action.location,
+            notes: action.notes,
+            visibility: action.visibility || 'pribadi',
+            createdByBuna: true,
+          }),
+        })
+          .then(async (res) => {
+            if (!res.ok) {
+              const err = (await res.json().catch(() => ({}))) as { error?: string };
+              showToast(err.error || 'Gagal menyimpan agenda dari Buna');
+              return;
+            }
+            showToast(`Buna menambahkan agenda: ${action.title}`);
+            dispatchBalqisUiAction({
+              type: 'agenda-control',
+              action: 'refresh',
+              date: action.date,
+            });
+            if (action.openAgenda !== false) {
+              navigate('kalender', { agendaTab: 'personal' });
+            }
+          })
+          .catch(() => {
+            showToast('Gagal menyimpan agenda saat koneksi terputus');
+          });
+        return {
+          handled: true,
+          feedback: `Siap, agenda "${action.title}" sudah Buna tambahkan ke kalender harian kamu.`,
+        };
+      }
+
       case 'ui-event': {
         if (action.event.type === 'admin-control') {
           if (!hasAdminAuth()) {
@@ -8070,6 +8309,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         customMapDestinations: state.customMapDestinations || [],
         addCustomMapDestination,
         removeCustomMapDestination,
+        updateCustomMapDestinationName,
         getAdminAuthHeaders,
         movies: state.movies,
         tvChannels: state.tvChannels,
@@ -8274,6 +8514,11 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         updateActiveMitraSession,
         adminMitraFetch,
         mitraApiFetch,
+        isEligibleForAgenda,
+        onlineAccounts,
+        refreshOnlineAccounts,
+        getAccountAuthHeaders,
+        agendaFetch,
         saveAllAdminSettings,
         resetDemoData,
       }}

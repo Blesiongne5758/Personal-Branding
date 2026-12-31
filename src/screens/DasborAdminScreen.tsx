@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 const balqisAnimePortraitImg = '/assets/aistudio/file_00000000f71092119b4d0cd5cf9b28cc_5a291c8b.png';
+import { AccountAgendaCalendarPanel } from '../components/AccountAgendaCalendarPanel';
 import { AdminSongsPanel } from '../components/AdminSongsPanel';
 import { AiAgentProfilesPanel } from '../components/AiAgentProfilesPanel';
 import { AtelierImage } from '../components/AtelierImage';
@@ -383,7 +384,9 @@ export function DasborAdminScreen() {
     tiktokLiveSettings,
     updateTiktokLiveSettings,
     getAdminAuthHeaders,
+    getAccountAuthHeaders,
     isAdminAuthed,
+    isEligibleForAgenda,
     executeBalqisAction,
     showToast,
   } = useAtelier();
@@ -407,6 +410,7 @@ export function DasborAdminScreen() {
       if (evt.type !== 'admin-control') return;
       if (
         activeAdminSession?.accountType === 'staff' &&
+        evt.tab !== 'calendar' &&
         !activeAdminSession.allowedTabs.includes(evt.tab)
       ) {
         showToast('Akses tab ini dibatasi sesuai job desk akun staf Anda');
@@ -1916,7 +1920,7 @@ export function DasborAdminScreen() {
           credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
-            ...getAdminAuthHeaders(),
+            ...getAccountAuthHeaders(),
           },
           signal: adminChatCtrl.signal,
           body: JSON.stringify({
@@ -2444,6 +2448,13 @@ export function DasborAdminScreen() {
     window.setTimeout(() => setCalSettingsSaved(false), 2400);
   };
 
+  const canManagePublicCalendar = useMemo(
+    () =>
+      isOwnerSession ||
+      Boolean(activeAdminSession?.allowedTabs?.includes('calendar')),
+    [isOwnerSession, activeAdminSession?.allowedTabs]
+  );
+
   const groupedTabs = useMemo(() => {
     const allowedSet = activeAdminSession?.allowedTabs
       ? new Set(activeAdminSession.allowedTabs)
@@ -2452,7 +2463,9 @@ export function DasborAdminScreen() {
       ...group,
       items: isOwnerSession
         ? group.items
-        : group.items.filter((t) => t.id !== 'team' && allowedSet.has(t.id)),
+        : group.items.filter(
+            (t) => t.id !== 'team' && (t.id === 'calendar' || allowedSet.has(t.id))
+          ),
     })).filter((group) => group.items.length > 0);
   }, [isOwnerSession, activeAdminSession?.allowedTabs]);
 
@@ -11153,7 +11166,7 @@ export function DasborAdminScreen() {
         )}
 
         {/* TAB: Manajemen Kalender Publik & Jadwal Kegiatan Butik */}
-        {activeTab === 'calendar' && canAccessTab('calendar') && (
+        {activeTab === 'calendar' && canManagePublicCalendar && (
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
             {/* Left Column: Form Tambah / Edit Agenda Kalender */}
             <form
@@ -11993,6 +12006,12 @@ export function DasborAdminScreen() {
                 </div>
               )}
             </div>
+          </section>
+        )}
+
+        {activeTab === 'calendar' && isEligibleForAgenda && (
+          <section className={canManagePublicCalendar ? 'mt-6' : ''}>
+            <AccountAgendaCalendarPanel compact />
           </section>
         )}
 

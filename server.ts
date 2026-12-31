@@ -2837,7 +2837,7 @@ async function startServer() {
         res.json({ ok: true, duplicate: true, item: duplicate });
         return;
       }
-      const nextList = [newItem, ...existingList].slice(0, 50);
+      const nextList = [newItem, ...existingList].slice(0, 150);
       await upsertStoreSnapshot('public_catalog', {
         ...existingPublic,
         customMapDestinations: nextList,
@@ -2846,6 +2846,49 @@ async function startServer() {
       res.json({ ok: true, duplicate: false, item: newItem });
     } catch {
       res.status(500).json({ error: 'Gagal menyimpan lokasi ke Peta Bunawan Atelier.' });
+    }
+  });
+
+  app.patch('/api/map/destinations/:id', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.ip) || 'public-visitor';
+    if (!checkAiChatRateLimit(clientIp)) {
+      res.status(429).json({ error: 'Terlalu banyak permintaan perubahan nama lokasi. Coba sebentar lagi.' });
+      return;
+    }
+    const targetId = String(req.params.id || '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'ID pin lokasi tidak valid.' });
+      return;
+    }
+    const body = req.body as { name?: unknown };
+    const safeName = typeof body?.name === 'string' ? body.name.trim().slice(0, 120) : '';
+    if (!safeName) {
+      res.status(400).json({ error: 'Nama pin lokasi tidak boleh kosong.' });
+      return;
+    }
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingList = Array.isArray(existingPublic.customMapDestinations)
+        ? (existingPublic.customMapDestinations as Array<Record<string, unknown>>)
+        : [];
+      const idx = existingList.findIndex((d) => String(d?.id || '') === targetId);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Pin lokasi tidak ditemukan.' });
+        return;
+      }
+      const updatedItem = { ...existingList[idx], name: safeName };
+      const nextList = existingList.map((d, i) => (i === idx ? updatedItem : d));
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        customMapDestinations: nextList,
+      });
+      cachedFallbackCatalog = null;
+      res.json({ ok: true, item: updatedItem });
+    } catch {
+      res.status(500).json({ error: 'Gagal memperbarui nama pin lokasi.' });
     }
   });
 
@@ -2875,6 +2918,666 @@ async function startServer() {
     } catch {
       res.status(500).json({ error: 'Gagal menghapus lokasi dari Peta Bunawan Atelier.' });
     }
+  });
+
+  // =========================================================================
+  // ONLINE ACCOUNT PRESENCE & NON-PUBLIC DAILY AGENDA (EXCLUDES CASHIER)
+  // =========================================================================
+  interface ServerOnlineAccount {
+    actorKey: string;
+    accountKind: 'owner' | 'staff' | 'mitra';
+    displayName: string;
+    roleLabel: string;
+    businessName?: string;
+    isCashier: boolean;
+    currentScreen?: string;
+    lastSeenAt: number;
+  }
+
+  type ServerAgendaCategory =
+    | 'meeting'
+    | 'tugas'
+    | 'fitting'
+    | 'followup'
+    | 'pengiriman'
+    | 'konten'
+    | 'pribadi'
+    | 'lainnya';
+  type ServerAgendaPriority = 'rendah' | 'normal' | 'tinggi';
+  type ServerAgendaStatus = 'terjadwal' | 'berjalan' | 'selesai' | 'batal';
+
+  interface ServerDailyAgendaItem {
+    id: string;
+    ownerKey: string;
+    ownerName: string;
+    ownerRole: string;
+    accountKind: 'owner' | 'staff' | 'mitra';
+    date: string;
+    startTime: string;
+    endTime?: string;
+    title: string;
+    notes?: string;
+    location?: string;
+    category: ServerAgendaCategory;
+    priority: ServerAgendaPriority;
+    status: ServerAgendaStatus;
+    createdByBuna?: boolean;
+    visibility: 'pribadi' | 'tim';
+    createdAt: string;
+    updatedAt: string;
+  }
+
+  const VALID_AGENDA_CATEGORIES = new Set<ServerAgendaCategory>([
+    'meeting',
+    'tugas',
+    'fitting',
+    'followup',
+    'pengiriman',
+    'konten',
+    'pribadi',
+    'lainnya',
+  ]);
+  const VALID_AGENDA_PRIORITIES = new Set<ServerAgendaPriority>(['rendah', 'normal', 'tinggi']);
+  const VALID_AGENDA_STATUSES = new Set<ServerAgendaStatus>([
+    'terjadwal',
+    'berjalan',
+    'selesai',
+    'batal',
+  ]);
+
+  const ONLINE_WINDOW_MS = 3 * 60 * 1000;
+  const onlineAccountRegistry = new Map<string, ServerOnlineAccount>();
+
+  function pruneOnlineRegistry(): void {
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    for (const [k, v] of onlineAccountRegistry.entries()) {
+      if (v.lastSeenAt < cutoff) {
+        onlineAccountRegistry.delete(k);
+      }
+    }
+  }
+
+  function touchOnlinePresence(entry: Omit<ServerOnlineAccount, 'lastSeenAt'>): ServerOnlineAccount {
+    pruneOnlineRegistry();
+    const prev = onlineAccountRegistry.get(entry.actorKey);
+    const updated: ServerOnlineAccount = {
+      ...prev,
+      ...entry,
+      currentScreen: entry.currentScreen || prev?.currentScreen,
+      lastSeenAt: Date.now(),
+    };
+    onlineAccountRegistry.set(entry.actorKey, updated);
+    return updated;
+  }
+
+  function removeOnlinePresence(actorKey: string): void {
+    onlineAccountRegistry.delete(actorKey);
+  }
+
+  function listOnlineAccounts(selfKey?: string): Array<ServerOnlineAccount & { isSelf?: boolean }> {
+    pruneOnlineRegistry();
+    const cutoff = Date.now() - ONLINE_WINDOW_MS;
+    return Array.from(onlineAccountRegistry.values())
+      .filter((entry) => entry.lastSeenAt >= cutoff)
+      .sort((a, b) => {
+        if (selfKey && a.actorKey === selfKey) return -1;
+        if (selfKey && b.actorKey === selfKey) return 1;
+        return b.lastSeenAt - a.lastSeenAt;
+      })
+      .map((entry) => ({
+        ...entry,
+        ...(selfKey ? { isSelf: entry.actorKey === selfKey } : {}),
+      }));
+  }
+
+  function getWibTodayKeyServer(offsetDays = 0): string {
+    const dt = new Date(Date.now() + offsetDays * 86400_000);
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(dt);
+    const y = parts.find((p) => p.type === 'year')?.value || '2026';
+    const m = parts.find((p) => p.type === 'month')?.value || '01';
+    const d = parts.find((p) => p.type === 'day')?.value || '01';
+    return `${y}-${m}-${d}`;
+  }
+
+  function getWibDayNameServer(dateKey: string): string {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    if (!y || !m || !d) return '';
+    const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    return new Intl.DateTimeFormat('id-ID', {
+      timeZone: 'Asia/Jakarta',
+      weekday: 'long',
+    }).format(dt);
+  }
+
+  async function resolveRegisteredActor(req: Request): Promise<ServerOnlineAccount | null> {
+    const authHeader =
+      typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    const mitraHeader =
+      typeof req.headers['x-mitra-authorization'] === 'string'
+        ? req.headers['x-mitra-authorization']
+        : '';
+
+    const adminSession = authHeader ? await verifyAdminAuthHeader(authHeader).catch(() => null) : null;
+    if (adminSession) {
+      // All Bunawan owner & staff accounts (including staff cashier) have access to Agenda Harian.
+      // Only Mitra cashier accounts remain restricted.
+      const actorKey =
+        adminSession.accountType === 'owner'
+          ? 'owner'
+          : `staff:${adminSession.staffId || adminSession.email}`;
+      return touchOnlinePresence({
+        actorKey,
+        accountKind: adminSession.accountType === 'owner' ? 'owner' : 'staff',
+        displayName: adminSession.displayName || 'Admin Bunawan',
+        roleLabel: adminSession.role || (adminSession.accountType === 'owner' ? 'Owner' : 'Staf Tim'),
+        isCashier: false,
+      });
+    }
+
+    for (const candidate of [mitraHeader, authHeader]) {
+      if (!candidate) continue;
+      const mitraAuth = await verifyMitraAuthHeader(candidate).catch(() => null);
+      if (mitraAuth) {
+        const isCashier = mitraAuth.session.role === 'cashier';
+        const actorKey = isCashier
+          ? `mitra-cashier:${mitraAuth.cashier?.id || mitraAuth.session.username}`
+          : `mitra:${mitraAuth.account.id}`;
+        return touchOnlinePresence({
+          actorKey,
+          accountKind: 'mitra',
+          displayName: isCashier
+            ? mitraAuth.cashier?.fullName || mitraAuth.session.fullName || 'Kasir Mitra'
+            : mitraAuth.account.fullName || mitraAuth.account.businessName,
+          roleLabel: isCashier
+            ? `Kasir Mitra · ${mitraAuth.account.businessName}`
+            : `Owner Mitra · ${mitraAuth.account.businessName}`,
+          businessName: mitraAuth.account.businessName,
+          isCashier,
+        });
+      }
+    }
+
+    return null;
+  }
+
+  async function requireEligibleAgendaActor(
+    req: Request,
+    res: Response
+  ): Promise<ServerOnlineAccount | null> {
+    const actor = await resolveRegisteredActor(req);
+    if (!actor) {
+      res.status(401).json({
+        error: 'Silakan login dengan akun terdaftar terlebih dahulu untuk mengakses Kalender & Agenda Harian.',
+      });
+      return null;
+    }
+    if (actor.isCashier) {
+      res.status(403).json({
+        error: 'Akses Kalender & Agenda Harian tidak tersedia untuk akun kasir.',
+      });
+      return null;
+    }
+    return actor;
+  }
+
+  async function listAllAgendaItems(): Promise<ServerDailyAgendaItem[]> {
+    const snap = await getStoreSnapshot('account_daily_agendas').catch(() => null);
+    const raw = snap && Array.isArray(snap.items) ? snap.items : [];
+    return raw.filter(
+      (item): item is ServerDailyAgendaItem =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as ServerDailyAgendaItem).id === 'string' &&
+        typeof (item as ServerDailyAgendaItem).ownerKey === 'string' &&
+        typeof (item as ServerDailyAgendaItem).date === 'string' &&
+        typeof (item as ServerDailyAgendaItem).title === 'string'
+    );
+  }
+
+  async function saveAllAgendaItems(items: ServerDailyAgendaItem[]): Promise<void> {
+    await upsertStoreSnapshot('account_daily_agendas', {
+      items: items.slice(0, 1500),
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  function sanitizeAgendaCategory(raw: unknown): ServerAgendaCategory {
+    const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (VALID_AGENDA_CATEGORIES.has(s as ServerAgendaCategory)) return s as ServerAgendaCategory;
+    if (/rapat|meeting|diskusi|koordinasi/.test(s)) return 'meeting';
+    if (/fit|coba|ukur|baju/.test(s)) return 'fitting';
+    if (/follow|konfirmasi|tagih|hubungi|chat/.test(s)) return 'followup';
+    if (/kirim|kurir|paket|antar|resi|pickup/.test(s)) return 'pengiriman';
+    if (/konten|live|shoot|foto|video|reels|tiktok/.test(s)) return 'konten';
+    if (/pribadi|personal|keluarga/.test(s)) return 'pribadi';
+    if (/tugas|task|kerja|stok|cek|rekap/.test(s)) return 'tugas';
+    return 'lainnya';
+  }
+
+  function sanitizeAgendaPriority(raw: unknown): ServerAgendaPriority {
+    const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    if (VALID_AGENDA_PRIORITIES.has(s as ServerAgendaPriority)) return s as ServerAgendaPriority;
+    if (/tinggi|urgent|penting|mendesak|high/.test(s)) return 'tinggi';
+    if (/rendah|santai|low/.test(s)) return 'rendah';
+    return 'normal';
+  }
+
+  function sanitizeAgendaStatus(raw: unknown): ServerAgendaStatus {
+    const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    return VALID_AGENDA_STATUSES.has(s as ServerAgendaStatus) ? (s as ServerAgendaStatus) : 'terjadwal';
+  }
+
+  function parseSmartAgendaFallback(text: string, defaultDate: string) {
+    const lower = text.toLowerCase();
+    let date = /^\d{4}-\d{2}-\d{2}$/.test(defaultDate) ? defaultDate : getWibTodayKeyServer();
+
+    if (/\blusa\b/.test(lower)) {
+      date = getWibTodayKeyServer(2);
+    } else if (/\bbesok\b/.test(lower)) {
+      date = getWibTodayKeyServer(1);
+    } else if (/\bhari ini\b/.test(lower)) {
+      date = getWibTodayKeyServer(0);
+    } else {
+      const isoMatch = text.match(/\b(20\d{2}-\d{2}-\d{2})\b/);
+      if (isoMatch) {
+        date = isoMatch[1];
+      } else {
+        const dayNames: Array<{ rx: RegExp; dow: number }> = [
+          { rx: /\bminggu\b/i, dow: 0 },
+          { rx: /\bsenin\b/i, dow: 1 },
+          { rx: /\bselasa\b/i, dow: 2 },
+          { rx: /\brabu\b/i, dow: 3 },
+          { rx: /\bkamis\b/i, dow: 4 },
+          { rx: /\bjum['’]?at\b/i, dow: 5 },
+          { rx: /\bsabtu\b/i, dow: 6 },
+        ];
+        const todayKey = getWibTodayKeyServer(0);
+        const [ty, tm, td] = todayKey.split('-').map(Number);
+        const todayDow = new Date(Date.UTC(ty, tm - 1, td, 12, 0, 0)).getUTCDay();
+        for (const dn of dayNames) {
+          if (dn.rx.test(lower)) {
+            const diff = (dn.dow - todayDow + 7) % 7 || 7;
+            date = getWibTodayKeyServer(diff);
+            break;
+          }
+        }
+      }
+    }
+
+    let startTime = '09:00';
+    let endTime = '10:00';
+    const rangeMatch = text.match(
+      /\b(\d{1,2})[:.](\d{2})\s*(?:-|sampai|s\/?d|hingga)\s*(\d{1,2})[:.](\d{2})\b/i
+    );
+    if (rangeMatch) {
+      const sh = Math.min(23, Number(rangeMatch[1]));
+      const sm = Math.min(59, Number(rangeMatch[2]));
+      const eh = Math.min(23, Number(rangeMatch[3]));
+      const em = Math.min(59, Number(rangeMatch[4]));
+      startTime = `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`;
+      endTime = `${String(eh).padStart(2, '0')}:${String(em).padStart(2, '0')}`;
+    } else {
+      const tMatch = text.match(
+        /\b(?:jam|pukul)?\s*(\d{1,2})(?:[:.](\d{2}))?\s*(pagi|siang|sore|malam)?\b/i
+      );
+      if (tMatch && (tMatch[2] || tMatch[3] || /\b(?:jam|pukul)\s*\d/i.test(tMatch[0]))) {
+        let h = Number(tMatch[1]);
+        const m = Number(tMatch[2] || '0');
+        const period = (tMatch[3] || '').toLowerCase();
+        if ((period === 'siang' || period === 'sore') && h >= 1 && h < 12) h += 12;
+        if (period === 'malam' && h >= 1 && h < 12) h += 12;
+        if (h === 12 && period === 'malam') h = 0;
+        if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+          startTime = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+          endTime = `${String((h + 1) % 24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        }
+      }
+    }
+
+    const locMatch = text.match(/\bdi\s+([^,.;!?]{3,70})/i);
+    const location = locMatch
+      ? locMatch[1]
+          .replace(/\s+(?:prioritas|urgent|penting|jam|pukul|besok|lusa|hari ini|untuk).*$/i, '')
+          .trim()
+          .slice(0, 120)
+      : '';
+
+    const category = sanitizeAgendaCategory(lower);
+    const priority = sanitizeAgendaPriority(lower);
+
+    const cleanedTitle = text
+      .replace(/\b(tolong|buna|bantu|buatkan|tambahkan|catat|jadwalkan|agenda|jadwal|hari ini|besok|lusa)\b/gi, ' ')
+      .replace(/\b(?:jam|pukul)\s*\d{1,2}(?:[:.]\d{2})?(?:\s*(?:pagi|siang|sore|malam))?(?:\s*(?:-|sampai|s\/?d|hingga)\s*\d{1,2}(?:[:.]\d{2})?)?\b/gi, ' ')
+      .replace(/\bprioritas\s+(?:tinggi|normal|rendah|urgent|penting)\b/gi, ' ')
+      .replace(/\b(senin|selasa|rabu|kamis|jum['’]?at|sabtu|minggu)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 100);
+
+    return {
+      title: cleanedTitle.length >= 3 ? cleanedTitle : text.trim().slice(0, 100),
+      date,
+      startTime,
+      endTime,
+      location,
+      notes: text.trim().slice(0, 300),
+      category,
+      priority,
+      visibility: /\b(tim|bersama|semua|shared)\b/.test(lower) ? ('tim' as const) : ('pribadi' as const),
+    };
+  }
+
+  async function parseSmartAgendaWithBuna(
+    rawText: string,
+    defaultDate: string,
+    actorName: string
+  ) {
+    const fallback = parseSmartAgendaFallback(rawText, defaultDate);
+    const gemini = getGeminiClient();
+    if (!gemini) return { draft: fallback, source: 'fallback' as const };
+    try {
+      const todayKey = getWibTodayKeyServer(0);
+      const dayName = getWibDayNameServer(todayKey);
+      const prompt = [
+        `Kamu adalah Buna, asisten penjadwalan Bunawan Atelier.`,
+        `Pengguna login: ${actorName}.`,
+        `Tanggal hari ini (WIB): ${todayKey} (${dayName}). Tanggal pilihan di kalender: ${defaultDate}.`,
+        `Ekstrak permintaan agenda berikut menjadi JSON valid SAJA tanpa markdown:`,
+        `{"title":"...","date":"YYYY-MM-DD","startTime":"HH:mm","endTime":"HH:mm","location":"...","notes":"...","category":"meeting|tugas|fitting|followup|pengiriman|konten|pribadi|lainnya","priority":"rendah|normal|tinggi","visibility":"pribadi|tim"}`,
+        `Permintaan: "${rawText.slice(0, 400)}"`,
+      ].join('\n');
+      const result = await withTimeout(
+        gemini.client.models.generateContent({
+          model: 'gemini-2.5-flash',
+          contents: prompt,
+          config: { responseMimeType: 'application/json', temperature: 0.2 },
+        }),
+        4500,
+        'buna-agenda-assist'
+      );
+      const rawJson = (result.text || '').trim().replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      return {
+        source: 'buna-ai' as const,
+        draft: {
+          title:
+            typeof parsed.title === 'string' && parsed.title.trim().length >= 2
+              ? parsed.title.trim().slice(0, 120)
+              : fallback.title,
+          date:
+            typeof parsed.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date.trim())
+              ? parsed.date.trim()
+              : fallback.date,
+          startTime:
+            typeof parsed.startTime === 'string' && /^\d{2}:\d{2}$/.test(parsed.startTime.trim())
+              ? parsed.startTime.trim()
+              : fallback.startTime,
+          endTime:
+            typeof parsed.endTime === 'string' && /^\d{2}:\d{2}$/.test(parsed.endTime.trim())
+              ? parsed.endTime.trim()
+              : fallback.endTime,
+          location:
+            typeof parsed.location === 'string' ? parsed.location.trim().slice(0, 140) : fallback.location,
+          notes:
+            typeof parsed.notes === 'string' ? parsed.notes.trim().slice(0, 500) : fallback.notes,
+          category: sanitizeAgendaCategory(parsed.category ?? fallback.category),
+          priority: sanitizeAgendaPriority(parsed.priority ?? fallback.priority),
+          visibility: parsed.visibility === 'tim' ? ('tim' as const) : fallback.visibility,
+        },
+      };
+    } catch {
+      return { draft: fallback, source: 'fallback' as const };
+    }
+  }
+
+  app.post('/api/presence/heartbeat', async (req: Request, res: Response) => {
+    const actor = await resolveRegisteredActor(req);
+    if (!actor) {
+      res.status(401).json({ ok: false, error: 'Tidak ada sesi akun terdaftar aktif.' });
+      return;
+    }
+    const body = (req.body || {}) as { currentScreen?: unknown };
+    const screen =
+      typeof body.currentScreen === 'string' ? body.currentScreen.trim().slice(0, 40) : undefined;
+    touchOnlinePresence({
+      actorKey: actor.actorKey,
+      accountKind: actor.accountKind,
+      displayName: actor.displayName,
+      roleLabel: actor.roleLabel,
+      businessName: actor.businessName,
+      isCashier: actor.isCashier,
+      currentScreen: screen,
+    });
+    res.json({ ok: true, actorKey: actor.actorKey, onlineCount: listOnlineAccounts().length });
+  });
+
+  app.post('/api/presence/logout', async (req: Request, res: Response) => {
+    const actor = await resolveRegisteredActor(req);
+    if (actor) {
+      removeOnlinePresence(actor.actorKey);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/presence/online', async (req: Request, res: Response) => {
+    const actor = await resolveRegisteredActor(req);
+    if (!actor) {
+      res.status(401).json({ error: 'Hanya akun terdaftar yang sedang login dapat melihat status online.' });
+      return;
+    }
+    res.json({
+      self: actor,
+      accounts: listOnlineAccounts(actor.actorKey),
+      windowSeconds: Math.round(ONLINE_WINDOW_MS / 1000),
+    });
+  });
+
+  app.get('/api/agenda/items', async (req: Request, res: Response) => {
+    const actor = await requireEligibleAgendaActor(req, res);
+    if (!actor) return;
+    try {
+      const monthFilter =
+        typeof req.query.month === 'string' && /^\d{4}-\d{2}$/.test(req.query.month.trim())
+          ? req.query.month.trim()
+          : '';
+      const dateFilter =
+        typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date.trim())
+          ? req.query.date.trim()
+          : '';
+      const all = await listAllAgendaItems();
+      const visible = all
+        .filter((item) => item.ownerKey === actor.actorKey || item.visibility === 'tim')
+        .filter((item) => {
+          if (dateFilter) return item.date === dateFilter;
+          if (monthFilter) return item.date.startsWith(`${monthFilter}-`);
+          return true;
+        })
+        .sort((a, b) => {
+          const dCmp = a.date.localeCompare(b.date);
+          if (dCmp !== 0) return dCmp;
+          return (a.startTime || '').localeCompare(b.startTime || '');
+        });
+      res.json({ items: visible, actor, onlineAccounts: listOnlineAccounts(actor.actorKey) });
+    } catch {
+      res.status(500).json({ error: 'Gagal memuat agenda harian.' });
+    }
+  });
+
+  app.post('/api/agenda/items', async (req: Request, res: Response) => {
+    const actor = await requireEligibleAgendaActor(req, res);
+    if (!actor) return;
+    const body = (req.body || {}) as Record<string, unknown>;
+    const title = typeof body.title === 'string' ? body.title.trim().slice(0, 120) : '';
+    if (title.length < 2) {
+      res.status(400).json({ error: 'Judul agenda minimal 2 karakter.' });
+      return;
+    }
+    const rawDate = typeof body.date === 'string' ? body.date.trim() : '';
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : getWibTodayKeyServer(0);
+    const rawStart = typeof body.startTime === 'string' ? body.startTime.trim() : '';
+    const startTime = /^\d{2}:\d{2}$/.test(rawStart) ? rawStart : '09:00';
+    const rawEnd = typeof body.endTime === 'string' ? body.endTime.trim() : '';
+    const endTime = /^\d{2}:\d{2}$/.test(rawEnd) ? rawEnd : '';
+    const nowIso = new Date().toISOString();
+    const newItem: ServerDailyAgendaItem = {
+      id: `agd-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
+      ownerKey: actor.actorKey,
+      ownerName: actor.displayName,
+      ownerRole: actor.roleLabel,
+      accountKind: actor.accountKind,
+      date,
+      startTime,
+      ...(endTime ? { endTime } : {}),
+      title,
+      ...(typeof body.notes === 'string' && body.notes.trim()
+        ? { notes: body.notes.trim().slice(0, 500) }
+        : {}),
+      ...(typeof body.location === 'string' && body.location.trim()
+        ? { location: body.location.trim().slice(0, 140) }
+        : {}),
+      category: sanitizeAgendaCategory(body.category),
+      priority: sanitizeAgendaPriority(body.priority),
+      status: sanitizeAgendaStatus(body.status),
+      ...(body.createdByBuna ? { createdByBuna: true } : {}),
+      visibility: body.visibility === 'tim' ? 'tim' : 'pribadi',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    try {
+      const all = await listAllAgendaItems();
+      const mine = all.filter((i) => i.ownerKey === actor.actorKey);
+      if (mine.length >= 250) {
+        res.status(400).json({ error: 'Batas maksimum 250 agenda per akun tercapai. Hapus agenda lama terlebih dahulu.' });
+        return;
+      }
+      await saveAllAgendaItems([newItem, ...all]);
+      res.status(201).json({ ok: true, item: newItem });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan agenda harian.' });
+    }
+  });
+
+  app.put('/api/agenda/items/:id', async (req: Request, res: Response) => {
+    const actor = await requireEligibleAgendaActor(req, res);
+    if (!actor) return;
+    const id = String(req.params.id || '').trim();
+    if (!id) {
+      res.status(400).json({ error: 'ID agenda tidak valid.' });
+      return;
+    }
+    try {
+      const all = await listAllAgendaItems();
+      const idx = all.findIndex((i) => i.id === id);
+      if (idx === -1) {
+        res.status(404).json({ error: 'Agenda tidak ditemukan.' });
+        return;
+      }
+      const existing = all[idx];
+      if (existing.ownerKey !== actor.actorKey && actor.accountKind !== 'owner') {
+        res.status(403).json({ error: 'Anda hanya dapat mengubah agenda milik akun Anda sendiri.' });
+        return;
+      }
+      const body = (req.body || {}) as Record<string, unknown>;
+      const nextTitle =
+        body.title !== undefined
+          ? typeof body.title === 'string' && body.title.trim().length >= 2
+            ? body.title.trim().slice(0, 120)
+            : existing.title
+          : existing.title;
+      const nextDate =
+        typeof body.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.date.trim())
+          ? body.date.trim()
+          : existing.date;
+      const nextStart =
+        typeof body.startTime === 'string' && /^\d{2}:\d{2}$/.test(body.startTime.trim())
+          ? body.startTime.trim()
+          : existing.startTime;
+      const nextEnd =
+        body.endTime !== undefined
+          ? typeof body.endTime === 'string' && /^\d{2}:\d{2}$/.test(body.endTime.trim())
+            ? body.endTime.trim()
+            : undefined
+          : existing.endTime;
+
+      const updated: ServerDailyAgendaItem = {
+        ...existing,
+        title: nextTitle,
+        date: nextDate,
+        startTime: nextStart,
+        endTime: nextEnd,
+        notes:
+          body.notes !== undefined
+            ? typeof body.notes === 'string'
+              ? body.notes.trim().slice(0, 500) || undefined
+              : existing.notes
+            : existing.notes,
+        location:
+          body.location !== undefined
+            ? typeof body.location === 'string'
+              ? body.location.trim().slice(0, 140) || undefined
+              : existing.location
+            : existing.location,
+        category: body.category !== undefined ? sanitizeAgendaCategory(body.category) : existing.category,
+        priority: body.priority !== undefined ? sanitizeAgendaPriority(body.priority) : existing.priority,
+        status: body.status !== undefined ? sanitizeAgendaStatus(body.status) : existing.status,
+        visibility:
+          body.visibility !== undefined
+            ? body.visibility === 'tim'
+              ? 'tim'
+              : 'pribadi'
+            : existing.visibility,
+        updatedAt: new Date().toISOString(),
+      };
+      const nextAll = all.map((i, ix) => (ix === idx ? updated : i));
+      await saveAllAgendaItems(nextAll);
+      res.json({ ok: true, item: updated });
+    } catch {
+      res.status(500).json({ error: 'Gagal memperbarui agenda harian.' });
+    }
+  });
+
+  app.delete('/api/agenda/items/:id', async (req: Request, res: Response) => {
+    const actor = await requireEligibleAgendaActor(req, res);
+    if (!actor) return;
+    const id = String(req.params.id || '').trim();
+    try {
+      const all = await listAllAgendaItems();
+      const existing = all.find((i) => i.id === id);
+      if (!existing) {
+        res.status(404).json({ error: 'Agenda tidak ditemukan.' });
+        return;
+      }
+      if (existing.ownerKey !== actor.actorKey && actor.accountKind !== 'owner') {
+        res.status(403).json({ error: 'Anda hanya dapat menghapus agenda milik akun Anda sendiri.' });
+        return;
+      }
+      await saveAllAgendaItems(all.filter((i) => i.id !== id));
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: 'Gagal menghapus agenda harian.' });
+    }
+  });
+
+  app.post('/api/agenda/assist', async (req: Request, res: Response) => {
+    const actor = await requireEligibleAgendaActor(req, res);
+    if (!actor) return;
+    const body = (req.body || {}) as { text?: unknown; selectedDate?: unknown };
+    const rawText = typeof body.text === 'string' ? body.text.trim().slice(0, 400) : '';
+    if (rawText.length < 3) {
+      res.status(400).json({ error: 'Tuliskan deskripsi agenda minimal 3 karakter agar Buna dapat membantu.' });
+      return;
+    }
+    const defaultDate =
+      typeof body.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.selectedDate.trim())
+        ? body.selectedDate.trim()
+        : getWibTodayKeyServer(0);
+    const result = await parseSmartAgendaWithBuna(rawText, defaultDate, actor.displayName);
+    res.json({ ok: true, draft: result.draft, source: result.source });
   });
 
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
@@ -2916,6 +3619,7 @@ async function startServer() {
 
     const verifiedAdminSession = await verifyAdminAuthHeader(req.headers.authorization);
     const isVerifiedAdmin = Boolean(verifiedAdminSession);
+    const activeRegisteredActor = await resolveRegisteredActor(req).catch(() => null);
 
     const requestedRole = body?.agentRole;
     const effectiveAgentRole: StylistAgentRole =
@@ -3061,7 +3765,81 @@ async function startServer() {
     const fastVoiceHint = isFastMode
       ? '\n\n[MODE RESPON CEPAT OBROLAN SUARA]\nJawab dengan suara batin yang halus, hangat, bersahabat, alami seperti manusia, langsung ke inti dalam 1 sampai 3 kalimat singkat siap ucap dengan jeda koma lembut tanpa daftar poin panjang.'
       : '';
-    const systemInstruction = `${buildSystemInstruction(settings, body?.catalogSummary, effectiveAgentRole)}${agentCharacterBlock}${salesKnowledgeBlock}${adminAssistantContext}${fastVoiceHint}`;
+    let registeredIdentityContext = '';
+    try {
+      const todayKey = getWibTodayKeyServer(0);
+      const upcomingEnd = getWibTodayKeyServer(7);
+      const todayName = getWibDayNameServer(todayKey);
+      if (activeRegisteredActor) {
+        const onlineList = listOnlineAccounts(activeRegisteredActor.actorKey);
+        const onlineSummary = onlineList
+          .slice(0, 20)
+          .map((u) => {
+            const agoSec = Math.max(0, Math.round((Date.now() - u.lastSeenAt) / 1000));
+            const agoLabel = agoSec < 45 ? 'baru saja aktif' : `${Math.max(1, Math.round(agoSec / 60))} mnt lalu`;
+            return `- ${u.displayName} (${u.roleLabel}${u.isSelf ? ', AKUN INI' : ''}${u.isCashier ? ', KASIR MITRA — tanpa akses agenda' : ''}) · ${u.currentScreen ? `layar: ${u.currentScreen} · ` : ''}${agoLabel}`;
+          })
+          .join('\n');
+
+        let agendaSummaryLines = '';
+        if (!activeRegisteredActor.isCashier) {
+          const allAgenda = await listAllAgendaItems().catch(() => []);
+          const myUpcoming = allAgenda
+            .filter(
+              (a) =>
+                (a.ownerKey === activeRegisteredActor.actorKey || a.visibility === 'tim') &&
+                a.date >= todayKey &&
+                a.date <= upcomingEnd &&
+                a.status !== 'batal'
+            )
+            .sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
+            .slice(0, 12);
+          agendaSummaryLines =
+            myUpcoming.length > 0
+              ? myUpcoming
+                  .map(
+                    (a) =>
+                      `  * [${a.date} ${a.startTime}${a.endTime ? `-${a.endTime}` : ''}] ${a.title} (${a.category}, prioritas: ${a.priority}, status: ${a.status}${a.location ? `, di ${a.location}` : ''}${a.visibility === 'tim' ? ', agenda tim' : ''})`
+                  )
+                  .join('\n')
+              : '  * Belum ada agenda terdaftar untuk 7 hari ke depan.';
+        }
+
+        registeredIdentityContext = [
+          '',
+          '[IDENTITAS AKUN LOGIN & DAFTAR AKUN ONLINE TERKINI]',
+          `Hari ini (WIB): ${todayKey} (${todayName}).`,
+          `Pengguna yang sedang chat/berbicara denganmu: ${activeRegisteredActor.displayName} | Role: ${activeRegisteredActor.roleLabel} | Status: TERDAFTAR & LOGIN${activeRegisteredActor.isCashier ? ' (Akun Kasir Mitra — TIDAK memiliki akses Kalender & Agenda Harian)' : ' (Berhak mengakses & menambahkan Kalender & Agenda Harian)'}.`,
+          `Total akun terdaftar yang sedang ONLINE sekarang: ${onlineList.length}`,
+          onlineSummary || '- Belum ada akun terdaftar lain yang terdeteksi online.',
+          ...(activeRegisteredActor.isCashier
+            ? [
+                'ATURAN KASIR MITRA: Akun kasir mitra TIDAK boleh mengakses atau membuat Kalender & Agenda Harian pribadi/tim. Jika diminta, jelaskan dengan ramah bahwa fitur ini khusus Owner, seluruh Staf Bunawan, dan Pemilik Mitra yang sudah login.',
+              ]
+            : [
+                'Agenda Harian Pengguna (7 hari ke depan):',
+                agendaSummaryLines,
+                'KEMAMPUAN BANTU ISI AGENDA HARIAN (BUNA):',
+                '- Jika pengguna meminta menambahkan/mencatat/menjadwalkan agenda harian (contoh: "tambahkan jadwal meeting besok jam 10 di Plaza Indonesia"), konfirmasi dengan ramah dan sertakan tag tersembunyi di akhir balasan:',
+                '  [[BALQIS_ACTION:{"type":"agenda_create","title":"JUDUL","date":"YYYY-MM-DD","startTime":"HH:mm","endTime":"HH:mm","category":"meeting|tugas|fitting|followup|pengiriman|konten|pribadi|lainnya","priority":"rendah|normal|tinggi","location":"LOKASI_OPSIONAL","notes":"CATATAN_OPSIONAL","visibility":"pribadi|tim"}]]',
+                '- Pastikan date berformat YYYY-MM-DD berdasarkan tanggal hari ini di atas (besok = +1 hari, lusa = +2 hari).',
+                '- Jika pengguna menanyakan siapa saja akun yang sedang online / login, jawab akurat berdasarkan daftar akun online di atas.',
+              ]),
+        ].join('\n');
+      } else {
+        registeredIdentityContext = [
+          '',
+          '[STATUS AKSES PUBLIK]',
+          `Pengguna saat ini adalah pengunjung publik (BELUM LOGIN ke akun terdaftar).`,
+          'JANGAN pernah membocorkan daftar nama/status akun online maupun isi agenda pribadi/tim kepada pengunjung publik.',
+          'Jika pengunjung meminta membuka/membuat Kalender & Agenda Harian pribadi atau bertanya siapa akun yang sedang online, jelaskan dengan ramah bahwa fitur tersebut khusus akun terdaftar yang sudah login (Owner, seluruh Staf Bunawan, dan Pemilik Mitra).',
+        ].join('\n');
+      }
+    } catch {
+      // keep chat running even if presence/agenda lookup fails
+    }
+
+    const systemInstruction = `${buildSystemInstruction(settings, body?.catalogSummary, effectiveAgentRole)}${agentCharacterBlock}${salesKnowledgeBlock}${adminAssistantContext}${registeredIdentityContext}${fastVoiceHint}`;
     const lastUserText = [...cleanedMessages].reverse().find((m) => m.role === 'user')?.text || '';
     const needsExternalSearch = shouldPerformExternalFashionSearch(lastUserText);
     const needsYouTubeLookup =
@@ -4636,6 +5414,7 @@ async function startServer() {
   // ---------------- Public Store Catalog & Settings Hydration ----------------
   app.get('/api/store/public', async (req: Request, res: Response) => {
     try {
+      void backfillApprovedMitraMapPins();
       const [rawPublicCatalog, authRec] = await Promise.all([
         getStoreSnapshot('public_catalog'),
         getOrSeedAdminAuthRecord(),
@@ -5052,6 +5831,14 @@ async function startServer() {
         };
         const token = signAdminSessionToken(ownerSession);
         setAdminSessionCookie(res, token);
+        touchOnlinePresence({
+          actorKey: 'owner',
+          accountKind: 'owner',
+          displayName: record.displayName,
+          roleLabel: record.role || 'Owner & Kurator Utama',
+          isCashier: false,
+          currentScreen: 'admin',
+        });
         await appendActivityLogs([
           {
             category: 'admin',
@@ -5128,6 +5915,14 @@ async function startServer() {
       };
       const token = signAdminSessionToken(staffSession);
       setAdminSessionCookie(res, token);
+      touchOnlinePresence({
+        actorKey: `staff:${matchedStaff.id}`,
+        accountKind: 'staff',
+        displayName: matchedStaff.displayName,
+        roleLabel: matchedStaff.jobDeskTitle,
+        isCashier: false,
+        currentScreen: 'admin',
+      });
       await appendActivityLogs([
         {
           category: 'team',
@@ -5187,6 +5982,11 @@ async function startServer() {
     try {
       const adminSession = await verifyAdminAuthHeader(req.headers.authorization);
       if (adminSession) {
+        removeOnlinePresence(
+          adminSession.accountType === 'owner'
+            ? 'owner'
+            : `staff:${adminSession.staffId || adminSession.email}`
+        );
         const geo = await resolveClientGeo(req).catch(() => ({
           ipAddress: '',
           country: '',
@@ -8243,6 +9043,255 @@ async function startServer() {
     await upsertStoreSnapshot('admin_mitra_accounts', { accounts: accounts.slice(0, 500) });
   }
 
+  let mitraMapBackfillPromise: Promise<void> | null = null;
+  let mitraMapLastBackfillAt = 0;
+
+  function getMitraMapPinId(mitraId: string): string {
+    return `custom-pin-mitra-${String(mitraId || '').trim()}`.slice(0, 80);
+  }
+
+  function formatMitraFullAddress(acc: Pick<ServerMitraAccount, 'businessAddress' | 'businessCity'>): string {
+    const addr = String(acc.businessAddress || '').trim();
+    const city = String(acc.businessCity || '').trim();
+    if (!addr) return city;
+    if (!city) return addr;
+    return addr.toLowerCase().includes(city.toLowerCase()) ? addr : `${addr}, ${city}`;
+  }
+
+  function buildMitraMapSubtitle(
+    acc: Pick<ServerMitraAccount, 'businessAddress' | 'businessCity' | 'businessCategory'>
+  ): string {
+    const fullAddr = formatMitraFullAddress(acc);
+    const cat = String(acc.businessCategory || '').trim();
+    const parts = [fullAddr, cat ? `Kategori: ${cat}` : ''].filter(Boolean);
+    return parts.join(' · ').slice(0, 240) || 'Mitra Resmi Bunawan Atelier';
+  }
+
+  function buildMitraGeocodeQueries(address: string, city: string): string[] {
+    const queries: string[] = [];
+    const pushUnique = (q: string) => {
+      const clean = q.replace(/\s+/g, ' ').trim();
+      if (clean.length >= 3 && !queries.some((x) => x.toLowerCase() === clean.toLowerCase())) {
+        queries.push(clean);
+      }
+    };
+    const cleanAddr = String(address || '').trim();
+    const cleanCity = String(city || '').trim();
+    const full =
+      cleanAddr && cleanCity && !cleanAddr.toLowerCase().includes(cleanCity.toLowerCase())
+        ? `${cleanAddr}, ${cleanCity}`
+        : cleanAddr || cleanCity;
+    if (full) pushUnique(full);
+
+    // Simplified Indonesian street query (strip RT/RW, No., Blok, Lt., Ruko) for better Nominatim hits
+    if (cleanAddr) {
+      const stripped = cleanAddr
+        .replace(/\b(?:rt|rw|no|blok|lt|lantai|ruko|gedung|suite|unit|km)\.?\s*[a-z0-9/-]+/gi, ' ')
+        .replace(/,\s*,+/g, ',')
+        .replace(/^[\s,]+|[\s,]+$/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (stripped) {
+        pushUnique(
+          cleanCity && !stripped.toLowerCase().includes(cleanCity.toLowerCase())
+            ? `${stripped}, ${cleanCity}`
+            : stripped
+        );
+      }
+      const commaParts = cleanAddr
+        .split(',')
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (commaParts.length >= 2) {
+        const tail = commaParts.slice(-2).join(', ');
+        pushUnique(
+          cleanCity && !tail.toLowerCase().includes(cleanCity.toLowerCase())
+            ? `${tail}, ${cleanCity}`
+            : tail
+        );
+      }
+    }
+    if (cleanCity) pushUnique(`${cleanCity}, Indonesia`);
+    if (cleanCity) pushUnique(cleanCity);
+    return queries.slice(0, 4);
+  }
+
+  async function resolveMitraCoordinates(
+    address: string,
+    city: string
+  ): Promise<{ lat: number; lng: number } | null> {
+    const queries = buildMitraGeocodeQueries(address, city);
+    for (const q of queries) {
+      try {
+        const results = await withTimeout(searchExternalGeocode(q), 4000, 'mitra-geocode');
+        const first = Array.isArray(results)
+          ? results.find(
+              (item) =>
+                Number.isFinite(item?.lat) &&
+                Number.isFinite(item?.lng) &&
+                item.lat >= -90 &&
+                item.lat <= 90 &&
+                item.lng >= -180 &&
+                item.lng <= 180 &&
+                !(Math.abs(item.lat) <= 0.0001 && Math.abs(item.lng) <= 0.0001)
+            )
+          : null;
+        if (first) {
+          return {
+            lat: Number(first.lat.toFixed(6)),
+            lng: Number(first.lng.toFixed(6)),
+          };
+        }
+      } catch {
+        // try next fallback query
+      }
+    }
+    return null;
+  }
+
+  async function removeMitraMapDestination(mitraId: string): Promise<boolean> {
+    try {
+      const pinId = getMitraMapPinId(mitraId);
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingList = Array.isArray(existingPublic.customMapDestinations)
+        ? (existingPublic.customMapDestinations as Array<Record<string, unknown>>)
+        : [];
+      const nextList = existingList.filter(
+        (d) => String(d?.id || '') !== pinId && String(d?.mitraId || '') !== mitraId
+      );
+      if (nextList.length === existingList.length) return false;
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        customMapDestinations: nextList,
+      });
+      cachedFallbackCatalog = null;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function syncMitraMapDestination(
+    account: ServerMitraAccount
+  ): Promise<{ synced: boolean; coords?: { lat: number; lng: number } }> {
+    const pinId = getMitraMapPinId(account.id);
+    const fullAddress = formatMitraFullAddress(account);
+    const businessName = String(account.businessName || '').trim().slice(0, 120);
+
+    if (account.status !== 'approved' || !account.active || !businessName || !fullAddress) {
+      await removeMitraMapDestination(account.id);
+      return { synced: false };
+    }
+
+    try {
+      const existingPublic = (await getStoreSnapshot('public_catalog')) || {};
+      const existingList = Array.isArray(existingPublic.customMapDestinations)
+        ? (existingPublic.customMapDestinations as Array<Record<string, unknown>>)
+        : [];
+      const existingIdx = existingList.findIndex(
+        (d) => String(d?.id || '') === pinId || String(d?.mitraId || '') === account.id
+      );
+      const existingPin = existingIdx >= 0 ? existingList[existingIdx] : null;
+      const existingAddr =
+        existingPin && typeof existingPin.address === 'string'
+          ? existingPin.address.trim().toLowerCase()
+          : '';
+      const existingLat = existingPin ? Number(existingPin.lat) : NaN;
+      const existingLng = existingPin ? Number(existingPin.lng) : NaN;
+      const hasValidExistingCoords =
+        Number.isFinite(existingLat) &&
+        Number.isFinite(existingLng) &&
+        !(Math.abs(existingLat) <= 0.0001 && Math.abs(existingLng) <= 0.0001);
+
+      let coords: { lat: number; lng: number } | null = null;
+      if (hasValidExistingCoords && existingAddr === fullAddress.toLowerCase()) {
+        coords = { lat: Number(existingLat.toFixed(6)), lng: Number(existingLng.toFixed(6)) };
+      } else {
+        coords = await resolveMitraCoordinates(account.businessAddress, account.businessCity);
+        if (!coords && hasValidExistingCoords) {
+          coords = { lat: Number(existingLat.toFixed(6)), lng: Number(existingLng.toFixed(6)) };
+        }
+      }
+
+      if (!coords) return { synced: false };
+
+      const subtitle = buildMitraMapSubtitle(account);
+      const nextPin = {
+        ...(existingPin || {}),
+        id: pinId,
+        name: businessName,
+        subtitle,
+        lat: coords.lat,
+        lng: coords.lng,
+        categoryLabel: 'Mitra Bunawan',
+        addedBy: 'mitra',
+        mitraId: account.id,
+        address: fullAddress.slice(0, 240),
+        createdAt:
+          existingPin && typeof existingPin.createdAt === 'string'
+            ? existingPin.createdAt
+            : new Date().toISOString(),
+      };
+
+      const filtered = existingList.filter(
+        (d) => String(d?.id || '') !== pinId && String(d?.mitraId || '') !== account.id
+      );
+      const nextList = [nextPin, ...filtered].slice(0, 150);
+
+      await upsertStoreSnapshot('public_catalog', {
+        ...existingPublic,
+        customMapDestinations: nextList,
+      });
+      cachedFallbackCatalog = null;
+      return { synced: true, coords };
+    } catch {
+      return { synced: false };
+    }
+  }
+
+  async function backfillApprovedMitraMapPins(): Promise<void> {
+    const now = Date.now();
+    if (mitraMapBackfillPromise) return mitraMapBackfillPromise;
+    if (now - mitraMapLastBackfillAt < 10 * 60 * 1000) return;
+    mitraMapLastBackfillAt = now;
+    mitraMapBackfillPromise = (async () => {
+      try {
+        const [accounts, existingPublic] = await Promise.all([
+          listMitraAccounts(),
+          getStoreSnapshot('public_catalog'),
+        ]);
+        const approved = accounts.filter(
+          (a) =>
+            a &&
+            a.status === 'approved' &&
+            a.active &&
+            String(a.businessName || '').trim() &&
+            formatMitraFullAddress(a)
+        );
+        if (approved.length === 0) return;
+        const existingList =
+          existingPublic && Array.isArray(existingPublic.customMapDestinations)
+            ? (existingPublic.customMapDestinations as Array<Record<string, unknown>>)
+            : [];
+        const existingIds = new Set(existingList.map((d) => String(d?.id || '')));
+        const existingMitraIds = new Set(
+          existingList.map((d) => String(d?.mitraId || '')).filter(Boolean)
+        );
+        const missing = approved.filter(
+          (a) => !existingIds.has(getMitraMapPinId(a.id)) && !existingMitraIds.has(a.id)
+        );
+        for (const acc of missing.slice(0, 8)) {
+          await syncMitraMapDestination(acc);
+        }
+      } catch {
+        // swallow background backfill errors
+      } finally {
+        mitraMapBackfillPromise = null;
+      }
+    })();
+    return mitraMapBackfillPromise;
+  }
+
   async function listMitraCashiers(): Promise<ServerMitraCashierAccount[]> {
     const snap = await getStoreSnapshot('mitra_cashiers');
     const raw = snap && Array.isArray(snap.cashiers) ? snap.cashiers : [];
@@ -8615,6 +9664,15 @@ async function startServer() {
           fullName: matched.fullName,
           tokenVersion: matched.tokenVersion ?? 0,
         });
+        touchOnlinePresence({
+          actorKey: `mitra:${matched.id}`,
+          accountKind: 'mitra',
+          displayName: matched.fullName || matched.businessName,
+          roleLabel: `Owner Mitra · ${matched.businessName}`,
+          businessName: matched.businessName,
+          isCashier: false,
+          currentScreen: 'mitra-panel',
+        });
 
         await appendActivityLogs([
           {
@@ -8676,6 +9734,15 @@ async function startServer() {
         cashierId: matchedCashier.id,
         cashierName: matchedCashier.fullName,
         cashierUsername: matchedCashier.username,
+      });
+      touchOnlinePresence({
+        actorKey: `mitra-cashier:${matchedCashier.id}`,
+        accountKind: 'mitra',
+        displayName: matchedCashier.fullName,
+        roleLabel: `Kasir Mitra · ${parentMitra.businessName}`,
+        businessName: parentMitra.businessName,
+        isCashier: true,
+        currentScreen: 'mitra-panel',
       });
 
       await appendActivityLogs([
@@ -8797,7 +9864,9 @@ async function startServer() {
       await saveMitraProducts(synced);
     }
 
-    res.json({ mitra: toPublicMitraAccount(updated) });
+    const mapSync = await syncMitraMapDestination(updated);
+
+    res.json({ mitra: toPublicMitraAccount(updated), mapPinSynced: mapSync.synced });
   });
 
   // Protected Mitra OWNER: Daftar akun kasir milik vendor sendiri
@@ -9492,7 +10561,12 @@ async function startServer() {
       },
     ]);
 
-    res.status(201).json({ account: toPublicMitraAccount(created) });
+    const mapSync =
+      created.status === 'approved' && created.active
+        ? await syncMitraMapDestination(created)
+        : { synced: false };
+
+    res.status(201).json({ account: toPublicMitraAccount(created), mapPinSynced: mapSync.synced });
   });
 
   // Protected Admin: Edit / verifikasi / aktivasi / reset password akun Mitra
@@ -9650,7 +10724,15 @@ async function startServer() {
       },
     ]);
 
-    res.json({ account: toPublicMitraAccount(updated) });
+    let mapPinSynced = false;
+    if (updated.status === 'approved' && updated.active) {
+      const mapSync = await syncMitraMapDestination(updated);
+      mapPinSynced = mapSync.synced;
+    } else {
+      await removeMitraMapDestination(updated.id);
+    }
+
+    res.json({ account: toPublicMitraAccount(updated), mapPinSynced });
   });
 
   // Protected Admin: Hapus akun Mitra
@@ -9680,6 +10762,7 @@ async function startServer() {
       const products = await listMitraProducts();
       await saveMitraProducts(products.filter((p) => p.mitraId !== id));
     }
+    await removeMitraMapDestination(id);
     res.json({ ok: true });
   });
 

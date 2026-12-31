@@ -1,6 +1,8 @@
 import type {
   AdminTab,
   CategoryId,
+  DailyAgendaCategory,
+  DailyAgendaPriority,
   DiaryMediaType,
   MovieItem,
   PrelovedItem,
@@ -32,6 +34,7 @@ export type BalqisUiEventType =
   | { type: '3d-control'; autoSpin?: boolean; step?: 1 | -1; category?: 'all' | 'evening' | 'tailored' | 'modest' }
   | { type: 'diary-control'; action: 'toggle-music' | 'play-music' | 'stop-music' | 'set-filter'; mediaFilter?: 'all' | DiaryMediaType }
   | { type: 'kalender-control'; action: 'today' | 'set-filter' | 'next-month' | 'prev-month'; filter?: string }
+  | { type: 'agenda-control'; action: 'refresh' | 'open-new'; date?: string }
   | { type: 'post-trip-control'; action: 'open-upload' | 'capture-gps' }
   | { type: 'download-apk-control'; action: 'request-all-permissions' | 'copy-apk-link' | 'copy-ios-link' }
   | { type: 'home-control'; objectKey?: 'wanita' | 'cake' | 'pony'; labelsVisible?: boolean }
@@ -59,6 +62,7 @@ export type BalqisUniversalAction =
       productId?: number;
       prelovedId?: number;
       query?: string;
+      variant?: string;
       qty?: number;
       openCart?: boolean;
     }
@@ -168,6 +172,19 @@ export type BalqisUniversalAction =
       price?: number;
       enabled?: boolean;
       ratePercent?: number;
+    }
+  | {
+      type: 'agenda-create';
+      title: string;
+      date?: string;
+      startTime?: string;
+      endTime?: string;
+      category?: DailyAgendaCategory;
+      priority?: DailyAgendaPriority;
+      location?: string;
+      notes?: string;
+      visibility?: 'pribadi' | 'tim';
+      openAgenda?: boolean;
     }
   | {
       type: 'ui-event';
@@ -390,8 +407,35 @@ function convertJsonToBalqisAction(
       productId: typeof obj.productId === 'number' ? obj.productId : undefined,
       prelovedId: typeof obj.prelovedId === 'number' ? obj.prelovedId : undefined,
       query: typeof obj.query === 'string' ? obj.query : typeof obj.name === 'string' ? obj.name : undefined,
-      qty: typeof obj.qty === 'number' ? Math.max(1, Math.min(20, obj.qty)) : 1,
+      variant: typeof obj.variant === 'string' && obj.variant.trim() ? obj.variant.trim() : undefined,
+      qty: typeof obj.qty === 'number' ? Math.max(1, Math.min(20, Math.round(obj.qty))) : 1,
       openCart: Boolean(obj.openCart),
+    };
+  }
+
+  if (kind === 'update_cart_qty' || kind === 'change_cart_qty') {
+    const delta = typeof obj.delta === 'number' && Number.isFinite(obj.delta) ? Math.round(obj.delta) : 1;
+    if (delta === 0) return null;
+    return {
+      type: 'update-cart-qty',
+      query: typeof obj.query === 'string' ? obj.query.trim() : typeof obj.name === 'string' ? obj.name.trim() : undefined,
+      delta: Math.max(-20, Math.min(20, delta)),
+    };
+  }
+
+  if (kind === 'remove_cart_item' || kind === 'remove_from_cart' || kind === 'clear_cart') {
+    return {
+      type: 'remove-cart-item',
+      query: typeof obj.query === 'string' ? obj.query.trim() : typeof obj.name === 'string' ? obj.name.trim() : undefined,
+      clearAll: kind === 'clear_cart' || Boolean(obj.clearAll),
+    };
+  }
+
+  if (kind === 'cart_total' || kind === 'check_cart' || kind === 'show_cart') {
+    return {
+      type: 'navigate',
+      screen: 'cart',
+      label: 'Lihat Keranjang & Total',
     };
   }
 
@@ -720,6 +764,40 @@ function convertJsonToBalqisAction(
     return {
       type: 'admin-command',
       command: 'sync-now',
+    };
+  }
+
+  if (kind === 'agenda_create' || kind === 'add_agenda' || kind === 'create_agenda') {
+    const title = typeof obj.title === 'string' ? obj.title.trim().slice(0, 120) : '';
+    if (!title) return null;
+    const validCats = new Set<DailyAgendaCategory>([
+      'meeting',
+      'tugas',
+      'fitting',
+      'followup',
+      'pengiriman',
+      'konten',
+      'pribadi',
+      'lainnya',
+    ]);
+    const validPrio = new Set<DailyAgendaPriority>(['rendah', 'normal', 'tinggi']);
+    const rawCat = typeof obj.category === 'string' ? (obj.category.trim().toLowerCase() as DailyAgendaCategory) : 'lainnya';
+    const rawPrio = typeof obj.priority === 'string' ? (obj.priority.trim().toLowerCase() as DailyAgendaPriority) : 'normal';
+    const rawDate = typeof obj.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.date.trim()) ? obj.date.trim() : undefined;
+    const rawStart = typeof obj.startTime === 'string' && /^\d{2}:\d{2}$/.test(obj.startTime.trim()) ? obj.startTime.trim() : undefined;
+    const rawEnd = typeof obj.endTime === 'string' && /^\d{2}:\d{2}$/.test(obj.endTime.trim()) ? obj.endTime.trim() : undefined;
+    return {
+      type: 'agenda-create',
+      title,
+      date: rawDate,
+      startTime: rawStart,
+      endTime: rawEnd,
+      category: validCats.has(rawCat) ? rawCat : 'lainnya',
+      priority: validPrio.has(rawPrio) ? rawPrio : 'normal',
+      location: typeof obj.location === 'string' ? obj.location.trim().slice(0, 140) : undefined,
+      notes: typeof obj.notes === 'string' ? obj.notes.trim().slice(0, 500) : undefined,
+      visibility: obj.visibility === 'tim' ? 'tim' : 'pribadi',
+      openAgenda: obj.openAgenda !== false,
     };
   }
 

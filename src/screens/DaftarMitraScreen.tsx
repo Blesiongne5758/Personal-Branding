@@ -353,6 +353,9 @@ export function DaftarMitraScreen() {
                   placeholder="Jl. Contoh No. 12, Kecamatan, Kota"
                   className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2.5 font-body text-body-md focus:border-light-primary focus:outline-none"
                 />
+                <span className="font-body text-[11px] text-light-on-surface-variant">
+                  Setelah diverifikasi Admin, nama usaha dan alamat ini akan otomatis ditambahkan ke Daftar Tujuan &amp; Peta Bunawan.
+                </span>
               </div>
               <div className="flex flex-col gap-1 md:col-span-2">
                 <label className="font-body text-label-sm text-light-on-surface">

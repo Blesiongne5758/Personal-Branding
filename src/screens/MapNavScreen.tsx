@@ -13,7 +13,7 @@ import {
 } from '../lib/externalFashionSearch';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
 
-type DestinationCategoryFilter = 'all' | 'butik' | 'domestik' | 'mancanegara' | 'spot';
+type DestinationCategoryFilter = 'all' | 'butik' | 'mitra' | 'domestik' | 'mancanegara' | 'spot';
 type DistanceFilterMode = 'all' | '25km' | '100km';
 type TravelMode = 'driving' | 'motorcycle' | 'walking';
 
@@ -553,6 +553,7 @@ export function MapNavScreen() {
     customMapDestinations,
     addCustomMapDestination,
     removeCustomMapDestination,
+    updateCustomMapDestinationName,
     aiStandbySpeaking,
     showToast,
   } = useAtelier();
@@ -563,6 +564,9 @@ export function MapNavScreen() {
   const [searchingRemote, setSearchingRemote] = useState(false);
   const [remoteResults, setRemoteResults] = useState<NavDestination[]>([]);
   const [customDestination, setCustomDestination] = useState<NavDestination | null>(null);
+  const [editingPinId, setEditingPinId] = useState<string | null>(null);
+  const [editingPinName, setEditingPinName] = useState('');
+  const [paramDestNameOverride, setParamDestNameOverride] = useState<string | null>(null);
 
   const [selectedDestId, setSelectedDestId] = useState<string>(() =>
     typeof params.destLat === 'number' &&
@@ -673,15 +677,18 @@ export function MapNavScreen() {
 
     customMapDestinations.forEach((cp) => {
       if (!Number.isFinite(cp.lat) || !Number.isFinite(cp.lng)) return;
+      const isMitraPin = cp.addedBy === 'mitra' || cp.id.startsWith('custom-pin-mitra-');
       list.push({
         id: cp.id,
         name: cp.name,
         subtitle: cp.subtitle,
-        category: 'custom',
-        categoryLabel: cp.categoryLabel || (cp.addedBy === 'balqis' ? 'Pin Balqis AI' : 'Pin Tersimpan'),
+        category: isMitraPin ? 'mitra' : 'custom',
+        categoryLabel: isMitraPin
+          ? cp.categoryLabel || 'Mitra Bunawan'
+          : cp.categoryLabel || (cp.addedBy === 'balqis' ? 'Pin Balqis AI' : 'Pin Tersimpan'),
         lat: cp.lat,
         lng: cp.lng,
-        accentHex: '#981652',
+        accentHex: isMitraPin ? '#0F766E' : '#981652',
       });
     });
 
@@ -716,7 +723,7 @@ export function MapNavScreen() {
       if (!hasMatchingCustom) {
         list.unshift({
           id: 'param-dest',
-          name: params.destName || 'Tujuan Terpilih',
+          name: paramDestNameOverride || params.destName || 'Tujuan Terpilih',
           subtitle: `Koordinat ${params.destLat.toFixed(4)}, ${params.destLng.toFixed(4)}`,
           category: 'custom',
           categoryLabel: 'Tujuan Pilihan',
@@ -737,6 +744,7 @@ export function MapNavScreen() {
     params.destLat,
     params.destLng,
     params.destName,
+    paramDestNameOverride,
   ]);
 
   // Enrich with distance from userCoords
@@ -2022,6 +2030,7 @@ export function MapNavScreen() {
               [
                 { id: 'all', label: 'Semua Tujuan', icon: 'apps' },
                 { id: 'butik', label: 'Butik Atelier', icon: 'storefront' },
+                { id: 'mitra', label: 'Mitra Usaha', icon: 'handshake' },
                 { id: 'domestik', label: 'Domestik RI', icon: 'location_city' },
                 { id: 'mancanegara', label: 'Mancanegara', icon: 'flight_takeoff' },
                 { id: 'spot', label: 'Spot Pengunjung', icon: 'photo_camera' },
@@ -2431,6 +2440,31 @@ export function MapNavScreen() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredDestinations.map((dest) => {
                 const isSel = dest.id === selectedDestination?.id;
+                const isEditablePin = dest.category === 'custom' || dest.id.startsWith('custom-pin-');
+                const isEditingThis = editingPinId === dest.id;
+                const commitPinRename = () => {
+                  const trimmed = editingPinName.trim().slice(0, 120);
+                  if (!trimmed) {
+                    showToast('Nama pin lokasi tidak boleh kosong');
+                    return;
+                  }
+                  if (dest.id.startsWith('custom-pin-')) {
+                    updateCustomMapDestinationName(dest.id, trimmed);
+                  } else if (dest.id === 'param-dest') {
+                    setParamDestNameOverride(trimmed);
+                    showToast(`Nama pin diperbarui menjadi "${trimmed}"`);
+                  } else {
+                    setCustomDestination((prev) =>
+                      prev && prev.id === dest.id ? { ...prev, name: trimmed } : prev
+                    );
+                    setRemoteResults((prev) =>
+                      prev.map((item) => (item.id === dest.id ? { ...item, name: trimmed } : item))
+                    );
+                    showToast(`Nama pin diperbarui menjadi "${trimmed}"`);
+                  }
+                  setEditingPinId(null);
+                  setEditingPinName('');
+                };
                 return (
                   <article
                     key={dest.id}
@@ -2441,13 +2475,64 @@ export function MapNavScreen() {
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <span className="inline-block px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-body text-[10px] font-semibold">
                           {dest.categoryLabel}
                         </span>
-                        <h3 className="font-headline text-title-md text-light-on-surface truncate mt-1">
-                          {dest.name}
-                        </h3>
+                        {isEditingThis ? (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              commitPinRename();
+                            }}
+                            className="mt-1.5 flex items-center gap-1.5"
+                          >
+                            <input
+                              type="text"
+                              value={editingPinName}
+                              onChange={(e) => setEditingPinName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setEditingPinId(null);
+                                  setEditingPinName('');
+                                }
+                              }}
+                              maxLength={120}
+                              autoFocus
+                              aria-label="Edit nama pin lokasi"
+                              placeholder="Nama pin lokasi..."
+                              className="min-w-0 flex-1 px-2.5 py-1 rounded-lg bg-light-surface-container-lowest border border-light-primary text-light-on-surface font-body text-sm focus:outline-none focus:ring-2 focus:ring-light-primary/30"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Simpan nama pin"
+                              title="Simpan nama"
+                              className="w-7 h-7 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0 hover:bg-light-primary-container transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                check
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingPinId(null);
+                                setEditingPinName('');
+                              }}
+                              aria-label="Batal edit nama pin"
+                              title="Batal"
+                              className="w-7 h-7 rounded-lg bg-light-surface-container-high text-light-on-surface-variant flex items-center justify-center shrink-0 hover:text-light-on-surface transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                close
+                              </span>
+                            </button>
+                          </form>
+                        ) : (
+                          <h3 className="font-headline text-title-md text-light-on-surface truncate mt-1">
+                            {dest.name}
+                          </h3>
+                        )}
                         <p className="font-body text-label-sm text-light-on-surface-variant line-clamp-2 mt-0.5">
                           {dest.subtitle}
                         </p>
@@ -2456,6 +2541,22 @@ export function MapNavScreen() {
                         <span className="px-2 py-0.5 rounded-lg bg-light-surface-container-high font-mono text-[11px] font-semibold text-light-on-surface tabular-nums">
                           {formatDistanceId(dest.distanceMeters)}
                         </span>
+                        {isEditablePin && !isEditingThis && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingPinId(dest.id);
+                              setEditingPinName(dest.name);
+                            }}
+                            aria-label={`Edit nama pin ${dest.name}`}
+                            title="Edit nama pin"
+                            className="w-7 h-7 rounded-lg bg-light-primary/10 hover:bg-light-primary/20 text-light-primary flex items-center justify-center transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                              edit
+                            </span>
+                          </button>
+                        )}
                         {dest.id.startsWith('custom-pin-') && (
                           <button
                             type="button"

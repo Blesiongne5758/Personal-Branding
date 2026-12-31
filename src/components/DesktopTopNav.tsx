@@ -40,6 +40,7 @@ export function DesktopTopNav() {
     markAllPublicNotificationsRead,
     isAdminAuthed,
     activeAdminSession,
+    isEligibleForAgenda,
     adminProfile,
     tiktokLiveSettings,
   } = useAtelier();
@@ -190,6 +191,24 @@ export function DesktopTopNav() {
                 </span>
                 <span>Booking Private Fitting</span>
               </button>
+              {isEligibleForAgenda && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setBrandMenuOpen(false);
+                    navigate('kalender', { agendaTab: 'personal' });
+                  }}
+                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                    isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    event_note
+                  </span>
+                  <span>Agenda Harian Saya</span>
+                </button>
+              )}
               <button
                 type="button"
                 role="menuitem"

@@ -152,7 +152,12 @@ export function MyAiAssistantScreen() {
     mapSettings,
     apkSettings,
     customMapDestinations,
-    getAdminAuthHeaders,
+    cart,
+    promoCode,
+    discountVouchers,
+    shippingCouriers,
+    shippingSettings,
+    getAccountAuthHeaders,
     addComment,
     addToCart,
     paymentSettings,
@@ -600,6 +605,11 @@ export function MyAiAssistantScreen() {
         isAdminAuthed,
         orders,
         activeRoleLabel: activeAdminSession?.role,
+        cart,
+        promoCode,
+        discountVouchers,
+        shippingCouriers,
+        shippingSettings,
         formatRp,
       }),
     [
@@ -621,6 +631,11 @@ export function MyAiAssistantScreen() {
       isAdminAuthed,
       orders,
       activeAdminSession?.role,
+      cart,
+      promoCode,
+      discountVouchers,
+      shippingCouriers,
+      shippingSettings,
     ]
   );
 
@@ -653,6 +668,11 @@ export function MyAiAssistantScreen() {
       trips,
       isAdminAuthed,
       orders,
+      cart,
+      promoCode,
+      discountVouchers,
+      shippingCouriers,
+      shippingSettings,
     });
 
     if (voiceCommand) {
@@ -787,7 +807,7 @@ export function MyAiAssistantScreen() {
           credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
-            ...getAdminAuthHeaders(),
+            ...getAccountAuthHeaders(),
           },
           signal: chatCtrl.signal,
           body: JSON.stringify({
@@ -1325,6 +1345,11 @@ export function MyAiAssistantScreen() {
         trips,
         isAdminAuthed,
         orders,
+        cart,
+        promoCode,
+        discountVouchers,
+        shippingCouriers,
+        shippingSettings,
       });
       if (voiceCmd) {
         if (voiceCmd.kind === 'add-comment') {
@@ -1406,7 +1431,7 @@ export function MyAiAssistantScreen() {
           credentials: 'same-origin',
           headers: {
             'Content-Type': 'application/json',
-            ...getAdminAuthHeaders(),
+            ...getAccountAuthHeaders(),
           },
           signal: liveChatCtrl.signal,
           body: JSON.stringify({

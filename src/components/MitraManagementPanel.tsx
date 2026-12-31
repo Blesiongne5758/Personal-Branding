@@ -401,6 +401,7 @@ export function MitraManagementPanel() {
       );
       const data = (await res.json().catch(() => ({}))) as {
         account?: MitraAccount;
+        mapPinSynced?: boolean;
         error?: string;
       };
       if (!res.ok || !data.account) {
@@ -419,7 +420,8 @@ export function MitraManagementPanel() {
           )
         );
       }
-      showToast(editingAccId ? 'Akun Mitra berhasil diperbarui' : 'Akun Mitra baru berhasil dibuat');
+      const baseMsg = editingAccId ? 'Akun Mitra berhasil diperbarui' : 'Akun Mitra baru berhasil dibuat';
+      showToast(data.mapPinSynced ? `${baseMsg} & lokasi ditambahkan ke Peta Bunawan` : baseMsg);
       resetAccountForm();
     } finally {
       setSaving(false);
@@ -437,6 +439,7 @@ export function MitraManagementPanel() {
     });
     const data = (await res.json().catch(() => ({}))) as {
       account?: MitraAccount;
+      mapPinSynced?: boolean;
       error?: string;
     };
     if (!res.ok || !data.account) {
@@ -446,11 +449,15 @@ export function MitraManagementPanel() {
     setAccounts((prev) => prev.map((a) => (a.id === acc.id ? data.account! : a)));
     showToast(
       status === 'approved' && active
-        ? `${acc.businessName} diverifikasi & diaktifkan`
+        ? data.mapPinSynced
+          ? `${acc.businessName} diverifikasi & otomatis ditambahkan ke Peta Bunawan`
+          : `${acc.businessName} diverifikasi & diaktifkan`
         : status === 'rejected'
           ? `Pendaftaran ${acc.businessName} ditolak`
           : active
-            ? `Akun ${acc.businessName} diaktifkan kembali`
+            ? data.mapPinSynced
+              ? `Akun ${acc.businessName} diaktifkan & tampil kembali di Peta Bunawan`
+              : `Akun ${acc.businessName} diaktifkan kembali`
             : `Akun ${acc.businessName} dinonaktifkan`
     );
   };

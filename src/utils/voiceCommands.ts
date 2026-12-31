@@ -1,7 +1,9 @@
 import { formatRp, WEBAPP_THEMES } from '../data/initialData';
 import {
   AdminTab,
+  CartItem,
   CategoryId,
+  DiscountVoucher,
   JastipTrip,
   MovieItem,
   OrderRecord,
@@ -9,6 +11,8 @@ import {
   Product,
   ScreenId,
   ScreenParams,
+  ShippingCourier,
+  ShippingSettings,
   TvChannelItem,
   WebappThemeId,
 } from '../types/atelier';
@@ -16,6 +20,11 @@ import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externa
 import { extractYouTubePlaylistId } from './youtube';
 import { DIRECT_AUDIO_URL_REGEX } from './songAudio';
 import { BalqisUniversalAction, HiburanGameId } from './balqisActions';
+import {
+  buildCartTotalReply,
+  findBestCatalogMatch,
+  simulateCartWithAddedItem,
+} from './cartSummary';
 import { buildSalesReportReply } from './salesSummary';
 
 export type StylistVoiceCommand =
@@ -78,6 +87,11 @@ interface ParseVoiceCommandContext {
   trips: JastipTrip[];
   orders?: OrderRecord[];
   isAdminAuthed?: boolean;
+  cart?: CartItem[];
+  promoCode?: string;
+  discountVouchers?: DiscountVoucher[];
+  shippingCouriers?: ShippingCourier[];
+  shippingSettings?: ShippingSettings;
 }
 
 const CATEGORY_HINTS: Array<{ catId: CategoryId; label: string; pattern: RegExp }> = [
@@ -270,36 +284,20 @@ function findMatchingProductOrPreloved(
   rawQuery: string,
   products: Product[],
   preloved: PrelovedItem[]
-): { product?: Product; preloved?: PrelovedItem } {
-  const qLower = rawQuery.trim().toLowerCase();
-  if (!qLower) return {};
-  const tokens = qLower.split(/\s+/).filter((t) => t.length >= 2);
-  const activeProducts = products.filter((p) => p.active);
-
-  const exactProd = activeProducts.find((p) => p.name.toLowerCase().includes(qLower) || p.sku.toLowerCase() === qLower);
-  if (exactProd) return { product: exactProd };
-
-  if (tokens.length > 0) {
-    const scored = activeProducts
-      .map((p) => {
-        const hay = `${p.name} ${p.catLabel} ${p.sub} ${p.desc} ${p.variants.join(' ')}`.toLowerCase();
-        const score = tokens.reduce((acc, tk) => (hay.includes(tk) ? acc + 1 : acc), 0);
-        return { p, score };
-      })
-      .filter((x) => x.score > 0)
-      .sort((a, b) => b.score - a.score);
-    if (scored[0]) return { product: scored[0].p };
+): { product?: Product; preloved?: PrelovedItem; matchedVariant?: string } {
+  const best = findBestCatalogMatch(rawQuery, products, preloved);
+  if (best.product) {
+    return { product: best.product, matchedVariant: best.matchedVariant };
   }
-
-  const preHit = preloved.find(
-    (p) => !p.sold && (p.name.toLowerCase().includes(qLower) || tokens.some((tk) => tk.length >= 3 && p.name.toLowerCase().includes(tk)))
-  );
-  if (preHit) return { preloved: preHit };
-
-  const catHint = detectCategoryHint(qLower);
+  if (best.preloved) {
+    return { preloved: best.preloved };
+  }
+  const catHint = detectCategoryHint(rawQuery.trim().toLowerCase());
   if (catHint) {
-    const catProd = activeProducts.find((p) => p.catId === catHint.catId);
-    if (catProd) return { product: catProd };
+    const catProd = products.find((p) => p.active && p.catId === catHint.catId);
+    if (catProd) {
+      return { product: catProd, matchedVariant: catProd.variants[0] || 'Signature' };
+    }
   }
   return {};
 }
@@ -732,6 +730,88 @@ export function parseStylistVoiceCommand(
     };
   }
 
+  // A2. Cek Isi Keranjang & Total Pembelian Pelanggan (non-admin)
+  const cartTotalIntent =
+    !salesCalcIntent &&
+    (/\b(?:total\s*(?:belanja|belanjaan|pembelian|keranjang|cart|bayar|harga\s+keranjang|tagihan)|berapa\s*(?:total|semua|harus\s+(?:saya\s+)?bayar|yang\s+harus\s+dibayar)|hitung(?:kan)?\s*(?:belanja|belanjaan|keranjang|pembelian)|cek\s*(?:isi\s+)?keranjang|isi\s*keranjang|ada\s+apa\s+(?:saja\s+)?di\s+keranjang)\b/i.test(
+      normalizedLower
+    ) ||
+      /\b(?:berapa|total)\b.*\b(?:keranjang|belanja|belanjaan|pembelian|cart)\b/i.test(
+        normalizedLower
+      ));
+  if (cartTotalIntent) {
+    const cartCtx = {
+      cart: ctx.cart || [],
+      promoCode: ctx.promoCode,
+      discountVouchers: ctx.discountVouchers,
+      shippingCouriers: ctx.shippingCouriers,
+      shippingSettings: ctx.shippingSettings,
+    };
+    const openCart = /\b(?:buka|lihat|tampilkan|ke)\s+keranjang\b/i.test(normalizedLower);
+    return {
+      kind: 'navigate',
+      screen: 'cart',
+      actionLabel: 'Buka Keranjang Belanja',
+      replyText: buildCartTotalReply(cartCtx, 'Buna'),
+      ...(openCart ? {} : { params: {} }),
+    };
+  }
+
+  // A3. Identifikasi / Cek Harga / Stok / Varian Produk dari Katalog
+  const identifyProductMatch = normalizedLead.match(
+    /^(?:identifikasi|cek|info|detail|spesifikasi|harga|stok|varian|apa\s+itu|jelaskan)\s+(?:produk|barang|item|koleksi)?\s*(.+?)(?:\s+(?:berapa|apa\s+saja|dong|ya|ready|tersedia))?\??$/i
+  );
+  if (
+    identifyProductMatch &&
+    /\b(?:produk|harga|stok|varian|identifikasi|katalog|sku)\b/i.test(normalizedLower) &&
+    !/\b(?:keranjang|cart|penjualan|omzet|pesanan|order|agenda|jadwal|meeting|lagu|musik|youtube|map|peta|alamat)\b/i.test(
+      normalizedLower
+    )
+  ) {
+    const prodQ = identifyProductMatch[1]
+      .replace(/\b(?:berapa|harganya|stoknya|variannya|ada|ready|stock|tersedia|di\s+katalog|di\s+etalase|dong|ya)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (prodQ.length >= 2) {
+      const hit = findBestCatalogMatch(prodQ, ctx.products, ctx.preloved);
+      if (hit.product && hit.score >= 8) {
+        const p = hit.product;
+        const lines = [
+          `Aku berhasil mengidentifikasi produk di katalog: **${p.name}**`,
+          `• ID / SKU: **${p.id}${p.sku ? ` / ${p.sku}` : ''}**`,
+          `• Kategori: **${p.catLabel}** · ${p.sub}`,
+          `• Harga: **${formatRp(p.price)}**`,
+          `• Status: **${p.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'}** (Stok: ${p.stock} unit)`,
+          ...(p.variants.length > 0 ? [`• Varian: **${p.variants.join(', ')}**`] : []),
+          ...(p.material ? [`• Bahan: ${p.material}`] : []),
+          ...(p.dimensions ? [`• Ukuran: ${p.dimensions}`] : []),
+          '',
+          `Mau Buna bantu masukkan **${p.name}** ke keranjang dan hitung total pembeliannya?`,
+        ];
+        return {
+          kind: 'search-product',
+          screen: 'detail',
+          params: { productId: p.id },
+          matchedProductIds: [p.id],
+          preferInlinePreview: true,
+          actionLabel: `Lihat ${p.name}`,
+          replyText: lines.join('\n'),
+        };
+      }
+      if (hit.preloved && hit.score >= 8) {
+        const pr = hit.preloved;
+        return {
+          kind: 'search-product',
+          screen: 'etalase',
+          params: { query: pr.name },
+          preferInlinePreview: true,
+          actionLabel: `Cek Preloved · ${pr.name}`,
+          replyText: `Ketemu di koleksi **Preloved**: **${pr.name}** (${pr.cat}, Kondisi: ${pr.cond}) — **${formatRp(pr.price)}** (1 unit eksklusif). Mau Buna langsung masukkan ke keranjang?`,
+        };
+      }
+    }
+  }
+
   // If the user is clearly asking "how to use / explain / what is", DO NOT hijack unless they gave an explicit action command
   const isExplicitActionOrOpen =
     /^(?:buka(?:kan)?|masuk(?:\s+ke)?|pergi\s+ke|pindah\s+ke|ke\s+halaman|arahkan\s+ke|akses|open|go\s+to|launch|putar(?:kan)?|play|main(?:kan)?|nyalakan|tambahkan|masukkan|masukkin|cemplungkan|pakai|gunakan|klaim|unduh|download|simpan|ganti|ubah|set|kembali|balik|berhenti|stop|matikan|bisukan|izinkan|tes|cek\s+izin|salin|copy|cari(?:kan)?|hitung(?:kan)?|scan|pindai)\b/i.test(
@@ -785,12 +865,12 @@ export function parseStylistVoiceCommand(
   if (
     addToCartMatch &&
     mentionsCartTarget &&
-    !/\b(?:komentar|ulasan|review)\b/i.test(normalizedLower) &&
+    !/\b(?:komentar|ulasan|review|agenda|jadwal|meeting|rapat|tugas|reminder|pengingat|lagu|musik|playlist|youtube|video|map|peta|lokasi|alamat|pin|koordinat|gps)\b/i.test(normalizedLower) &&
     !/\b(?:promo|diskon|bunawan10)\b/i.test(normalizedLower)
   ) {
     const qtyNum = addToCartMatch[1] ? Math.max(1, Math.min(20, parseInt(addToCartMatch[1], 10) || 1)) : 1;
     const rawItemQuery = (addToCartMatch[2] || '')
-      .replace(/\b(?:produk|barang|item|koleksi|yang\s+ini|ini|sekarang|dong|ya)\b/gi, ' ')
+      .replace(/\b(?:produk|barang|item|koleksi|yang\s+ini|ini|sekarang|dong|ya|buka\s+keranjang|lihat\s+keranjang)\b/gi, ' ')
       .replace(/\s+/g, ' ')
       .trim();
 
@@ -801,12 +881,32 @@ export function parseStylistVoiceCommand(
         stayOnCurrentScreen: true,
         appAction: { type: 'ui-event', event: { type: 'detail-control', addToCart: true, qty: qtyNum } },
         actionLabel: 'Tambahkan Produk ke Keranjang',
-        replyText: `Siap bestie! Langsung Balqis masukin ke keranjang (${qtyNum} pcs) nih!`,
+        replyText: `Siap! Langsung Buna masukkan ke keranjang (${qtyNum} pcs) ya.`,
       };
     }
 
     const hit = findMatchingProductOrPreloved(rawItemQuery, ctx.products, ctx.preloved);
+    const cartCtxBase = {
+      cart: ctx.cart || [],
+      promoCode: ctx.promoCode,
+      discountVouchers: ctx.discountVouchers,
+      shippingCouriers: ctx.shippingCouriers,
+      shippingSettings: ctx.shippingSettings,
+    };
+
     if (hit.product) {
+      const chosenVariant = hit.matchedVariant || hit.product.variants[0] || 'Signature';
+      const { totals } = simulateCartWithAddedItem(cartCtxBase, {
+        name: hit.product.name,
+        variant: chosenVariant,
+        price: hit.product.price,
+        qty: qtyNum,
+      });
+      const promoNote =
+        totals.promoDiscount > 0 ? ` · Diskon ${totals.promoCode}: -${formatRp(totals.promoDiscount)}` : '';
+      const shipNote = totals.qualifiesFreeShipping
+        ? 'Gratis Ongkir'
+        : `Ongkir ${formatRp(totals.shippingFee)}`;
       return {
         kind: 'app-action',
         screen: 'cart',
@@ -815,14 +915,33 @@ export function parseStylistVoiceCommand(
         appAction: {
           type: 'add-to-cart',
           productId: hit.product.id,
+          variant: chosenVariant,
           qty: qtyNum,
           openCart: /\b(?:buka|lihat)\s+keranjang\b/i.test(lower),
         },
         actionLabel: `Masuk Keranjang · ${hit.product.name}`,
-        replyText: `Cakep parah pilihannya! **${hit.product.name}** (${qtyNum}x · ${formatRp(hit.product.price)}) udah langsung Balqis masukin ke **Keranjang Belanja** ya bestie!`,
+        replyText: [
+          `Siap! **${hit.product.name}** (${chosenVariant}, ${qtyNum}x @ ${formatRp(hit.product.price)} = **${formatRp(hit.product.price * qtyNum)}**) sudah Buna masukkan ke **Keranjang Belanja**.`,
+          '',
+          `Total Keranjang (${totals.itemCount} pcs): Subtotal **${formatRp(totals.subtotal)}**${promoNote} · ${shipNote} · Biaya penanganan ${formatRp(totals.appHandlingFee)}`,
+          `**Estimasi Total Pembelian: ${formatRp(totals.total)}**`,
+        ].join('\n'),
       };
     }
     if (hit.preloved) {
+      const chosenVariant = hit.preloved.cond || 'Preloved';
+      const preName = `${hit.preloved.name} (Preloved)`;
+      const { totals } = simulateCartWithAddedItem(cartCtxBase, {
+        name: preName,
+        variant: chosenVariant,
+        price: hit.preloved.price,
+        qty: 1,
+      });
+      const promoNote =
+        totals.promoDiscount > 0 ? ` · Diskon ${totals.promoCode}: -${formatRp(totals.promoDiscount)}` : '';
+      const shipNote = totals.qualifiesFreeShipping
+        ? 'Gratis Ongkir'
+        : `Ongkir ${formatRp(totals.shippingFee)}`;
       return {
         kind: 'app-action',
         screen: 'cart',
@@ -831,9 +950,15 @@ export function parseStylistVoiceCommand(
           type: 'add-to-cart',
           prelovedId: hit.preloved.id,
           qty: 1,
+          openCart: /\b(?:buka|lihat)\s+keranjang\b/i.test(lower),
         },
         actionLabel: `Masuk Keranjang · ${hit.preloved.name}`,
-        replyText: `Gerak cepat sebelum kehabisan! Preloved **${hit.preloved.name}** (${formatRp(hit.preloved.price)}) langsung masuk ke **Keranjang Belanja** kamu!`,
+        replyText: [
+          `Gerak cepat sebelum kehabisan! Preloved **${hit.preloved.name}** (${formatRp(hit.preloved.price)}) langsung masuk ke **Keranjang Belanja**.`,
+          '',
+          `Total Keranjang (${totals.itemCount} pcs): Subtotal **${formatRp(totals.subtotal)}**${promoNote} · ${shipNote} · Biaya penanganan ${formatRp(totals.appHandlingFee)}`,
+          `**Estimasi Total Pembelian: ${formatRp(totals.total)}**`,
+        ].join('\n'),
       };
     }
   }

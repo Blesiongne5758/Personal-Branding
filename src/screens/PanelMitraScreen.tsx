@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AccountAgendaCalendarPanel } from '../components/AccountAgendaCalendarPanel';
 import { AtelierImage } from '../components/AtelierImage';
 import { MitraSalesReportView } from '../components/MitraSalesReportView';
 import { WirelessPrinterSettingsModal } from '../components/WirelessPrinterSettingsModal';
@@ -14,7 +15,7 @@ import {
   WirelessPrinterSettings,
 } from '../utils/wirelessPrinter';
 
-type MitraTab = 'products' | 'kasir' | 'report' | 'cashiers' | 'profile';
+type MitraTab = 'products' | 'kasir' | 'report' | 'cashiers' | 'agenda' | 'profile';
 
 interface MitraCartLine {
   product: MitraProduct;
@@ -220,6 +221,7 @@ export function PanelMitraScreen() {
       }
       const data = (await res.json().catch(() => ({}))) as {
         mitra?: MitraAccount;
+        mapPinSynced?: boolean;
         error?: string;
       };
       if (!res.ok || !data.mitra) {
@@ -232,7 +234,11 @@ export function PanelMitraScreen() {
           p.mitraId === data.mitra!.id ? { ...p, mitraName: data.mitra!.businessName } : p
         )
       );
-      showToast('Logo profil & format header struk berhasil disimpan');
+      showToast(
+        data.mapPinSynced
+          ? 'Profil disimpan & lokasi usaha disinkronkan ke Peta Bunawan'
+          : 'Logo profil & format header struk berhasil disimpan'
+      );
     } finally {
       setSavingProfile(false);
     }
@@ -1056,6 +1062,18 @@ export function PanelMitraScreen() {
                   {cashiers.length}
                 </span>
               )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('agenda')}
+              className={`px-4 py-2 rounded-lg font-body text-label-lg inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'agenda'
+                  ? 'bg-light-primary text-light-on-primary shadow-sm'
+                  : 'text-light-on-surface-variant hover:text-light-on-surface'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[18px]">calendar_month</span>
+              <span>Kalender &amp; Agenda</span>
             </button>
             <button
               type="button"
@@ -1948,6 +1966,11 @@ export function PanelMitraScreen() {
           </div>
         )}
 
+        {/* ==================== TAB: KALENDER & AGENDA HARIAN (NON-KASIR) ==================== */}
+        {!isCashier && activeTab === 'agenda' && (
+          <AccountAgendaCalendarPanel compact />
+        )}
+
         {/* ==================== TAB 5: PROFIL & FORMAT HEADER STRUK ==================== */}
         {!isCashier && activeTab === 'profile' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
@@ -2060,6 +2083,9 @@ export function PanelMitraScreen() {
                   placeholder="Jl. Contoh No. 12, Kecamatan..."
                   className="rounded-lg bg-light-surface-container-low border border-light-outline-variant px-3 py-2 font-body text-sm"
                 />
+                <span className="font-body text-[11px] text-light-on-surface-variant">
+                  Nama usaha, alamat, dan kota otomatis disinkronkan ke Daftar Tujuan &amp; Peta Bunawan.
+                </span>
               </label>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

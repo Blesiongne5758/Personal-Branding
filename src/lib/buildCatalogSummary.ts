@@ -3,8 +3,10 @@ import type {
   ApkSettings,
   Branch,
   CalendarEventItem,
+  CartItem,
   CustomMapDestination,
   DiaryPost,
+  DiscountVoucher,
   JastipTrip,
   MapApiSettings,
   MovieItem,
@@ -12,9 +14,12 @@ import type {
   PaymentSettings,
   PrelovedItem,
   Product,
+  ShippingCourier,
+  ShippingSettings,
   TvChannelItem,
   WebappThemePreset,
 } from '../types/atelier';
+import { buildCartContextLines } from '../utils/cartSummary';
 import { buildSalesContextLines } from '../utils/salesSummary';
 
 interface CatalogSummaryInput {
@@ -37,6 +42,11 @@ interface CatalogSummaryInput {
   mapProviderLabel?: string;
   isAdminAuthed?: boolean;
   activeRoleLabel?: string;
+  cart?: CartItem[];
+  promoCode?: string;
+  discountVouchers?: DiscountVoucher[];
+  shippingCouriers?: ShippingCourier[];
+  shippingSettings?: ShippingSettings;
   formatRp: (amount: number) => string;
 }
 
@@ -52,7 +62,7 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
 
   const activeProducts = input.products
     .filter((p) => p.active)
-    .slice(0, 60)
+    .slice(0, 120)
     .map((p) => {
       const details: string[] = [
         `[ID:${p.id}${p.sku ? ` · SKU:${p.sku}` : ''}] ${p.name} (${p.catLabel} / ${p.sub})`,
@@ -77,7 +87,7 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
 
   const activePreloved = input.preloved
     .filter((p) => !p.sold)
-    .slice(0, 30)
+    .slice(0, 50)
     .map((p) => `- [PRELOVED ID:${p.id}] ${p.name} (${p.cat}, Kondisi: ${p.cond}) | ${input.formatRp(p.price)} | 1 unit eksklusif`);
 
   const tripLines = input.trips.map(
@@ -115,12 +125,22 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
   const salesLines =
     input.isAdminAuthed && Array.isArray(input.orders) ? buildSalesContextLines(input.orders) : [];
 
+  const cartLines = buildCartContextLines({
+    cart: input.cart || [],
+    promoCode: input.promoCode,
+    discountVouchers: input.discountVouchers,
+    shippingCouriers: input.shippingCouriers,
+    shippingSettings: input.shippingSettings,
+  });
+
   return [
     `STATUS SESI SAAT INI: ${
       input.isAdminAuthed
         ? `${input.activeRoleLabel || 'ADMIN TEROTENTIKASI'} — MODE ASISTEN ADMIN KENDALI PENUH AKTIF (Sesi login admin tetap aktif terus hingga admin menekan Logout. Boleh mengelola seluruh tab admin termasuk laporan penjualan global, pesanan, produk, cabang, ekspedisi, mitra, kasir PPN, marketing, notifikasi, analitik IP/negara, hiburan YouTube, peta Google Maps, dan tema)`
         : 'Pengunjung Publik (Bisa buka semua halaman publik, konsultasi & cari semua produk, kamera perangkat & scan QR; untuk kendali Admin, laporan penjualan, serta pengelolaan toko silakan arahkan ke Login Admin)'
     }.`,
+    '',
+    ...cartLines,
     ...(salesLines.length > 0 ? ['', ...salesLines] : []),
     '',
     `PRODUK ETALASE & PRODUCT KNOWLEDGE (${activeProducts.length} produk aktif):`,
