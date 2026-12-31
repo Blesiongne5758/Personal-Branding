@@ -1144,6 +1144,7 @@ interface AtelierContextValue {
 
   addToCart: (item: Omit<CartItem, 'id'>) => void;
   updateCartQty: (id: string, delta: number) => void;
+  updateCartVariant: (id: string, variant: string) => void;
   removeFromCart: (id: string) => void;
   applyPromoCode: (code: string) => boolean;
   toggleFavorite: (key: string) => void;
@@ -1564,11 +1565,23 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       const pid = qs.get('pid') || qs.get('productId') || qs.get('id');
       const sku = qs.get('sku');
       const rawScreen = (qs.get('screen') || '').trim().toLowerCase();
-      if (!pid && !sku && rawScreen !== 'download-apk') return null;
+      const rawPath = (window.location.pathname || '').trim().toLowerCase().replace(/\/+$/, '');
+      const isCatalogPath =
+        rawPath === '/katalog' ||
+        rawPath.startsWith('/katalog/') ||
+        rawPath === '/etalase' ||
+        rawPath === '/shop';
+      const resolvedScreen =
+        rawScreen === 'download-apk'
+          ? 'download-apk'
+          : rawScreen === 'katalog' || rawScreen === 'etalase' || rawScreen === 'shop' || isCatalogPath
+            ? 'etalase'
+            : null;
+      if (!pid && !sku && !resolvedScreen) return null;
       return {
         pid: pid ? pid.trim() : null,
         sku: sku ? sku.trim().toLowerCase() : null,
-        screen: rawScreen === 'download-apk' ? 'download-apk' : null,
+        screen: resolvedScreen,
       };
     } catch {
       return null;
@@ -1582,7 +1595,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         { screen: 'download-apk', params: {} },
       ];
     }
-    if (initialQueryTarget) {
+    if (initialQueryTarget && (initialQueryTarget.pid || initialQueryTarget.sku)) {
       const matched = state.products.find(
         (p) =>
           (initialQueryTarget.pid && String(p.id) === initialQueryTarget.pid) ||
@@ -1591,15 +1604,23 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
       if (matched) {
         return [
           { screen: 'home', params: {} },
+          { screen: 'etalase', params: { cat: 'all' } },
           { screen: 'detail', params: { productId: matched.id } },
         ];
       }
       if (initialQueryTarget.pid && Number.isFinite(Number(initialQueryTarget.pid))) {
         return [
           { screen: 'home', params: {} },
+          { screen: 'etalase', params: { cat: 'all' } },
           { screen: 'detail', params: { productId: Number(initialQueryTarget.pid) } },
         ];
       }
+    }
+    if (initialQueryTarget?.screen === 'etalase') {
+      return [
+        { screen: 'home', params: {} },
+        { screen: 'etalase', params: { cat: 'all' } },
+      ];
     }
     return [{ screen: 'home', params: {} }];
   });
@@ -2185,6 +2206,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
                 }
                 return [
                   { screen: 'home', params: {} },
+                  { screen: 'etalase', params: { cat: 'all' } },
                   { screen: 'detail', params: { productId: matched.id } },
                 ];
               });
@@ -2968,6 +2990,36 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         .filter((c) => c.qty > 0);
       return { ...prev, cart: nextCart };
     });
+  };
+
+  const updateCartVariant = (id: string, nextVariant: string) => {
+    const cleanVariant = nextVariant.trim();
+    if (!cleanVariant) return;
+    let changedName: string | null = null;
+    setState((prev) => {
+      const target = prev.cart.find((c) => c.id === id);
+      if (!target || target.variant === cleanVariant) return prev;
+      changedName = target.name;
+      const duplicate = prev.cart.find(
+        (c) =>
+          c.id !== id &&
+          (target.productId ? c.productId === target.productId : c.name === target.name) &&
+          c.variant === cleanVariant
+      );
+      if (duplicate) {
+        const merged = prev.cart
+          .filter((c) => c.id !== id)
+          .map((c) => (c.id === duplicate.id ? { ...c, qty: c.qty + target.qty } : c));
+        return { ...prev, cart: merged };
+      }
+      return {
+        ...prev,
+        cart: prev.cart.map((c) => (c.id === id ? { ...c, variant: cleanVariant } : c)),
+      };
+    });
+    if (changedName) {
+      showToast(`Varian ${changedName}: ${cleanVariant}`);
+    }
   };
 
   const removeFromCart = (id: string) => {
@@ -8087,6 +8139,7 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         executeBalqisAction,
         addToCart,
         updateCartQty,
+        updateCartVariant,
         removeFromCart,
         applyPromoCode,
         toggleFavorite,

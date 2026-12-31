@@ -5,6 +5,7 @@ import { ShareProductModal } from '../components/ShareProductModal';
 import { useAtelier } from '../context/AtelierContext';
 import { CATEGORY_META, formatRp } from '../data/initialData';
 import { CategoryId, Product, ProductAvailability } from '../types/atelier';
+import { animateFlyToCart } from '../utils/flyToCart';
 import { getFrameScaleClass } from '../utils/imageTransform';
 
 type CatFilter = 'all' | CategoryId;
@@ -109,8 +110,8 @@ export function EtalaseScreen() {
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Floating Header (Mobile) */}
-      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+      {/* Contextual Floating Header */}
+      <header className="sticky top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
         <div className="max-w-7xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -133,9 +134,10 @@ export function EtalaseScreen() {
 
           <button
             type="button"
+            data-cart-target="true"
             onClick={() => navigate('cart')}
             aria-label="Tas Belanja"
-            className="md:hidden relative w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface shrink-0"
+            className="relative w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:text-light-primary transition-colors shrink-0"
           >
             <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
               shopping_bag
@@ -265,7 +267,10 @@ export function EtalaseScreen() {
         {spotlight && !searchTerm.trim() && availFilter === 'all' && (
           <section aria-label="Produk Pilihan">
             <article className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3 md:p-5 flex items-center gap-3 md:gap-5 shadow-sm">
-              <div className="relative w-24 h-24 md:w-36 md:h-36 shrink-0 rounded-md overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant/40">
+              <div
+                id="etalase-spotlight-img"
+                className="relative w-24 h-24 md:w-36 md:h-36 shrink-0 rounded-md overflow-hidden bg-light-surface-container-lowest border border-light-outline-variant/40"
+              >
                 <ProductPhotoCarousel
                   images={getProductImages(spotlight)}
                   alt={spotlight.name}
@@ -314,7 +319,12 @@ export function EtalaseScreen() {
                 <div className="mt-1 flex items-center gap-2 flex-wrap">
                   <button
                     type="button"
-                    onClick={() =>
+                    disabled={spotlight.availability === 'ready' && spotlight.stock <= 0}
+                    onClick={() => {
+                      if (spotlight.availability === 'ready' && spotlight.stock <= 0) {
+                        showToast('Stok produk sedang habis');
+                        return;
+                      }
                       addToCart({
                         productId: spotlight.id,
                         name: spotlight.name,
@@ -322,14 +332,22 @@ export function EtalaseScreen() {
                         price: spotlight.price,
                         qty: 1,
                         img: spotlight.img,
-                      })
-                    }
-                    className="inline-flex w-fit items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change"
+                      });
+                      animateFlyToCart({
+                        sourceEl: document.getElementById('etalase-spotlight-img'),
+                        imageUrl: getProductImages(spotlight)[0] || spotlight.img,
+                      });
+                    }}
+                    className="btn-shimmer inline-flex w-fit items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm shadow-sm hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change disabled:opacity-50"
                   >
                     <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                       add_shopping_cart
                     </span>
-                    <span>Tambah ke Tas</span>
+                    <span>
+                      {spotlight.availability === 'ready' && spotlight.stock <= 0
+                        ? 'Stok Habis'
+                        : 'Tambah ke Tas'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -348,7 +366,7 @@ export function EtalaseScreen() {
           </section>
         )}
 
-        {/* 2-Column Product Grid */}
+        {/* 1-Column Product Gallery */}
         <section aria-label="Daftar Produk">
           {filteredProducts.length === 0 ? (
             <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-6 text-center flex flex-col items-center gap-2">
@@ -363,112 +381,182 @@ export function EtalaseScreen() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 md:gap-5 items-stretch">
+            <div className="grid grid-cols-1 gap-5 md:gap-6 max-w-2xl mx-auto">
               {filteredProducts.map((item, idx) => {
                 const favKey = `prod-${item.id}`;
                 const isFav = favorites.includes(favKey);
                 const isPreorder = item.availability === 'preorder';
+                const isOutOfStock = !isPreorder && item.stock <= 0;
+                const firstImg = getProductImages(item)[0] || item.img;
                 return (
                   <article
                     key={item.id}
-                    className="h-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 shadow-sm overflow-hidden flex flex-col justify-between"
+                    className="rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/70 shadow-sm overflow-hidden flex flex-col"
                   >
-                    <div>
-                      <div className="relative aspect-square bg-light-surface-container-low overflow-hidden">
-                        <div className="w-full h-full">
-                          <ProductPhotoCarousel
-                            images={getProductImages(item)}
-                            alt={item.name}
-                            scaleClass={getFrameScaleClass(item.photoScaleMode)}
-                            autoPlayMs={2800}
-                            staggerIndex={idx}
-                            slidePaddingClass="p-1.5"
-                            showDots
-                            dotsPositionClass="bottom-1.5"
-                            previewActionLabel="Lihat Detail Produk"
-                            onPreviewAction={() => navigate('detail', { productId: item.id })}
-                          />
-                        </div>
-                        <span
-                          className="pointer-events-none absolute bottom-2 right-2 z-10 w-6 h-6 rounded-full bg-black/45 text-white flex items-center justify-center backdrop-blur-xs"
-                          aria-hidden="true"
-                        >
-                          <span className="material-symbols-outlined text-[14px]">zoom_in</span>
-                        </span>
-                        <span
-                          className={`absolute top-2 left-2 px-2 py-0.5 rounded-full font-body text-[10px] font-semibold shadow-sm ${
-                            isPreorder
-                              ? 'bg-light-tertiary text-light-on-tertiary'
-                              : 'bg-champagne-cream text-on-champagne-cream'
-                          }`}
-                        >
-                          {isPreorder ? 'Pre-Order' : 'Ready'}
-                        </span>
-                        <div className="absolute top-2 right-2 z-10 flex flex-col gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => toggleFavorite(favKey)}
-                            aria-label={`Favoritkan ${item.name}`}
-                            className="w-7 h-7 rounded-full bg-light-surface/85 backdrop-blur-xs shadow-sm flex items-center justify-center text-light-primary hover:bg-light-surface transition-colors"
-                          >
-                            <span
-                              className={`material-symbols-outlined text-[16px] ${
-                                isFav ? 'material-symbols-filled' : ''
-                              }`}
-                              aria-hidden="true"
-                            >
-                              favorite
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setShareProduct(item);
-                            }}
-                            aria-label={`Bagikan link ${item.name}`}
-                            className="w-7 h-7 rounded-full bg-light-surface/85 backdrop-blur-xs shadow-sm flex items-center justify-center text-light-on-surface hover:text-light-primary hover:bg-light-surface transition-colors"
-                          >
-                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                              share
-                            </span>
-                          </button>
-                        </div>
+                    {/* Full-Frame Product Image Carousel + Overlaid Liquid Glass Info Box */}
+                    <div
+                      id={`etalase-prod-img-${item.id}`}
+                      className="relative aspect-[4/5] sm:aspect-[4/3] bg-light-surface-container-low overflow-hidden"
+                    >
+                      <div className="w-full h-full">
+                        <ProductPhotoCarousel
+                          images={getProductImages(item)}
+                          alt={item.name}
+                          scaleClass="w-full h-full object-cover"
+                          autoPlayMs={3200}
+                          staggerIndex={idx}
+                          slidePaddingClass="p-0"
+                          imageClassName="rounded-none"
+                          showArrows
+                          showDots
+                          dotsPositionClass="top-3.5"
+                          previewActionLabel="Lihat Detail Produk"
+                          onPreviewAction={() => navigate('detail', { productId: item.id })}
+                        />
                       </div>
-                      <div className="p-2.5">
-                        <p className="font-body text-label-sm text-light-on-surface-variant truncate">
-                          {item.catLabel} • {item.sub}
-                        </p>
+
+                      {/* Top-left Availability Badge */}
+                      <span
+                        className={`absolute top-3 left-3 z-10 px-2.5 py-1 rounded-full font-body text-[11px] font-semibold shadow-sm pointer-events-none ${
+                          isPreorder
+                            ? 'bg-light-tertiary text-light-on-tertiary'
+                            : 'bg-champagne-cream text-on-champagne-cream'
+                        }`}
+                      >
+                        {isPreorder ? 'Pre-Order' : 'Ready Stock'}
+                      </span>
+
+                      {/* Top-right Favorite, Share & Full-Preview Hint */}
+                      <div className="absolute top-3 right-3 z-10 flex flex-col gap-1.5">
                         <button
                           type="button"
-                          onClick={() => navigate('detail', { productId: item.id })}
-                          className="text-left w-full"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleFavorite(favKey);
+                          }}
+                          aria-label={`Favoritkan ${item.name}`}
+                          className="w-8 h-8 rounded-full bg-light-surface/85 backdrop-blur-xs shadow-sm flex items-center justify-center text-light-primary hover:bg-light-surface transition-colors"
                         >
-                          <h3 className="font-body text-title-md text-light-on-surface leading-snug mt-0.5 hover:text-light-primary">
-                            {item.name}
-                          </h3>
+                          <span
+                            className={`material-symbols-outlined text-[17px] ${
+                              isFav ? 'material-symbols-filled' : ''
+                            }`}
+                            aria-hidden="true"
+                          >
+                            favorite
+                          </span>
                         </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShareProduct(item);
+                          }}
+                          aria-label={`Bagikan link ${item.name}`}
+                          className="w-8 h-8 rounded-full bg-light-surface/85 backdrop-blur-xs shadow-sm flex items-center justify-center text-light-on-surface hover:text-light-primary hover:bg-light-surface transition-colors"
+                        >
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            share
+                          </span>
+                        </button>
+                        <span
+                          className="pointer-events-none w-8 h-8 rounded-full bg-black/45 text-white flex items-center justify-center backdrop-blur-xs shadow-sm"
+                          aria-hidden="true"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">zoom_in</span>
+                        </span>
+                      </div>
+
+                      {/* Liquid Glass Info Box Overlaid on Top of Photo */}
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="liquid-glass-card absolute bottom-3 inset-x-3 z-10 rounded-2xl p-3 sm:p-4 flex flex-col gap-2"
+                      >
+                        <div className="relative z-10 flex items-start justify-between gap-2.5">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.1em] text-[#5A2A3B]/85 truncate">
+                              {item.catLabel}
+                              {item.sub && item.sub !== 'Semua' ? ` • ${item.sub}` : ''}
+                            </p>
+                            <h3 className="font-headline text-title-md sm:text-headline-md font-bold text-[#24181C] leading-snug line-clamp-2 drop-shadow-[0_1px_0_rgba(255,255,255,0.75)]">
+                              {item.name}
+                            </h3>
+                          </div>
+                          <div className="shrink-0 text-right">
+                            <p className="font-body text-[10px] font-semibold uppercase tracking-[0.1em] text-[#5A2A3B]/80 leading-none">
+                              Harga
+                            </p>
+                            <p className="font-headline text-title-md sm:text-headline-md font-bold text-[#7A1042] tabular-nums leading-tight drop-shadow-[0_1px_0_rgba(255,255,255,0.8)]">
+                              {formatRp(item.price)}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="relative z-10 flex items-center justify-between gap-2 pt-1.5 border-t border-[#24181C]/12 text-[#331E26]">
+                          <span className="inline-flex items-center gap-1 font-body text-label-sm font-semibold tabular-nums">
+                            <span
+                              className="material-symbols-outlined text-[15px] text-[#7A1042]"
+                              aria-hidden="true"
+                            >
+                              inventory_2
+                            </span>
+                            {isPreorder
+                              ? 'Pre-Order'
+                              : isOutOfStock
+                                ? 'Stok Habis'
+                                : `Stok: ${item.stock} pcs`}
+                          </span>
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#3B212A] bg-white/55 px-2 py-0.5 rounded-full border border-white/75">
+                            SKU: {item.sku}
+                          </span>
+                        </div>
+
+                        {/* Centered Buy Button with Cart Icon */}
+                        <div className="relative z-10 flex justify-center pt-0.5">
+                          <button
+                            type="button"
+                            disabled={isOutOfStock}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isOutOfStock) {
+                                showToast('Stok produk sedang habis');
+                                return;
+                              }
+                              addToCart({
+                                productId: item.id,
+                                name: item.name,
+                                variant: item.variants[0] || 'Signature',
+                                price: item.price,
+                                qty: 1,
+                                img: item.img,
+                              });
+                              animateFlyToCart({
+                                sourceEl: document.getElementById(`etalase-prod-img-${item.id}`),
+                                imageUrl: firstImg,
+                              });
+                            }}
+                            className="btn-shimmer min-w-[168px] sm:min-w-[200px] py-2.5 px-6 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg font-semibold shadow-lg hover:bg-light-primary-container active:scale-95 transition-transform inline-flex items-center justify-center gap-2 disabled:opacity-50"
+                          >
+                            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                              shopping_cart
+                            </span>
+                            <span>{isOutOfStock ? 'Stok Habis' : 'Beli'}</span>
+                          </button>
+                        </div>
                       </div>
                     </div>
-                    <footer className="px-2.5 pb-2.5 flex items-center justify-between gap-1">
-                      <span className="font-body text-label-lg text-light-primary tabular-nums">
-                        {formatRp(item.price)}
-                      </span>
+
+                    {/* Tombol Detail Produk di Bawah Foto */}
+                    <footer className="p-3 sm:p-3.5 bg-light-surface-container-lowest">
                       <button
                         type="button"
-                        onClick={() =>
-                          addToCart({
-                            productId: item.id,
-                            name: item.name,
-                            variant: item.variants[0] || 'Signature',
-                            price: item.price,
-                            qty: 1,
-                            img: item.img,
-                          })
-                        }
-                        className="px-2.5 py-1 rounded-full bg-light-primary text-light-on-primary font-body text-label-sm hover:bg-light-primary-container active:scale-95 transition-transform whitespace-nowrap"
+                        onClick={() => navigate('detail', { productId: item.id })}
+                        className="w-full py-2.5 px-4 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-lg font-medium hover:border-light-primary hover:text-light-primary transition-colors inline-flex items-center justify-center gap-1.5"
                       >
-                        + Tas
+                        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                          visibility
+                        </span>
+                        <span>Detail Produk</span>
                       </button>
                     </footer>
                   </article>

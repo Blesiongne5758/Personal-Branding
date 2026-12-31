@@ -8,6 +8,7 @@ import { subscribeBalqisUiAction } from '../utils/balqisActions';
 export function KeranjangScreen() {
   const {
     cart,
+    products,
     cartCount,
     cartSubtotal,
     promoCode,
@@ -19,6 +20,7 @@ export function KeranjangScreen() {
     cartTotal,
     discountVouchers,
     updateCartQty,
+    updateCartVariant,
     removeFromCart,
     applyPromoCode,
     setCheckoutContext,
@@ -29,6 +31,7 @@ export function KeranjangScreen() {
   const [promoInput, setPromoInput] = useState(
     promoCode || discountVouchers.find((v) => v.active)?.code || 'BUNAWAN10'
   );
+  const [openVariantItemId, setOpenVariantItemId] = useState<string | null>(null);
   const activeVouchers = discountVouchers.filter((v) => v.active);
 
   const handleCheckout = () => {
@@ -105,70 +108,157 @@ export function KeranjangScreen() {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 lg:gap-8 items-start">
             <section aria-label="Daftar Belanja" className="md:col-span-7 flex flex-col gap-3">
-              {cart.map((item) => (
+              {cart.map((item) => {
+                const matchedProduct = products.find((p) =>
+                  item.productId ? p.id === item.productId : p.name === item.name
+                );
+                const variantOptions = Array.from(
+                  new Set([
+                    ...(matchedProduct?.variants?.length ? matchedProduct.variants : []),
+                    item.variant,
+                  ].filter(Boolean))
+                );
+                const isVariantOpen = openVariantItemId === item.id;
+                return (
                 <article
                   key={item.id}
-                  className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant/60 p-2.5 flex items-center gap-3 shadow-sm"
+                  className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 flex flex-col gap-2.5 shadow-sm"
                 >
-                  <div className="w-20 h-20 rounded-md shrink-0 bg-light-surface-container-low flex items-center justify-center p-1 overflow-hidden">
-                    <AtelierImage
-                      src={item.img}
-                      alt={item.name}
-                      className="w-full h-full max-w-full max-h-full object-contain"
-                    />
-                  </div>
-                  <div className="flex-1 min-w-0 flex flex-col gap-1">
-                    <div className="flex items-start justify-between gap-2">
-                      <h3 className="font-body text-title-md text-light-on-surface leading-snug truncate">
-                        {item.name}
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => removeFromCart(item.id)}
-                        aria-label={`Hapus ${item.name}`}
-                        className="text-light-on-surface-variant hover:text-light-error shrink-0"
-                      >
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                          delete
-                        </span>
-                      </button>
+                  <div className="flex items-center gap-3">
+                    <div className="w-20 h-20 rounded-md shrink-0 bg-light-surface-container-low flex items-center justify-center overflow-hidden">
+                      <AtelierImage
+                        src={item.img}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
-                    <p className="font-body text-label-sm text-light-on-surface-variant">
-                      {item.variant}
-                    </p>
-                    <div className="flex items-center justify-between gap-2 mt-1">
-                      <span className="font-body text-label-lg text-light-primary tabular-nums">
-                        {formatRp(item.price)}
-                      </span>
-                      <div className="inline-flex items-center gap-1.5 bg-light-surface-container-low rounded-full px-1.5 py-0.5 border border-light-outline-variant/60">
+                    <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="font-body text-title-md text-light-on-surface leading-snug truncate">
+                          {item.name}
+                        </h3>
                         <button
                           type="button"
-                          onClick={() => updateCartQty(item.id, -1)}
-                          aria-label="Kurangi"
-                          className="w-6 h-6 rounded-full bg-light-surface-container-lowest flex items-center justify-center text-light-on-surface"
+                          onClick={() => removeFromCart(item.id)}
+                          aria-label={`Hapus ${item.name}`}
+                          className="text-light-on-surface-variant hover:text-light-error shrink-0"
                         >
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            remove
-                          </span>
-                        </button>
-                        <span className="w-5 text-center font-body text-label-lg tabular-nums">
-                          {item.qty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateCartQty(item.id, 1)}
-                          aria-label="Tambah"
-                          className="w-6 h-6 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center"
-                        >
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            add
+                          <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                            delete
                           </span>
                         </button>
                       </div>
+
+                      {/* Tombol Varian / Warna */}
+                      <div className="flex items-center flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenVariantItemId((prev) => (prev === item.id ? null : item.id))
+                          }
+                          aria-expanded={isVariantOpen}
+                          aria-label={`Pilih varian atau warna untuk ${item.name}`}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-body text-label-sm transition-colors max-w-full ${
+                            isVariantOpen
+                              ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
+                              : 'bg-light-surface-container-high text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[14px] shrink-0" aria-hidden="true">
+                            palette
+                          </span>
+                          <span className="truncate">Varian/Warna: {item.variant}</span>
+                          <span
+                            className={`material-symbols-outlined text-[15px] shrink-0 transition-transform ${
+                              isVariantOpen ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden="true"
+                          >
+                            expand_more
+                          </span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <span className="font-body text-label-lg text-light-primary tabular-nums">
+                          {formatRp(item.price)}
+                        </span>
+                        <div className="inline-flex items-center gap-1.5 bg-light-surface-container-low rounded-full px-1.5 py-0.5 border border-light-outline-variant/60">
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.id, -1)}
+                            aria-label="Kurangi"
+                            className="w-6 h-6 rounded-full bg-light-surface-container-lowest flex items-center justify-center text-light-on-surface"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              remove
+                            </span>
+                          </button>
+                          <span className="w-5 text-center font-body text-label-lg tabular-nums">
+                            {item.qty}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => updateCartQty(item.id, 1)}
+                            aria-label="Tambah"
+                            className="w-6 h-6 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center"
+                          >
+                            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                              add
+                            </span>
+                          </button>
+                        </div>
+                      </div>
                     </div>
                   </div>
+
+                  {/* Panel Pilihan Varian / Warna */}
+                  {isVariantOpen && (
+                    <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-2.5 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-body text-label-sm font-semibold text-light-on-surface">
+                          Pilih Varian / Warna
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setOpenVariantItemId(null)}
+                          className="font-body text-[11px] text-light-primary hover:underline"
+                        >
+                          Tutup
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {variantOptions.map((opt) => {
+                          const isSelected = opt === item.variant;
+                          return (
+                            <button
+                              key={`${item.id}-opt-${opt}`}
+                              type="button"
+                              onClick={() => {
+                                updateCartVariant(item.id, opt);
+                                setOpenVariantItemId(null);
+                              }}
+                              className={`px-3 py-1.5 rounded-full font-body text-label-sm border transition-colors ${
+                                isSelected
+                                  ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm font-semibold'
+                                  : 'bg-light-surface-container-lowest text-light-on-surface border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+                              }`}
+                            >
+                              {opt}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {variantOptions.length <= 1 && (
+                        <p className="font-body text-[11px] text-light-on-surface-variant">
+                          Saat ini produk ini memiliki satu varian ({item.variant}).
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </article>
-              ))}
+                );
+              })}
             </section>
 
             <div className="md:col-span-5 flex flex-col gap-3 md:sticky md:top-20">

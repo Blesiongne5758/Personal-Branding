@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { getProductImages, ProductPhotoCarousel } from '../components/ProductPhotoCarousel';
 import { ProductPhotoLightbox } from '../components/ProductPhotoLightbox';
 import { ShareProductModal } from '../components/ShareProductModal';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
+import { animateFlyToCart } from '../utils/flyToCart';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
 import { getProductBranchStock } from '../utils/branchStock';
@@ -34,6 +35,8 @@ export function DetailProdukScreen() {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [isFlyingToCart, setIsFlyingToCart] = useState(false);
+  const heroImgRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!product) return;
@@ -118,10 +121,13 @@ export function DetailProdukScreen() {
   const isFav = favorites.includes(favKey);
 
   const handleAddToCartAndGo = () => {
+    if (isFlyingToCart) return;
     if (isOutOfStock) {
       showToast('Stok produk sedang habis');
       return;
     }
+    setIsFlyingToCart(true);
+    const activeImages = getProductImages(product);
     addToCart({
       productId: product.id,
       name: product.name,
@@ -130,13 +136,19 @@ export function DetailProdukScreen() {
       qty,
       img: product.img,
     });
-    navigate('cart');
+    animateFlyToCart({
+      sourceEl: heroImgRef.current,
+      imageUrl: activeImages[activePhotoIdx] || product.img,
+      onArrive: () => {
+        setIsFlyingToCart(false);
+      },
+    });
   };
 
   return (
     <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Contextual Floating Header (Mobile) */}
-      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
+      {/* Contextual Floating Header */}
+      <header className="sticky top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/90 md:bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
         <div className="max-w-6xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -185,9 +197,10 @@ export function DetailProdukScreen() {
             </button>
             <button
               type="button"
+              data-cart-target="true"
               onClick={() => navigate('cart')}
               aria-label="Keranjang Belanja"
-              className="md:hidden relative w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface"
+              className="relative w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:text-light-primary transition-colors"
             >
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                 shopping_bag
@@ -204,7 +217,10 @@ export function DetailProdukScreen() {
       <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-6 pt-3 md:pt-6 pb-10 md:pb-12 grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-8 items-start">
         {/* Product Showcase Media */}
         <div className="md:col-span-6 flex flex-col gap-2.5">
-          <div className="relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm">
+          <div
+            ref={heroImgRef}
+            className="relative rounded-xl overflow-hidden bg-light-surface-container-low border border-light-outline-variant/50 aspect-square shadow-sm"
+          >
             <ProductPhotoCarousel
               images={getProductImages(product)}
               alt={product.name}
@@ -490,14 +506,14 @@ export function DetailProdukScreen() {
           </button>
           <button
             type="button"
-            disabled={isOutOfStock}
+            disabled={isOutOfStock || isFlyingToCart}
             onClick={handleAddToCartAndGo}
-            className="flex-1 py-2.5 md:py-3 px-4 md:px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            className="btn-shimmer flex-1 py-2.5 md:py-3 px-4 md:px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
               shopping_bag
             </span>
-            <span>{isOutOfStock ? 'Stok Habis' : 'Tambah ke Tas'}</span>
+            <span>{isOutOfStock ? 'Stok Habis' : isFlyingToCart ? 'Menambahkan...' : 'Tambah ke Tas'}</span>
           </button>
         </div>
         </div>

@@ -6,17 +6,15 @@ export type ShareableProduct = Pick<
   'id' | 'sku' | 'name' | 'price' | 'availability' | 'catLabel' | 'desc' | 'img' | 'images'
 >;
 
+export const PRODUCT_SHARE_BASE_URL = 'https://bunawan.biz.id/';
+
 export function buildProductShareUrl(product: Pick<Product, 'id' | 'sku'>): string {
   const query = new URLSearchParams();
   query.set('pid', String(product.id));
   if (product.sku && product.sku.trim()) {
     query.set('sku', product.sku.trim());
   }
-  if (typeof window === 'undefined') {
-    return `/?${query.toString()}`;
-  }
-  const baseUrl = `${window.location.origin}${window.location.pathname}`;
-  return `${baseUrl}?${query.toString()}`;
+  return `${PRODUCT_SHARE_BASE_URL}katalog?${query.toString()}`;
 }
 
 export function buildProductShareText(product: ShareableProduct): string {
@@ -32,7 +30,7 @@ export function buildProductShareText(product: ShareableProduct): string {
   if (product.sku && product.sku.trim()) {
     lines.push(`SKU: ${product.sku.trim()}`);
   }
-  lines.push('', 'Lihat detail & pesan di sini:', url);
+  lines.push('', 'Lihat katalog produk & pesan di sini:', url);
   return lines.join('\n');
 }
 
