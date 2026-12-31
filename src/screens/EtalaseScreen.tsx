@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
 import { getProductImages, ProductPhotoCarousel } from '../components/ProductPhotoCarousel';
+import { ProductDetailBottomSheet } from '../components/ProductDetailBottomSheet';
 import { ShareProductModal } from '../components/ShareProductModal';
 import { useAtelier } from '../context/AtelierContext';
 import { CATEGORY_META, formatRp } from '../data/initialData';
@@ -24,6 +25,7 @@ export function EtalaseScreen() {
     showToast,
   } = useAtelier();
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
+  const [detailSheetProduct, setDetailSheetProduct] = useState<Product | null>(null);
 
   const resolveCat = (raw?: string): CatFilter => {
     if (!raw || raw === 'all') return 'all';
@@ -280,7 +282,7 @@ export function EtalaseScreen() {
                   showDots
                   dotsPositionClass="bottom-1"
                   previewActionLabel="Lihat Detail Produk"
-                  onPreviewAction={() => navigate('detail', { productId: spotlight.id })}
+                  onPreviewAction={() => setDetailSheetProduct(spotlight)}
                 />
                 <span
                   className="pointer-events-none absolute top-1 right-1 z-10 w-6 h-6 rounded-full bg-black/45 text-white flex items-center justify-center backdrop-blur-xs"
@@ -306,7 +308,7 @@ export function EtalaseScreen() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => navigate('detail', { productId: spotlight.id })}
+                  onClick={() => setDetailSheetProduct(spotlight)}
                   className="text-left"
                 >
                   <h2 className="font-body text-title-md text-light-on-surface leading-snug hover:text-light-primary">
@@ -411,7 +413,7 @@ export function EtalaseScreen() {
                           showDots
                           dotsPositionClass="top-3.5"
                           previewActionLabel="Lihat Detail Produk"
-                          onPreviewAction={() => navigate('detail', { productId: item.id })}
+                          onPreviewAction={() => setDetailSheetProduct(item)}
                         />
                       </div>
 
@@ -550,7 +552,7 @@ export function EtalaseScreen() {
                     <footer className="p-3 sm:p-3.5 bg-light-surface-container-lowest">
                       <button
                         type="button"
-                        onClick={() => navigate('detail', { productId: item.id })}
+                        onClick={() => setDetailSheetProduct(item)}
                         className="w-full py-2.5 px-4 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-lg font-medium hover:border-light-primary hover:text-light-primary transition-colors inline-flex items-center justify-center gap-1.5"
                       >
                         <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -627,6 +629,10 @@ export function EtalaseScreen() {
         product={shareProduct}
         onClose={() => setShareProduct(null)}
         onNotify={showToast}
+      />
+      <ProductDetailBottomSheet
+        product={detailSheetProduct}
+        onClose={() => setDetailSheetProduct(null)}
       />
     </div>
   );

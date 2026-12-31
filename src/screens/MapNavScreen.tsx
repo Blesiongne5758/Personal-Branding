@@ -603,6 +603,8 @@ export function MapNavScreen() {
   const [activeStepIdx, setActiveStepIdx] = useState(0);
   const [zoomSignal, setZoomSignal] = useState(0);
   const [zoomDelta, setZoomDelta] = useState(0);
+  const [previewStepsOpen, setPreviewStepsOpen] = useState(false);
+  const mapSectionRef = useRef<HTMLElement | null>(null);
   const [fitSignal, setFitSignal] = useState(0);
 
   const adminMapLabel = useMemo(() => {
@@ -869,6 +871,11 @@ export function MapNavScreen() {
         setIsRerouting(true);
       } else {
         setLoadingRoute(true);
+        // Clear previous route immediately so users never see a stale line when selecting a new address
+        if (!isNavigatingRef.current) {
+          setComputedRoute(null);
+          setAlternativeRoutes([]);
+        }
       }
       const profile = mode === 'walking' ? 'foot' : 'driving';
       const fallbackSpeedMps = mode === 'walking' ? 1.35 : mode === 'motorcycle' ? 11.5 : 10.0;
@@ -969,6 +976,9 @@ export function MapNavScreen() {
             setActiveStepIdx(0);
             setLoadingRoute(false);
             setIsRerouting(false);
+            if (!silentReroute && !isNavigatingRef.current) {
+              setFitSignal((s) => s + 1);
+            }
             return;
           }
         }
@@ -1026,6 +1036,9 @@ export function MapNavScreen() {
       setActiveStepIdx(0);
       setLoadingRoute(false);
       setIsRerouting(false);
+      if (!silentReroute && !isNavigatingRef.current) {
+        setFitSignal((s) => s + 1);
+      }
     },
     []
   );
@@ -1691,6 +1704,19 @@ export function MapNavScreen() {
     showToast('Titik tujuan disimpan! Ketuk "Mulai Navigasi" untuk layar penuh.');
   };
 
+  const handleSelectLocationForPreview = useCallback(
+    (destId: string, options?: { scrollToMap?: boolean }) => {
+      setOverviewFollow(false);
+      setSelectedDestId(destId);
+      setPreviewStepsOpen(false);
+      setFitSignal((s) => s + 1);
+      if (options?.scrollToMap && mapSectionRef.current) {
+        mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    },
+    []
+  );
+
   const handleSelectAlternativeRoute = useCallback(
     (routeId: string) => {
       const target = alternativeRoutesRef.current.find((r) => r.id === routeId);
@@ -1700,12 +1726,15 @@ export function MapNavScreen() {
       setComputedRoute(target);
       setIsOffRoute(false);
       setActiveStepIdx(0);
-      setFollowUser(true);
-      setHeadingUp(true);
-      showToast(`${target.label} dipilih (${formatDurationId(target.durationSeconds)})`);
       if (isNavigatingRef.current) {
+        setFollowUser(true);
+        setHeadingUp(true);
         speakInstructionId(`Menggunakan ${target.label}. ${target.steps[0]?.instruction || ''}`);
+      } else {
+        setOverviewFollow(false);
+        setFitSignal((s) => s + 1);
       }
+      showToast(`${target.label} dipilih (${formatDurationId(target.durationSeconds)} · ${formatDistanceId(target.distanceMeters)})`);
     },
     [showToast, speakInstructionId]
   );
@@ -2113,18 +2142,17 @@ export function MapNavScreen() {
           </div>
         </section>
 
-        {/* Interactive Map View */}
+        {/* Interactive Map View (Leaflet.js) */}
         <section
-          aria-label="Peta Filter Tujuan Interaktif"
-          className="relative rounded-2xl overflow-hidden border border-light-outline-variant/80 shadow-md bg-light-surface-container-lowest h-[44dvh] min-h-[300px] md:h-[430px]"
+          ref={mapSectionRef}
+          aria-label="Peta Filter Tujuan Interaktif Leaflet.js"
+          className="relative rounded-2xl overflow-hidden border border-light-outline-variant/80 shadow-md bg-light-surface-container-lowest h-[46dvh] min-h-[320px] md:h-[450px]"
         >
           <NavigationLeafletMap
             destinations={filteredDestinations}
             selectedDestinationId={selectedDestination?.id || null}
             onSelectDestination={(id) => {
-              setOverviewFollow(false);
-              setSelectedDestId(id);
-              setFitSignal((s) => s + 1);
+              handleSelectLocationForPreview(id);
             }}
             userCoords={lockedUserCoords}
             userHeadingDeg={navHeadingDeg}
@@ -2150,15 +2178,22 @@ export function MapNavScreen() {
             zoomControlSignal={zoomSignal}
             zoomDelta={zoomDelta}
             fitRouteSignal={fitSignal}
+            routeDistanceLabel={computedRoute ? formatDistanceId(computedRoute.distanceMeters) : undefined}
+            routeDurationLabel={computedRoute ? formatDurationId(computedRoute.durationSeconds) : undefined}
+            routeSource={computedRoute?.source}
+            loadingRoute={loadingRoute}
+            originLabel={hasRealGps ? 'Titik Awal (GPS Live Anda)' : 'Titik Awal (Jakarta Pusat)'}
           />
 
           {/* Top Left Info Pill */}
-          <div className="absolute top-2.5 left-2.5 z-20 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 px-3 py-1 shadow-md flex items-center gap-1.5">
-            <span className="material-symbols-outlined text-[14px] text-light-primary" aria-hidden="true">
-              location_on
+          <div className="absolute top-2.5 left-2.5 z-20 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 px-3 py-1 shadow-md flex items-center gap-1.5 max-w-[62%]">
+            <span className="material-symbols-outlined text-[14px] text-light-primary shrink-0" aria-hidden="true">
+              route
             </span>
-            <span className="font-body text-[11px] font-semibold text-light-on-surface">
-              {filteredDestinations.length} Tujuan · Ketuk peta untuk pin manual
+            <span className="font-body text-[11px] font-semibold text-light-on-surface truncate">
+              {selectedDestination && computedRoute
+                ? `Leaflet · ${formatDistanceId(computedRoute.distanceMeters)} (${formatDurationId(computedRoute.durationSeconds)})`
+                : `Leaflet · ${filteredDestinations.length} Tujuan`}
             </span>
           </div>
 
@@ -2322,6 +2357,27 @@ export function MapNavScreen() {
               <p className="font-body text-label-sm text-on-glass-surface/85 line-clamp-1">
                 {selectedDestination.subtitle} · Koordinat {selectedDestination.lat.toFixed(5)}, {selectedDestination.lng.toFixed(5)}
               </p>
+              {computedRoute && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-body text-[10px] font-semibold">
+                    {computedRoute.source === 'osrm' ? 'Rute Jalan Leaflet' : 'Estimasi Jalur Lurus'}
+                  </span>
+                  {computedRoute.steps.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setPreviewStepsOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-on-glass-surface/10 border border-on-glass-surface/25 text-champagne-cream font-body text-[10px] font-semibold hover:bg-on-glass-surface/20 transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                        {previewStepsOpen ? 'expand_less' : 'alt_route'}
+                      </span>
+                      <span>
+                        {previewStepsOpen ? 'Tutup Rincian' : `Lihat ${computedRoute.steps.length} Langkah Rute`}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
               {alternativeRoutes.length > 1 && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                   {alternativeRoutes.map((alt) => {
@@ -2404,6 +2460,54 @@ export function MapNavScreen() {
           </section>
         )}
 
+        {/* Collapsible Pre-Navigation Turn-by-Turn Route Preview */}
+        {selectedDestination && previewStepsOpen && computedRoute && computedRoute.steps.length > 0 && (
+          <section
+            aria-label="Rincian Langkah Rute Sebelum Navigasi"
+            className="rounded-2xl bg-light-surface-container-low border border-light-outline-variant/80 p-3.5 md:p-4 shadow-sm flex flex-col gap-2"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                  alt_route
+                </span>
+                <h3 className="font-headline text-title-md text-light-on-surface truncate">
+                  Pratinjau Rute ke {selectedDestination.name}
+                </h3>
+              </div>
+              <span className="font-mono text-[11px] font-semibold text-light-primary whitespace-nowrap">
+                {formatDistanceId(computedRoute.distanceMeters)} · {formatDurationId(computedRoute.durationSeconds)}
+              </span>
+            </div>
+            <ol className="flex flex-col divide-y divide-light-outline-variant/40 max-h-56 overflow-y-auto pr-1">
+              {computedRoute.steps.map((step, sIdx) => (
+                <li key={`${step.roadName}-${sIdx}`} className="py-2 flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <span className="w-5 h-5 rounded-full bg-light-primary/12 text-light-primary font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                      {sIdx + 1}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="font-body text-label-sm font-semibold text-light-on-surface">
+                        {step.instruction}
+                      </p>
+                      {step.roadName && (
+                        <p className="font-body text-[11px] text-light-on-surface-variant truncate">
+                          {step.roadName}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {step.distanceMeters > 0 && (
+                    <span className="font-mono text-[10.5px] text-light-on-surface-variant tabular-nums shrink-0">
+                      {formatDistanceId(step.distanceMeters)}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+
         {/* Filtered Destinations Cards */}
         <section aria-label="Daftar Tujuan Tersaring" className="flex flex-col gap-2.5">
           <div className="flex items-center justify-between gap-2">
@@ -2468,10 +2572,16 @@ export function MapNavScreen() {
                 return (
                   <article
                     key={dest.id}
-                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                    onClick={(e) => {
+                      if (isEditingThis) return;
+                      const target = e.target as HTMLElement | null;
+                      if (target?.closest('button, input, form, a')) return;
+                      handleSelectLocationForPreview(dest.id, { scrollToMap: true });
+                    }}
+                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all cursor-pointer ${
                       isSel
                         ? 'bg-light-surface-container-low border-light-primary shadow-md ring-1 ring-light-primary/25'
-                        : 'bg-light-surface-container-lowest border-light-outline-variant/70'
+                        : 'bg-light-surface-container-lowest border-light-outline-variant/70 hover:border-light-primary/50 hover:shadow-sm'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -2538,8 +2648,19 @@ export function MapNavScreen() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
-                        <span className="px-2 py-0.5 rounded-lg bg-light-surface-container-high font-mono text-[11px] font-semibold text-light-on-surface tabular-nums">
-                          {formatDistanceId(dest.distanceMeters)}
+                        <span
+                          className={`px-2 py-0.5 rounded-lg font-mono text-[11px] font-semibold tabular-nums ${
+                            isSel && computedRoute
+                              ? 'bg-emerald-500/15 text-emerald-800 border border-emerald-500/35'
+                              : 'bg-light-surface-container-high text-light-on-surface'
+                          }`}
+                          title={isSel && computedRoute ? 'Jarak rute jalan hasil Leaflet.js' : 'Perkiraan jarak garis lurus dari titik awal'}
+                        >
+                          {isSel && loadingRoute
+                            ? 'Hitung...'
+                            : isSel && computedRoute
+                              ? `${formatDistanceId(computedRoute.distanceMeters)}`
+                              : formatDistanceId(dest.distanceMeters)}
                         </span>
                         {isEditablePin && !isEditingThis && (
                           <button
@@ -2573,16 +2694,41 @@ export function MapNavScreen() {
                       </div>
                     </div>
 
+                    {isSel && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-body text-emerald-800 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">
+                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                          route
+                        </span>
+                        {loadingRoute ? (
+                          <span>Menghitung jarak &amp; rute di peta Leaflet...</span>
+                        ) : computedRoute ? (
+                          <span>
+                            <strong>{formatDistanceId(computedRoute.distanceMeters)}</strong> ·{' '}
+                            <strong>{formatDurationId(computedRoute.durationSeconds)}</strong> (
+                            {computedRoute.source === 'osrm' ? 'Rute Jalan' : 'Jalur Lurus'})
+                          </span>
+                        ) : (
+                          <span>Menyiapkan pratinjau rute...</span>
+                        )}
+                      </div>
+                    )}
+
                     <div className="flex items-center gap-2 pt-1">
                       <button
                         type="button"
                         onClick={() => {
-                          setSelectedDestId(dest.id);
-                          setFitSignal((s) => s + 1);
+                          handleSelectLocationForPreview(dest.id, { scrollToMap: true });
                         }}
-                        className="flex-1 py-2 px-3 rounded-full bg-light-surface-container-high border border-light-outline-variant text-light-on-surface font-body text-label-sm font-semibold hover:border-light-primary transition-colors whitespace-nowrap"
+                        className={`flex-1 py-2 px-3 rounded-full border font-body text-label-sm font-semibold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                          isSel
+                            ? 'bg-light-primary text-light-on-primary border-light-primary'
+                            : 'bg-light-surface-container-high border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                        }`}
                       >
-                        Sorot di Peta
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                          route
+                        </span>
+                        <span>{isSel ? 'Rute Aktif' : 'Lihat Rute'}</span>
                       </button>
                       {dest.category === 'custom' && !dest.id.startsWith('custom-pin-') && (
                         <button

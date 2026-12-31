@@ -47,6 +47,11 @@ interface NavigationLeafletMapProps {
   zoomControlSignal?: number;
   fitRouteSignal?: number;
   zoomDelta?: number;
+  routeDistanceLabel?: string;
+  routeDurationLabel?: string;
+  routeSource?: 'osrm' | 'direct';
+  loadingRoute?: boolean;
+  originLabel?: string;
 }
 
 const TILE_CONFIGS: Record<Exclude<NavMapStyleMode, 'admin'>, { url: string; attribution: string }> = {
@@ -113,6 +118,11 @@ export function NavigationLeafletMap({
   zoomControlSignal = 0,
   fitRouteSignal = 0,
   zoomDelta = 0,
+  routeDistanceLabel,
+  routeDurationLabel,
+  routeSource,
+  loadingRoute = false,
+  originLabel = 'Titik Awal (GPS Anda)',
 }: NavigationLeafletMapProps) {
   const { mapSettings } = useAtelier();
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -257,9 +267,26 @@ export function NavigationLeafletMap({
       cfg = TILE_CONFIGS[mapStyle] || TILE_CONFIGS.voyager;
     }
 
+    let tileErrors = 0;
+    let fallbackApplied = false;
     const layer = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
       maxZoom: 19,
+    });
+    layer.on('tileerror', () => {
+      tileErrors += 1;
+      if (tileErrors >= 4 && !fallbackApplied && !cfg.url.includes('tile.openstreetmap.org')) {
+        fallbackApplied = true;
+        if (tileRef.current) {
+          map.removeLayer(tileRef.current);
+        }
+        const osmFallback = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '© OpenStreetMap contributors',
+          maxZoom: 19,
+        });
+        osmFallback.addTo(map);
+        tileRef.current = osmFallback;
+      }
     });
     layer.addTo(map);
     tileRef.current = layer;
@@ -340,8 +367,33 @@ export function NavigationLeafletMap({
         lineCap: 'round',
         className: isNavigating ? 'atelier-nav-route-flow' : 'atelier-nav-route-preview-flow',
       }).addTo(routeGroup);
+
+      // Midpoint distance & ETA badge on the interactive Leaflet map during pre-navigation preview
+      if (!isNavigating && (routeDistanceLabel || routeDurationLabel)) {
+        const midIdx = Math.floor(routePoints.length / 2);
+        const midPt = routePoints[midIdx];
+        if (midPt) {
+          const safeDist = escapeHtml(routeDistanceLabel || '');
+          const safeDur = escapeHtml(routeDurationLabel || '');
+          const badgePrefix = routeSource === 'direct' ? 'Jalur Lurus · ' : '';
+          const badgeIcon = loadingRoute ? '⏳' : routeSource === 'direct' ? '📏' : '🛣️';
+          const badgeHtml = `<div style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:9999px;background:rgba(15,23,42,0.92);color:#FFFFFF;border:1.5px solid #F5DFBB;box-shadow:0 4px 14px rgba(0,0,0,0.35);font-size:11px;font-weight:700;white-space:nowrap;transform:translate(-50%,-50%);pointer-events:none">
+            <span>${badgeIcon}</span>
+            <span>${badgePrefix}${safeDist}${safeDist && safeDur ? ' · ' : ''}${safeDur}</span>
+          </div>`;
+          L.marker(midPt, {
+            icon: L.divIcon({
+              className: 'atelier-route-midpoint-badge',
+              html: badgeHtml,
+              iconSize: [0, 0],
+            }),
+            interactive: false,
+            zIndexOffset: 950,
+          }).addTo(routeGroup);
+        }
+      }
     }
-  }, [routePoints, passedRoutePoints, alternativeRoutes, isNavigating]);
+  }, [routePoints, passedRoutePoints, alternativeRoutes, isNavigating, routeDistanceLabel, routeDurationLabel, routeSource, loadingRoute]);
 
   // Destination & custom pin rendering
   useEffect(() => {
@@ -373,6 +425,21 @@ export function NavigationLeafletMap({
         L.DomEvent.stopPropagation(evt);
         onSelectDestRef.current?.(dest.id);
       });
+      if (!isNavigating) {
+        const routeInfoLine =
+          isSelected && routeDistanceLabel
+            ? `<div style="margin-top:4px;font-size:11px;font-weight:700;color:#047857">${routeSource === 'direct' ? 'Jalur Lurus: ' : 'Rute Jalan: '}${escapeHtml(routeDistanceLabel)}${routeDurationLabel ? ` · ${escapeHtml(routeDurationLabel)}` : ''}</div>`
+            : '';
+        marker.bindPopup(
+          `<div style="min-width:155px;font-family:inherit;line-height:1.35">
+            <div style="font-size:10px;font-weight:700;color:#981652;text-transform:uppercase">${safeCat}</div>
+            <div style="font-size:12.5px;font-weight:700;color:#1F1619;margin-top:1px">${safeName}</div>
+            <div style="font-size:10px;color:#574A4E;margin-top:2px">${dest.lat.toFixed(5)}, ${dest.lng.toFixed(5)}</div>
+            ${routeInfoLine}
+          </div>`,
+          { offset: [0, -24], closeButton: false }
+        );
+      }
       marker.bindTooltip(`${safeCat} · ${safeName}`, { direction: 'top', offset: [0, -28] });
       marker.addTo(group);
     });
@@ -391,7 +458,7 @@ export function NavigationLeafletMap({
         zIndexOffset: 900,
       }).addTo(group);
     }
-  }, [destinations, selectedDestinationId, customPinCoords, isNavigating]);
+  }, [destinations, selectedDestinationId, customPinCoords, isNavigating, routeDistanceLabel, routeDurationLabel, routeSource]);
 
   // Persistent route-locked GPS puck + rAF glide + smooth heading rotation (zero marker flicker)
   useEffect(() => {
@@ -445,8 +512,11 @@ export function NavigationLeafletMap({
       const marker = L.marker([userCoords.lat, userCoords.lng], {
         icon: puckIcon,
         zIndexOffset: 1200,
-        interactive: false,
+        interactive: !isNavigating,
       }).addTo(userGroup);
+      if (!isNavigating) {
+        marker.bindTooltip(escapeHtml(originLabel), { direction: 'top', offset: [0, -22] });
+      }
       userMarkerRef.current = marker;
       renderedCoordsRef.current = { lat: userCoords.lat, lng: userCoords.lng };
       return;
@@ -556,7 +626,7 @@ export function NavigationLeafletMap({
     if (routePoints.length >= 2) {
       const bounds = L.latLngBounds(routePoints);
       map.fitBounds(bounds, {
-        padding: isNavigating ? [80, 56] : [36, 36],
+        padding: isNavigating ? [80, 56] : [54, 48],
         maxZoom: 16,
       });
       return;
@@ -613,6 +683,15 @@ export function NavigationLeafletMap({
         style={mapContainerStyle}
         className={`${rotateForHeadingUp ? '' : 'w-full h-full '}atelier-leaflet-map`}
       />
+      {loadingRoute && !isNavigating && (
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute top-12 left-1/2 -translate-x-1/2 z-[1000] px-3 py-1 rounded-full bg-slate-900/90 text-white border border-amber-200/60 shadow-lg flex items-center gap-1.5 text-[11px] font-semibold whitespace-nowrap"
+        >
+          <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+          <span>Menghitung jarak &amp; rute jalan...</span>
+        </div>
+      )}
     </div>
   );
 }
