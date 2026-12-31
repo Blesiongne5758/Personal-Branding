@@ -552,18 +552,10 @@ export function ProductDetailBottomSheet({
 
         {/* Sticky Bottom CTA Bar */}
         <div className="shrink-0 px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] border-t border-light-outline-variant/60 bg-light-surface/95 backdrop-blur-md flex items-center gap-2.5">
-          <div className="hidden sm:flex flex-col pr-2 shrink-0">
-            <span className="font-body text-[10px] text-light-on-surface-variant">
-              Subtotal ({qty} pcs)
-            </span>
-            <span className="font-headline text-title-md font-bold text-light-primary tabular-nums">
-              {formatRp(renderedProduct.price * qty)}
-            </span>
-          </div>
           <button
             type="button"
             onClick={handleBooking}
-            className="flex-1 sm:flex-initial py-2.5 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg font-semibold text-center shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
+            className="flex-1 py-2.5 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg font-semibold text-center shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
           >
             Booking Jadwal
           </button>
@@ -571,17 +563,18 @@ export function ProductDetailBottomSheet({
             type="button"
             disabled={isOutOfStock || isFlyingToCart}
             onClick={handleAddToCart}
-            className="btn-shimmer flex-1 py-2.5 px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg font-semibold shadow-md hover:bg-light-primary-container active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-1.5 disabled:opacity-50 whitespace-nowrap"
+            aria-label={isOutOfStock ? 'Stok habis' : `Tambah ke keranjang ${formatRp(renderedProduct.price * qty)}`}
+            className="btn-shimmer flex-1 py-2.5 px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg font-semibold shadow-md hover:bg-light-primary-container active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2 disabled:opacity-50 whitespace-nowrap"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              shopping_bag
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+              shopping_cart
             </span>
-            <span>
+            <span className="tabular-nums">
               {isOutOfStock
                 ? 'Stok Habis'
                 : isFlyingToCart
                   ? 'Menambahkan...'
-                  : `Tambah ke Tas · ${formatRp(renderedProduct.price * qty)}`}
+                  : formatRp(renderedProduct.price * qty)}
             </span>
           </button>
         </div>

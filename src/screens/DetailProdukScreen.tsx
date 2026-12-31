@@ -508,12 +508,15 @@ export function DetailProdukScreen() {
             type="button"
             disabled={isOutOfStock || isFlyingToCart}
             onClick={handleAddToCartAndGo}
-            className="btn-shimmer flex-1 py-2.5 md:py-3 px-4 md:px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-1.5 disabled:opacity-50"
+            aria-label={isOutOfStock ? 'Stok habis' : `Tambah ke keranjang ${formatRp(product.price * qty)}`}
+            className="btn-shimmer flex-1 py-2.5 md:py-3 px-4 md:px-5 rounded-full bg-light-primary text-light-on-primary font-body text-label-lg shadow-md hover:bg-light-primary-container active:scale-95 transition-transform duration-state-change inline-flex items-center justify-center gap-2 disabled:opacity-50 whitespace-nowrap"
           >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              shopping_bag
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+              shopping_cart
             </span>
-            <span>{isOutOfStock ? 'Stok Habis' : isFlyingToCart ? 'Menambahkan...' : 'Tambah ke Tas'}</span>
+            <span className="tabular-nums">
+              {isOutOfStock ? 'Stok Habis' : isFlyingToCart ? 'Menambahkan...' : formatRp(product.price * qty)}
+            </span>
           </button>
         </div>
         </div>
