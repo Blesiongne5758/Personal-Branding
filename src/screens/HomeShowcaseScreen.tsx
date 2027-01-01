@@ -9,6 +9,11 @@ import { formatRp, IMAGES } from '../data/initialData';
 import { CategoryId, Product } from '../types/atelier';
 import { getFrameScaleClass } from '../utils/imageTransform';
 import { subscribeBalqisUiAction } from '../utils/balqisActions';
+import {
+  AvatarHandoffState,
+  getAvatarHandoffState,
+  subscribeAvatarHandoff,
+} from '../utils/stylistSpeech';
 
 type ObjectKey = 'wanita' | 'cake' | 'pony';
 type PartKey = 'topi' | 'kecantikan' | 'pakaian' | 'tas' | 'sepatu' | 'cake' | 'pony';
@@ -153,6 +158,15 @@ export function HomeShowcaseScreen() {
       }
     });
   }, []);
+
+  const [avatarHandoff, setAvatarHandoff] = useState<AvatarHandoffState>(() => getAvatarHandoffState());
+  useEffect(() => {
+    return subscribeAvatarHandoff(setAvatarHandoff);
+  }, []);
+  const isBalqisHomeActive = avatarHandoff.persona === 'balqis';
+  const heroAssistantName = isBalqisHomeActive
+    ? 'BALQIS'
+    : aiSettings.assistantName?.trim() || 'Buna';
 
   const newestProductsByCat = useMemo(() => {
     const map: Record<CategoryId, Product[]> = {
@@ -782,9 +796,11 @@ export function HomeShowcaseScreen() {
             onOpenAi={() => navigate('ai-assistant')}
           />
           <p className="font-body text-[10px] leading-tight font-medium text-on-glass-surface/95 drop-shadow-sm truncate w-full text-center">
-            {holidayVisualTheme
-              ? holidayVisualTheme.fashionStyleName.split('·')[0].trim()
-              : 'Tahan 3d: Panggilan Buna'}
+            {isBalqisHomeActive
+              ? 'BALQIS · Sales Agent'
+              : holidayVisualTheme
+                ? holidayVisualTheme.fashionStyleName.split('·')[0].trim()
+                : `Tahan 3d: Panggilan ${heroAssistantName}`}
           </p>
           <button
             type="button"
@@ -1122,10 +1138,12 @@ export function HomeShowcaseScreen() {
             />
             <div className="min-w-0 flex-1 flex flex-col gap-1.5">
               <h1 className="font-display text-[22px] leading-[26px] lg:text-[28px] lg:leading-[32px] italic text-champagne-cream drop-shadow-[0_2px_8px_rgba(36,16,24,0.8)]">
-                {aiSettings.assistantName?.trim() || 'Buna'}
+                {heroAssistantName}
               </h1>
               <p className="font-body text-label-sm lg:text-label-lg text-on-glass-surface/95 drop-shadow-sm text-pretty">
-                Tekan &amp; tahan gambar {aiSettings.assistantName?.trim() || 'Buna'} selama 3 detik untuk panggilan suara 2 arah di semua halaman. Ucapkan “tutup {(aiSettings.assistantName?.trim() || 'Buna').toLowerCase()}” untuk mengakhiri.
+                {isBalqisHomeActive
+                  ? 'BALQIS menggantikan Buna sementara untuk membantu cek produk, stok, keranjang, dan checkout. Ucapkan “panggil buna” untuk kembali ke stylist.'
+                  : `Tekan & tahan gambar ${heroAssistantName} selama 3 detik untuk panggilan suara 2 arah di semua halaman. Ucapkan “tutup ${heroAssistantName.toLowerCase()}” untuk mengakhiri.`}
               </p>
               <button
                 type="button"

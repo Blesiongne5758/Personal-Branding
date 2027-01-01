@@ -837,7 +837,7 @@ function convertJsonToBalqisAction(
 }
 
 const BUNA_TO_BALQIS_HANDOFF_REGEX =
-  /(?:f\.\s*purchase\s+handoff|(?:arahkan|teruskan|sambungkan|hubungkan|oper|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)\s+\*{0,2}balqis\*{0,2}|siap\s+dilanjutkan\s+oleh\s+\*{0,2}balqis\*{0,2})/i;
+  /(?:f\.\s*purchase\s+handoff|(?:arahkan|teruskan|sambungkan|hubungkan|oper|panggil(?:kan)?|hadirkan|ganti(?:kan)?|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)?\s*\*{0,2}balqis\*{0,2}|siap\s+dilanjutkan\s+oleh\s+\*{0,2}balqis\*{0,2}|(?:aku|saya)\s+(?:panggil(?:kan)?|minta|sambungkan|serahkan)\s+(?:ke\s+)?\*{0,2}balqis\*{0,2})/i;
 
 export function detectBunaToBalqisHandoffText(text: string): boolean {
   if (!text) return false;
@@ -845,10 +845,36 @@ export function detectBunaToBalqisHandoffText(text: string): boolean {
 }
 
 const BALQIS_TO_BUNA_HANDOFF_REGEX =
-  /(?:(?:arahkan|teruskan|sambungkan|hubungkan|oper|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)\s+\*{0,2}buna\*{0,2})/i;
+  /(?:(?:arahkan|teruskan|sambungkan|hubungkan|oper|panggil(?:kan)?|kembalikan|ganti(?:kan)?|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)?\s*\*{0,2}buna\*{0,2})/i;
 
 export function detectBalqisToBunaHandoffText(text: string): boolean {
   if (!text) return false;
   return BALQIS_TO_BUNA_HANDOFF_REGEX.test(text);
+}
+
+const USER_CALL_BALQIS_REGEX =
+  /^(?:(?:halo|hai|hi|hey|permisi|tolong|buna|bu\s*na|boona)[,\s]+)*(?:panggil(?:kan)?|minta|cari(?:kan)?|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)\b/i;
+
+export function detectUserCallBalqisText(text: string): boolean {
+  if (!text) return false;
+  const cleaned = text.trim();
+  if (!cleaned) return false;
+  if (/(?:tutup|matikan|nonaktifkan|hentikan|stop|akhiri|off)\s+(?:balqis|balkis|balqiz)/i.test(cleaned)) {
+    return false;
+  }
+  return USER_CALL_BALQIS_REGEX.test(cleaned);
+}
+
+const USER_CALL_BUNA_REGEX =
+  /^(?:(?:halo|hai|hi|hey|permisi|tolong|balqis|balkis|balqiz)[,\s]+)*(?:panggil(?:kan)?|kembali(?:\s+ke|\s+sama)?|minta|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:kak\s+|mbak\s+|si\s+)?(?:buna|bu\s*na|boona)\b/i;
+
+export function detectUserCallBunaText(text: string): boolean {
+  if (!text) return false;
+  const cleaned = text.trim();
+  if (!cleaned) return false;
+  if (/(?:tutup|matikan|nonaktifkan|hentikan|stop|akhiri|off)\s+(?:buna|bu\s*na|boona)/i.test(cleaned)) {
+    return false;
+  }
+  return USER_CALL_BUNA_REGEX.test(cleaned);
 }
 

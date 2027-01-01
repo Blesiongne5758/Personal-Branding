@@ -23,6 +23,8 @@ import { AiChatMessage, AiChatSource, Product, ScreenId, ScreenParams } from '..
 import {
   detectBalqisToBunaHandoffText,
   detectBunaToBalqisHandoffText,
+  detectUserCallBalqisText,
+  detectUserCallBunaText,
   dispatchBalqisUiAction,
   extractBalqisActionsFromReply,
   subscribeBalqisUiAction,
@@ -688,6 +690,62 @@ export function MyAiAssistantScreen() {
     const nextMessages = [...messages, userMsg];
     setMessages(nextMessages);
     if (!textOverride) setInput('');
+
+    // Direct user call to summon BALQIS or return to BUNA
+    if (detectUserCallBalqisText(clean)) {
+      handoffFromBunaToBalqis('Dipanggil oleh pengguna');
+      setActivePersona('customer-care');
+      const afterCall = clean
+        .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|buna|bu\s*na|boona)[,\s]+)*(?:panggil(?:kan)?|minta|cari(?:kan)?|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)[,\s.:!?-]*/i, '')
+        .replace(/^(?:untuk|buat|tolong|dong|ya|yuk|deh|aja|sekarang|gantiin|menggantikan|gantikan(?:\s+buna)?)[,\s.:!?-]*/i, '')
+        .trim();
+      if (afterCall.length < 3 || /^(?:buna|dong|ya|sekarang|dulu|sini|yaa?)$/i.test(afterCall)) {
+        const balqisGreeting =
+          'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI menggantikan Buna sementara. Ada produk yang sedang kamu cari, cek stok, atau ingin langsung dibantu checkout?';
+        const greetId = `handoff-balqis-${Date.now()}`;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: greetId,
+            role: 'assistant',
+            text: balqisGreeting,
+            time: formatNowTime(),
+            agentRole: 'customer-care',
+            agentName: 'BALQIS',
+          },
+        ]);
+        if (options?.fromVoice || autoSpeakVoice) {
+          void handlePlayTts(greetId, balqisGreeting);
+        }
+        return;
+      }
+    } else if (detectUserCallBunaText(clean) && activePersona === 'customer-care') {
+      handoffFromBalqisToBuna('Dipanggil kembali oleh pengguna');
+      setActivePersona('stylist');
+      const afterBuna = clean
+        .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|balqis|balkis|balqiz)[,\s]+)*(?:panggil(?:kan)?|kembali(?:\s+ke|\s+sama)?|minta|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:kak\s+|mbak\s+|si\s+)?(?:buna|bu\s*na|boona)[,\s.:!?-]*/i, '')
+        .trim();
+      if (afterBuna.length < 3) {
+        const bunaName = aiSettings.assistantName?.trim() || 'Buna';
+        const bunaGreeting = `Hai! Aku ${bunaName}, kembali siap membantu styling dan rekomendasi outfit kamu. Mau cari gaya apa sekarang?`;
+        const greetId = `handoff-buna-${Date.now()}`;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: greetId,
+            role: 'assistant',
+            text: bunaGreeting,
+            time: formatNowTime(),
+            agentRole: 'stylist',
+            agentName: bunaName,
+          },
+        ]);
+        if (options?.fromVoice || autoSpeakVoice) {
+          void handlePlayTts(greetId, bunaGreeting);
+        }
+        return;
+      }
+    }
 
     // Check deterministic voice/app action command across ALL pages & buttons
     const voiceCommand = parseStylistVoiceCommand(clean, {
@@ -2137,8 +2195,8 @@ export function MyAiAssistantScreen() {
             <div className="min-w-0">
               <p className="hidden sm:block font-body text-label-sm text-light-primary truncate">
                 {activePersona === 'customer-care'
-                  ? 'AI Sales Agent · Rekomendasi, Harga, Stok, Keranjang & Checkout (OpenRouter.ai)'
-                  : aiSettings.tagline}
+                  ? 'AI Sales Agent · Rekomendasi, Harga, Stok, Keranjang & Checkout'
+                  : (aiSettings.tagline || '').replace(/\s*\((?:google\s+gemini|gemini[^)]*|openrouter(?:\.ai)?[^)]*)\)\s*/gi, ' ').trim()}
               </p>
               <h1 className="font-headline text-title-lg sm:text-headline-md md:text-headline-lg text-light-on-surface truncate">
                 {activePersona === 'customer-care'
@@ -2823,8 +2881,8 @@ export function MyAiAssistantScreen() {
               </div>
               <span className="font-body text-[11px] text-light-on-surface-variant truncate">
                 {activePersona === 'customer-care'
-                  ? 'Engine: OpenRouter.ai · Rekomendasi, Stok, Keranjang, Checkout & Pesanan'
-                  : 'Engine: Google Gemini · Styling A–F, Suara, Map Lunea & YouTube'}
+                  ? 'Rekomendasi, Stok, Keranjang, Checkout & Pesanan'
+                  : 'Styling A–F, Suara, Map Lunea & YouTube'}
               </span>
             </div>
           )}
@@ -3234,7 +3292,7 @@ export function MyAiAssistantScreen() {
                               : 'bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant/60 rounded-bl-sm'
                         }`}
                       >
-                        {!isUser && !msg.error && (msg.agentName || msg.engineProvider) && (
+                        {!isUser && !msg.error && (msg.agentName || msg.agentRole) && (
                           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-body text-light-on-surface-variant">
                             <img
                               src={msg.agentRole === 'customer-care' ? BALQIS_PORTRAIT_IMG : BUNA_PORTRAIT_IMG}
@@ -3257,9 +3315,6 @@ export function MyAiAssistantScreen() {
                                   ? 'BALQIS'
                                   : aiSettings.assistantName?.trim() || 'BUNA')}
                             </span>
-                            {msg.engineProvider && (
-                              <span className="truncate opacity-80">· {msg.engineProvider}</span>
-                            )}
                           </div>
                         )}
                         <p>{msg.text}</p>

@@ -6,7 +6,10 @@ import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
 import { AiChatSource, Product } from '../types/atelier';
 import {
+  detectBalqisToBunaHandoffText,
   detectBunaToBalqisHandoffText,
+  detectUserCallBalqisText,
+  detectUserCallBunaText,
   dispatchBalqisUiAction,
   extractBalqisActionsFromReply,
   subscribeBalqisUiAction,
@@ -28,6 +31,7 @@ import {
   getPatientTurnWaitMs,
   getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
+  handoffFromBalqisToBuna,
   handoffFromBunaToBalqis,
   isSingingReply,
   isSingingRequest,
@@ -446,9 +450,11 @@ export function StylistStandbyController() {
       setStandbyPhase('speaking');
       stopRecognitionOnly();
 
+      const effectiveVoice =
+        getActiveAvatarPersona() === 'balqis' ? 'Kore' : voiceNameRef.current;
       const handle = speakWithGeminiOrBrowser({
         text: rawText,
-        voiceName: voiceNameRef.current,
+        voiceName: effectiveVoice,
         rate: 0.99,
         singing: opts?.singing,
         fast: !opts?.singing,
@@ -595,16 +601,54 @@ export function StylistStandbyController() {
           return;
         }
 
-        const assistantDisplayName = aiSettings.assistantName?.trim() || 'Balqis';
+        const assistantDisplayName = aiSettings.assistantName?.trim() || 'Buna';
         const wakeInfo = stripLeadingWakeName(clean, assistantDisplayName);
+        const calledBalqis = detectUserCallBalqisText(clean);
+        const calledBuna = detectUserCallBunaText(clean);
+
+        if (calledBalqis) {
+          handoffFromBunaToBalqis('Dipanggil oleh pengguna');
+          const afterCall = clean
+            .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|buna|bu\s*na|boona)[,\s]+)*(?:panggil(?:kan)?|minta|cari(?:kan)?|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)[,\s.:!?-]*/i, '')
+            .replace(/^(?:untuk|buat|tolong|dong|ya|yuk|deh|aja|sekarang|gantiin|menggantikan|gantikan(?:\s+buna)?)[,\s.:!?-]*/i, '')
+            .trim();
+          if (afterCall.length < 3 || /^(?:buna|dong|ya|sekarang|dulu|sini|yaa?)$/i.test(afterCall)) {
+            const balqisGreeting =
+              'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI menggantikan Buna sementara. Ada produk yang sedang kamu cari, cek stok, atau ingin dibantu checkout?';
+            setMatchedProducts([]);
+            setLastSources([]);
+            setSuggestedAction(null);
+            setLastReplyText(balqisGreeting);
+            speakStandbyReply(balqisGreeting);
+            return;
+          }
+        } else if (calledBuna && getActiveAvatarPersona() === 'balqis') {
+          handoffFromBalqisToBuna('Dipanggil kembali oleh pengguna');
+          const afterBuna = clean
+            .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|balqis|balkis|balqiz)[,\s]+)*(?:panggil(?:kan)?|kembali(?:\s+ke|\s+sama)?|minta|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:kak\s+|mbak\s+|si\s+)?(?:buna|bu\s*na|boona)[,\s.:!?-]*/i, '')
+            .trim();
+          if (afterBuna.length < 3) {
+            const bunaGreeting = `Hai! Aku ${assistantDisplayName}, kembali siap membantu styling dan rekomendasi outfit kamu. Mau cari gaya apa sekarang?`;
+            setMatchedProducts([]);
+            setLastSources([]);
+            setSuggestedAction(null);
+            setLastReplyText(bunaGreeting);
+            speakStandbyReply(bunaGreeting);
+            return;
+          }
+        }
+
         if (
-          buildWakeOnlyRegex(assistantDisplayName).test(clean) ||
-          (wakeInfo.woke && !wakeInfo.remainder)
+          !calledBalqis &&
+          (buildWakeOnlyRegex(assistantDisplayName).test(clean) ||
+            (wakeInfo.woke && !wakeInfo.remainder))
         ) {
+          const currentSpeaker =
+            getActiveAvatarPersona() === 'balqis' ? 'BALQIS' : assistantDisplayName;
           const wakeReply =
             screen === 'hiburan'
               ? 'Anda ingin lagu apa? Tinggal sebutkan saja ya.'
-              : `Iya, ada yang bisa ${assistantDisplayName} bantu? Silakan sampaikan pertanyaan, permintaan lagu, atau halaman yang ingin Anda buka.`;
+              : `Iya, ada yang bisa ${currentSpeaker} bantu? Silakan sampaikan pertanyaan, permintaan lagu, atau halaman yang ingin Anda buka.`;
           setMatchedProducts([]);
           setLastSources([]);
           setSuggestedAction(null);
@@ -698,11 +742,17 @@ export function StylistStandbyController() {
             signal: chatCtrl.signal,
             body: JSON.stringify({
               fastMode: true,
-              agentRole: 'stylist',
+              agentRole: getActiveAvatarPersona() === 'balqis' ? 'customer-care' : 'stylist',
               messages: [...historyRef.current.slice(-6), { role: 'user', text: commandText }],
               settings: {
-                assistantName: aiSettings.assistantName?.trim() || 'Buna',
-                model: 'gemini-4-hydrogen',
+                assistantName:
+                  getActiveAvatarPersona() === 'balqis'
+                    ? 'BALQIS'
+                    : aiSettings.assistantName?.trim() || 'Buna',
+                model:
+                  getActiveAvatarPersona() === 'balqis'
+                    ? 'openrouter'
+                    : 'gemini-4-hydrogen',
                 thinkingLevel: aiSettings.thinkingLevel,
                 personaTone: aiSettings.personaTone,
                 systemPrompt: effectiveSystemPrompt,
@@ -742,6 +792,12 @@ export function StylistStandbyController() {
           detectBunaToBalqisHandoffText(replyText)
         ) {
           handoffFromBunaToBalqis('Pembelian & Checkout');
+        } else if (
+          getActiveAvatarPersona() === 'balqis' &&
+          !aiActions.some((a) => a.type === 'handoff-to-buna') &&
+          detectBalqisToBunaHandoffText(replyText)
+        ) {
+          handoffFromBalqisToBuna('Styling & Mix-and-Match');
         }
         const validSources = Array.isArray(data.sources)
           ? data.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url))

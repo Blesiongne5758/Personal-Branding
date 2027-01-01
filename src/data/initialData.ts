@@ -1441,7 +1441,7 @@ export const ADMIN_JOB_DESK_PRESETS: AdminJobDeskPreset[] = [
 export const INITIAL_AI_ASSISTANT_SETTINGS: AiAssistantSettings = {
   enabled: true,
   assistantName: 'Buna',
-  tagline: 'AI Stylist Suara · Hangat, Halus & Bersahabat (Google Gemini)',
+  tagline: 'AI Stylist Suara · Hangat, Halus & Bersahabat',
   model: 'gemini-4-hydrogen',
   thinkingLevel: 'LOW',
   personaTone: 'ramah-butik',

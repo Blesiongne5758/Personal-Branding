@@ -12,6 +12,7 @@ import {
   getAvatarHandoffState,
   getBalqisSpeechTelemetry,
   getBalqisSpeechUiState,
+  handoffFromBalqisToBuna,
   speakWithGeminiOrBrowser,
   subscribeAvatarHandoff,
   subscribeBalqisSpeechState,
@@ -60,9 +61,13 @@ interface CalibratedAnimeRig {
   lipLowerTint: string;
   lipShadow: string;
   lipDarkLine: string;
+  renderStyle: 'anime-ink' | 'photoreal-lip-rig';
   chinPatch: HTMLCanvasElement | null;
   leftCheekPatch: HTMLCanvasElement | null;
   rightCheekPatch: HTMLCanvasElement | null;
+  upperLipPatch?: HTMLCanvasElement | null;
+  lowerJawLipPatch?: HTMLCanvasElement | null;
+  lipPatchBox?: { x0: number; x1: number; y0Upper: number; y1Upper: number; y0Lower: number; y1Lower: number };
 }
 
 interface VisemeTargets {
@@ -205,19 +210,106 @@ function sampleCleanSkinRgb(
   return fallback;
 }
 
+// Pixel-accurate quadratic curve along BALQIS's painted closed smile seam (measured on 1080x1103 portrait)
+// Max deviation < 1px across entire smile width x ∈ [0.4741, 0.5630]
+function balqisSeamNormY(nx: number): number {
+  const dx = nx - 0.5185;
+  return 0.4696 + 0.155 * dx - 3.35 * dx * dx;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  if (edge1 === edge0) return x >= edge1 ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function buildBalqisSeamLipPatch(
+  img: HTMLImageElement,
+  side: 'upper' | 'lower',
+  box: { x0: number; x1: number; y0: number; y1: number }
+): HTMLCanvasElement | null {
+  try {
+    const natW = img.naturalWidth;
+    const natH = img.naturalHeight;
+    const sx = Math.max(0, Math.round(box.x0 * natW));
+    const sy = Math.max(0, Math.round(box.y0 * natH));
+    const sw = Math.max(16, Math.round((box.x1 - box.x0) * natW));
+    const sh = Math.max(16, Math.round((box.y1 - box.y0) * natH));
+
+    const off = document.createElement('canvas');
+    off.width = sw;
+    off.height = sh;
+    const ctx = off.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return null;
+
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    const imgData = ctx.getImageData(0, 0, sw, sh);
+    const d = imgData.data;
+
+    // Feather widths in normalized coordinates
+    const seamFeather = side === 'upper' ? 0.0026 : 0.0026;
+    const leftIn0 = box.x0;
+    const leftIn1 = box.x0 + 0.011;
+    // Keep right edge strictly left of black headset boom mic (x >= 0.582)
+    const rightOut0 = box.x1 - 0.012;
+    const rightOut1 = box.x1;
+
+    for (let py = 0; py < sh; py++) {
+      const ny = box.y0 + (py / Math.max(1, sh - 1)) * (box.y1 - box.y0);
+      for (let px = 0; px < sw; px++) {
+        const nx = box.x0 + (px / Math.max(1, sw - 1)) * (box.x1 - box.x0);
+        const seamY = balqisSeamNormY(nx);
+
+        let alpha = 1;
+        // Horizontal smooth edge fade (pinned firmly away from headset mic on right!)
+        alpha *= smoothstep(leftIn0, leftIn1, nx);
+        alpha *= 1 - smoothstep(rightOut0, rightOut1, nx);
+
+        if (side === 'upper') {
+          // Keep painted upper lip & cupid's bow above the curved seam
+          alpha *= 1 - smoothstep(seamY - seamFeather, seamY + seamFeather * 0.45, ny);
+          alpha *= smoothstep(box.y0, box.y0 + 0.014, ny);
+        } else {
+          // Keep painted lower glossy lip + chin shadow + chin below the curved seam
+          alpha *= smoothstep(seamY - seamFeather * 0.45, seamY + seamFeather, ny);
+          alpha *= 1 - smoothstep(box.y1 - 0.026, box.y1, ny);
+        }
+
+        const idx = (py * sw + px) * 4 + 3;
+        d[idx] = Math.round(d[idx] * Math.max(0, Math.min(1, alpha)));
+      }
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return off;
+  } catch {
+    return null;
+  }
+}
+
 function calibrateBalqisSalesPortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
   // Exact eye/mouth tilt & coordinates measured from uploaded BALQIS portrait (1080x1103)
-  const tilt = 0.083;
+  const eyeTilt = 0.083;
+  const mouthTilt = 0.155;
+  const lipPatchBox = {
+    x0: 0.464,
+    x1: 0.576, // Strictly left of headset boom mic (x >= 0.582)
+    y0Upper: 0.432,
+    y1Upper: 0.478,
+    y0Lower: 0.450,
+    y1Lower: 0.556,
+  };
   const defaults: CalibratedAnimeRig = {
     hasKitten: false,
-    leftEye: { cx: 0.465, cy: 0.347, rx: 0.036, ry: 0.0145, tiltRad: tilt, lidColor: 'rgb(228,176,148)' },
-    rightEye: { cx: 0.600, cy: 0.358, rx: 0.034, ry: 0.0150, tiltRad: tilt, lidColor: 'rgb(230,178,150)' },
+    renderStyle: 'photoreal-lip-rig',
+    leftEye: { cx: 0.465, cy: 0.347, rx: 0.036, ry: 0.0145, tiltRad: eyeTilt, lidColor: 'rgb(228,176,148)' },
+    rightEye: { cx: 0.600, cy: 0.358, rx: 0.034, ry: 0.0150, tiltRad: eyeTilt, lidColor: 'rgb(230,178,150)' },
     kittenLeftEye: { cx: 0.653, cy: 0.678, rx: 0.025, ry: 0.015, tiltRad: 0.19, lidColor: 'rgb(232,226,220)' },
     kittenRightEye: { cx: 0.736, cy: 0.696, rx: 0.025, ry: 0.016, tiltRad: 0.19, lidColor: 'rgb(226,220,214)' },
-    mouth: { cx: 0.517, cy: 0.463, halfW: 0.047, tiltRad: tilt },
+    mouth: { cx: 0.5185, cy: 0.4696, halfW: 0.0445, tiltRad: mouthTilt },
     cheekLeftCenter: [0.432, 0.415, 0.105, 0.070],
     cheekRightCenter: [0.602, 0.422, 0.095, 0.065],
-    chinCenter: [0.515, 0.512, 0.130, 0.055],
+    chinCenter: [0.516, 0.516, 0.120, 0.056],
     pivotXNorm: 0.52,
     pivotYNorm: 0.58,
     centerBiasX: 0.52,
@@ -228,17 +320,20 @@ function calibrateBalqisSalesPortraitRig(img: HTMLImageElement): CalibratedAnime
       [0.71, 0.46],
       [0.52, 0.14],
     ],
-    skinUpper: 'rgb(232,184,154)',
-    skinLeft: 'rgb(238,192,162)',
-    skinRight: 'rgb(224,174,144)',
-    skinLower: 'rgb(236,188,158)',
-    lipUpperTint: 'rgb(184,96,82)',
-    lipLowerTint: 'rgb(206,110,94)',
-    lipShadow: 'rgb(138,62,52)',
-    lipDarkLine: 'rgb(74,34,28)',
+    skinUpper: 'rgb(250,194,152)',
+    skinLeft: 'rgb(238,168,112)',
+    skinRight: 'rgb(198,128,84)',
+    skinLower: 'rgb(218,144,92)',
+    lipUpperTint: 'rgb(190,74,54)',
+    lipLowerTint: 'rgb(228,116,96)',
+    lipShadow: 'rgb(120,38,28)',
+    lipDarkLine: 'rgb(64,18,14)',
     chinPatch: null,
     leftCheekPatch: null,
     rightCheekPatch: null,
+    upperLipPatch: null,
+    lowerJawLipPatch: null,
+    lipPatchBox,
   };
 
   if (typeof document === 'undefined' || !img.naturalWidth || !img.naturalHeight) {
@@ -282,12 +377,25 @@ function calibrateBalqisSalesPortraitRig(img: HTMLImageElement): CalibratedAnime
       140
     );
 
-    const skinUpper = sampleRegionAverageRgb(data, sw, sh, 0.517, 0.436, 2);
-    const skinLeft = sampleRegionAverageRgb(data, sw, sh, 0.456, 0.462, 2);
-    const skinRight = sampleRegionAverageRgb(data, sw, sh, 0.576, 0.468, 2);
-    const skinLower = sampleRegionAverageRgb(data, sw, sh, 0.515, 0.494, 2);
-    const lipUpperTint = sampleRegionAverageRgb(data, sw, sh, 0.517, 0.454, 2);
-    const lipLowerTint = sampleRegionAverageRgb(data, sw, sh, 0.517, 0.474, 2);
+    const skinUpper = sampleRegionAverageRgb(data, sw, sh, 0.5185, 0.448, 2);
+    const skinLeft = sampleRegionAverageRgb(data, sw, sh, 0.462, 0.464, 2);
+    const skinRight = sampleRegionAverageRgb(data, sw, sh, 0.570, 0.469, 2);
+    const skinLower = sampleRegionAverageRgb(data, sw, sh, 0.516, 0.502, 2);
+    const lipUpperTint = sampleRegionAverageRgb(data, sw, sh, 0.5185, 0.462, 2);
+    const lipLowerTint = sampleRegionAverageRgb(data, sw, sh, 0.5185, 0.479, 2);
+
+    const upperLipPatch = buildBalqisSeamLipPatch(img, 'upper', {
+      x0: lipPatchBox.x0,
+      x1: lipPatchBox.x1,
+      y0: lipPatchBox.y0Upper,
+      y1: lipPatchBox.y1Upper,
+    });
+    const lowerJawLipPatch = buildBalqisSeamLipPatch(img, 'lower', {
+      x0: lipPatchBox.x0,
+      x1: lipPatchBox.x1,
+      y0: lipPatchBox.y0Lower,
+      y1: lipPatchBox.y1Lower,
+    });
 
     return {
       ...defaults,
@@ -299,9 +407,9 @@ function calibrateBalqisSalesPortraitRig(img: HTMLImageElement): CalibratedAnime
       skinLower,
       lipUpperTint,
       lipLowerTint,
-      chinPatch: buildFeatheredPatch(img, 0.515, 0.512, 0.130, 0.055, 0.94, 0.62),
-      leftCheekPatch: buildFeatheredPatch(img, 0.432, 0.415, 0.105, 0.070, 0.88, 0.55),
-      rightCheekPatch: buildFeatheredPatch(img, 0.602, 0.422, 0.095, 0.065, 0.88, 0.55),
+      upperLipPatch,
+      lowerJawLipPatch,
+      lipPatchBox,
     };
   } catch {
     return defaults;
@@ -312,6 +420,7 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
   const defaultTilt = -0.252; // Measured -14.4° gentle head tilt of the new portrait
   const defaults: CalibratedAnimeRig = {
     hasKitten: true,
+    renderStyle: 'anime-ink',
     leftEye: { cx: 0.391, cy: 0.236, rx: 0.041, ry: 0.017, tiltRad: defaultTilt, lidColor: 'rgb(228,174,149)' },
     rightEye: { cx: 0.519, cy: 0.200, rx: 0.040, ry: 0.0165, tiltRad: defaultTilt, lidColor: 'rgb(232,178,153)' },
     kittenLeftEye: { cx: 0.653, cy: 0.678, rx: 0.025, ry: 0.015, tiltRad: 0.19, lidColor: 'rgb(232,226,220)' },
@@ -532,9 +641,7 @@ export function BalqisSpeakingAvatar({
   const isEmbedded = Boolean(embeddedVariant);
   const effectivePersona: AvatarPersonaId = personaOverride
     ? personaOverride
-    : isEmbedded
-      ? 'buna'
-      : handoffState.persona;
+    : handoffState.persona;
   const isBalqisPersona = effectivePersona === 'balqis';
   const activePortraitSrc = isBalqisPersona ? BALQIS_PORTRAIT_IMG : BUNA_PORTRAIT_IMG;
   const activePersonaRef = useRef<AvatarPersonaId>(effectivePersona);
@@ -1058,14 +1165,22 @@ export function BalqisSpeakingAvatar({
           : 0;
 
       const targetOpen = activeViseme === 'rest' ? 0 : Math.min(1.0, goal.openY * speechGain);
-      const openSpeed = targetOpen > curMouth.openY ? 0.62 : 0.36;
+      const isPhotoreal = activeRig.renderStyle === 'photoreal-lip-rig';
+      const openSpeed = isPhotoreal
+        ? targetOpen > curMouth.openY
+          ? 0.36
+          : 0.24
+        : targetOpen > curMouth.openY
+          ? 0.62
+          : 0.36;
+      const shapeLerp = isPhotoreal ? 0.26 : 0.48;
 
       curMouth.openY += (targetOpen - curMouth.openY) * openSpeed;
-      curMouth.widthScale += (goal.widthScale - curMouth.widthScale) * 0.48;
-      curMouth.roundness += (goal.roundness - curMouth.roundness) * 0.46;
-      curMouth.cornerLift += (goal.cornerLift - curMouth.cornerLift) * 0.44;
-      curMouth.teeth += ((activeViseme === 'rest' ? 0.14 : goal.teeth) - curMouth.teeth) * 0.48;
-      curMouth.tongue += ((activeViseme === 'rest' ? 0 : goal.tongue) - curMouth.tongue) * 0.42;
+      curMouth.widthScale += (goal.widthScale - curMouth.widthScale) * shapeLerp;
+      curMouth.roundness += (goal.roundness - curMouth.roundness) * (isPhotoreal ? 0.25 : 0.46);
+      curMouth.cornerLift += (goal.cornerLift - curMouth.cornerLift) * (isPhotoreal ? 0.24 : 0.44);
+      curMouth.teeth += ((activeViseme === 'rest' ? 0.14 : goal.teeth) - curMouth.teeth) * (isPhotoreal ? 0.28 : 0.48);
+      curMouth.tongue += ((activeViseme === 'rest' ? 0 : goal.tongue) - curMouth.tongue) * (isPhotoreal ? 0.24 : 0.42);
 
       // Expressive smiling level (responds to speech, hover, tap, standby, hold & periodic idle smiles)
       const smileTarget = telemetry.speaking
@@ -1172,7 +1287,7 @@ export function BalqisSpeakingAvatar({
         ) => {
           const targetCx = drawX + drawW * nx + side * cheekShiftX;
           const targetCy = drawY + drawH * ny + cheekLiftY;
-          if (patch && liftNorm > 0.15) {
+          if (!isPhotoreal && patch && liftNorm > 0.15) {
             ctx.save();
             ctx.globalAlpha = Math.min(0.82, liftNorm * 0.78);
             ctx.translate(targetCx, targetCy);
@@ -1182,14 +1297,16 @@ export function BalqisSpeakingAvatar({
             ctx.restore();
           }
 
-          // Soft warm sakura-peach blush glow matching the portrait's rosy aesthetic
+          // Soft warm blush glow matching each portrait's lighting (gentler on photoreal BALQIS)
           ctx.save();
-          const blushRx = drawW * 0.056;
-          const blushRy = drawH * 0.028;
+          const blushRx = drawW * (isPhotoreal ? 0.052 : 0.056);
+          const blushRy = drawH * (isPhotoreal ? 0.026 : 0.028);
           ctx.translate(targetCx, targetCy - drawH * 0.003);
           ctx.rotate(activeRig.mouth.tiltRad);
           ctx.scale(1, blushRy / blushRx);
-          const blushAlpha = Math.min(0.24, 0.03 + liftNorm * 0.16 + holdRatio * 0.06);
+          const blushAlpha = isPhotoreal
+            ? Math.min(0.11, 0.015 + liftNorm * 0.065 + holdRatio * 0.03)
+            : Math.min(0.24, 0.03 + liftNorm * 0.16 + holdRatio * 0.06);
           const blushGrad = ctx.createRadialGradient(0, 0, blushRx * 0.08, 0, 0, blushRx);
           blushGrad.addColorStop(0, `rgba(246, 128, 132, ${blushAlpha.toFixed(3)})`);
           blushGrad.addColorStop(0.58, `rgba(248, 158, 158, ${(blushAlpha * 0.45).toFixed(3)})`);
@@ -1207,9 +1324,209 @@ export function BalqisSpeakingAvatar({
         renderAnimatedCheek(activeRig.rightCheekPatch, rcx, rcy, rcw, rch, 1);
       }
 
-      // 2. Tilt-Aligned Glossy Rosy-Coral Lips, Cupid's Bow, Cavity, Teeth & Subtle Chin Displacement
+      // 2. Mouth Animation: Real-Texture Articulated Lip & Jaw Rig for BALQIS vs Anime Ink Rig for BUNA
       const blendOverlay = Math.min(1, mouthRigBlend);
-      if (blendOverlay > 0.03) {
+      if (isPhotoreal && activeRig.upperLipPatch && activeRig.lowerJawLipPatch && activeRig.lipPatchBox) {
+        const box = activeRig.lipPatchBox;
+        // Pure natural smile shows untouched portrait when mouth is closed!
+        const openEase =
+          curMouth.openY <= 0.018
+            ? 0
+            : Math.min(1, (curMouth.openY - 0.018) / 0.982);
+        // Gentle subtle lip-parting hint even during soft speaking syllables
+        const softBreathOpen = telemetry.speaking && !telemetry.paused ? 0.035 + telemetry.level * 0.03 : 0;
+        const effOpen = Math.min(1, Math.max(openEase, softBreathOpen));
+
+        if (effOpen > 0.015) {
+          const maxJawPx = drawH * (isSinging ? 0.025 : 0.020);
+          const openPx = effOpen * maxJawPx;
+          // Follow BALQIS's exact head tilt (+8.9 deg) so lower jaw glides straight along her face axis
+          const tilt = activeRig.mouth.tiltRad;
+          const axisX = -Math.sin(tilt);
+          const axisY = Math.cos(tilt);
+          const upperLiftPx = openPx * 0.17;
+          const lowerDropPx = openPx * 0.83;
+
+          // Subtle horizontal rounding/stretch on O/U vs I/E vowels
+          const lipScaleX = 1 + (curMouth.widthScale - 1.0) * 0.055;
+          const lipPivotX = drawX + drawW * 0.5185;
+          const lipPivotY = drawY + drawH * 0.4696;
+
+          const xStart = 0.4765;
+          const xEnd = 0.5605;
+          const samples = 24;
+          const topPts: Array<[number, number]> = [];
+          const botPts: Array<[number, number]> = [];
+
+          for (let i = 0; i <= samples; i++) {
+            const u = i / samples;
+            const nx = xStart + u * (xEnd - xStart);
+            const ny = balqisSeamNormY(nx);
+            // Taper smoothly to zero at both smile corners so corners never tear or bulge
+            const cornerTaper = Math.pow(Math.sin(u * Math.PI), 0.72);
+            // Keep rounded vowels slightly narrower horizontally around mouth center
+            const centeredDx = (nx - 0.5185) * lipScaleX;
+            const sx = drawX + drawW * (0.5185 + centeredDx);
+            const sy = drawY + drawH * ny;
+            // Inner upper lip curves subtly up with bow
+            const topOff = upperLiftPx * cornerTaper * (0.90 + 0.10 * (1 - curMouth.roundness));
+            const botOff = lowerDropPx * cornerTaper;
+            topPts.push([sx - axisX * topOff, sy - axisY * topOff]);
+            botPts.push([sx + axisX * botOff, sy + axisY * botOff]);
+          }
+
+          const traceOpening = () => {
+            ctx.beginPath();
+            ctx.moveTo(topPts[0][0], topPts[0][1]);
+            for (let i = 1; i <= samples; i++) {
+              ctx.lineTo(topPts[i][0], topPts[i][1]);
+            }
+            for (let i = samples; i >= 0; i--) {
+              ctx.lineTo(botPts[i][0], botPts[i][1]);
+            }
+            ctx.closePath();
+          };
+
+          const cavityFade = Math.min(1, effOpen * 4.5);
+
+          // 2a. Deep warm shaded oral cavity matching BALQIS's warm studio lighting
+          ctx.save();
+          ctx.globalAlpha = cavityFade;
+          traceOpening();
+          ctx.clip();
+
+          const cavGrad = ctx.createLinearGradient(
+            lipPivotX - axisX * upperLiftPx,
+            lipPivotY - axisY * upperLiftPx - drawH * 0.004,
+            lipPivotX + axisX * lowerDropPx,
+            lipPivotY + axisY * lowerDropPx + drawH * 0.006
+          );
+          cavGrad.addColorStop(0, '#1D0607');
+          cavGrad.addColorStop(0.28, '#411214');
+          cavGrad.addColorStop(0.66, '#652023');
+          cavGrad.addColorStop(1, '#843436');
+          ctx.fillStyle = cavGrad;
+          ctx.fillRect(
+            drawX + drawW * 0.468,
+            drawY + drawH * 0.448,
+            drawW * 0.105,
+            drawH * 0.056
+          );
+
+          // Subtle natural shadow under right corner matching her studio portrait key light (left-lit)
+          const cornerShade = ctx.createLinearGradient(
+            drawX + drawW * xStart,
+            lipPivotY,
+            drawX + drawW * xEnd,
+            lipPivotY
+          );
+          cornerShade.addColorStop(0, 'rgba(20, 4, 4, 0.36)');
+          cornerShade.addColorStop(0.24, 'rgba(0, 0, 0, 0)');
+          cornerShade.addColorStop(0.72, 'rgba(0, 0, 0, 0)');
+          cornerShade.addColorStop(1, 'rgba(18, 4, 4, 0.48)');
+          ctx.fillStyle = cornerShade;
+          ctx.fillRect(
+            drawX + drawW * 0.468,
+            drawY + drawH * 0.448,
+            drawW * 0.105,
+            drawH * 0.056
+          );
+
+          // 2b. Soft natural rounded tongue ONLY when opening wider on A/E/O vowels
+          if (curMouth.tongue > 0.12 && openPx > drawH * 0.0042) {
+            const tongueAlpha = Math.min(0.88, curMouth.tongue * 0.95);
+            const tCx = lipPivotX + axisX * (lowerDropPx * 0.62);
+            const tCy = lipPivotY + axisY * (lowerDropPx * 0.62);
+            const tRx = drawW * 0.025 * lipScaleX;
+            const tRy = Math.max(drawH * 0.0038, openPx * 0.44 * curMouth.tongue);
+            ctx.save();
+            ctx.translate(tCx, tCy);
+            ctx.rotate(tilt);
+            const tGrad = ctx.createRadialGradient(0, -tRy * 0.25, tRy * 0.12, 0, 0, tRx);
+            tGrad.addColorStop(0, `rgba(222, 126, 128, ${tongueAlpha.toFixed(3)})`);
+            tGrad.addColorStop(0.62, `rgba(176, 80, 84, ${tongueAlpha.toFixed(3)})`);
+            tGrad.addColorStop(1, 'rgba(92, 30, 34, 0)');
+            ctx.fillStyle = tGrad;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, tRx, tRy, 0, Math.PI, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 2c. Soft pearly realistic upper teeth arch receding naturally into shadowed corners
+          const teethFactor = Math.max(curMouth.teeth, !telemetry.speaking ? 0.25 : 0);
+          if (teethFactor > 0.10 && openPx > drawH * 0.0024) {
+            const teethW = drawW * 0.032 * lipScaleX;
+            const teethH = Math.min(openPx * 0.56, drawH * 0.0068) * (0.65 + teethFactor * 0.35);
+            ctx.save();
+            ctx.translate(lipPivotX - axisX * (upperLiftPx * 0.52), lipPivotY - axisY * (upperLiftPx * 0.52));
+            ctx.rotate(tilt);
+            const teethGrad = ctx.createLinearGradient(-teethW, 0, teethW, 0);
+            teethGrad.addColorStop(0, 'rgba(130, 92, 78, 0.25)');
+            teethGrad.addColorStop(0.18, 'rgba(226, 206, 190, 0.88)');
+            teethGrad.addColorStop(0.46, 'rgba(245, 233, 221, 0.96)');
+            teethGrad.addColorStop(0.76, 'rgba(220, 198, 180, 0.86)');
+            teethGrad.addColorStop(1, 'rgba(116, 80, 68, 0.20)');
+            ctx.fillStyle = teethGrad;
+            ctx.beginPath();
+            ctx.moveTo(-teethW, -drawH * 0.0018);
+            ctx.lineTo(teethW, -drawH * 0.0018);
+            ctx.quadraticCurveTo(0, teethH * 1.18, -teethW, teethH * 0.72);
+            ctx.closePath();
+            ctx.fill();
+
+            // Delicate natural vertical upper-lip occlusion shadow over top of teeth
+            const topShade = ctx.createLinearGradient(0, -drawH * 0.0015, 0, teethH * 0.65);
+            topShade.addColorStop(0, 'rgba(32, 8, 8, 0.52)');
+            topShade.addColorStop(1, 'rgba(32, 8, 8, 0)');
+            ctx.fillStyle = topShade;
+            ctx.fillRect(-teethW, -drawH * 0.002, teethW * 2, teethH * 0.75);
+            ctx.restore();
+          }
+
+          // 2d. Soft inner-rim ambient occlusion shadow so real painted lips blend with 3D depth
+          ctx.strokeStyle = 'rgba(42, 10, 10, 0.55)';
+          ctx.lineWidth = Math.max(1.2, drawH * 0.0032);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(topPts[0][0], topPts[0][1]);
+          for (let i = 1; i <= samples; i++) ctx.lineTo(topPts[i][0], topPts[i][1]);
+          ctx.stroke();
+
+          ctx.strokeStyle = 'rgba(54, 14, 14, 0.34)';
+          ctx.lineWidth = Math.max(1.0, drawH * 0.0022);
+          ctx.beginPath();
+          ctx.moveTo(botPts[0][0], botPts[0][1]);
+          for (let i = 1; i <= samples; i++) ctx.lineTo(botPts[i][0], botPts[i][1]);
+          ctx.stroke();
+
+          ctx.restore();
+
+          // 2e. Draw BALQIS's REAL painted lower lip + chin shadow + chin sliding smoothly downward!
+          const lbx = drawX + drawW * box.x0;
+          const lby = drawY + drawH * box.y0Lower;
+          const lbw = drawW * (box.x1 - box.x0);
+          const lbh = drawH * (box.y1Lower - box.y0Lower);
+          ctx.save();
+          ctx.translate(lipPivotX + axisX * lowerDropPx, lipPivotY + axisY * lowerDropPx);
+          ctx.scale(1 + (curMouth.widthScale - 1.0) * 0.024, 1);
+          ctx.translate(-lipPivotX, -lipPivotY);
+          ctx.drawImage(activeRig.lowerJawLipPatch, lbx, lby, lbw, lbh);
+          ctx.restore();
+
+          // 2f. Draw BALQIS's REAL painted upper lip & cupid's bow lifting gently upward!
+          const ubx = drawX + drawW * box.x0;
+          const uby = drawY + drawH * box.y0Upper;
+          const ubw = drawW * (box.x1 - box.x0);
+          const ubh = drawH * (box.y1Upper - box.y0Upper);
+          ctx.save();
+          ctx.translate(lipPivotX - axisX * upperLiftPx, lipPivotY - axisY * upperLiftPx);
+          ctx.scale(1 + (curMouth.widthScale - 1.0) * 0.022, 1);
+          ctx.translate(-lipPivotX, -lipPivotY);
+          ctx.drawImage(activeRig.upperLipPatch, ubx, uby, ubw, ubh);
+          ctx.restore();
+        }
+      } else if (blendOverlay > 0.03) {
         const mCx = drawX + drawW * activeRig.mouth.cx;
         const mCy = drawY + drawH * activeRig.mouth.cy;
         const baseHalfW = drawW * activeRig.mouth.halfW;
@@ -1729,12 +2046,20 @@ export function BalqisSpeakingAvatar({
             aria-hidden="true"
             className={`pointer-events-none absolute -inset-1 rounded-[18px] border ${
               balqisHold.isHolding
-                ? 'border-pink-400/95 border-2 atelier-pink-neon-ring'
+                ? isBalqisPersona
+                  ? 'border-indigo-400/95 border-2 atelier-balqis-ripple'
+                  : 'border-pink-400/95 border-2 atelier-pink-neon-ring'
                 : isSpeakingNow
-                  ? 'border-pink-300/85 atelier-balqis-ripple'
+                  ? isBalqisPersona
+                    ? 'border-violet-300/85 atelier-balqis-ripple'
+                    : 'border-pink-300/85 atelier-balqis-ripple'
                   : aiStandbyActive
-                    ? 'border-pink-400/80 atelier-pink-neon-standby'
-                    : 'border-champagne-cream/55 atelier-balqis-aura'
+                    ? isBalqisPersona
+                      ? 'border-indigo-400/85 atelier-balqis-ripple'
+                      : 'border-pink-400/80 atelier-pink-neon-standby'
+                    : isBalqisPersona
+                      ? 'border-indigo-300/75 atelier-balqis-aura'
+                      : 'border-champagne-cream/55 atelier-balqis-aura'
             }`}
           />
           <div
@@ -1775,12 +2100,20 @@ export function BalqisSpeakingAvatar({
               onOpenAi ? 'cursor-pointer hover:border-champagne-cream' : ''
             } ${
               balqisHold.isHolding
-                ? 'border-pink-300 scale-[1.03] atelier-pink-neon-hold shadow-[0_10px_32px_rgba(255,82,168,0.5)]'
+                ? isBalqisPersona
+                  ? 'border-violet-300 scale-[1.03] shadow-[0_10px_32px_rgba(99,102,241,0.52)]'
+                  : 'border-pink-300 scale-[1.03] atelier-pink-neon-hold shadow-[0_10px_32px_rgba(255,82,168,0.5)]'
                 : isSpeakingNow
-                  ? 'border-pink-300/85 shadow-[0_10px_30px_rgba(255,82,168,0.42)]'
+                  ? isBalqisPersona
+                    ? 'border-violet-300/90 shadow-[0_10px_30px_rgba(79,70,229,0.46)]'
+                    : 'border-pink-300/85 shadow-[0_10px_30px_rgba(255,82,168,0.42)]'
                   : aiStandbyActive
-                    ? 'border-pink-400/85 shadow-[0_10px_28px_rgba(255,82,168,0.34)]'
-                    : 'border-champagne-cream/65 shadow-[0_8px_24px_rgba(0,0,0,0.38)]'
+                    ? isBalqisPersona
+                      ? 'border-indigo-400/85 shadow-[0_10px_28px_rgba(79,70,229,0.40)]'
+                      : 'border-pink-400/85 shadow-[0_10px_28px_rgba(255,82,168,0.34)]'
+                    : isBalqisPersona
+                      ? 'border-indigo-300/75 shadow-[0_8px_26px_rgba(30,27,75,0.48)]'
+                      : 'border-champagne-cream/65 shadow-[0_8px_24px_rgba(0,0,0,0.38)]'
             }`}
           >
             <div className="relative aspect-[3/4] w-full overflow-hidden bg-glass-surface">
@@ -1835,6 +2168,25 @@ export function BalqisSpeakingAvatar({
                 </div>
               )}
 
+              {isBalqisPersona && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handoffFromBalqisToBuna('Kembali ke BUNA');
+                  }}
+                  aria-label="Kembali ke BUNA"
+                  title="Ketuk untuk kembali ke BUNA"
+                  className="absolute top-1.5 left-1.5 z-10 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-600/90 hover:bg-indigo-500 border border-violet-200/80 text-white font-body text-[9px] font-semibold leading-none shadow-md transition-colors"
+                >
+                  <span>BALQIS</span>
+                  <span className="material-symbols-outlined text-[11px]" aria-hidden="true">
+                    swap_horiz
+                  </span>
+                </button>
+              )}
+
               {aiSettings.enabled && (
                 <button
                   type="button"
@@ -1855,7 +2207,9 @@ export function BalqisSpeakingAvatar({
                   className={`absolute top-1.5 right-1.5 w-7 h-7 rounded-full border flex items-center justify-center transition-colors z-10 ${
                     isSpeakingNow
                       ? 'bg-black/60 hover:bg-black/85 text-white border-white/30'
-                      : 'bg-pink-500/85 hover:bg-pink-500 text-white border-pink-200/75 shadow-md'
+                      : isBalqisPersona
+                        ? 'bg-indigo-500/90 hover:bg-indigo-500 text-white border-violet-200/75 shadow-md'
+                        : 'bg-pink-500/85 hover:bg-pink-500 text-white border-pink-200/75 shadow-md'
                   }`}
                 >
                   <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
@@ -1879,13 +2233,23 @@ export function BalqisSpeakingAvatar({
                 {isSpeakingNow ? (
                   <span className="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
                     <span className="w-[2px] h-1.5 rounded-full bg-champagne-cream atelier-pink-voice-bar" />
-                    <span className="w-[2px] h-3 rounded-full bg-pink-300 atelier-pink-voice-bar [animation-delay:0.15s]" />
+                    <span
+                      className={`w-[2px] h-3 rounded-full atelier-pink-voice-bar [animation-delay:0.15s] ${
+                        isBalqisPersona ? 'bg-violet-300' : 'bg-pink-300'
+                      }`}
+                    />
                     <span className="w-[2px] h-2 rounded-full bg-champagne-cream atelier-pink-voice-bar [animation-delay:0.3s]" />
                   </span>
                 ) : (
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      aiStandbyActive ? 'bg-pink-400 animate-ping' : 'bg-emerald-300 animate-pulse'
+                      aiStandbyActive
+                        ? isBalqisPersona
+                          ? 'bg-violet-400 animate-ping'
+                          : 'bg-pink-400 animate-ping'
+                        : isBalqisPersona
+                          ? 'bg-violet-300 animate-pulse'
+                          : 'bg-emerald-300 animate-pulse'
                     }`}
                     aria-hidden="true"
                   />
