@@ -32,9 +32,9 @@ const VOICE_OPTIONS: { id: AiAssistantVoiceName; label: string }[] = [
 ];
 
 const AGENT_TABS: { id: AiAgentId; label: string; engine: string; icon: string }[] = [
-  { id: 'buna', label: 'Buna · AI Stylist', engine: 'Google Gemini', icon: 'graphic_eq' },
-  { id: 'balqis', label: 'Balqis · CS Web', engine: 'OpenRouter.ai', icon: 'support_agent' },
-  { id: 'whatsapp', label: 'Bunawan CS · WA', engine: 'xAI Grok', icon: 'chat' },
+  { id: 'buna', label: 'BUNA · AI Stylist', engine: 'Google Gemini', icon: 'graphic_eq' },
+  { id: 'balqis', label: 'BALQIS · AI Sales', engine: 'OpenRouter.ai', icon: 'support_agent' },
+  { id: 'whatsapp', label: 'Bunawan Support · WA', engine: 'xAI Grok', icon: 'chat' },
 ];
 
 export function AiAgentProfilesPanel({
@@ -178,7 +178,7 @@ export function AiAgentProfilesPanel({
             <span>Karakter Manusia &amp; Role Job Masing-Masing Agent AI</span>
           </h2>
           <p className="font-body text-xs text-light-on-surface-variant mt-0.5 max-w-2xl">
-            Atur sifat manusiawi, kehalusan nada bicara, sapaan, serta tambah atau sesuaikan role job untuk Buna, Balqis, dan Bunawan Customer Care WhatsApp.
+            Atur sifat manusiawi, kehalusan nada bicara, sapaan, serta tambah atau sesuaikan role job untuk BUNA, BALQIS, dan Bunawan Customer Support WhatsApp.
           </p>
         </div>
         <button

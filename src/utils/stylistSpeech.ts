@@ -1614,9 +1614,9 @@ function getOrCreateUnlockedAudioEl(): HTMLAudioElement | null {
   return sharedUnlockedAudioEl;
 }
 
-export function buildStandbyGreetingText(assistantName = 'Buna'): string {
-  const cleanName = (assistantName || 'Buna').trim() || 'Buna';
-  return `Hai, salam hangat dari ${cleanName}, AI Stylist Bunawan Atelier! Senang sekali bisa menemani hari Anda. Mau cari inspirasi gaya, jelajahi fitur aplikasi, simpan lokasi ke Map Lunea, atau tambah playlist lagu YouTube? Sebutkan saja ya. Kalau sudah selesai, tinggal bilang off atau selesai.`;
+export function buildStandbyGreetingText(assistantName = 'BUNA'): string {
+  const cleanName = (assistantName || 'BUNA').trim() || 'BUNA';
+  return `Hai! Aku ${cleanName}, personal AI Stylist dari Bunawan AI. Aku siap bantu kamu menemukan kombinasi outfit yang paling cocok untuk setiap momen. Tell me your style! Kalau sudah selesai, tinggal bilang off atau selesai.`;
 }
 
 function base64DataUriToArrayBuffer(dataUri: string): ArrayBuffer | null {

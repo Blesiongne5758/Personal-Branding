@@ -283,7 +283,7 @@ function AtelierStage() {
   };
 
   return (
-    <div className="min-h-screen w-full bg-light-surface">
+    <div data-active-screen={screen} className="min-h-screen w-full bg-light-surface">
       {gmpQuotaExceeded && (
         <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
           <span>

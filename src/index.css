@@ -195,7 +195,7 @@
   }
 }
 
-.atelier-theme-scope[data-atelier-theme="royal-atelier"] {
+:is(:root, .atelier-theme-scope)[data-atelier-theme="royal-atelier"] {
   --color-champagne-cream: #F5DFBB;
   --color-on-champagne-cream: #241A00;
   --color-royal-glow: #FF84AE;
@@ -1166,129 +1166,159 @@
   animation: atelier-neon-aura 2.4s ease-in-out infinite;
 }
 
-@keyframes atelier-hol-fall {
+.atelier-hol-svg-shadow {
+  filter: drop-shadow(0 1px 2.5px rgba(24, 16, 20, 0.28));
+}
+
+@keyframes atelier-hol-lane-fall {
   0% {
-    transform: translate3d(0, -12%, 0) rotate(0deg);
+    transform: translate3d(0, -10%, 0);
+    opacity: 0;
+  }
+  10% {
+    opacity: var(--hol-opacity, 0.88);
+  }
+  88% {
+    opacity: var(--hol-opacity, 0.88);
+  }
+  100% {
+    transform: translate3d(0, 108%, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes atelier-hol-lane-rise {
+  0% {
+    transform: translate3d(0, 106%, 0);
     opacity: 0;
   }
   12% {
-    opacity: 0.92;
+    opacity: var(--hol-opacity, 0.9);
   }
-  50% {
-    transform: translate3d(var(--hol-drift, 18px), 50vh, 0) rotate(140deg);
-  }
-  88% {
-    opacity: 0.85;
+  86% {
+    opacity: var(--hol-opacity, 0.84);
   }
   100% {
-    transform: translate3d(calc(var(--hol-drift, 18px) * -0.7), 112vh, 0) rotate(280deg);
+    transform: translate3d(0, -12%, 0);
     opacity: 0;
   }
 }
 
-@keyframes atelier-hol-fall-contained {
-  0% {
-    transform: translate3d(0, -28px, 0) rotate(0deg);
-    opacity: 0;
-  }
-  12% {
-    opacity: 0.92;
+@keyframes atelier-hol-sprite-petal {
+  0%, 100% {
+    transform: translate3d(calc(-50% - var(--hol-drift, 14px) * 0.6), 0, 0) rotate(-18deg);
   }
   50% {
-    transform: translate3d(var(--hol-drift, 14px), 220px, 0) rotate(130deg);
-    transform: translate3d(var(--hol-drift, 14px), 52cqh, 0) rotate(130deg);
-  }
-  88% {
-    opacity: 0.85;
-  }
-  100% {
-    transform: translate3d(calc(var(--hol-drift, 14px) * -0.7), 460px, 0) rotate(260deg);
-    transform: translate3d(calc(var(--hol-drift, 14px) * -0.7), 106cqh, 0) rotate(260deg);
-    opacity: 0;
+    transform: translate3d(calc(-50% + var(--hol-drift, 14px) * 0.6), 0, 0) rotate(22deg);
   }
 }
 
-@keyframes atelier-hol-rise {
-  0% {
-    transform: translate3d(0, 110vh, 0) scale(0.86);
-    opacity: 0;
-  }
-  15% {
-    opacity: 0.9;
+@keyframes atelier-hol-sprite-lantern {
+  0%, 100% {
+    transform: translate3d(calc(-50% - var(--hol-drift, 10px) * 0.45), 0, 0) rotate(-6deg);
   }
   50% {
-    transform: translate3d(var(--hol-drift, 16px), 52vh, 0) scale(1);
-  }
-  88% {
-    opacity: 0.82;
-  }
-  100% {
-    transform: translate3d(calc(var(--hol-drift, 16px) * -0.5), -14vh, 0) scale(1.06);
-    opacity: 0;
+    transform: translate3d(calc(-50% + var(--hol-drift, 10px) * 0.45), 0, 0) rotate(6deg);
   }
 }
 
-@keyframes atelier-hol-rise-contained {
-  0% {
-    transform: translate3d(0, 420px, 0) scale(0.84);
-    transform: translate3d(0, 102cqh, 0) scale(0.84);
-    opacity: 0;
-  }
-  18% {
-    opacity: 0.9;
+@keyframes atelier-hol-sprite-ribbon {
+  0%, 100% {
+    transform: translate3d(calc(-50% - var(--hol-drift, 14px) * 0.55), 0, 0) rotate(-10deg) scaleX(1);
   }
   50% {
-    transform: translate3d(var(--hol-drift, 12px), 190px, 0) scale(1);
-    transform: translate3d(var(--hol-drift, 12px), 48cqh, 0) scale(1);
+    transform: translate3d(calc(-50% + var(--hol-drift, 14px) * 0.55), 0, 0) rotate(10deg) scaleX(0.92);
   }
-  85% {
-    opacity: 0.82;
+}
+
+@keyframes atelier-hol-sprite-twinkle-drift {
+  0%, 100% {
+    transform: translate3d(calc(-50% - var(--hol-drift, 10px) * 0.35), 0, 0) scale(0.86) rotate(-8deg);
   }
-  100% {
-    transform: translate3d(calc(var(--hol-drift, 12px) * -0.5), -36px, 0) scale(1.04);
-    opacity: 0;
+  50% {
+    transform: translate3d(calc(-50% + var(--hol-drift, 10px) * 0.35), 0, 0) scale(1.12) rotate(8deg);
   }
 }
 
 @keyframes atelier-hol-sway {
   0%, 100% {
-    transform: rotate(-4.5deg);
+    transform: rotate(-5.2deg);
   }
   50% {
-    transform: rotate(4.5deg);
+    transform: rotate(5.2deg);
+  }
+}
+
+@keyframes atelier-hol-wave-left {
+  0%, 100% {
+    transform: rotate(0deg) skewY(0deg);
+  }
+  50% {
+    transform: rotate(-1.6deg) skewY(1.8deg);
+  }
+}
+
+@keyframes atelier-hol-wave-right {
+  0%, 100% {
+    transform: rotate(0deg) skewY(0deg);
+  }
+  50% {
+    transform: rotate(1.6deg) skewY(-1.8deg);
+  }
+}
+
+@keyframes atelier-hol-twinkle {
+  0%, 100% {
+    transform: scale(0.9);
+    opacity: 0.65;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
   }
 }
 
 @keyframes atelier-hol-burst {
   0% {
-    transform: scale(0.28) rotate(0deg);
+    transform: translate3d(-50%, -50%, 0) scale(0.28);
     opacity: 0;
   }
-  25% {
-    opacity: 0.95;
+  20% {
+    opacity: var(--hol-opacity, 0.94);
   }
   65% {
-    transform: scale(1.08) rotate(18deg);
-    opacity: 0.72;
+    transform: translate3d(-50%, -50%, 0) scale(1.08);
+    opacity: calc(var(--hol-opacity, 0.9) * 0.78);
   }
   100% {
-    transform: scale(1.32) rotate(32deg);
+    transform: translate3d(-50%, -50%, 0) scale(1.38);
     opacity: 0;
   }
 }
 
 @keyframes atelier-hol-firefly {
   0%, 100% {
-    transform: translate3d(0, 0, 0) scale(0.82);
-    opacity: 0.25;
+    transform: translate3d(-50%, -50%, 0) scale(0.78);
+    opacity: calc(var(--hol-opacity, 0.85) * 0.28);
   }
   35% {
-    transform: translate3d(var(--hol-drift, 20px), -18px, 0) scale(1.18);
-    opacity: 0.95;
+    transform: translate3d(calc(-50% + var(--hol-drift, 18px)), calc(-50% - 14px), 0) scale(1.16);
+    opacity: var(--hol-opacity, 0.95);
   }
   70% {
-    transform: translate3d(calc(var(--hol-drift, 20px) * -0.8), 14px, 0) scale(0.92);
-    opacity: 0.5;
+    transform: translate3d(calc(-50% - var(--hol-drift, 18px) * 0.7), calc(-50% + 12px), 0) scale(0.92);
+    opacity: calc(var(--hol-opacity, 0.85) * 0.56);
+  }
+}
+
+@keyframes atelier-hol-backdrop-breathe {
+  0%, 100% {
+    opacity: 0.82;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.025);
   }
 }
 
@@ -1297,28 +1327,60 @@
   animation: atelier-hol-sway 4.4s ease-in-out infinite;
 }
 
+.atelier-hol-wave-left {
+  transform-origin: top left;
+  animation: atelier-hol-wave-left 4.8s ease-in-out infinite;
+}
+
+.atelier-hol-wave-right {
+  transform-origin: top right;
+  animation: atelier-hol-wave-right 4.8s ease-in-out infinite;
+}
+
+.atelier-hol-twinkle {
+  transform-origin: center center;
+  animation: atelier-hol-twinkle 3.4s ease-in-out infinite;
+}
+
+.atelier-hol-backdrop-breathe {
+  transform-origin: center center;
+  animation: atelier-hol-backdrop-breathe 9s ease-in-out infinite;
+}
+
 .atelier-hol-burst {
-  animation: atelier-hol-burst var(--hol-dur, 4.2s) ease-out var(--hol-delay, 0s) infinite;
+  animation: atelier-hol-burst var(--hol-dur, 3.6s) ease-out var(--hol-delay, 0s) infinite both;
 }
 
 .atelier-hol-firefly {
-  animation: atelier-hol-firefly var(--hol-dur, 5.2s) ease-in-out var(--hol-delay, 0s) infinite;
+  animation: atelier-hol-firefly var(--hol-dur, 5.2s) ease-in-out var(--hol-delay, 0s) infinite both;
 }
 
-.atelier-hol-fall {
-  animation: atelier-hol-fall var(--hol-dur, 11s) linear var(--hol-delay, 0s) infinite;
+.atelier-hol-lane-fall {
+  animation: atelier-hol-lane-fall var(--hol-dur, 11s) linear var(--hol-delay, 0s) infinite both;
 }
 
-.atelier-hol-fall-contained {
-  animation: atelier-hol-fall-contained var(--hol-dur, 7s) linear var(--hol-delay, 0s) infinite;
+.atelier-hol-lane-rise {
+  animation: atelier-hol-lane-rise var(--hol-dur, 12.5s) linear var(--hol-delay, 0s) infinite both;
 }
 
-.atelier-hol-rise {
-  animation: atelier-hol-rise var(--hol-dur, 13s) linear var(--hol-delay, 0s) infinite;
+.atelier-hol-sprite-petal {
+  transform-origin: center center;
+  animation: atelier-hol-sprite-petal var(--hol-sway-dur, 3.8s) ease-in-out var(--hol-sway-delay, 0s) infinite;
 }
 
-.atelier-hol-rise-contained {
-  animation: atelier-hol-rise-contained var(--hol-dur, 7.5s) linear var(--hol-delay, 0s) infinite;
+.atelier-hol-sprite-lantern {
+  transform-origin: top center;
+  animation: atelier-hol-sprite-lantern var(--hol-sway-dur, 4.2s) ease-in-out var(--hol-sway-delay, 0s) infinite;
+}
+
+.atelier-hol-sprite-ribbon {
+  transform-origin: center center;
+  animation: atelier-hol-sprite-ribbon var(--hol-sway-dur, 3.4s) ease-in-out var(--hol-sway-delay, 0s) infinite;
+}
+
+.atelier-hol-sprite-twinkle-drift {
+  transform-origin: center center;
+  animation: atelier-hol-sprite-twinkle-drift var(--hol-sway-dur, 3.2s) ease-in-out var(--hol-sway-delay, 0s) infinite;
 }
 
 @keyframes atelier-pink-neon-hold-pulse {
@@ -1515,10 +1577,19 @@
   .atelier-balqis-aura,
   .atelier-balqis-float,
   .atelier-balqis-enter,
-  .atelier-balqis-ripple {
+  .atelier-balqis-ripple,
+  .atelier-hol-sway,
+  .atelier-hol-wave-left,
+  .atelier-hol-wave-right,
+  .atelier-hol-twinkle,
+  .atelier-hol-backdrop-breathe {
     stroke-dasharray: none;
     stroke-dashoffset: 0;
     animation: none;
+  }
+
+  .atelier-hol-lane {
+    display: none;
   }
 }
 
@@ -1808,4 +1879,146 @@
 .atelier-cart-bump {
   animation: atelier-cart-bump 460ms cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* 3D pill button style for all action/control buttons outside the Home page */
+[data-active-screen]:not([data-active-screen="home"]) :is(button, input[type="button"], input[type="submit"], a.btn-shimmer):not([data-pill-exempt="true"]):not(.leaflet-container *):not(.fixed.inset-0):not(.absolute.inset-0):not(.flex-col):not(.text-left):not(.rounded-none):not([class*="aspect-"]) {
+  border-radius: 9999px;
+}
+
+/* Tactile 3D elevation & press physics for filled, bordered, and glass buttons outside Home */
+[data-active-screen]:not([data-active-screen="home"]) :is(
+  button[class^="bg-"],
+  button[class*=" bg-"],
+  button[class^="border"],
+  button[class*=" border"],
+  button.btn-shimmer,
+  button.liquid-glass-btn,
+  button.liquid-glass-btn-accent,
+  input[type="button"],
+  input[type="submit"],
+  a.btn-shimmer
+):not([data-pill-exempt="true"]):not(.leaflet-container *):not(.fixed.inset-0):not(.absolute.inset-0):not(.flex-col):not(.text-left):not(.rounded-none):not([class*="aspect-"]):not(.bg-transparent):not([class*="hover:underline"]) {
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -2px 0 rgba(20, 10, 16, 0.16),
+    0 3px 0 color-mix(in srgb, var(--color-glass-surface) 28%, rgba(20, 10, 16, 0.22)),
+    0 6px 12px -3px color-mix(in srgb, var(--color-glass-surface) 22%, rgba(20, 10, 16, 0.14));
+  transition:
+    transform 130ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 130ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    color 180ms ease,
+    opacity 180ms ease;
+}
+
+/* Subtle glossy top-lit sheen for solid (non-glass) 3D pill buttons */
+[data-active-screen]:not([data-active-screen="home"]) :is(
+  button[class^="bg-light-primary"],
+  button[class*=" bg-light-primary"],
+  button[class^="bg-light-secondary"],
+  button[class*=" bg-light-secondary"],
+  button[class^="bg-light-tertiary"],
+  button[class*=" bg-light-tertiary"],
+  button[class^="bg-glass-surface"],
+  button[class*=" bg-glass-surface"],
+  button[class^="bg-champagne-cream"],
+  button[class*=" bg-champagne-cream"],
+  button[class^="bg-emerald-"],
+  button[class*=" bg-emerald-"],
+  button[class^="bg-rose-"],
+  button[class*=" bg-rose-"],
+  button[class^="bg-amber-"],
+  button[class*=" bg-amber-"],
+  button[class^="bg-sky-"],
+  button[class*=" bg-sky-"],
+  button[class^="bg-indigo-"],
+  button[class*=" bg-indigo-"],
+  button[class^="bg-violet-"],
+  button[class*=" bg-violet-"],
+  button[class^="bg-neutral-9"],
+  button[class*=" bg-neutral-9"],
+  button[class^="bg-black"],
+  button[class*=" bg-black"],
+  button.btn-shimmer,
+  a.btn-shimmer
+):not([data-pill-exempt="true"]):not(.leaflet-container *):not(.fixed.inset-0):not(.absolute.inset-0):not(.flex-col):not(.text-left):not(.rounded-none):not([class*="aspect-"]):not(.liquid-glass-btn):not(.liquid-glass-btn-accent):not([class*="hover:underline"]):not(.bg-transparent) {
+  background-image: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.22) 0%,
+    rgba(255, 255, 255, 0.04) 48%,
+    rgba(0, 0, 0, 0.09) 100%
+  );
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.24),
+    0 4px 0 color-mix(in srgb, var(--color-glass-surface) 38%, rgba(0, 0, 0, 0.3)),
+    0 8px 16px -4px color-mix(in srgb, var(--color-glass-surface) 30%, rgba(0, 0, 0, 0.2));
+}
+
+[data-active-screen]:not([data-active-screen="home"]) :is(
+  button[class^="bg-"],
+  button[class*=" bg-"],
+  button[class^="border"],
+  button[class*=" border"],
+  button.btn-shimmer,
+  button.liquid-glass-btn,
+  button.liquid-glass-btn-accent,
+  input[type="button"],
+  input[type="submit"],
+  a.btn-shimmer
+):not([data-pill-exempt="true"]):not(.leaflet-container *):not(.fixed.inset-0):not(.absolute.inset-0):not(.flex-col):not(.text-left):not(.rounded-none):not([class*="aspect-"]):not(.bg-transparent):not([class*="hover:underline"]):hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -2px 0 rgba(20, 10, 16, 0.16),
+    0 4.5px 0 color-mix(in srgb, var(--color-glass-surface) 32%, rgba(20, 10, 16, 0.24)),
+    0 9px 18px -4px color-mix(in srgb, var(--color-glass-surface) 28%, rgba(20, 10, 16, 0.18));
+}
+
+[data-active-screen]:not([data-active-screen="home"]) :is(
+  button[class^="bg-"],
+  button[class*=" bg-"],
+  button[class^="border"],
+  button[class*=" border"],
+  button.btn-shimmer,
+  button.liquid-glass-btn,
+  button.liquid-glass-btn-accent,
+  input[type="button"],
+  input[type="submit"],
+  a.btn-shimmer
+):not([data-pill-exempt="true"]):not(.leaflet-container *):not(.fixed.inset-0):not(.absolute.inset-0):not(.flex-col):not(.text-left):not(.rounded-none):not([class*="aspect-"]):not(.bg-transparent):not([class*="hover:underline"]):active:not(:disabled) {
+  transform: translateY(2.5px);
+  box-shadow:
+    inset 0 1.5px 2px rgba(20, 10, 16, 0.2),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.22),
+    0 1px 0 color-mix(in srgb, var(--color-glass-surface) 30%, rgba(20, 10, 16, 0.22)),
+    0 2px 5px -1px color-mix(in srgb, var(--color-glass-surface) 22%, rgba(20, 10, 16, 0.14));
+}
+
+[data-active-screen]:not([data-active-screen="home"]) :is(
+  button[class^="bg-"],
+  button[class*=" bg-"],
+  button[class^="border"],
+  button[class*=" border"],
+  button.btn-shimmer,
+  button.liquid-glass-btn,
+  button.liquid-glass-btn-accent,
+  input[type="button"],
+  input[type="submit"]
+):not([data-pill-exempt="true"]):not(.leaflet-container *):not(.fixed.inset-0):not(.absolute.inset-0):not(.flex-col):not(.text-left):not(.rounded-none):not([class*="aspect-"]):not(.bg-transparent):not([class*="hover:underline"]):disabled {
+  transform: none;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 1px 0 rgba(20, 10, 16, 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-active-screen]:not([data-active-screen="home"]) :is(button, input[type="button"], input[type="submit"], a.btn-shimmer):hover,
+  [data-active-screen]:not([data-active-screen="home"]) :is(button, input[type="button"], input[type="submit"], a.btn-shimmer):active {
+    transform: none;
+  }
+}
+
+
 

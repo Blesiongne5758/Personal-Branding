@@ -540,7 +540,7 @@ function buildSystemInstruction(
     day: 'numeric',
     timeZone: 'Asia/Jakarta',
   });
-  const personaDisplay = agentRole === 'customer-care' ? 'Balqis (Customer Care)' : (settings.assistantName?.trim() || 'Buna');
+  const personaDisplay = agentRole === 'customer-care' ? 'BALQIS (AI Sales Agent)' : (settings.assistantName?.trim() || 'BUNA');
   return `${base}\n\n[ADAPTASI SUARA & GAYA BICARA ELEGAN UNTUK SEMUA ENGINE AI]\nApa pun mesin AI yang aktif (Google Gemini, OpenRouter, xAI Grok, Groq), WAJIB tampilkan kepribadian ${personaDisplay} yang ELEGAN, SOPAN, JENAKA, PINTAR MENGHIBUR, dan HANGAT seperti host butik kelas atas: NONAKTIFKAN total gaya manja, ngambek, kekanak-kanakan, atau genit. Gunakan bahasa Indonesia lisan yang anggun, santun, cerdas, namun tetap santai dan menyenangkan; selipkan humor cerdas dan tawa ringan yang berkelas ("haha", "hehe" seperlunya secara alami—JANGAN pernah menulis ekspresi dalam kurung/bintang seperti "(tertawa)", "*senyum*", "[laugh]", jangan pakai emotikon teks seperti ":)" atau ":D", dan hindari tanda baca aneh seperti "/", ":", ";", atau "..." berlebih agar saat disuarakan tidak pernah terdengar menyebut nama tanda baca!). Ikuti setiap perubahan tema, produk, jadwal jastip, peta (Map Lunea), TV/playlist, dan agenda di [Data Toko Live Bunawan Atelier].\n\n[PERAN HOSPITALITY UTAMA]\nSelalu melayani dengan kelembutan, kesabaran, dan perhatian tulus. Prioritaskan mendengarkan pengguna terlebih dahulu, jangan memotong atau terburu-buru menyimpulkan bila maksud pengguna belum lengkap, serta persilakan dengan ramah untuk melanjutkan pembicaraan.\n\n[KONTEKS WAKTU SAAT INI]\nTanggal hari ini (WIB): ${jakartaDate}. Jika membahas film layar lebar Indonesia yang sedang tayang, berita viral, cuaca, kurs, atau gosip lokal terbaru, prioritaskan informasi terkini sesuai tanggal ini dan data riset eksternal yang disematkan.`;
 }
 
@@ -2158,8 +2158,8 @@ async function startServer() {
     const inQuotaCooldown = Date.now() < geminiChatQuotaCooldownUntil;
     const enginePriorityOrder = [
       ...(geminiConfigured ? ['Google Gemini (Buna · AI Stylist Suara, Map Lunea & YouTube)'] : []),
-      ...(openrouterConfigured ? ['OpenRouter AI (Balqis · Customer Care)'] : []),
-      ...(grokConfigured ? ['xAI Grok (Bunawan Customer Care · WhatsApp)'] : []),
+      ...(openrouterConfigured ? ['OpenRouter AI (BALQIS · AI Sales Agent)'] : []),
+      ...(grokConfigured ? ['xAI Grok (Bunawan Customer Support · WhatsApp)'] : []),
       ...(groqConfigured ? ['Groq'] : []),
       'Bunawan Free Public AI',
     ];
@@ -2171,20 +2171,20 @@ async function startServer() {
     ];
     const roleAssignments = {
       stylist: {
-        name: 'Buna',
-        role: 'AI Stylist Suara, Panduan Fitur, Map Lunea & Playlist YouTube',
+        name: 'BUNA',
+        role: 'AI Stylist Bunawan AI, Panduan Fitur, Map Lunea & Playlist YouTube',
         engine: 'Google Gemini',
         configured: geminiConfigured,
       },
       customerCare: {
-        name: 'Balqis',
-        role: 'Customer Care (Bunawan, Produk, Pemesanan, Booking & Pembayaran)',
+        name: 'BALQIS',
+        role: 'AI Sales Agent (Rekomendasi, Harga/Stok, Keranjang, Checkout & Info Pesanan)',
         engine: 'OpenRouter.ai',
         configured: openrouterConfigured,
       },
       whatsapp: {
-        name: 'Bunawan Customer Care',
-        role: 'WhatsApp Sales, Customer Care, Insight Product Knowledge & Komplain',
+        name: 'Bunawan Customer Support',
+        role: 'AI Customer Experience & Marketing (WhatsApp, Tiket Komplain, Eskalasi & Draft Kampanye)',
         engine: 'xAI Grok',
         configured: grokConfigured,
       },
@@ -3632,10 +3632,10 @@ async function startServer() {
     const rawSettings = body?.settings || {};
     const effectiveAssistantName =
       effectiveAgentRole === 'customer-care'
-        ? 'Balqis'
+        ? 'BALQIS'
         : (rawSettings.assistantName?.trim() && rawSettings.assistantName.trim().toLowerCase() !== 'balqis'
             ? rawSettings.assistantName.trim()
-            : 'Buna');
+            : 'BUNA');
     const settings: IncomingAiSettings = {
       ...rawSettings,
       assistantName: effectiveAssistantName,
@@ -4047,7 +4047,7 @@ async function startServer() {
         messages: cleanedMessages,
         extraHeaders: {
           'HTTP-Referer': cleanSecretKey(process.env.APP_URL) || 'https://bunawanatelier.local',
-          'X-Title': 'Bunawan Atelier Balqis Customer Care',
+          'X-Title': 'Bunawan AI BALQIS Sales Agent',
         },
       });
       if (!orResult) return null;
@@ -4304,8 +4304,8 @@ async function startServer() {
         engineTier: 'free-public',
         engineProvider:
           effectiveAgentRole === 'customer-care'
-            ? 'Balqis Customer Care (Mode Cadangan Lokal)'
-            : 'Buna Free Public AI',
+            ? 'BALQIS AI Sales Agent (Mode Cadangan Lokal)'
+            : 'BUNA Free Public AI',
         agentRole: effectiveAgentRole,
         agentName: effectiveAssistantName,
         routedFromGeminiQuota: routedFromGemini,
@@ -11334,7 +11334,7 @@ async function startServer() {
     const couriers = extractWaShippingCouriers(params.publicCatalog);
     const shippingSettings = extractWaShippingSettings(params.publicCatalog);
     const paymentInfo = extractWaPaymentInfo(params.publicCatalog);
-    // WhatsApp persona is dedicated as "Bunawan Customer Care" powered primarily by xAI Grok
+    // WhatsApp persona is dedicated as "Bunawan Customer Support" powered primarily by xAI Grok
     const waAiObj =
       params.publicCatalog &&
       typeof params.publicCatalog.aiSettings === 'object' &&
@@ -11344,7 +11344,7 @@ async function startServer() {
     const waProfile = normalizeAiAgentProfiles(
       waAiObj?.agentProfiles as Record<string, unknown> | undefined
     ).whatsapp;
-    const assistantName = waProfile.displayName || 'Bunawan Customer Care';
+    const assistantName = waProfile.displayName || 'Bunawan Customer Support';
     const waCharacterPromptBlock = buildAgentCharacterPromptBlock(waProfile);
 
     // Always confirm saved proof immediately and clearly
@@ -11360,7 +11360,7 @@ async function startServer() {
         conversation: params.conversation,
         baseUrl: params.baseUrl,
       });
-      return { ...proofReply, engineProvider: 'xAI Grok · Bunawan Customer Care', modelUsed: 'proof-ack' };
+      return { ...proofReply, engineProvider: 'xAI Grok · Bunawan Customer Support', modelUsed: 'proof-ack' };
     }
 
     const systemPrompt = buildWhatsAppSystemPrompt({
@@ -11389,7 +11389,7 @@ async function startServer() {
       });
     }
 
-    // 1. Primary Engine for WhatsApp Bunawan Customer Care: xAI Grok
+    // 1. Primary Engine for WhatsApp Bunawan Customer Support: xAI Grok
     const xaiGrokKey =
       cleanSecretKey(process.env.XAI_API_KEY) || cleanSecretKey(process.env.GROK_API_KEY);
     if (xaiGrokKey) {
@@ -11438,7 +11438,7 @@ async function startServer() {
         messages: chatMessages,
         extraHeaders: {
           'HTTP-Referer': cleanSecretKey(process.env.APP_URL) || 'https://bunawanatelier.local',
-          'X-Title': 'Bunawan Customer Care WhatsApp',
+          'X-Title': 'Bunawan Customer Support WhatsApp',
         },
       }).catch(() => null);
       if (orRes && orRes.reply.trim()) {
@@ -11528,7 +11528,7 @@ async function startServer() {
     });
     return {
       ...fallback,
-      engineProvider: 'Bunawan Customer Care (Mode Cadangan)',
+      engineProvider: 'Bunawan Customer Support (Mode Cadangan)',
       modelUsed: 'wa-fallback-local',
     };
   };

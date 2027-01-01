@@ -9061,15 +9061,15 @@ export function DasborAdminScreen() {
                     {
                       key: 'balqis',
                       engine: 'OpenRouter.ai',
-                      persona: 'Balqis · Customer Care',
-                      role: 'Informasi Bunawan, detail produk, cara pemesanan, booking fitting & pembayaran',
+                      persona: 'BALQIS · AI Sales Agent',
+                      role: 'Consultative selling, rekomendasi produk, cek harga/varian/stok, keranjang, checkout & info pesanan',
                       configured: aiEngineStatus.openrouterConfigured,
                     },
                     {
                       key: 'wa',
                       engine: 'xAI Grok',
-                      persona: 'Bunawan Customer Care (WA)',
-                      role: 'Sales, CS, insight product knowledge, kasir non-tunai & tiket komplain WhatsApp',
+                      persona: 'Bunawan Customer Support (WA)',
+                      role: 'AI Customer Experience & Marketing: layanan pelanggan, tiket komplain, eskalasi manusia, opt-out & draft kampanye',
                       configured: aiEngineStatus.grokConfigured,
                     },
                   ].map((item) => (
@@ -9139,7 +9139,7 @@ export function DasborAdminScreen() {
                       {
                         key: 'openrouter',
                         title: 'OpenRouter AI',
-                        desc: 'Balqis · Customer Care',
+                        desc: 'BALQIS · AI Sales Agent',
                         targetModel: 'openrouter' as AiAssistantModel,
                         isSelected: aiModel === 'openrouter',
                         configured: aiEngineStatus.openrouterConfigured,
@@ -9147,7 +9147,7 @@ export function DasborAdminScreen() {
                       {
                         key: 'xai-grok',
                         title: 'xAI Grok',
-                        desc: 'Bunawan CS · WhatsApp',
+                        desc: 'Bunawan Support · WhatsApp',
                         targetModel: 'xai-grok' as AiAssistantModel,
                         isSelected: aiModel === 'xai-grok',
                         configured: aiEngineStatus.grokConfigured,
@@ -12425,8 +12425,18 @@ export function DasborAdminScreen() {
                       </div>
                     ) : (
                       /* Desktop Catalog / Liquid Glass Card Preview */
-                      <div className="bg-light-surface text-light-on-surface p-4 flex flex-col gap-3">
-                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant/60">
+                      <div className="relative overflow-hidden bg-light-surface text-light-on-surface p-4 flex flex-col gap-3">
+                        {isHolidayThemeInPreview && (
+                          <>
+                            <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
+                            <HolidayAnimationOverlay
+                              previewThemeId={holPreviewThemeId}
+                              previewIntensity={holIntensity}
+                              contained
+                            />
+                          </>
+                        )}
+                        <div className="relative z-10 flex items-center justify-between gap-2 pb-2 border-b border-light-outline-variant/60">
                           <div className="flex items-center gap-2">
                             <span className="w-2.5 h-2.5 rounded-full bg-light-primary" />
                             <span className="font-headline text-sm font-semibold text-light-on-surface">
@@ -12437,7 +12447,7 @@ export function DasborAdminScreen() {
                             Ready Stock
                           </span>
                         </div>
-                        <div className="max-w-md mx-auto w-full rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/70 overflow-hidden shadow-md">
+                        <div className="relative z-10 max-w-md mx-auto w-full rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/70 overflow-hidden shadow-md">
                           <div className="relative aspect-[4/3] w-full overflow-hidden bg-light-surface-container-low">
                             <AtelierImage
                               src={previewSampleProduct?.img || previewHeroDesktop}
@@ -12584,8 +12594,18 @@ export function DasborAdminScreen() {
                         </>
                       ) : (
                         /* Mobile Catalog / Liquid Glass Card Preview */
-                        <div className="w-full h-full bg-light-surface text-light-on-surface p-2.5 flex flex-col gap-2">
-                          <div className="flex items-center justify-between px-1 pt-0.5">
+                        <div className="relative overflow-hidden w-full h-full bg-light-surface text-light-on-surface p-2.5 flex flex-col gap-2">
+                          {isHolidayThemeInPreview && (
+                            <>
+                              <HolidayBackdropLayer themeId={holPreviewThemeId} contained />
+                              <HolidayAnimationOverlay
+                                previewThemeId={holPreviewThemeId}
+                                previewIntensity={holIntensity}
+                                contained
+                              />
+                            </>
+                          )}
+                          <div className="relative z-10 flex items-center justify-between px-1 pt-0.5">
                             <span className="font-headline text-xs font-semibold text-light-on-surface">
                               Shop &amp; Preloved
                             </span>
@@ -12593,7 +12613,7 @@ export function DasborAdminScreen() {
                               Ready
                             </span>
                           </div>
-                          <div className="flex-1 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/70 overflow-hidden shadow-sm flex flex-col">
+                          <div className="relative z-10 flex-1 rounded-2xl bg-light-surface-container-lowest border border-light-outline-variant/70 overflow-hidden shadow-sm flex flex-col">
                             <div className="relative flex-1 overflow-hidden bg-light-surface-container-low">
                               <AtelierImage
                                 src={previewSampleProduct?.img || previewHeroMobile}
@@ -12996,7 +13016,7 @@ export function DasborAdminScreen() {
                       <span className="font-body text-label-sm font-semibold text-light-on-surface-variant">
                         Mode Aktivasi Tema Hari Libur
                       </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-xl bg-light-surface-container-high border border-light-outline-variant/60">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 rounded-2xl sm:rounded-full bg-light-surface-container-high border border-light-outline-variant/60">
                         {[
                           { id: 'auto' as const, label: 'Otomatis Kalender RI' },
                           { id: 'manual' as const, label: 'Dipilih Admin' },
@@ -13006,7 +13026,7 @@ export function DasborAdminScreen() {
                             key={opt.id}
                             type="button"
                             onClick={() => setHolMode(opt.id)}
-                            className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg font-body text-xs sm:text-label-sm font-semibold whitespace-nowrap transition-colors ${
+                            className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-full font-body text-xs sm:text-label-sm font-semibold whitespace-nowrap transition-colors ${
                               holMode === opt.id
                                 ? 'bg-light-primary text-light-on-primary shadow-sm'
                                 : 'text-light-on-surface-variant hover:text-light-on-surface'
@@ -13022,7 +13042,7 @@ export function DasborAdminScreen() {
                       <span className="font-body text-label-sm font-semibold text-light-on-surface-variant">
                         Intensitas Gerakan &amp; Partikel
                       </span>
-                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-light-surface-container-high border border-light-outline-variant/60">
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-light-surface-container-high border border-light-outline-variant/60">
                         {[
                           { id: 'halus' as const, label: 'Halus & Elegan' },
                           { id: 'meriah' as const, label: 'Meriah Perayaan' },
@@ -13031,7 +13051,7 @@ export function DasborAdminScreen() {
                             key={opt.id}
                             type="button"
                             onClick={() => setHolIntensity(opt.id)}
-                            className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg font-body text-xs sm:text-label-sm font-semibold whitespace-nowrap transition-colors ${
+                            className={`min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-full font-body text-xs sm:text-label-sm font-semibold whitespace-nowrap transition-colors ${
                               holIntensity === opt.id
                                 ? 'bg-light-primary text-light-on-primary shadow-sm'
                                 : 'text-light-on-surface-variant hover:text-light-on-surface'

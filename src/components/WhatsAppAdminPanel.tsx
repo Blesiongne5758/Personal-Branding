@@ -828,7 +828,7 @@ export function WhatsAppAdminPanel() {
               chat
             </span>
             <h2 className="font-headline text-title-lg font-semibold text-light-on-surface">
-              WhatsApp Browser &amp; Bunawan Customer Care
+              WhatsApp Browser &amp; Bunawan Customer Support
             </h2>
             <span
               className={`px-2 py-0.5 rounded-md font-body text-[11px] font-semibold ${
@@ -843,7 +843,7 @@ export function WhatsAppAdminPanel() {
             </span>
           </div>
           <p className="font-body text-xs text-light-on-surface-variant mt-1 max-w-2xl">
-            Ditenagai <strong>xAI Grok</strong> sebagai <strong>Bunawan Customer Care</strong> di WhatsApp dengan kendali penuh sebagai Sales, Customer Care, Insight Product Knowledge, Kasir Non-Tunai, Penyimpanan Data Pelanggan, serta Penanganan Tiket Komplain.
+            Ditenagai <strong>xAI Grok</strong> sebagai <strong>Bunawan Customer Support</strong> (AI Customer Experience &amp; Marketing) di WhatsApp dengan layanan terpadu, penanganan tiket komplain &amp; eskalasi manusia, kepatuhan opt-out marketing, bantuan pesanan non-tunai, serta koordinasi ke <strong>BUNA</strong> &amp; <strong>BALQIS</strong>.
           </p>
         </div>
 
@@ -917,7 +917,7 @@ export function WhatsAppAdminPanel() {
               }`,
               icon: 'contacts',
             },
-            { id: 'simulator', label: 'Uji Chat Bunawan CS', icon: 'science' },
+            { id: 'simulator', label: 'Uji Chat Customer Support', icon: 'science' },
           ] as Array<{ id: WaSubView; label: string; icon: string }>
         ).map((tab) => {
           const active = subView === tab.id;

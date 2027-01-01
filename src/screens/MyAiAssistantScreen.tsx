@@ -181,10 +181,10 @@ export function MyAiAssistantScreen() {
   const [mode, setMode] = useState<AiMode>(() => (params.aiMode === 'live' ? 'live' : 'text'));
   const [activePersona, setActivePersona] = useState<'stylist' | 'customer-care'>('stylist');
   const BALQIS_CS_QUICK_PROMPTS = [
-    'Ceritakan tentang Bunawan Atelier dan layanan yang tersedia',
-    'Rekomendasikan produk unggulan lengkap dengan bahan dan harganya',
-    'Bagaimana cara pemesanan dan booking Private Fitting?',
-    'Apa saja pilihan cara pembayaran (Transfer Bank & QRIS)?',
+    'Rekomendasikan produk sesuai kebutuhan dan budget saya',
+    'Bantu bandingkan produk beserta harga aktual, varian, dan stoknya',
+    'Bagaimana langkah tambah ke keranjang dan checkout Transfer Bank / QRIS?',
+    'Bagaimana cara cek status pesanan atau booking Private Fitting?',
   ];
   const activeQuickPrompts =
     activePersona === 'customer-care' ? BALQIS_CS_QUICK_PROMPTS : aiSettings.quickPrompts;
@@ -896,8 +896,8 @@ export function MyAiAssistantScreen() {
         agentName:
           data.agentName ||
           (activePersona === 'customer-care'
-            ? 'Balqis'
-            : aiSettings.assistantName?.trim() || 'Buna'),
+            ? 'BALQIS'
+            : aiSettings.assistantName?.trim() || 'BUNA'),
         engineProvider: data.engineProvider,
         recommendedProductIds: mergedProdIds.length > 0 ? mergedProdIds : undefined,
         recommendedPrelovedIds: mergedPrelovedIds.length > 0 ? mergedPrelovedIds : undefined,
@@ -1770,7 +1770,10 @@ export function MyAiAssistantScreen() {
     setLiveStatus('connected');
     setLiveMatchedProducts([]);
     setLiveSuggestedAction(null);
-    const welcomeVoice = `Halo, salam hangat dari ${aiSettings.assistantName} di Bunawan Atelier. Senang sekali bisa berbincang langsung dengan Anda! Ada yang bisa saya bantu hari ini—mulai dari berita terkini, humor segar yang menghibur, rekomendasi film bioskop terbaru, memutar lagu pilihan Anda, atau menjelajahi koleksi Bunawan Atelier? Silakan berbicara saja ya.`;
+    const welcomeVoice =
+      aiSettings.assistantName.trim().toLowerCase() === 'balqis'
+        ? `Halo! Aku BALQIS, AI Sales Assistant Bunawan AI. Senang bisa membantu kamu menemukan produk yang tepat. Ada produk tertentu yang sedang kamu cari atau ingin aku bantu rekomendasikan?`
+        : `Hai! Aku ${aiSettings.assistantName || 'BUNA'}, personal AI Stylist dari Bunawan AI. Aku siap bantu kamu menemukan kombinasi outfit yang paling cocok untuk setiap momen. Tell me your style!`;
     appendLiveTranscript('assistant', welcomeVoice);
     speakInteractiveCallReply(welcomeVoice, startInteractiveBrowserVoiceLoop);
   };
@@ -2061,12 +2064,12 @@ export function MyAiAssistantScreen() {
             <div className="min-w-0">
               <p className="hidden sm:block font-body text-label-sm text-light-primary truncate">
                 {activePersona === 'customer-care'
-                  ? 'Customer Care · Bunawan, Produk, Order, Booking & Pembayaran (OpenRouter.ai)'
+                  ? 'AI Sales Agent · Rekomendasi, Harga, Stok, Keranjang & Checkout (OpenRouter.ai)'
                   : aiSettings.tagline}
               </p>
               <h1 className="font-headline text-title-lg sm:text-headline-md md:text-headline-lg text-light-on-surface truncate">
                 {activePersona === 'customer-care'
-                  ? 'Balqis · Customer Care'
+                  ? 'BALQIS · AI Sales Agent'
                   : aiSettings.assistantName?.trim() || 'Buna'}
               </h1>
             </div>
@@ -2513,8 +2516,8 @@ export function MyAiAssistantScreen() {
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-body text-title-md text-light-on-surface">
                   {activePersona === 'customer-care'
-                    ? 'Tanya Balqis · Customer Care'
-                    : 'Saran Cepat · Buna Stylist'}
+                    ? 'Tanya BALQIS · AI Sales Agent'
+                    : 'Saran Cepat · BUNA Stylist'}
                 </h2>
                 <span className="font-body text-label-sm text-light-primary">Ketuk tanya</span>
               </div>
@@ -2738,13 +2741,13 @@ export function MyAiAssistantScreen() {
                   <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
                     support_agent
                   </span>
-                  <span>Balqis · Customer Care</span>
+                  <span>BALQIS · AI Sales Agent</span>
                 </button>
               </div>
               <span className="font-body text-[11px] text-light-on-surface-variant truncate">
                 {activePersona === 'customer-care'
-                  ? 'Engine: OpenRouter.ai · Info, Produk, Order, Booking & Bayar'
-                  : 'Engine: Google Gemini · Suara, Fitur, Map Lunea & YouTube'}
+                  ? 'Engine: OpenRouter.ai · Rekomendasi, Stok, Keranjang, Checkout & Pesanan'
+                  : 'Engine: Google Gemini · Styling A–F, Suara, Map Lunea & YouTube'}
               </span>
             </div>
           )}
@@ -3159,8 +3162,8 @@ export function MyAiAssistantScreen() {
                             <span className="font-semibold text-light-primary">
                               {msg.agentName ||
                                 (msg.agentRole === 'customer-care'
-                                  ? 'Balqis'
-                                  : aiSettings.assistantName?.trim() || 'Buna')}
+                                  ? 'BALQIS'
+                                  : aiSettings.assistantName?.trim() || 'BUNA')}
                             </span>
                             {msg.engineProvider && (
                               <span className="truncate opacity-80">· {msg.engineProvider}</span>
@@ -3178,8 +3181,8 @@ export function MyAiAssistantScreen() {
                                 Sumber Referensi{' '}
                                 {msg.agentName ||
                                   (msg.agentRole === 'customer-care'
-                                    ? 'Balqis'
-                                    : aiSettings.assistantName?.trim() || 'Buna')}
+                                    ? 'BALQIS'
+                                    : aiSettings.assistantName?.trim() || 'BUNA')}
                                 :
                               </span>
                             </span>

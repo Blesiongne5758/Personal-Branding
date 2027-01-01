@@ -195,12 +195,12 @@ export function HolidayBackdropLayer({ themeId, contained = false }: HolidayBack
   return (
     <div
       aria-hidden="true"
-      className={`${
-        contained ? 'absolute inset-0' : 'absolute inset-0'
-      } pointer-events-none overflow-hidden select-none`}
+      className="absolute inset-0 pointer-events-none overflow-hidden select-none"
       style={{ backgroundImage: spec.backgroundWashCss }}
     >
-      {renderScenicSvgPattern(themeId, uid)}
+      <div className={`w-full h-full atelier-hol-backdrop-breathe ${contained ? '' : 'opacity-95'}`}>
+        {renderScenicSvgPattern(themeId, uid)}
+      </div>
     </div>
   );
 }
