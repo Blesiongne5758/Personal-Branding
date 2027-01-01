@@ -153,11 +153,22 @@ let cachedAudioRoute: AudioRouteState = {
   lastChangedAt: 0,
 };
 
+export type AvatarPersonaId = 'buna' | 'balqis';
+
 export interface BalqisSpeechUiState {
   speaking: boolean;
   mood: BalqisSpeechMood;
   text: string;
+  persona: AvatarPersonaId;
   updatedAt: number;
+}
+
+export interface AvatarHandoffState {
+  persona: AvatarPersonaId;
+  handoffActive: boolean;
+  fromPersona: AvatarPersonaId | null;
+  reason: string;
+  triggeredAt: number;
 }
 
 export type BalqisAnimeViseme = 'rest' | 'mbp' | 'a' | 'i' | 'u' | 'e' | 'o';
@@ -641,23 +652,149 @@ let cachedSpeechUiState: BalqisSpeechUiState = {
   speaking: false,
   mood: 'casual',
   text: '',
+  persona: 'buna',
   updatedAt: 0,
 };
 
+let cachedAvatarHandoffState: AvatarHandoffState = {
+  persona: 'buna',
+  handoffActive: false,
+  fromPersona: null,
+  reason: '',
+  triggeredAt: 0,
+};
+
+let handoffShowcaseTimer: number | null = null;
+
 const speechStateListeners = new Set<(state: BalqisSpeechUiState) => void>();
+const avatarHandoffListeners = new Set<(state: AvatarHandoffState) => void>();
+
+function emitAvatarHandoffState(next: AvatarHandoffState): void {
+  cachedAvatarHandoffState = next;
+  avatarHandoffListeners.forEach((cb) => {
+    try {
+      cb(next);
+    } catch {
+      // ignore subscriber errors
+    }
+  });
+}
+
+export function getActiveAvatarPersona(): AvatarPersonaId {
+  return cachedAvatarHandoffState.persona;
+}
+
+export function getAvatarHandoffState(): AvatarHandoffState {
+  return cachedAvatarHandoffState;
+}
+
+export function subscribeAvatarHandoff(
+  listener: (state: AvatarHandoffState) => void
+): () => void {
+  avatarHandoffListeners.add(listener);
+  listener(cachedAvatarHandoffState);
+  return () => {
+    avatarHandoffListeners.delete(listener);
+  };
+}
+
+export function setActiveAvatarPersona(persona: AvatarPersonaId): void {
+  if (cachedAvatarHandoffState.persona === persona && !cachedAvatarHandoffState.handoffActive) {
+    return;
+  }
+  emitAvatarHandoffState({
+    ...cachedAvatarHandoffState,
+    persona,
+    handoffActive: false,
+    fromPersona: null,
+    reason: '',
+  });
+  emitBalqisSpeechUiState({
+    ...cachedSpeechUiState,
+    persona,
+    updatedAt: Date.now(),
+  });
+}
+
+export function handoffFromBunaToBalqis(reason = 'Pembelian & Checkout', showcaseMs = 12000): void {
+  if (typeof window !== 'undefined' && handoffShowcaseTimer !== null) {
+    window.clearTimeout(handoffShowcaseTimer);
+    handoffShowcaseTimer = null;
+  }
+  emitAvatarHandoffState({
+    persona: 'balqis',
+    handoffActive: true,
+    fromPersona: 'buna',
+    reason,
+    triggeredAt: Date.now(),
+  });
+  emitBalqisSpeechUiState({
+    ...cachedSpeechUiState,
+    persona: 'balqis',
+    updatedAt: Date.now(),
+  });
+  if (typeof window !== 'undefined' && showcaseMs > 0) {
+    handoffShowcaseTimer = window.setTimeout(() => {
+      handoffShowcaseTimer = null;
+      if (cachedAvatarHandoffState.handoffActive && cachedAvatarHandoffState.persona === 'balqis') {
+        emitAvatarHandoffState({
+          ...cachedAvatarHandoffState,
+          handoffActive: false,
+        });
+      }
+    }, showcaseMs);
+  }
+}
+
+export function handoffFromBalqisToBuna(reason = 'Styling & Mix-and-Match'): void {
+  if (typeof window !== 'undefined' && handoffShowcaseTimer !== null) {
+    window.clearTimeout(handoffShowcaseTimer);
+    handoffShowcaseTimer = null;
+  }
+  emitAvatarHandoffState({
+    persona: 'buna',
+    handoffActive: false,
+    fromPersona: 'balqis',
+    reason,
+    triggeredAt: Date.now(),
+  });
+  emitBalqisSpeechUiState({
+    ...cachedSpeechUiState,
+    persona: 'buna',
+    updatedAt: Date.now(),
+  });
+}
+
+export function clearAvatarHandoffShowcase(): void {
+  if (typeof window !== 'undefined' && handoffShowcaseTimer !== null) {
+    window.clearTimeout(handoffShowcaseTimer);
+    handoffShowcaseTimer = null;
+  }
+  if (cachedAvatarHandoffState.handoffActive) {
+    emitAvatarHandoffState({
+      ...cachedAvatarHandoffState,
+      handoffActive: false,
+    });
+  }
+}
 
 function emitBalqisSpeechUiState(nextState: BalqisSpeechUiState): void {
+  const withPersona: BalqisSpeechUiState = {
+    ...nextState,
+    persona: nextState.persona || cachedAvatarHandoffState.persona,
+  };
   if (
-    cachedSpeechUiState.speaking === nextState.speaking &&
-    cachedSpeechUiState.mood === nextState.mood &&
-    cachedSpeechUiState.text === nextState.text
+    cachedSpeechUiState.speaking === withPersona.speaking &&
+    cachedSpeechUiState.mood === withPersona.mood &&
+    cachedSpeechUiState.text === withPersona.text &&
+    cachedSpeechUiState.persona === withPersona.persona
   ) {
     return;
   }
-  cachedSpeechUiState = nextState;
+  cachedSpeechUiState = withPersona;
   speechStateListeners.forEach((cb) => {
     try {
-      cb(nextState);
+      cb(withPersona);
     } catch {
       // ignore subscriber errors
     }
@@ -681,7 +818,8 @@ export function subscribeBalqisSpeechState(
 export function setExternalBalqisSpeechState(
   speaking: boolean,
   text = '',
-  mood: BalqisSpeechMood = 'casual'
+  mood: BalqisSpeechMood = 'casual',
+  persona?: AvatarPersonaId
 ): void {
   if (!speaking) {
     clearVocalTelemetry();
@@ -690,6 +828,7 @@ export function setExternalBalqisSpeechState(
     speaking,
     mood: speaking ? mood : 'casual',
     text: speaking ? text.trim().slice(0, 180) : '',
+    persona: persona || cachedAvatarHandoffState.persona,
     updatedAt: Date.now(),
   });
 }
@@ -1290,10 +1429,12 @@ function updateBalqisMediaSession(
   onStop?: () => void,
   context?: { text?: string; mood?: BalqisSpeechMood }
 ): void {
+  const activePersona = cachedAvatarHandoffState.persona;
   emitBalqisSpeechUiState({
     speaking: active,
     mood: active ? context?.mood || 'casual' : 'casual',
     text: active ? (context?.text || '').trim().slice(0, 180) : '',
+    persona: activePersona,
     updatedAt: Date.now(),
   });
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
@@ -1305,7 +1446,10 @@ function updateBalqisMediaSession(
     }
     if (typeof window !== 'undefined' && 'MediaMetadata' in window) {
       ms.metadata = new MediaMetadata({
-        title: 'Balqis AI Stylist · Bunawan Atelier',
+        title:
+          activePersona === 'balqis'
+            ? 'BALQIS AI Sales Agent · Bunawan AI'
+            : 'BUNA AI Stylist · Bunawan AI',
         artist: cachedAudioRoute.isBluetooth
           ? `Audio Bluetooth (${cachedAudioRoute.outputLabel})`
           : 'Pemandu Suara Bunawan Atelier',

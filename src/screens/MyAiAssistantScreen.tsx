@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AtelierImage } from '../components/AtelierImage';
+import { BALQIS_PORTRAIT_IMG, BUNA_PORTRAIT_IMG } from '../components/BalqisSpeakingAvatar';
 import { MobileFloatingFooterDock } from '../components/MobileFloatingFooterDock';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp, MAP_PROVIDER_PRESETS } from '../data/initialData';
@@ -20,6 +21,8 @@ import {
 } from '../lib/styleProfile';
 import { AiChatMessage, AiChatSource, Product, ScreenId, ScreenParams } from '../types/atelier';
 import {
+  detectBalqisToBunaHandoffText,
+  detectBunaToBalqisHandoffText,
   dispatchBalqisUiAction,
   extractBalqisActionsFromReply,
   subscribeBalqisUiAction,
@@ -40,6 +43,8 @@ import {
   getPatientTurnWaitMs,
   getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
+  handoffFromBalqisToBuna,
+  handoffFromBunaToBalqis,
   isSingingReply,
   isSingingRequest,
   notifyMicReleasedForBluetooth,
@@ -51,6 +56,7 @@ import {
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
   subscribeAudioRouteChange,
+  subscribeAvatarHandoff,
   toggleBluetoothAudioMode,
   unlockBrowserSpeech,
   VadTurnCaptureHandle,
@@ -180,6 +186,30 @@ export function MyAiAssistantScreen() {
 
   const [mode, setMode] = useState<AiMode>(() => (params.aiMode === 'live' ? 'live' : 'text'));
   const [activePersona, setActivePersona] = useState<'stylist' | 'customer-care'>('stylist');
+  const activePersonaRef = useRef<'stylist' | 'customer-care'>('stylist');
+  activePersonaRef.current = activePersona;
+  const lastAvatarHandoffSyncRef = useRef<number>(0);
+
+  useEffect(() => {
+    return subscribeAvatarHandoff((next) => {
+      if (next.triggeredAt > 0 && next.triggeredAt !== lastAvatarHandoffSyncRef.current) {
+        lastAvatarHandoffSyncRef.current = next.triggeredAt;
+        const desired: 'stylist' | 'customer-care' = next.persona === 'balqis' ? 'customer-care' : 'stylist';
+        if (activePersonaRef.current !== desired) {
+          setActivePersona(desired);
+        }
+      }
+    });
+  }, []);
+
+  const handleSelectPersonaTab = (next: 'stylist' | 'customer-care') => {
+    setActivePersona(next);
+    if (next === 'customer-care') {
+      handoffFromBunaToBalqis('Beralih ke BALQIS · AI Sales Agent');
+    } else {
+      handoffFromBalqisToBuna('Kembali ke BUNA · AI Stylist');
+    }
+  };
   const BALQIS_CS_QUICK_PROMPTS = [
     'Rekomendasikan produk sesuai kebutuhan dan budget saya',
     'Bantu bandingkan produk beserta harga aktual, varian, dan stoknya',
@@ -938,6 +968,33 @@ export function MyAiAssistantScreen() {
         void handlePlayTts(aiMsg.id, replyText, { singing: shouldSing });
       }
 
+      const hasHandoffToBalqis = aiActions.some((a) => a.type === 'handoff-to-balqis');
+      const hasHandoffToBuna = aiActions.some((a) => a.type === 'handoff-to-buna');
+      const shouldHandoffToBalqis =
+        activePersona === 'stylist' && (hasHandoffToBalqis || detectBunaToBalqisHandoffText(replyText));
+      const shouldHandoffToBuna =
+        activePersona === 'customer-care' && (hasHandoffToBuna || detectBalqisToBunaHandoffText(replyText));
+
+      if (shouldHandoffToBalqis) {
+        setActivePersona('customer-care');
+        handoffFromBunaToBalqis('Handoff pembelian & checkout ke BALQIS');
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `handoff-balqis-${Date.now()}`,
+            role: 'assistant',
+            text: 'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI. Senang bisa membantu kamu menemukan produk yang tepat. Ada produk tertentu yang sudah kamu pilih atau ingin langsung aku bantu cek stok, varian, dan proses checkout?',
+            time: formatNowTime(),
+            agentRole: 'customer-care',
+            agentName: 'BALQIS',
+            engineProvider: 'BALQIS · Sales Handoff',
+          },
+        ]);
+      } else if (shouldHandoffToBuna) {
+        setActivePersona('stylist');
+        handoffFromBalqisToBuna('Kembali ke BUNA · AI Stylist');
+      }
+
       if (aiActions.length > 0) {
         window.setTimeout(() => {
           aiActions.forEach((act) => executeBalqisAction(act));
@@ -1489,6 +1546,13 @@ export function MyAiAssistantScreen() {
       if (willNavigate) {
         preserveSpeechOnUnmountRef.current = true;
       }
+      if (
+        !aiActions.some((a) => a.type === 'handoff-to-balqis') &&
+        detectBunaToBalqisHandoffText(replyText)
+      ) {
+        handoffFromBunaToBalqis('Handoff pembelian & checkout ke BALQIS');
+        setActivePersona('customer-care');
+      }
       speakInteractiveCallReply(replyText, () => {
         if (aiActions.length > 0) {
           aiActions.forEach((act) => executeBalqisAction(act));
@@ -1908,7 +1972,16 @@ export function MyAiAssistantScreen() {
               liveWsOutputBufRef.current = '';
               parsedOut.actions.forEach((act) => executeBalqisAction(act));
             }
-            appendLiveTranscript('assistant', msg.outputTranscript.replace(/\[\[BALQIS_ACTION:[\s\S]*?\]\]/gi, '').trim());
+            const cleanedOut = msg.outputTranscript.replace(/\[\[BALQIS_ACTION:[\s\S]*?\]\]/gi, '').trim();
+            if (
+              activePersonaRef.current === 'stylist' &&
+              !parsedOut.actions.some((a) => a.type === 'handoff-to-balqis') &&
+              detectBunaToBalqisHandoffText(liveWsOutputBufRef.current)
+            ) {
+              handoffFromBunaToBalqis('Handoff pembelian & checkout ke BALQIS');
+              setActivePersona('customer-care');
+            }
+            appendLiveTranscript('assistant', cleanedOut);
           }
           if (msg.turnComplete) {
             liveWsOutputBufRef.current = '';
@@ -2715,32 +2788,36 @@ export function MyAiAssistantScreen() {
                   type="button"
                   role="tab"
                   aria-selected={activePersona === 'stylist'}
-                  onClick={() => setActivePersona('stylist')}
-                  className={`px-3 py-1 rounded-full font-body text-[11.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                  onClick={() => handleSelectPersonaTab('stylist')}
+                  className={`px-2.5 py-1 rounded-full font-body text-[11.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
                     activePersona === 'stylist'
                       ? 'bg-light-primary text-light-on-primary shadow-sm'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    auto_awesome
-                  </span>
+                  <img
+                    src={BUNA_PORTRAIT_IMG}
+                    alt="BUNA"
+                    className="w-4 h-4 rounded-full object-cover object-top border border-white/50 shrink-0"
+                  />
                   <span>Buna · AI Stylist</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activePersona === 'customer-care'}
-                  onClick={() => setActivePersona('customer-care')}
-                  className={`px-3 py-1 rounded-full font-body text-[11.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
+                  onClick={() => handleSelectPersonaTab('customer-care')}
+                  className={`px-2.5 py-1 rounded-full font-body text-[11.5px] font-medium whitespace-nowrap transition-colors inline-flex items-center gap-1.5 ${
                     activePersona === 'customer-care'
-                      ? 'bg-glass-surface text-champagne-cream shadow-sm'
+                      ? 'bg-indigo-600 text-white shadow-sm'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                    support_agent
-                  </span>
+                  <img
+                    src={BALQIS_PORTRAIT_IMG}
+                    alt="BALQIS"
+                    className="w-4 h-4 rounded-full object-cover object-top border border-violet-200/70 shrink-0"
+                  />
                   <span>BALQIS · AI Sales Agent</span>
                 </button>
               </div>
@@ -3158,8 +3235,23 @@ export function MyAiAssistantScreen() {
                         }`}
                       >
                         {!isUser && !msg.error && (msg.agentName || msg.engineProvider) && (
-                          <div className="mb-1 flex flex-wrap items-center gap-1.5 text-[10.5px] font-body text-light-on-surface-variant">
-                            <span className="font-semibold text-light-primary">
+                          <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px] font-body text-light-on-surface-variant">
+                            <img
+                              src={msg.agentRole === 'customer-care' ? BALQIS_PORTRAIT_IMG : BUNA_PORTRAIT_IMG}
+                              alt={msg.agentRole === 'customer-care' ? 'BALQIS' : 'BUNA'}
+                              className={`w-5 h-5 rounded-full object-cover object-top border shrink-0 ${
+                                msg.agentRole === 'customer-care'
+                                  ? 'border-indigo-400/70'
+                                  : 'border-pink-400/60'
+                              }`}
+                            />
+                            <span
+                              className={`font-semibold ${
+                                msg.agentRole === 'customer-care'
+                                  ? 'text-indigo-700 dark:text-violet-300'
+                                  : 'text-light-primary'
+                              }`}
+                            >
                               {msg.agentName ||
                                 (msg.agentRole === 'customer-care'
                                   ? 'BALQIS'

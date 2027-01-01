@@ -106,6 +106,14 @@ export type BalqisUniversalAction =
       reason?: 'voice-inaudible' | 'user-request';
     }
   | {
+      type: 'handoff-to-balqis';
+      reason?: string;
+    }
+  | {
+      type: 'handoff-to-buna';
+      reason?: string;
+    }
+  | {
       type: 'add-youtube-playlist';
       query?: string;
       queries?: string[];
@@ -659,6 +667,30 @@ function convertJsonToBalqisAction(
     };
   }
 
+  if (
+    kind === 'handoff_to_balqis' ||
+    kind === 'handoff_balqis' ||
+    kind === 'hand_off_to_balqis' ||
+    kind === 'switch_to_balqis'
+  ) {
+    return {
+      type: 'handoff-to-balqis',
+      reason: typeof obj.reason === 'string' && obj.reason.trim() ? obj.reason.trim().slice(0, 120) : undefined,
+    };
+  }
+
+  if (
+    kind === 'handoff_to_buna' ||
+    kind === 'handoff_buna' ||
+    kind === 'hand_off_to_buna' ||
+    kind === 'switch_to_buna'
+  ) {
+    return {
+      type: 'handoff-to-buna',
+      reason: typeof obj.reason === 'string' && obj.reason.trim() ? obj.reason.trim().slice(0, 120) : undefined,
+    };
+  }
+
   if (kind === 'open_camera' || kind === 'camera') {
     const mode: 'photo' | 'qr' = obj.mode === 'qr' ? 'qr' : 'photo';
     const facing: 'user' | 'environment' = obj.facing === 'user' ? 'user' : 'environment';
@@ -803,3 +835,20 @@ function convertJsonToBalqisAction(
 
   return null;
 }
+
+const BUNA_TO_BALQIS_HANDOFF_REGEX =
+  /(?:f\.\s*purchase\s+handoff|(?:arahkan|teruskan|sambungkan|hubungkan|oper|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)\s+\*{0,2}balqis\*{0,2}|siap\s+dilanjutkan\s+oleh\s+\*{0,2}balqis\*{0,2})/i;
+
+export function detectBunaToBalqisHandoffText(text: string): boolean {
+  if (!text) return false;
+  return BUNA_TO_BALQIS_HANDOFF_REGEX.test(text);
+}
+
+const BALQIS_TO_BUNA_HANDOFF_REGEX =
+  /(?:(?:arahkan|teruskan|sambungkan|hubungkan|oper|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)\s+\*{0,2}buna\*{0,2})/i;
+
+export function detectBalqisToBunaHandoffText(text: string): boolean {
+  if (!text) return false;
+  return BALQIS_TO_BUNA_HANDOFF_REGEX.test(text);
+}
+

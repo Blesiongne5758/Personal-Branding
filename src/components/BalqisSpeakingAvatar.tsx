@@ -2,18 +2,24 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAtelier } from '../context/AtelierContext';
 import { useLongPressStandby } from '../hooks/useLongPressStandby';
 import {
+  AvatarHandoffState,
+  AvatarPersonaId,
   BalqisAnimeViseme,
   BalqisSpeechUiState,
   buildStandbyGreetingText,
   cancelAllBrowserSpeech,
+  clearAvatarHandoffShowcase,
+  getAvatarHandoffState,
   getBalqisSpeechTelemetry,
   getBalqisSpeechUiState,
   speakWithGeminiOrBrowser,
+  subscribeAvatarHandoff,
   subscribeBalqisSpeechState,
   unlockBrowserSpeech,
 } from '../utils/stylistSpeech';
 
-const balqisAnimePortraitImg = '/assets/aistudio/file_00000000f71092119b4d0cd5cf9b28cc_5a291c8b.png';
+export const BUNA_PORTRAIT_IMG = '/assets/aistudio/file_00000000f71092119b4d0cd5cf9b28cc_5a291c8b.png';
+export const BALQIS_PORTRAIT_IMG = '/assets/aistudio/Screenshot_20270101_194628_ChatGPT_c791344e.jpg';
 
 const GRACE_HOLD_MS = 220;
 const EXIT_TRANSITION_MS = 360;
@@ -28,6 +34,7 @@ interface AnimeEyeMetric {
 }
 
 interface CalibratedAnimeRig {
+  hasKitten: boolean;
   leftEye: AnimeEyeMetric;
   rightEye: AnimeEyeMetric;
   kittenLeftEye: AnimeEyeMetric;
@@ -38,6 +45,13 @@ interface CalibratedAnimeRig {
     halfW: number;
     tiltRad: number;
   };
+  cheekLeftCenter: [number, number, number, number];
+  cheekRightCenter: [number, number, number, number];
+  chinCenter: [number, number, number, number];
+  pivotXNorm: number;
+  pivotYNorm: number;
+  centerBiasX: number;
+  sparkleAnchors: Array<[number, number]>;
   skinUpper: string;
   skinLeft: string;
   skinRight: string;
@@ -191,14 +205,131 @@ function sampleCleanSkinRgb(
   return fallback;
 }
 
+function calibrateBalqisSalesPortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
+  // Exact eye/mouth tilt & coordinates measured from uploaded BALQIS portrait (1080x1103)
+  const tilt = 0.083;
+  const defaults: CalibratedAnimeRig = {
+    hasKitten: false,
+    leftEye: { cx: 0.465, cy: 0.347, rx: 0.036, ry: 0.0145, tiltRad: tilt, lidColor: 'rgb(228,176,148)' },
+    rightEye: { cx: 0.600, cy: 0.358, rx: 0.034, ry: 0.0150, tiltRad: tilt, lidColor: 'rgb(230,178,150)' },
+    kittenLeftEye: { cx: 0.653, cy: 0.678, rx: 0.025, ry: 0.015, tiltRad: 0.19, lidColor: 'rgb(232,226,220)' },
+    kittenRightEye: { cx: 0.736, cy: 0.696, rx: 0.025, ry: 0.016, tiltRad: 0.19, lidColor: 'rgb(226,220,214)' },
+    mouth: { cx: 0.517, cy: 0.463, halfW: 0.047, tiltRad: tilt },
+    cheekLeftCenter: [0.432, 0.415, 0.105, 0.070],
+    cheekRightCenter: [0.602, 0.422, 0.095, 0.065],
+    chinCenter: [0.515, 0.512, 0.130, 0.055],
+    pivotXNorm: 0.52,
+    pivotYNorm: 0.58,
+    centerBiasX: 0.52,
+    sparkleAnchors: [
+      [0.36, 0.28],
+      [0.69, 0.29],
+      [0.35, 0.44],
+      [0.71, 0.46],
+      [0.52, 0.14],
+    ],
+    skinUpper: 'rgb(232,184,154)',
+    skinLeft: 'rgb(238,192,162)',
+    skinRight: 'rgb(224,174,144)',
+    skinLower: 'rgb(236,188,158)',
+    lipUpperTint: 'rgb(184,96,82)',
+    lipLowerTint: 'rgb(206,110,94)',
+    lipShadow: 'rgb(138,62,52)',
+    lipDarkLine: 'rgb(74,34,28)',
+    chinPatch: null,
+    leftCheekPatch: null,
+    rightCheekPatch: null,
+  };
+
+  if (typeof document === 'undefined' || !img.naturalWidth || !img.naturalHeight) {
+    return defaults;
+  }
+
+  try {
+    const sw = 300;
+    const sh = Math.round((img.naturalHeight / img.naturalWidth) * sw) || 306;
+    const scanCanvas = document.createElement('canvas');
+    scanCanvas.width = sw;
+    scanCanvas.height = sh;
+    const sctx = scanCanvas.getContext('2d', { willReadFrequently: true });
+    if (!sctx) return defaults;
+
+    sctx.drawImage(img, 0, 0, sw, sh);
+    const { data } = sctx.getImageData(0, 0, sw, sh);
+
+    const leftLid = sampleCleanSkinRgb(
+      data,
+      sw,
+      sh,
+      [
+        [0.465, 0.326],
+        [0.452, 0.328],
+        [0.478, 0.324],
+      ],
+      defaults.leftEye.lidColor,
+      140
+    );
+    const rightLid = sampleCleanSkinRgb(
+      data,
+      sw,
+      sh,
+      [
+        [0.600, 0.336],
+        [0.588, 0.338],
+        [0.612, 0.334],
+      ],
+      defaults.rightEye.lidColor,
+      140
+    );
+
+    const skinUpper = sampleRegionAverageRgb(data, sw, sh, 0.517, 0.436, 2);
+    const skinLeft = sampleRegionAverageRgb(data, sw, sh, 0.456, 0.462, 2);
+    const skinRight = sampleRegionAverageRgb(data, sw, sh, 0.576, 0.468, 2);
+    const skinLower = sampleRegionAverageRgb(data, sw, sh, 0.515, 0.494, 2);
+    const lipUpperTint = sampleRegionAverageRgb(data, sw, sh, 0.517, 0.454, 2);
+    const lipLowerTint = sampleRegionAverageRgb(data, sw, sh, 0.517, 0.474, 2);
+
+    return {
+      ...defaults,
+      leftEye: { ...defaults.leftEye, lidColor: leftLid },
+      rightEye: { ...defaults.rightEye, lidColor: rightLid },
+      skinUpper,
+      skinLeft,
+      skinRight,
+      skinLower,
+      lipUpperTint,
+      lipLowerTint,
+      chinPatch: buildFeatheredPatch(img, 0.515, 0.512, 0.130, 0.055, 0.94, 0.62),
+      leftCheekPatch: buildFeatheredPatch(img, 0.432, 0.415, 0.105, 0.070, 0.88, 0.55),
+      rightCheekPatch: buildFeatheredPatch(img, 0.602, 0.422, 0.095, 0.065, 0.88, 0.55),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
 function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
   const defaultTilt = -0.252; // Measured -14.4° gentle head tilt of the new portrait
   const defaults: CalibratedAnimeRig = {
+    hasKitten: true,
     leftEye: { cx: 0.391, cy: 0.236, rx: 0.041, ry: 0.017, tiltRad: defaultTilt, lidColor: 'rgb(228,174,149)' },
     rightEye: { cx: 0.519, cy: 0.200, rx: 0.040, ry: 0.0165, tiltRad: defaultTilt, lidColor: 'rgb(232,178,153)' },
     kittenLeftEye: { cx: 0.653, cy: 0.678, rx: 0.025, ry: 0.015, tiltRad: 0.19, lidColor: 'rgb(232,226,220)' },
     kittenRightEye: { cx: 0.736, cy: 0.696, rx: 0.025, ry: 0.016, tiltRad: 0.19, lidColor: 'rgb(226,220,214)' },
     mouth: { cx: 0.4865, cy: 0.328, halfW: 0.0485, tiltRad: defaultTilt },
+    cheekLeftCenter: [0.378, 0.284, 0.125, 0.088],
+    cheekRightCenter: [0.548, 0.246, 0.118, 0.082],
+    chinCenter: [0.498, 0.382, 0.165, 0.068],
+    pivotXNorm: 0.47,
+    pivotYNorm: 0.62,
+    centerBiasX: 0.46,
+    sparkleAnchors: [
+      [0.34, 0.21],
+      [0.57, 0.16],
+      [0.36, 0.31],
+      [0.58, 0.27],
+      [0.64, 0.61],
+    ],
     skinUpper: 'rgb(226,172,148)',
     skinLeft: 'rgb(238,186,160)',
     skinRight: 'rgb(238,190,162)',
@@ -327,6 +458,7 @@ function calibrateAnimePortraitRig(img: HTMLImageElement): CalibratedAnimeRig {
     const lipLowerTint = sampleRegionAverageRgb(data, sw, sh, 0.492, 0.352, 2);
 
     return {
+      ...defaults,
       leftEye: { ...defaults.leftEye, tiltRad: mouthTilt, lidColor: leftLid },
       rightEye: { ...defaults.rightEye, tiltRad: mouthTilt, lidColor: rightLid },
       kittenLeftEye: { ...defaults.kittenLeftEye, lidColor: kittenLidL },
@@ -376,11 +508,13 @@ function drawFourPointSparkle(
 export interface BalqisSpeakingAvatarProps {
   embeddedVariant?: 'mobile-hero' | 'desktop-hero';
   onOpenAi?: () => void;
+  personaOverride?: AvatarPersonaId;
 }
 
 export function BalqisSpeakingAvatar({
   embeddedVariant,
   onOpenAi,
+  personaOverride,
 }: BalqisSpeakingAvatarProps = {}) {
   const {
     aiSettings,
@@ -392,7 +526,19 @@ export function BalqisSpeakingAvatar({
     screen,
   } = useAtelier();
   const [speechState, setSpeechState] = useState<BalqisSpeechUiState>(() => getBalqisSpeechUiState());
+  const [handoffState, setHandoffState] = useState<AvatarHandoffState>(() => getAvatarHandoffState());
   const [imageError, setImageError] = useState(false);
+
+  const isEmbedded = Boolean(embeddedVariant);
+  const effectivePersona: AvatarPersonaId = personaOverride
+    ? personaOverride
+    : isEmbedded
+      ? 'buna'
+      : handoffState.persona;
+  const isBalqisPersona = effectivePersona === 'balqis';
+  const activePortraitSrc = isBalqisPersona ? BALQIS_PORTRAIT_IMG : BUNA_PORTRAIT_IMG;
+  const activePersonaRef = useRef<AvatarPersonaId>(effectivePersona);
+  activePersonaRef.current = effectivePersona;
 
   // Interactive animation refs (60fps smooth with zero React re-renders)
   const isHoveredRef = useRef(false);
@@ -408,13 +554,22 @@ export function BalqisSpeakingAvatar({
 
   const spawnSparkles = useCallback((count: number, now = performance.now()) => {
     const arr = sparklesRef.current;
-    const anchors: Array<[number, number]> = [
-      [0.34, 0.21],
-      [0.57, 0.16],
-      [0.36, 0.31],
-      [0.58, 0.27],
-      [0.64, 0.61],
-    ];
+    const anchors: Array<[number, number]> =
+      activePersonaRef.current === 'balqis'
+        ? [
+            [0.36, 0.28],
+            [0.69, 0.29],
+            [0.35, 0.44],
+            [0.71, 0.46],
+            [0.52, 0.14],
+          ]
+        : [
+            [0.34, 0.21],
+            [0.57, 0.16],
+            [0.36, 0.31],
+            [0.58, 0.27],
+            [0.64, 0.61],
+          ];
     for (let i = 0; i < count; i++) {
       const [ax, ay] = anchors[Math.floor(Math.random() * anchors.length)];
       arr.push({
@@ -523,7 +678,6 @@ export function BalqisSpeakingAvatar({
     Math.ceil((3000 * (100 - balqisHold.holdProgress)) / 100000)
   );
 
-  const isEmbedded = Boolean(embeddedVariant);
   const isSpeakingNow = Boolean(aiSettings.enabled && (speechState.speaking || aiStandbySpeaking));
 
   // Floating frame drag-anywhere & double-tap-to-hide (non-home pages only)
@@ -605,7 +759,7 @@ export function BalqisSpeakingAvatar({
         aiSettings.enabled &&
           screen !== 'home' &&
           !dismissedUntilSpeak &&
-          (speechState.speaking || aiStandbyActive)
+          (speechState.speaking || aiStandbyActive || handoffState.handoffActive)
       );
 
   const [mounted, setMounted] = useState(isActiveVisible);
@@ -633,37 +787,108 @@ export function BalqisSpeakingAvatar({
   }, [applyFloatingPos, clampFloatingPos, isEmbedded, mounted]);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bunaImgRef = useRef<HTMLImageElement | null>(null);
+  const bunaRigRef = useRef<CalibratedAnimeRig | null>(null);
+  const balqisImgRef = useRef<HTMLImageElement | null>(null);
+  const balqisRigRef = useRef<CalibratedAnimeRig | null>(null);
   const portraitImgRef = useRef<HTMLImageElement | null>(null);
   const animeRigRef = useRef<CalibratedAnimeRig | null>(null);
+  const lastHandoffAtRef = useRef<number>(0);
   const [imageReady, setImageReady] = useState(false);
 
   useEffect(() => {
     return subscribeBalqisSpeechState(setSpeechState);
   }, []);
 
-  // Preload the new anime portrait & calibrate head-tilt-aware facial rig once
+  useEffect(() => {
+    return subscribeAvatarHandoff((next) => {
+      setHandoffState(next);
+      if (next.triggeredAt > 0 && next.triggeredAt !== lastHandoffAtRef.current) {
+        lastHandoffAtRef.current = next.triggeredAt;
+        if (next.handoffActive) {
+          setDismissedUntilSpeak(false);
+        }
+        triggerHappyReaction(true);
+        spawnSparkles(8);
+      }
+    });
+  }, [spawnSparkles, triggerHappyReaction]);
+
+  // Dual-preload BOTH BUNA and BALQIS portraits & calibrate head-tilt-aware facial rigs once
   useEffect(() => {
     let disposed = false;
-    const img = new Image();
-    img.referrerPolicy = 'no-referrer';
-    img.onload = () => {
+
+    const markReadyIfActive = () => {
       if (disposed) return;
-      portraitImgRef.current = img;
-      animeRigRef.current = calibrateAnimePortraitRig(img);
-      setImageError(false);
-      setImageReady(true);
-      // Greet with a subtle warm smile once loaded
+      const wantsBalqis = activePersonaRef.current === 'balqis';
+      const preferredImg = wantsBalqis ? balqisImgRef.current : bunaImgRef.current;
+      const preferredRig = wantsBalqis ? balqisRigRef.current : bunaRigRef.current;
+      const fallbackImg = bunaImgRef.current || balqisImgRef.current;
+      const fallbackRig = bunaRigRef.current || balqisRigRef.current;
+      if (preferredImg && preferredRig) {
+        portraitImgRef.current = preferredImg;
+        animeRigRef.current = preferredRig;
+        setImageError(false);
+        setImageReady(true);
+      } else if (fallbackImg && fallbackRig) {
+        portraitImgRef.current = fallbackImg;
+        animeRigRef.current = fallbackRig;
+        setImageError(false);
+        setImageReady(true);
+      }
+    };
+
+    const bunaImg = new Image();
+    bunaImg.referrerPolicy = 'no-referrer';
+    bunaImg.onload = () => {
+      if (disposed) return;
+      bunaImgRef.current = bunaImg;
+      bunaRigRef.current = calibrateAnimePortraitRig(bunaImg);
+      markReadyIfActive();
       smileBoostUntilRef.current = performance.now() + 2400;
     };
-    img.onerror = () => {
+    bunaImg.onerror = () => {
       if (disposed) return;
-      setImageError(true);
+      if (!balqisImgRef.current && activePersonaRef.current !== 'balqis') {
+        setImageError(true);
+      }
     };
-    img.src = balqisAnimePortraitImg;
+    bunaImg.src = BUNA_PORTRAIT_IMG;
+
+    const balqisImg = new Image();
+    balqisImg.referrerPolicy = 'no-referrer';
+    balqisImg.onload = () => {
+      if (disposed) return;
+      balqisImgRef.current = balqisImg;
+      balqisRigRef.current = calibrateBalqisSalesPortraitRig(balqisImg);
+      markReadyIfActive();
+    };
+    balqisImg.onerror = () => {
+      if (disposed) return;
+      if (!bunaImgRef.current && activePersonaRef.current === 'balqis') {
+        setImageError(true);
+      }
+    };
+    balqisImg.src = BALQIS_PORTRAIT_IMG;
+
     return () => {
       disposed = true;
     };
   }, []);
+
+  // Switch active portrait/rig immediately on persona handoff with zero flash
+  useEffect(() => {
+    const targetImg = effectivePersona === 'balqis' ? balqisImgRef.current : bunaImgRef.current;
+    const targetRig = effectivePersona === 'balqis' ? balqisRigRef.current : bunaRigRef.current;
+    if (targetImg && targetRig) {
+      portraitImgRef.current = targetImg;
+      animeRigRef.current = targetRig;
+      setImageError(false);
+      setImageReady(true);
+      triggerHappyReaction(true);
+      spawnSparkles(6);
+    }
+  }, [effectivePersona, spawnSparkles, triggerHappyReaction]);
 
   // Smooth debounced entrance & exit lifecycle (no flicker between sequential clauses)
   useEffect(() => {
@@ -747,7 +972,25 @@ export function BalqisSpeakingAvatar({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const activeIsBalqis = activePersonaRef.current === 'balqis';
+      const frameImg =
+        (activeIsBalqis ? balqisImgRef.current : bunaImgRef.current) ||
+        portraitImgRef.current ||
+        bunaImgRef.current ||
+        balqisImgRef.current;
+      const frameRig =
+        (activeIsBalqis ? balqisRigRef.current : bunaRigRef.current) ||
+        animeRigRef.current ||
+        bunaRigRef.current ||
+        balqisRigRef.current;
+      if (!frameImg || !frameRig) {
+        rafId = window.requestAnimationFrame(drawFrame);
+        return;
+      }
+      const activeImg = frameImg;
+      const activeRig = frameRig;
+
+      const imgAspect = activeImg.naturalWidth / Math.max(1, activeImg.naturalHeight);
       const boxAspect = targetW / Math.max(1, targetH);
       let drawW = targetW;
       let drawH = targetH;
@@ -759,8 +1002,8 @@ export function BalqisSpeakingAvatar({
       } else {
         drawH = targetH;
         drawW = targetH * imgAspect;
-        // Center horizontally so both Balqis's tilted face and the tabby kitten frame cleanly
-        drawX = (targetW - drawW) * 0.46;
+        // Center horizontally using calibrated persona center bias
+        drawX = (targetW - drawW) * activeRig.centerBiasX;
       }
 
       ctx.clearRect(0, 0, targetW, targetH);
@@ -768,7 +1011,7 @@ export function BalqisSpeakingAvatar({
       ctx.imageSmoothingQuality = 'high';
 
       if (prefersReducedMotion) {
-        ctx.drawImage(img, drawX, drawY, drawW, drawH);
+        ctx.drawImage(activeImg, drawX, drawY, drawW, drawH);
         return;
       }
 
@@ -898,8 +1141,8 @@ export function BalqisSpeakingAvatar({
         holdRatio * 0.018;
 
       ctx.save();
-      const pivotX = drawX + drawW * 0.47;
-      const pivotY = drawY + drawH * 0.62;
+      const pivotX = drawX + drawW * activeRig.pivotXNorm;
+      const pivotY = drawY + drawH * activeRig.pivotYNorm;
       ctx.translate(
         pivotX + parallaxShiftX,
         pivotY + breatheY + bounceY + parallaxShiftY + nodOffset * drawH - curMouth.openY * drawH * 0.0014
@@ -908,8 +1151,8 @@ export function BalqisSpeakingAvatar({
       ctx.scale(subtleZoom, subtleZoom);
       ctx.translate(-pivotX, -pivotY);
 
-      // 1. Master Newly Uploaded Anime Portrait
-      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+      // 1. Master Active Portrait (BUNA or BALQIS)
+      ctx.drawImage(activeImg, drawX, drawY, drawW, drawH);
 
       // 1b. Soft lifted cheeks & warm rose-peach blush bloom responsive to smiling/hover/holding
       if (smileAmount > 0.14) {
@@ -933,7 +1176,7 @@ export function BalqisSpeakingAvatar({
             ctx.save();
             ctx.globalAlpha = Math.min(0.82, liftNorm * 0.78);
             ctx.translate(targetCx, targetCy);
-            ctx.rotate(rig.mouth.tiltRad);
+            ctx.rotate(activeRig.mouth.tiltRad);
             ctx.scale(cheekScaleX, cheekScaleY);
             ctx.drawImage(patch, -(drawW * nw) * 0.5, -(drawH * nh) * 0.5, drawW * nw, drawH * nh);
             ctx.restore();
@@ -944,7 +1187,7 @@ export function BalqisSpeakingAvatar({
           const blushRx = drawW * 0.056;
           const blushRy = drawH * 0.028;
           ctx.translate(targetCx, targetCy - drawH * 0.003);
-          ctx.rotate(rig.mouth.tiltRad);
+          ctx.rotate(activeRig.mouth.tiltRad);
           ctx.scale(1, blushRy / blushRx);
           const blushAlpha = Math.min(0.24, 0.03 + liftNorm * 0.16 + holdRatio * 0.06);
           const blushGrad = ctx.createRadialGradient(0, 0, blushRx * 0.08, 0, 0, blushRx);
@@ -958,16 +1201,18 @@ export function BalqisSpeakingAvatar({
           ctx.restore();
         };
 
-        renderAnimatedCheek(rig.leftCheekPatch, 0.378, 0.284, 0.125, 0.088, -1);
-        renderAnimatedCheek(rig.rightCheekPatch, 0.548, 0.246, 0.118, 0.082, 1);
+        const [lcx, lcy, lcw, lch] = activeRig.cheekLeftCenter;
+        const [rcx, rcy, rcw, rch] = activeRig.cheekRightCenter;
+        renderAnimatedCheek(activeRig.leftCheekPatch, lcx, lcy, lcw, lch, -1);
+        renderAnimatedCheek(activeRig.rightCheekPatch, rcx, rcy, rcw, rch, 1);
       }
 
       // 2. Tilt-Aligned Glossy Rosy-Coral Lips, Cupid's Bow, Cavity, Teeth & Subtle Chin Displacement
       const blendOverlay = Math.min(1, mouthRigBlend);
       if (blendOverlay > 0.03) {
-        const mCx = drawX + drawW * rig.mouth.cx;
-        const mCy = drawY + drawH * rig.mouth.cy;
-        const baseHalfW = drawW * rig.mouth.halfW;
+        const mCx = drawX + drawW * activeRig.mouth.cx;
+        const mCy = drawY + drawH * activeRig.mouth.cy;
+        const baseHalfW = drawW * activeRig.mouth.halfW;
         const smileExtraW = Math.max(0, smileAmount - 0.35) * 0.12;
         const mouthHalfW = baseHalfW * (curMouth.widthScale + smileExtraW);
         const maxOpenPx = drawH * (isSinging ? 0.030 : 0.024);
@@ -978,15 +1223,16 @@ export function BalqisSpeakingAvatar({
         const lowerLipThick = drawH * (0.0098 + curMouth.roundness * 0.0008);
 
         // Move chin patch softly downward along her tilted head axis on wider vowels
-        if (rig.chinPatch && jawShiftPx > 0.22) {
-          const dx = -Math.sin(rig.mouth.tiltRad) * jawShiftPx;
-          const dy = Math.cos(rig.mouth.tiltRad) * jawShiftPx;
-          const cw = drawW * 0.165;
-          const ch = drawH * 0.068;
+        if (activeRig.chinPatch && jawShiftPx > 0.22) {
+          const dx = -Math.sin(activeRig.mouth.tiltRad) * jawShiftPx;
+          const dy = Math.cos(activeRig.mouth.tiltRad) * jawShiftPx;
+          const [chx, chy, chw, chh] = activeRig.chinCenter;
+          const cw = drawW * chw;
+          const ch = drawH * chh;
           ctx.drawImage(
-            rig.chinPatch,
-            drawX + drawW * 0.498 - cw * 0.5 + dx,
-            drawY + drawH * 0.382 - ch * 0.5 + dy,
+            activeRig.chinPatch,
+            drawX + drawW * chx - cw * 0.5 + dx,
+            drawY + drawH * chy - ch * 0.5 + dy,
             cw,
             ch
           );
@@ -995,7 +1241,7 @@ export function BalqisSpeakingAvatar({
         // Everything inside mouth rendering runs in Balqis's exact head-tilt local coordinates!
         ctx.save();
         ctx.translate(mCx, mCy);
-        ctx.rotate(rig.mouth.tiltRad);
+        ctx.rotate(activeRig.mouth.tiltRad);
         ctx.globalAlpha = blendOverlay;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -1009,15 +1255,15 @@ export function BalqisSpeakingAvatar({
         ctx.clip();
 
         const skinGrad = ctx.createLinearGradient(0, -eraseRy, 0, eraseRy);
-        skinGrad.addColorStop(0, rig.skinUpper);
-        skinGrad.addColorStop(0.46, rig.skinLeft);
-        skinGrad.addColorStop(1, rig.skinLower);
+        skinGrad.addColorStop(0, activeRig.skinUpper);
+        skinGrad.addColorStop(0.46, activeRig.skinLeft);
+        skinGrad.addColorStop(1, activeRig.skinLower);
         ctx.fillStyle = skinGrad;
         ctx.fillRect(-eraseRx - 2, -eraseRy - 2, eraseRx * 2 + 4, eraseRy * 2 + 4);
 
         const edgeGrad = ctx.createRadialGradient(0, 0, eraseRx * 0.34, 0, 0, eraseRx * 1.04);
         edgeGrad.addColorStop(0, 'rgba(0,0,0,0)');
-        edgeGrad.addColorStop(1, rig.skinRight);
+        edgeGrad.addColorStop(1, activeRig.skinRight);
         ctx.fillStyle = edgeGrad;
         ctx.fillRect(-eraseRx, -eraseRy, eraseRx * 2, eraseRy * 2);
         ctx.restore();
@@ -1136,8 +1382,8 @@ export function BalqisSpeakingAvatar({
 
         // 2b. Soft glossy rosy-coral upper lip matching portrait tone
         const upperLipGrad = ctx.createLinearGradient(0, bowPeakY, 0, topInnerY);
-        upperLipGrad.addColorStop(0, rig.lipUpperTint);
-        upperLipGrad.addColorStop(0.65, rig.lipShadow);
+        upperLipGrad.addColorStop(0, activeRig.lipUpperTint);
+        upperLipGrad.addColorStop(0.65, activeRig.lipShadow);
         upperLipGrad.addColorStop(1, '#7D322E');
         ctx.fillStyle = upperLipGrad;
         traceUpperLip();
@@ -1154,9 +1400,9 @@ export function BalqisSpeakingAvatar({
         // 2c. Soft glossy peach-rose lower lip matching portrait tone
         const lowerLipGrad = ctx.createLinearGradient(0, botInnerY, 0, lowerOuterY);
         lowerLipGrad.addColorStop(0, '#A54840');
-        lowerLipGrad.addColorStop(0.32, rig.lipLowerTint);
+        lowerLipGrad.addColorStop(0.32, activeRig.lipLowerTint);
         lowerLipGrad.addColorStop(0.84, '#E08276');
-        lowerLipGrad.addColorStop(1, rig.lipShadow);
+        lowerLipGrad.addColorStop(1, activeRig.lipShadow);
         ctx.fillStyle = lowerLipGrad;
         traceLowerLip();
         ctx.fill();
@@ -1188,7 +1434,7 @@ export function BalqisSpeakingAvatar({
         ctx.fill();
 
         // Fine delicate anime ink lip contour
-        ctx.strokeStyle = rig.lipDarkLine;
+        ctx.strokeStyle = activeRig.lipDarkLine;
         ctx.lineWidth = Math.max(0.8, drawW * 0.0022);
         traceUpperLip();
         ctx.stroke();
@@ -1326,12 +1572,12 @@ export function BalqisSpeakingAvatar({
         ctx.restore();
       };
 
-      renderTiltedHappyEyeCheek(rig.leftEye, leftEyeClose);
-      renderTiltedHappyEyeCheek(rig.rightEye, rightEyeClose);
-      renderTiltedEyeBlink(rig.leftEye, leftEyeClose, false);
-      renderTiltedEyeBlink(rig.rightEye, rightEyeClose, rightWinkAmount > 0.2);
+      renderTiltedHappyEyeCheek(activeRig.leftEye, leftEyeClose);
+      renderTiltedHappyEyeCheek(activeRig.rightEye, rightEyeClose);
+      renderTiltedEyeBlink(activeRig.leftEye, leftEyeClose, false);
+      renderTiltedEyeBlink(activeRig.rightEye, rightEyeClose, rightWinkAmount > 0.2);
 
-      // 4. Cute Independent Slow Blink on the Tabby Kitten!
+      // 4. Cute Independent Slow Blink on the Tabby Kitten (only on portraits with a kitten!)
       let kittenBlink = 0;
       const kElapsed = now - nextKittenBlinkAt;
       const KITTEN_BLINK_MS = 230;
@@ -1341,7 +1587,7 @@ export function BalqisSpeakingAvatar({
       } else if (kElapsed > KITTEN_BLINK_MS) {
         nextKittenBlinkAt = now + 3600 + Math.random() * 4400;
       }
-      if (kittenBlink > 0.04) {
+      if (activeRig.hasKitten && kittenBlink > 0.04) {
         const renderKittenBlink = (eye: AnimeEyeMetric) => {
           const ecx = drawX + drawW * eye.cx;
           const ecy = drawY + drawH * eye.cy;
@@ -1365,8 +1611,8 @@ export function BalqisSpeakingAvatar({
           ctx.stroke();
           ctx.restore();
         };
-        renderKittenBlink(rig.kittenLeftEye);
-        renderKittenBlink(rig.kittenRightEye);
+        renderKittenBlink(activeRig.kittenLeftEye);
+        renderKittenBlink(activeRig.kittenRightEye);
       }
 
       // 5. Delicate Eye Sparkle Glint & Graceful Brow Lift
@@ -1407,10 +1653,10 @@ export function BalqisSpeakingAvatar({
         }
         ctx.restore();
       };
-      renderEyeGlintAndBrow(rig.leftEye, leftEyeClose, -1);
-      renderEyeGlintAndBrow(rig.rightEye, rightEyeClose, 1);
+      renderEyeGlintAndBrow(activeRig.leftEye, leftEyeClose, -1);
+      renderEyeGlintAndBrow(activeRig.rightEye, rightEyeClose, 1);
 
-      // 6. Floating Soft Pink & Champagne Star Sparkles on smile/tap/hold/speech
+      // 6. Floating Star Sparkles (pink/champagne for BUNA, royal violet/champagne for BALQIS)
       const sparkles = sparklesRef.current;
       for (let i = sparkles.length - 1; i >= 0; i--) {
         const sp = sparkles[i];
@@ -1424,14 +1670,14 @@ export function BalqisSpeakingAvatar({
         const sx = drawX + drawW * (sp.x + sp.vx * (age / 1000));
         const sy = drawY + drawH * (sp.y + sp.vy * (age / 1000));
         const sRad = drawW * sp.size * (0.65 + 0.35 * Math.sin(tSec * 9 + sp.phase));
-        drawFourPointSparkle(
-          ctx,
-          sx,
-          sy,
-          sRad,
-          fade * 0.92,
-          sp.pink ? 'rgba(255, 198, 224, 0.95)' : 'rgba(255, 248, 228, 0.95)'
-        );
+        const sparkleColor = activeIsBalqis
+          ? sp.pink
+            ? 'rgba(196, 181, 253, 0.95)'
+            : 'rgba(255, 248, 228, 0.95)'
+          : sp.pink
+            ? 'rgba(255, 198, 224, 0.95)'
+            : 'rgba(255, 248, 228, 0.95)';
+        drawFourPointSparkle(ctx, sx, sy, sRad, fade * 0.92, sparkleColor);
       }
 
       ctx.restore();
@@ -1447,7 +1693,7 @@ export function BalqisSpeakingAvatar({
   if (!mounted) return null;
 
   const isSinging = speechState.mood === 'singing';
-  const assistantName = aiSettings.assistantName?.trim() || 'Buna';
+  const assistantName = isBalqisPersona ? 'BALQIS' : aiSettings.assistantName?.trim() || 'Buna';
   const isMapScreen = screen === 'map-nav';
 
   const handleMuteVoice = () => {
@@ -1458,9 +1704,12 @@ export function BalqisSpeakingAvatar({
   const handlePlayGreeting = () => {
     triggerHappyReaction(true);
     unlockBrowserSpeech();
+    const greetingText = isBalqisPersona
+      ? 'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI. Senang bisa membantu kamu menemukan produk yang tepat. Ada produk tertentu yang sedang kamu cari atau ingin aku bantu rekomendasikan?'
+      : buildStandbyGreetingText(assistantName);
     speakWithGeminiOrBrowser({
-      text: buildStandbyGreetingText(assistantName),
-      voiceName: aiSettings.voiceName || 'Zephyr',
+      text: greetingText,
+      voiceName: isBalqisPersona ? 'Kore' : aiSettings.voiceName || 'Zephyr',
       rate: 0.95,
       onStart: () => setAiStandbySpeaking(true),
       onEnd: () => setAiStandbySpeaking(false),
@@ -1539,8 +1788,8 @@ export function BalqisSpeakingAvatar({
                 <>
                   {!imageReady && (
                     <img
-                      src={balqisAnimePortraitImg}
-                      alt={`Animasi anime ${assistantName} di hero Bunawan Atelier`}
+                      src={activePortraitSrc}
+                      alt={`Animasi ${assistantName} di hero Bunawan Atelier`}
                       referrerPolicy="no-referrer"
                       draggable={false}
                       onError={() => setImageError(true)}
@@ -1550,7 +1799,7 @@ export function BalqisSpeakingAvatar({
                   <canvas
                     ref={canvasRef}
                     role="img"
-                    aria-label={`Animasi anime ${assistantName} AI Stylist`}
+                    aria-label={`Animasi ${assistantName} ${isBalqisPersona ? 'AI Sales Agent' : 'AI Stylist'}`}
                     className={`w-full h-full block select-none pointer-events-none ${
                       imageReady ? 'opacity-100' : 'opacity-0'
                     }`}
@@ -1558,8 +1807,8 @@ export function BalqisSpeakingAvatar({
                 </>
               ) : (
                 <img
-                  src={balqisAnimePortraitImg}
-                  alt={`Animasi anime ${assistantName}`}
+                  src={activePortraitSrc}
+                  alt={`Animasi ${assistantName}`}
                   draggable={false}
                   className="w-full h-full object-cover object-top pointer-events-none"
                 />
@@ -1763,15 +2012,21 @@ export function BalqisSpeakingAvatar({
       }`}
     >
       <div className="pointer-events-auto relative atelier-balqis-float">
-        {/* Soft Radiant Ripple Ring when speaking or holding */}
+        {/* Soft Radiant Ripple Ring when speaking, holding, or handoff */}
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute -inset-1.5 rounded-[20px] border-2 ${
             balqisHold.isHolding
-              ? 'border-pink-400/95 atelier-pink-neon-ring'
-              : isSpeakingNow
-                ? 'border-pink-300/75 atelier-balqis-ripple'
-                : 'border-champagne-cream/40 atelier-balqis-aura'
+              ? isBalqisPersona
+                ? 'border-indigo-400/95 atelier-balqis-ripple'
+                : 'border-pink-400/95 atelier-pink-neon-ring'
+              : isSpeakingNow || handoffState.handoffActive
+                ? isBalqisPersona
+                  ? 'border-violet-300/85 atelier-balqis-ripple'
+                  : 'border-pink-300/75 atelier-balqis-ripple'
+                : isBalqisPersona
+                  ? 'border-indigo-300/60 atelier-balqis-aura'
+                  : 'border-champagne-cream/40 atelier-balqis-aura'
           }`}
         />
         <div
@@ -1799,30 +2054,38 @@ export function BalqisSpeakingAvatar({
             isDragging ? 'cursor-grabbing scale-[1.02]' : 'cursor-grab'
           } ${
             balqisHold.isHolding
-              ? 'border-pink-300 scale-[1.03] atelier-pink-neon-hold shadow-[0_14px_42px_rgba(255,82,168,0.48)]'
-              : isSpeakingNow
-                ? 'border-pink-300/80 shadow-[0_14px_40px_rgba(255,82,168,0.38)]'
-                : 'border-champagne-cream/55 shadow-[0_14px_34px_rgba(0,0,0,0.4)]'
+              ? isBalqisPersona
+                ? 'border-violet-300 scale-[1.03] shadow-[0_14px_42px_rgba(99,102,241,0.52)]'
+                : 'border-pink-300 scale-[1.03] atelier-pink-neon-hold shadow-[0_14px_42px_rgba(255,82,168,0.48)]'
+              : isSpeakingNow || handoffState.handoffActive
+                ? isBalqisPersona
+                  ? 'border-indigo-300/90 shadow-[0_14px_42px_rgba(79,70,229,0.46)]'
+                  : 'border-pink-300/80 shadow-[0_14px_40px_rgba(255,82,168,0.38)]'
+                : isBalqisPersona
+                  ? 'border-indigo-300/65 shadow-[0_14px_34px_rgba(30,27,75,0.5)]'
+                  : 'border-champagne-cream/55 shadow-[0_14px_34px_rgba(0,0,0,0.4)]'
           }`}
         >
           {/* Soft Acoustic Halo Glow */}
           <div
             aria-hidden="true"
             className={`pointer-events-none absolute -inset-1 rounded-2xl bg-gradient-to-t ${
-              isSpeakingNow
-                ? 'from-pink-400/25 via-transparent to-champagne-cream/25'
-                : 'from-royal-glow/20 via-transparent to-champagne-cream/20'
+              isBalqisPersona
+                ? 'from-indigo-500/30 via-transparent to-violet-300/25'
+                : isSpeakingNow
+                  ? 'from-pink-400/25 via-transparent to-champagne-cream/25'
+                  : 'from-royal-glow/20 via-transparent to-champagne-cream/20'
             } atelier-balqis-aura`}
           />
 
-        {/* Animated Anime Portrait Viewport (3:4 editorial framing) */}
+        {/* Animated Portrait Viewport (3:4 editorial framing) */}
         <div className="relative aspect-[3/4] w-full overflow-hidden bg-glass-surface">
           {!imageError ? (
             <>
               {!imageReady && (
                 <img
-                  src={balqisAnimePortraitImg}
-                  alt={`Animasi anime ${assistantName} AI Stylist Bunawan Atelier sedang berbicara`}
+                  src={activePortraitSrc}
+                  alt={`Animasi ${assistantName} ${isBalqisPersona ? 'AI Sales Agent' : 'AI Stylist'} Bunawan Atelier`}
                   referrerPolicy="no-referrer"
                   draggable={false}
                   onError={() => setImageError(true)}
@@ -1832,7 +2095,7 @@ export function BalqisSpeakingAvatar({
               <canvas
                 ref={canvasRef}
                 role="img"
-                aria-label={`Animasi anime ${assistantName} AI Stylist sedang berbicara`}
+                aria-label={`Animasi ${assistantName} ${isBalqisPersona ? 'AI Sales Agent' : 'AI Stylist'} sedang berbicara`}
                 className={`w-full h-full block select-none pointer-events-none ${imageReady ? 'opacity-100' : 'opacity-0'}`}
               />
             </>
@@ -1892,6 +2155,27 @@ export function BalqisSpeakingAvatar({
             </div>
           )}
 
+          {/* Handoff Pill Badge when BUNA hands off to BALQIS (or back) */}
+          {handoffState.handoffActive && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                clearAvatarHandoffShowcase();
+              }}
+              aria-label="Tutup label handoff"
+              title={handoffState.reason || 'Handoff aktif'}
+              className={`absolute top-2 left-2 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-body font-semibold shadow-md backdrop-blur-sm transition-opacity hover:opacity-90 ${
+                isBalqisPersona
+                  ? 'bg-indigo-600/90 border-violet-200/80 text-white'
+                  : 'bg-pink-600/90 border-pink-200/80 text-white'
+              }`}
+            >
+              <span>{isBalqisPersona ? 'BUNA → BALQIS' : 'BALQIS → BUNA'}</span>
+            </button>
+          )}
+
           {/* Top Action: Quick Mute (when speaking) or Replay Greeting (when idle in standby) */}
           <button
             type="button"
@@ -1917,7 +2201,9 @@ export function BalqisSpeakingAvatar({
             className={`absolute top-2 right-2 w-9 h-9 rounded-full border flex items-center justify-center transition-colors z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-champagne-cream ${
               isSpeakingNow
                 ? 'bg-black/55 hover:bg-black/80 text-white border-white/25'
-                : 'bg-pink-500/85 hover:bg-pink-500 text-white border-pink-200/70 shadow-lg'
+                : isBalqisPersona
+                  ? 'bg-indigo-500/90 hover:bg-indigo-500 text-white border-violet-200/75 shadow-lg'
+                  : 'bg-pink-500/85 hover:bg-pink-500 text-white border-pink-200/70 shadow-lg'
             }`}
           >
             <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
@@ -1934,21 +2220,36 @@ export function BalqisSpeakingAvatar({
                   ? isSinging
                     ? 'Bernyanyi'
                     : 'Berbicara'
-                  : 'Hadir'}
+                  : isBalqisPersona
+                    ? 'Sales Agent'
+                    : 'Hadir'}
               </span>
               {isSpeakingNow ? (
                 <span className="inline-flex items-end gap-[2.5px] h-3.5 shrink-0" aria-hidden="true">
                   <span className="w-[2.5px] h-2 rounded-full bg-champagne-cream atelier-pink-voice-bar" />
-                  <span className="w-[2.5px] h-3.5 rounded-full bg-royal-glow atelier-pink-voice-bar [animation-delay:0.15s]" />
+                  <span
+                    className={`w-[2.5px] h-3.5 rounded-full atelier-pink-voice-bar [animation-delay:0.15s] ${
+                      isBalqisPersona ? 'bg-violet-300' : 'bg-royal-glow'
+                    }`}
+                  />
                   <span className="w-[2.5px] h-2.5 rounded-full bg-champagne-cream atelier-pink-voice-bar [animation-delay:0.3s]" />
                 </span>
               ) : (
-                <span className="w-2.5 h-2.5 rounded-full bg-pink-300 animate-pulse shrink-0" aria-hidden="true" />
+                <span
+                  className={`w-2.5 h-2.5 rounded-full animate-pulse shrink-0 ${
+                    isBalqisPersona ? 'bg-violet-300' : 'bg-pink-300'
+                  }`}
+                  aria-hidden="true"
+                />
               )}
             </div>
             {speechState.text ? (
               <p className="font-body text-[10.5px] sm:text-[11px] leading-snug text-white/95 line-clamp-2">
                 {speechState.text}
+              </p>
+            ) : handoffState.handoffActive && isBalqisPersona ? (
+              <p className="font-body text-[10.5px] sm:text-[11px] leading-snug text-white/95 line-clamp-2">
+                Siap bantu pembelian, cek stok & checkout kamu!
               </p>
             ) : (
               <p className="font-body text-[10.5px] sm:text-[11px] leading-snug text-white/90 line-clamp-2">

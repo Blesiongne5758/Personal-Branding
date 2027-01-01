@@ -143,7 +143,11 @@ import { CommentModerationResult, moderateCommentByBalqis } from '../utils/comme
 import { extractYouTubeVideoId, parseDirectGpsCoordinates } from '../lib/externalFashionSearch';
 import { extractYouTubePlaylistId, toYouTubeThumbnailUrl } from '../utils/youtube';
 import { BalqisUniversalAction, dispatchBalqisUiAction } from '../utils/balqisActions';
-import { recoverBalqisSpeechAudio } from '../utils/stylistSpeech';
+import {
+  handoffFromBalqisToBuna,
+  handoffFromBunaToBalqis,
+  recoverBalqisSpeechAudio,
+} from '../utils/stylistSpeech';
 import {
   detectSongFormat,
   isSafeAudioUrl,
@@ -7260,6 +7264,24 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
           return { handled: true };
         }
         return { handled: false };
+      }
+
+      case 'handoff-to-balqis': {
+        handoffFromBunaToBalqis(action.reason || 'Pembelian & Checkout');
+        showToast('BUNA → BALQIS · Siap membantu pembelian & checkout');
+        return {
+          handled: true,
+          feedback: 'Handoff dari BUNA kepada BALQIS aktif.',
+        };
+      }
+
+      case 'handoff-to-buna': {
+        handoffFromBalqisToBuna(action.reason || 'Styling & Mix-and-Match');
+        showToast('BALQIS → BUNA · Kembali ke AI Stylist');
+        return {
+          handled: true,
+          feedback: 'Handoff kembali kepada BUNA aktif.',
+        };
       }
 
       case 'switch-ai-engine': {

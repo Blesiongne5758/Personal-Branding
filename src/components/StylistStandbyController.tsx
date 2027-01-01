@@ -6,6 +6,7 @@ import { matchRecommendedProducts } from '../lib/productRecommendationMatcher';
 import { formatStyleProfileContext, loadSavedStyleProfile } from '../lib/styleProfile';
 import { AiChatSource, Product } from '../types/atelier';
 import {
+  detectBunaToBalqisHandoffText,
   dispatchBalqisUiAction,
   extractBalqisActionsFromReply,
   subscribeBalqisUiAction,
@@ -22,10 +23,12 @@ import {
   createVadVoiceTurnCapture,
   detectPlatformAudioCapabilities,
   ensureDeviceAccessPreflight,
+  getActiveAvatarPersona,
   getAudioRouteState,
   getPatientTurnWaitMs,
   getRecommendedMicRestartDelayMs,
   getSpeechRecognitionCtor,
+  handoffFromBunaToBalqis,
   isSingingReply,
   isSingingRequest,
   notifyMicReleasedForBluetooth,
@@ -734,6 +737,12 @@ export function StylistStandbyController() {
         }
 
         const replyText = cleanText || rawReply;
+        if (
+          !aiActions.some((a) => a.type === 'handoff-to-balqis') &&
+          detectBunaToBalqisHandoffText(replyText)
+        ) {
+          handoffFromBunaToBalqis('Pembelian & Checkout');
+        }
         const validSources = Array.isArray(data.sources)
           ? data.sources.filter((s) => s && typeof s.url === 'string' && /^https?:\/\//i.test(s.url))
           : [];
@@ -1364,6 +1373,13 @@ export function StylistStandbyController() {
               const cleaned = liveOutputBufRef.current
                 .replace(/\[\[BALQIS_ACTION:[\s\S]*?\]\]/gi, '')
                 .trim();
+              if (
+                getActiveAvatarPersona() !== 'balqis' &&
+                !parsedOut.actions.some((a) => a.type === 'handoff-to-balqis') &&
+                detectBunaToBalqisHandoffText(cleaned)
+              ) {
+                handoffFromBunaToBalqis('Pembelian & Checkout');
+              }
               if (cleaned) {
                 setLastReplyText(cleaned);
               }
