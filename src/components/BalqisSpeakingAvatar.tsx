@@ -1065,6 +1065,11 @@ export function BalqisSpeakingAvatar({
     let nextAutoSmileAt = performance.now() + 5200 + Math.random() * 3000;
     let autoSmileEndAt = 0;
     let lastAmbientSparkleAt = performance.now();
+    let lastFramePersona: AvatarPersonaId = activePersonaRef.current;
+    let swapFromImg: HTMLImageElement | null = null;
+    let swapFromCenterBias = 0.46;
+    let swapStartedAt = 0;
+    const SWAP_DURATION_MS = 520;
 
     const drawFrame = (now: number) => {
       const rect = canvas.getBoundingClientRect();
@@ -1080,6 +1085,17 @@ export function BalqisSpeakingAvatar({
       if (!ctx) return;
 
       const activeIsBalqis = activePersonaRef.current === 'balqis';
+      const currentFramePersona: AvatarPersonaId = activeIsBalqis ? 'balqis' : 'buna';
+      if (currentFramePersona !== lastFramePersona) {
+        const outgoingImg = lastFramePersona === 'balqis' ? balqisImgRef.current : bunaImgRef.current;
+        const outgoingRig = lastFramePersona === 'balqis' ? balqisRigRef.current : bunaRigRef.current;
+        if (outgoingImg && outgoingRig) {
+          swapFromImg = outgoingImg;
+          swapFromCenterBias = outgoingRig.centerBiasX;
+          swapStartedAt = now;
+        }
+        lastFramePersona = currentFramePersona;
+      }
       const frameImg =
         (activeIsBalqis ? balqisImgRef.current : bunaImgRef.current) ||
         portraitImgRef.current ||
@@ -1266,8 +1282,75 @@ export function BalqisSpeakingAvatar({
       ctx.scale(subtleZoom, subtleZoom);
       ctx.translate(-pivotX, -pivotY);
 
-      // 1. Master Active Portrait (BUNA or BALQIS)
-      ctx.drawImage(activeImg, drawX, drawY, drawW, drawH);
+      // 1. Smooth In-Frame Crossfade Swap when BUNA calls BALQIS (or returns)
+      const swapElapsed = swapFromImg && swapStartedAt > 0 ? now - swapStartedAt : SWAP_DURATION_MS + 1;
+      const isSwapping = Boolean(swapFromImg) && swapElapsed >= 0 && swapElapsed < SWAP_DURATION_MS;
+      const swapRawP = isSwapping ? swapElapsed / SWAP_DURATION_MS : 1;
+      const swapEase = 1 - Math.pow(1 - swapRawP, 3);
+
+      if (isSwapping && swapFromImg) {
+        const outAspect = swapFromImg.naturalWidth / Math.max(1, swapFromImg.naturalHeight);
+        let outW = targetW;
+        let outH = targetH;
+        let outX = 0;
+        if (boxAspect > outAspect) {
+          outW = targetW;
+          outH = targetW / outAspect;
+        } else {
+          outH = targetH;
+          outW = targetH * outAspect;
+          outX = (targetW - outW) * swapFromCenterBias;
+        }
+        const outScale = 1 - swapEase * 0.045;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - swapEase);
+        ctx.translate(pivotX, pivotY);
+        ctx.scale(outScale, outScale);
+        ctx.translate(-pivotX, -pivotY);
+        ctx.drawImage(swapFromImg, outX, drawY, outW, outH);
+        ctx.restore();
+
+        const inScale = 1.045 - swapEase * 0.045;
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, Math.max(0, swapEase));
+        ctx.translate(pivotX, pivotY);
+        ctx.scale(inScale, inScale);
+        ctx.translate(-pivotX, -pivotY);
+        ctx.drawImage(activeImg, drawX, drawY, drawW, drawH);
+        ctx.restore();
+
+        // Luminous transition veil marking the in-frame persona replacement
+        const glowPeak = Math.sin(swapRawP * Math.PI);
+        if (glowPeak > 0.02) {
+          ctx.save();
+          const veilGrad = ctx.createRadialGradient(
+            pivotX,
+            targetH * 0.42,
+            targetW * 0.06,
+            pivotX,
+            targetH * 0.46,
+            Math.max(targetW, targetH) * 0.72
+          );
+          if (activeIsBalqis) {
+            veilGrad.addColorStop(0, `rgba(196, 181, 253, ${(glowPeak * 0.36).toFixed(3)})`);
+            veilGrad.addColorStop(0.55, `rgba(99, 102, 241, ${(glowPeak * 0.18).toFixed(3)})`);
+          } else {
+            veilGrad.addColorStop(0, `rgba(255, 224, 236, ${(glowPeak * 0.34).toFixed(3)})`);
+            veilGrad.addColorStop(0.55, `rgba(244, 114, 182, ${(glowPeak * 0.16).toFixed(3)})`);
+          }
+          veilGrad.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = veilGrad;
+          ctx.fillRect(0, 0, targetW, targetH);
+          ctx.restore();
+        }
+      } else {
+        if (swapFromImg && swapElapsed >= SWAP_DURATION_MS) {
+          swapFromImg = null;
+          swapStartedAt = 0;
+        }
+        // Master Active Portrait (BUNA or BALQIS)
+        ctx.drawImage(activeImg, drawX, drawY, drawW, drawH);
+      }
 
       // 1b. Soft lifted cheeks & warm rose-peach blush bloom responsive to smiling/hover/holding
       if (smileAmount > 0.14) {
@@ -2065,7 +2148,10 @@ export function BalqisSpeakingAvatar({
           <div
             {...balqisHold.bind}
             onPointerEnter={handleCardPointerEnter}
-            onPointerMove={handleCardPointerMove}
+            onPointerMove={(e) => {
+              balqisHold.bind.onPointerMove(e);
+              handleCardPointerMove(e);
+            }}
             onPointerLeave={(e) => {
               balqisHold.bind.onPointerLeave(e);
               handleCardPointerLeave();
@@ -2096,7 +2182,7 @@ export function BalqisSpeakingAvatar({
                 ? `Panggilan aktif · Tahan 3 detik atau ucapkan "tutup ${assistantName.toLowerCase()}" untuk menutup`
                 : `Tahan 3 detik: Panggilan suara 2 arah · Ketuk: Buka chat`
             }
-            className={`relative rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-xl transition-all duration-200 select-none touch-none ${
+            className={`relative rounded-2xl overflow-hidden bg-glass-surface/95 border shadow-xl transition-all duration-200 select-none touch-pan-y ${
               onOpenAi ? 'cursor-pointer hover:border-champagne-cream' : ''
             } ${
               balqisHold.isHolding

@@ -25,6 +25,7 @@ export function useLongPressStandby({
   const suppressNextClickRef = useRef(false);
   const suppressResetTimerRef = useRef<number | null>(null);
   const isPointerDownRef = useRef(false);
+  const startCoordsRef = useRef<{ x: number; y: number } | null>(null);
   const onLongPressRef = useRef(onLongPress);
   const onHoldWarmupRef = useRef(onHoldWarmup);
 
@@ -96,6 +97,7 @@ export function useLongPressStandby({
       }
       clearTimers();
       isPointerDownRef.current = true;
+      startCoordsRef.current = { x: e.clientX, y: e.clientY };
       suppressNextClickRef.current = false;
       startTimeRef.current = Date.now();
       unlockBrowserSpeech();
@@ -160,8 +162,23 @@ export function useLongPressStandby({
     [clearTimers, scheduleSuppressReset]
   );
 
+  const handlePointerMove = useCallback(
+    (e: React.PointerEvent) => {
+      if (!isPointerDownRef.current || !startCoordsRef.current) return;
+      const dx = e.clientX - startCoordsRef.current.x;
+      const dy = e.clientY - startCoordsRef.current.y;
+      if (Math.hypot(dx, dy) > 10) {
+        isPointerDownRef.current = false;
+        startCoordsRef.current = null;
+        clearTimers();
+      }
+    },
+    [clearTimers]
+  );
+
   const handlePointerCancel = useCallback(() => {
     isPointerDownRef.current = false;
+    startCoordsRef.current = null;
     if (suppressNextClickRef.current) {
       scheduleSuppressReset(450);
     }
@@ -200,6 +217,7 @@ export function useLongPressStandby({
     wrapClick,
     bind: {
       onPointerDown: handlePointerDown,
+      onPointerMove: handlePointerMove,
       onPointerUp: handlePointerUp,
       onPointerLeave: handlePointerLeave,
       onPointerCancel: handlePointerCancel,

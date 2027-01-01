@@ -406,11 +406,19 @@ export function HomeShowcaseScreen() {
       {profileOpen && (
         <div className="md:hidden fixed top-[66px] left-3 z-50 w-64 rounded-xl bg-glass-surface/95 backdrop-blur-md border border-champagne-cream/60 p-3 shadow-2xl flex flex-col gap-1.5">
           <div className="flex items-center justify-between border-b border-on-glass-surface/15 pb-2 mb-0.5">
-            <div>
-              <p className="font-headline text-title-md text-champagne-cream">Bunawan Atelier</p>
-              <p className="font-body text-label-sm text-on-glass-surface/80">
-                {adminProfile.displayName}
-              </p>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/icon.svg"
+                alt="Logo Bunawan"
+                draggable={false}
+                className="w-9 h-9 rounded-lg bg-[#11110F] object-contain border border-[#C6A15B]/55 shrink-0 pointer-events-none select-none"
+              />
+              <div className="min-w-0">
+                <p className="font-headline text-title-md text-champagne-cream truncate">Bunawan Atelier</p>
+                <p className="font-body text-label-sm text-on-glass-surface/80 truncate">
+                  {adminProfile.displayName}
+                </p>
+              </div>
             </div>
             <button
               type="button"

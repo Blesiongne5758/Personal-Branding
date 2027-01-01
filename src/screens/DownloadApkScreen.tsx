@@ -533,10 +533,10 @@ export function DownloadApkScreen() {
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
               <img
-                src="/pwa-192x192.png"
+                src="/icon.svg"
                 alt="Ikon Aplikasi Bunawan Atelier"
                 draggable={false}
-                className="w-14 h-14 rounded-2xl border border-champagne-cream/70 shadow-md shrink-0 pointer-events-none select-none"
+                className="w-14 h-14 rounded-2xl bg-[#11110F] object-contain border border-[#C6A15B]/70 shadow-md shrink-0 pointer-events-none select-none"
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">

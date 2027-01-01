@@ -837,7 +837,7 @@ function convertJsonToBalqisAction(
 }
 
 const BUNA_TO_BALQIS_HANDOFF_REGEX =
-  /(?:f\.\s*purchase\s+handoff|(?:arahkan|teruskan|sambungkan|hubungkan|oper|panggil(?:kan)?|hadirkan|ganti(?:kan)?|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)?\s*\*{0,2}balqis\*{0,2}|siap\s+dilanjutkan\s+oleh\s+\*{0,2}balqis\*{0,2}|(?:aku|saya)\s+(?:panggil(?:kan)?|minta|sambungkan|serahkan)\s+(?:ke\s+)?\*{0,2}balqis\*{0,2})/i;
+  /(?:f\.\s*purchase\s+handoff|(?:arahkan|teruskan|sambungkan|sambungin|hubungkan|hubungin|oper|panggil(?:kan|in)?|manggil|hadirkan|ganti(?:kan|in)?|serahkan|alih(?:kan)?|handoff|hand[\s-]?off)(?:\s+\w+){0,5}\s+(?:kepada|ke|dengan|sama)?\s*\*{0,2}balqis\*{0,2}|siap\s+dilanjutkan\s+oleh\s+\*{0,2}balqis\*{0,2}|(?:aku|saya)\s+(?:panggil(?:kan|in)?|manggil|minta|sambungkan|sambungin|serahkan|oper)\s+(?:ke\s+|sama\s+)?\*{0,2}balqis\*{0,2}|\*{0,2}balqis\*{0,2}\s+(?:akan|siap|langsung)\s+(?:mengganti(?:kan)?|ganti(?:in)?|membantu|hadir))/i;
 
 export function detectBunaToBalqisHandoffText(text: string): boolean {
   if (!text) return false;
@@ -845,36 +845,82 @@ export function detectBunaToBalqisHandoffText(text: string): boolean {
 }
 
 const BALQIS_TO_BUNA_HANDOFF_REGEX =
-  /(?:(?:arahkan|teruskan|sambungkan|hubungkan|oper|panggil(?:kan)?|kembalikan|ganti(?:kan)?|handoff|hand[\s-]?off)(?:\s+\w+){0,4}\s+(?:kepada|ke|dengan)?\s*\*{0,2}buna\*{0,2})/i;
+  /(?:(?:arahkan|teruskan|sambungkan|sambungin|hubungkan|hubungin|oper|panggil(?:kan|in)?|manggil|kembalikan|kembali|ganti(?:kan|in)?|handoff|hand[\s-]?off)(?:\s+\w+){0,5}\s+(?:kepada|ke|dengan|sama)?\s*\*{0,2}buna\*{0,2}|\*{0,2}buna\*{0,2}\s+(?:akan|siap|langsung)\s+(?:mengganti(?:kan)?|ganti(?:in)?|kembali|membantu))/i;
 
 export function detectBalqisToBunaHandoffText(text: string): boolean {
   if (!text) return false;
   return BALQIS_TO_BUNA_HANDOFF_REGEX.test(text);
 }
 
-const USER_CALL_BALQIS_REGEX =
-  /^(?:(?:halo|hai|hi|hey|permisi|tolong|buna|bu\s*na|boona)[,\s]+)*(?:panggil(?:kan)?|minta|cari(?:kan)?|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)\b/i;
+const BALQIS_NAME_PART = '(?:agent\\s+|agen\\s+|kak\\s+|mbak\\s+|mba\\s+|si\\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)';
+const BUNA_NAME_PART = '(?:agent\\s+|agen\\s+|kak\\s+|mbak\\s+|mba\\s+|si\\s+)?(?:buna|bu\\s*na|boona)';
+
+const USER_CALL_BALQIS_NEGATIVE_REGEX =
+  /(?:tutup|matikan|nonaktifkan|hentikan|stop|akhiri|off|jangan\s+panggil|tidak\s+usah\s+panggil|gak\s+usah\s+panggil|ga\s+usah\s+panggil)\s+(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)\b/i;
+
+const USER_CALL_BALQIS_REGEX = new RegExp(
+  `^(?:(?:halo|hai|hi|hey|permisi|tolong|bisa|mohon|buna|bu\\s*na|boona|aku|saya|gue|gw|kami|kita|mau|ingin|pengen|butuh|perlu|minta)[,\\s]+){0,6}(?:panggil(?:kan|in)?|manggil|minta|butuh|perlu|cari(?:kan|in)?|tampil(?:kan|in)?|muncul(?:kan|in)?|hadir(?:kan|in)?|oper(?:in)?|serah(?:kan)?|hand[\\s-]?off|handoff|ganti(?:kan|in)?(?:\\s+ke|\\s+dengan|\\s+sama)?|tukar(?:\\s+ke|\\s+dengan|\\s+sama)?|beralih(?:\\s+ke)?|pindah(?:\\s+ke)?|sambung(?:kan|in)?(?:\\s+ke|\\s+dengan|\\s+sama)?|hubung(?:kan|in)?(?:\\s+ke|\\s+dengan|\\s+sama)?|bicara(?:\\s+sama|\\s+dengan|\\s+ke)?|ngobrol(?:\\s+sama|\\s+dengan|\\s+ke)?|chat(?:\\s+sama|\\s+dengan|\\s+ke)?|dibantu(?:\\s+oleh|\\s+sama)?|bantuan(?:\\s+dari)?|sama|dengan|ke|mana|halo|hai|hi|hey)?\\s*${BALQIS_NAME_PART}\\b`,
+  'i'
+);
+
+const USER_CALL_BALQIS_INLINE_REGEX = new RegExp(
+  `(?:panggil(?:kan|in)?|manggil|minta\\s+(?:bantuan\\s+)?|oper(?:in)?\\s+ke|hand[\\s-]?off\\s+ke|handoff\\s+ke|sambung(?:kan|in)?\\s+(?:ke|sama|dengan)|hubung(?:kan|in)?\\s+(?:ke|sama|dengan)|ganti(?:kan|in)?\\s+(?:ke|sama|dengan)|tukar\\s+(?:ke|sama|dengan)|beralih\\s+ke|pindah\\s+ke|mau\\s+(?:bicara|ngobrol|chat|dibantu|sama)\\s+(?:sama\\s+|dengan\\s+|oleh\\s+|ke\\s+)?|ingin\\s+(?:bicara|ngobrol|chat|dibantu|sama)\\s+(?:sama\\s+|dengan\\s+|oleh\\s+|ke\\s+)?|butuh\\s+(?:bantuan\\s+)?|pengen\\s+(?:bicara|ngobrol|chat|sama)\\s+(?:sama\\s+|dengan\\s+)?)\\s*${BALQIS_NAME_PART}\\b`,
+  'i'
+);
 
 export function detectUserCallBalqisText(text: string): boolean {
   if (!text) return false;
   const cleaned = text.trim();
   if (!cleaned) return false;
-  if (/(?:tutup|matikan|nonaktifkan|hentikan|stop|akhiri|off)\s+(?:balqis|balkis|balqiz)/i.test(cleaned)) {
+  if (USER_CALL_BALQIS_NEGATIVE_REGEX.test(cleaned)) {
     return false;
   }
-  return USER_CALL_BALQIS_REGEX.test(cleaned);
+  return USER_CALL_BALQIS_REGEX.test(cleaned) || USER_CALL_BALQIS_INLINE_REGEX.test(cleaned);
 }
 
-const USER_CALL_BUNA_REGEX =
-  /^(?:(?:halo|hai|hi|hey|permisi|tolong|balqis|balkis|balqiz)[,\s]+)*(?:panggil(?:kan)?|kembali(?:\s+ke|\s+sama)?|minta|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:kak\s+|mbak\s+|si\s+)?(?:buna|bu\s*na|boona)\b/i;
+const USER_CALL_BUNA_NEGATIVE_REGEX =
+  /(?:tutup|matikan|nonaktifkan|hentikan|stop|akhiri|off|jangan\s+panggil|tidak\s+usah\s+panggil|gak\s+usah\s+panggil|ga\s+usah\s+panggil)\s+(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:buna|bu\s*na|boona)\b/i;
+
+const USER_CALL_BUNA_REGEX = new RegExp(
+  `^(?:(?:halo|hai|hi|hey|permisi|tolong|bisa|mohon|balqis|balkis|balqiz|balkiz|balqish|balkeis|aku|saya|gue|gw|kami|kita|mau|ingin|pengen|butuh|perlu|minta)[,\\s]+){0,6}(?:panggil(?:kan|in)?|manggil|kembali(?:\\s+ke|\\s+sama|\\s+dengan)?|balik(?:\\s+ke|\\s+sama|\\s+dengan)?|minta|butuh|perlu|tampil(?:kan|in)?|muncul(?:kan|in)?|hadir(?:kan|in)?|oper(?:in)?|hand[\\s-]?off|handoff|ganti(?:kan|in)?(?:\\s+ke|\\s+dengan|\\s+sama)?|tukar(?:\\s+ke|\\s+dengan|\\s+sama)?|beralih(?:\\s+ke)?|pindah(?:\\s+ke)?|sambung(?:kan|in)?(?:\\s+ke|\\s+dengan|\\s+sama)?|hubung(?:kan|in)?(?:\\s+ke|\\s+dengan|\\s+sama)?|bicara(?:\\s+sama|\\s+dengan|\\s+ke)?|ngobrol(?:\\s+sama|\\s+dengan|\\s+ke)?|chat(?:\\s+sama|\\s+dengan|\\s+ke)?|dibantu(?:\\s+oleh|\\s+sama)?|bantuan(?:\\s+dari)?|sama|dengan|ke|mana|halo|hai|hi|hey)?\\s*${BUNA_NAME_PART}\\b`,
+  'i'
+);
+
+const USER_CALL_BUNA_INLINE_REGEX = new RegExp(
+  `(?:panggil(?:kan|in)?|manggil|balik\\s+ke|kembali\\s+ke|oper(?:in)?\\s+ke|hand[\\s-]?off\\s+ke|handoff\\s+ke|sambung(?:kan|in)?\\s+(?:ke|sama|dengan)|hubung(?:kan|in)?\\s+(?:ke|sama|dengan)|ganti(?:kan|in)?\\s+(?:ke|sama|dengan)|tukar\\s+(?:ke|sama|dengan)|beralih\\s+ke|pindah\\s+ke|mau\\s+(?:bicara|ngobrol|chat|dibantu|sama)\\s+(?:sama\\s+|dengan\\s+|oleh\\s+|ke\\s+)?|ingin\\s+(?:bicara|ngobrol|chat|dibantu|sama)\\s+(?:sama\\s+|dengan\\s+|oleh\\s+|ke\\s+)?)\\s*${BUNA_NAME_PART}\\b`,
+  'i'
+);
 
 export function detectUserCallBunaText(text: string): boolean {
   if (!text) return false;
   const cleaned = text.trim();
   if (!cleaned) return false;
-  if (/(?:tutup|matikan|nonaktifkan|hentikan|stop|akhiri|off)\s+(?:buna|bu\s*na|boona)/i.test(cleaned)) {
+  if (USER_CALL_BUNA_NEGATIVE_REGEX.test(cleaned)) {
     return false;
   }
-  return USER_CALL_BUNA_REGEX.test(cleaned);
+  return USER_CALL_BUNA_REGEX.test(cleaned) || USER_CALL_BUNA_INLINE_REGEX.test(cleaned);
 }
 
+export function extractPostCallRemainder(text: string, target: 'balqis' | 'buna'): string {
+  const cleaned = text.trim();
+  if (!cleaned) return '';
+  const targetName = target === 'balqis' ? BALQIS_NAME_PART : BUNA_NAME_PART;
+  const otherName = target === 'balqis' ? 'buna|bu\\s*na|boona' : 'balqis|balkis|balqiz|balkiz|balqish|balkeis';
+  const matchRe = new RegExp(`^.*?${targetName}\\b[,\\s.:!?-]*`, 'i');
+  const stripped = cleaned
+    .replace(matchRe, '')
+    .replace(
+      new RegExp(
+        `^(?:(?:untuk|buat|tolong|dong|ya+|yaa+|yuk|deh|aja|saja|sekarang|sebentar|bentar|dulu|lagi|sini|nih|kok|ya\\s+buna|gantiin|menggantikan|gantikan(?:\\s+(?:${otherName}))?|di\\s+sini|please|plis)[,\\s.:!?-]*)+`,
+        'i'
+      ),
+      ''
+    )
+    .replace(new RegExp(`^(?:${otherName})[,\\s.:!?-]*`, 'i'), '')
+    .trim();
+  if (stripped.length < 3) return '';
+  if (/^(?:buna|balqis|dong|ya+|yaa+|sekarang|sebentar|bentar|dulu|sini|lagi|aja|saja|please|plis|makasih|terima\s+kasih|ok|oke)[.!?\s]*$/i.test(stripped)) {
+    return '';
+  }
+  return stripped;
+}

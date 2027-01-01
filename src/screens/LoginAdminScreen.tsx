@@ -102,10 +102,11 @@ export function LoginAdminScreen() {
         <div className="w-full grid grid-cols-1 md:grid-cols-2 gap-5 md:gap-8 items-stretch">
           {/* Brand Security Banner */}
           <section className="rounded-xl bg-glass-surface text-on-glass-surface p-6 md:p-8 flex flex-col items-center justify-center text-center gap-3 shadow-md">
-            <AtelierImage
-              src={adminProfile.avatarUrl}
-              alt={adminProfile.displayName}
-              className="w-16 h-16 md:w-20 md:h-20 rounded-full object-cover border-2 border-champagne-cream shadow-md"
+            <img
+              src="/icon.svg"
+              alt="Logo Bunawan"
+              draggable={false}
+              className="w-28 h-21 md:w-36 md:h-27 rounded-2xl bg-[#11110F] object-contain border border-[#C6A15B]/60 shadow-lg pointer-events-none select-none"
             />
             <h2 className="font-headline text-headline-md md:text-headline-lg text-on-glass-surface">
               Bunawan Atelier Admin

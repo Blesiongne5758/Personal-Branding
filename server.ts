@@ -4291,10 +4291,17 @@ async function startServer() {
 
     try {
       const publicCatalog = await getCachedPublicCatalogSnapshot();
+      const fallbackCatalogSummary =
+        [
+          typeof body?.catalogSummary === 'string' ? body.catalogSummary.trim() : '',
+          salesKnowledgeBlock.trim(),
+        ]
+          .filter(Boolean)
+          .join('\n\n') || undefined;
       const reply = generateBuiltinFreeStylistReply({
         messages: cleanedMessages,
         catalogSnapshot: publicCatalog,
-        catalogSummary: body?.catalogSummary,
+        catalogSummary: fallbackCatalogSummary,
         settings,
         externalSources: responseSources.map((s) => ({ ...s, snippet: s.title })),
       });
@@ -5435,6 +5442,7 @@ async function startServer() {
           publicCleanupV1: true,
         };
         await upsertStoreSnapshot('public_catalog', publicCatalog);
+        cachedFallbackCatalog = null;
       }
 
       const safeAdminMeta = authRec
@@ -13461,7 +13469,10 @@ async function startServer() {
     }
     const ai = gemini.liveClient;
 
-    const liveSnapForVoice = await getCachedPublicCatalogSnapshot().catch(() => null);
+    const [liveSnapForVoice, liveMitraForVoice] = await Promise.all([
+      getCachedPublicCatalogSnapshot().catch(() => null),
+      getStoreSnapshot('mitra_products').catch(() => null),
+    ]);
     const savedAiForVoice =
       liveSnapForVoice &&
       typeof liveSnapForVoice === 'object' &&
@@ -13472,6 +13483,26 @@ async function startServer() {
     const bunaVoiceProfile = normalizeAiAgentProfiles(
       savedAiForVoice?.agentProfiles as Record<string, unknown> | undefined
     ).buna;
+
+    let liveVoiceCatalogBlock: string | undefined;
+    try {
+      const publicCatalogObj =
+        liveSnapForVoice && typeof liveSnapForVoice === 'object'
+          ? (liveSnapForVoice as Record<string, unknown>)
+          : null;
+      const rawMitraList =
+        liveMitraForVoice && Array.isArray((liveMitraForVoice as Record<string, unknown>).products)
+          ? ((liveMitraForVoice as Record<string, unknown>).products as Array<Record<string, unknown>>)
+          : [];
+      const liveKnowledge = buildSalesKnowledgePromptBlock({
+        messages: [{ role: 'user', text: 'semua produk' }],
+        publicCatalog: publicCatalogObj,
+        mitraProducts: rawMitraList,
+      });
+      liveVoiceCatalogBlock = liveKnowledge.promptBlock || undefined;
+    } catch {
+      liveVoiceCatalogBlock = undefined;
+    }
 
     const assistantName = url.searchParams.get('name') || bunaVoiceProfile.displayName || 'Buna';
     const rawVoice = url.searchParams.get('voice') || bunaVoiceProfile.voiceName || 'Zephyr';
@@ -13490,7 +13521,7 @@ async function startServer() {
           systemPrompt:
             `Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA MANUSIAWI, HALUS, HANGAT & BERSAHABAT: bicaralah seperti seorang perempuan muda Indonesia sungguhan yang lembut, tulus, tenang, tidak terburu-buru, dan ramah layaknya sahabat dekat. Gunakan jeda koma alami seperti bernapas ringan, intonasi tersenyum lembut, dan kalimat sederhana yang mengalir nyaman. DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap bernyanyi dengan anggun dan merdu penuh melodi kapan pun diminta!\n\n${bunaCharacterBlock}`,
         },
-        undefined,
+        liveVoiceCatalogBlock,
         'stylist'
       );
 

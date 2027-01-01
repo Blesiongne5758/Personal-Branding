@@ -27,6 +27,7 @@ import {
   detectUserCallBunaText,
   dispatchBalqisUiAction,
   extractBalqisActionsFromReply,
+  extractPostCallRemainder,
   subscribeBalqisUiAction,
 } from '../utils/balqisActions';
 import {
@@ -692,14 +693,14 @@ export function MyAiAssistantScreen() {
     if (!textOverride) setInput('');
 
     // Direct user call to summon BALQIS or return to BUNA
+    let requestPersona: 'stylist' | 'customer-care' = activePersona;
+    let requestText = clean;
     if (detectUserCallBalqisText(clean)) {
       handoffFromBunaToBalqis('Dipanggil oleh pengguna');
       setActivePersona('customer-care');
-      const afterCall = clean
-        .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|buna|bu\s*na|boona)[,\s]+)*(?:panggil(?:kan)?|minta|cari(?:kan)?|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)[,\s.:!?-]*/i, '')
-        .replace(/^(?:untuk|buat|tolong|dong|ya|yuk|deh|aja|sekarang|gantiin|menggantikan|gantikan(?:\s+buna)?)[,\s.:!?-]*/i, '')
-        .trim();
-      if (afterCall.length < 3 || /^(?:buna|dong|ya|sekarang|dulu|sini|yaa?)$/i.test(afterCall)) {
+      requestPersona = 'customer-care';
+      const afterCall = extractPostCallRemainder(clean, 'balqis');
+      if (!afterCall) {
         const balqisGreeting =
           'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI menggantikan Buna sementara. Ada produk yang sedang kamu cari, cek stok, atau ingin langsung dibantu checkout?';
         const greetId = `handoff-balqis-${Date.now()}`;
@@ -719,13 +720,13 @@ export function MyAiAssistantScreen() {
         }
         return;
       }
+      requestText = afterCall;
     } else if (detectUserCallBunaText(clean) && activePersona === 'customer-care') {
       handoffFromBalqisToBuna('Dipanggil kembali oleh pengguna');
       setActivePersona('stylist');
-      const afterBuna = clean
-        .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|balqis|balkis|balqiz)[,\s]+)*(?:panggil(?:kan)?|kembali(?:\s+ke|\s+sama)?|minta|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:kak\s+|mbak\s+|si\s+)?(?:buna|bu\s*na|boona)[,\s.:!?-]*/i, '')
-        .trim();
-      if (afterBuna.length < 3) {
+      requestPersona = 'stylist';
+      const afterBuna = extractPostCallRemainder(clean, 'buna');
+      if (!afterBuna) {
         const bunaName = aiSettings.assistantName?.trim() || 'Buna';
         const bunaGreeting = `Hai! Aku ${bunaName}, kembali siap membantu styling dan rekomendasi outfit kamu. Mau cari gaya apa sekarang?`;
         const greetId = `handoff-buna-${Date.now()}`;
@@ -745,10 +746,11 @@ export function MyAiAssistantScreen() {
         }
         return;
       }
+      requestText = afterBuna;
     }
 
     // Check deterministic voice/app action command across ALL pages & buttons
-    const voiceCommand = parseStylistVoiceCommand(clean, {
+    const voiceCommand = parseStylistVoiceCommand(requestText, {
       products,
       movies,
       tvChannels,
@@ -881,7 +883,11 @@ export function MyAiAssistantScreen() {
       const apiMessages = nextMessages
         .filter((m) => m.id !== 'welcome-msg' && !m.error)
         .slice(-10)
-        .map((m) => ({ role: m.role, text: m.text }));
+        .map((m, idx, arr) =>
+          idx === arr.length - 1 && m.role === 'user'
+            ? { role: m.role, text: requestText }
+            : { role: m.role, text: m.text }
+        );
 
       const profileContext = formatStyleProfileContext(fitProfile);
       const effectiveSystemPrompt = [aiSettings.systemPrompt, profileContext].filter(Boolean).join('\n');
@@ -899,15 +905,15 @@ export function MyAiAssistantScreen() {
           },
           signal: chatCtrl.signal,
           body: JSON.stringify({
-            agentRole: activePersona,
+            agentRole: requestPersona,
             messages: apiMessages,
             settings: {
               assistantName:
-                activePersona === 'customer-care'
+                requestPersona === 'customer-care'
                   ? 'Balqis'
                   : aiSettings.assistantName?.trim() || 'Buna',
               model:
-                activePersona === 'customer-care' ? 'openrouter' : 'gemini-4-hydrogen',
+                requestPersona === 'customer-care' ? 'openrouter' : 'gemini-4-hydrogen',
               thinkingLevel: aiSettings.thinkingLevel,
               personaTone: aiSettings.personaTone,
               systemPrompt: effectiveSystemPrompt,
@@ -980,10 +986,10 @@ export function MyAiAssistantScreen() {
         text: replyText,
         time: formatNowTime(),
         modelUsed: data.modelUsed,
-        agentRole: data.agentRole || activePersona,
+        agentRole: data.agentRole || requestPersona,
         agentName:
           data.agentName ||
-          (activePersona === 'customer-care'
+          (requestPersona === 'customer-care'
             ? 'BALQIS'
             : aiSettings.assistantName?.trim() || 'BUNA'),
         engineProvider: data.engineProvider,
@@ -1029,9 +1035,9 @@ export function MyAiAssistantScreen() {
       const hasHandoffToBalqis = aiActions.some((a) => a.type === 'handoff-to-balqis');
       const hasHandoffToBuna = aiActions.some((a) => a.type === 'handoff-to-buna');
       const shouldHandoffToBalqis =
-        activePersona === 'stylist' && (hasHandoffToBalqis || detectBunaToBalqisHandoffText(replyText));
+        requestPersona === 'stylist' && (hasHandoffToBalqis || detectBunaToBalqisHandoffText(replyText));
       const shouldHandoffToBuna =
-        activePersona === 'customer-care' && (hasHandoffToBuna || detectBalqisToBunaHandoffText(replyText));
+        requestPersona === 'customer-care' && (hasHandoffToBuna || detectBalqisToBunaHandoffText(replyText));
 
       if (shouldHandoffToBalqis) {
         setActivePersona('customer-care');
@@ -1045,7 +1051,6 @@ export function MyAiAssistantScreen() {
             time: formatNowTime(),
             agentRole: 'customer-care',
             agentName: 'BALQIS',
-            engineProvider: 'BALQIS · Sales Handoff',
           },
         ]);
       } else if (shouldHandoffToBuna) {
@@ -2907,7 +2912,7 @@ export function MyAiAssistantScreen() {
               </button>
             </div>
           ) : mode === 'live' ? (
-            <div className="flex-1 min-h-0 flex flex-col justify-between p-2.5 sm:p-4 md:p-5 gap-2.5 sm:gap-4 overflow-y-auto overscroll-contain">
+            <div className="flex-1 min-h-0 flex flex-col justify-between p-2.5 sm:p-4 md:p-5 gap-2.5 sm:gap-4 overflow-y-auto">
               <div className="rounded-xl bg-glass-surface text-on-glass-surface p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shrink-0">
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                   <div
@@ -3033,7 +3038,7 @@ export function MyAiAssistantScreen() {
               )}
 
               {/* Live Transcriptions Feed */}
-              <div className="flex-1 min-h-[150px] rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 sm:p-3.5 overflow-y-auto overscroll-contain flex flex-col gap-2.5">
+              <div className="flex-1 min-h-[150px] rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 p-3 sm:p-3.5 overflow-y-auto flex flex-col gap-2.5">
                 {liveTranscripts.length === 0 ? (
                   <div className="flex-1 flex flex-col items-center justify-center text-center gap-1.5 text-light-on-surface-variant py-6 sm:py-8">
                     <span className="material-symbols-outlined text-[28px] sm:text-[30px] text-light-primary" aria-hidden="true">
@@ -3271,7 +3276,7 @@ export function MyAiAssistantScreen() {
                 </p>
               </div>
               {/* Messages Feed */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2.5 sm:p-3.5 md:p-5 flex flex-col gap-2.5 sm:gap-3">
+              <div className="flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-3.5 md:p-5 flex flex-col gap-2.5 sm:gap-3">
                 {messages.map((msg) => {
                   const isUser = msg.role === 'user';
                   const isSpeaking = ttsPlayingId === msg.id;

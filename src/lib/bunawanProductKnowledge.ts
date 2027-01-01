@@ -683,8 +683,9 @@ export function buildSalesKnowledgePromptBlock(params: {
   const mitraCount = items.filter((i) => i.source === 'mitra').length;
   const jastipCount = items.filter((i) => i.source === 'jastip').length;
 
-  // Compact master index of ALL active products so Balqis knows every item in Bunawan
-  const compactIndexLines = items.slice(0, 90).map((it) => {
+  // Complete master index of ALL active products so BUNA & BALQIS see every item in the database
+  const useUltraCompact = items.length > 180;
+  const compactIndexLines = items.map((it) => {
     const tag =
       it.source === 'etalase'
         ? `ID:${it.numericId ?? '-'} | ${it.catLabel}`
@@ -694,9 +695,16 @@ export function buildSalesKnowledgePromptBlock(params: {
             ? `MITRA (${it.brandOrVendor.replace(/^Mitra:\s*/, '')})`
             : 'JASTIP';
     const priceLabel = it.source === 'jastip' ? `Fee ${formatRpSimple(it.price)}` : formatRpSimple(it.price);
+    const stockInfo =
+      typeof it.stock === 'number' && it.source !== 'jastip'
+        ? `${it.availability}:${it.stock}`
+        : it.availability;
+    if (useUltraCompact) {
+      return `• [${tag}] ${it.name} — ${priceLabel} (${stockInfo})`;
+    }
     const shortMat = it.material ? ` | Bahan: ${it.material.slice(0, 35)}` : '';
     const shortVar = it.variants.length > 0 && it.source === 'etalase' ? ` | Varian: ${it.variants.slice(0, 3).join('/')}` : '';
-    return `• [${tag}] ${it.name} — ${priceLabel} (${it.availability})${shortMat}${shortVar}`;
+    return `• [${tag}] ${it.name} — ${priceLabel} (${stockInfo})${shortMat}${shortVar}`;
   });
 
   const analysisSummaryParts: string[] = [];

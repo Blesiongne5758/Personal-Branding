@@ -60,15 +60,15 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
     }
   }
 
-  const activeProducts = input.products
-    .filter((p) => p.active)
-    .slice(0, 120)
-    .map((p) => {
-      const details: string[] = [
-        `[ID:${p.id}${p.sku ? ` · SKU:${p.sku}` : ''}] ${p.name} (${p.catLabel} / ${p.sub})`,
-        input.formatRp(p.price),
-        `${p.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'} (Stok: ${p.stock})`,
-      ];
+  const rawActiveProducts = input.products.filter((p) => p.active !== false);
+  const useCompactProductLine = rawActiveProducts.length > 180;
+  const activeProducts = rawActiveProducts.map((p) => {
+    const details: string[] = [
+      `[ID:${p.id}${p.sku ? ` · SKU:${p.sku}` : ''}] ${p.name} (${p.catLabel} / ${p.sub})`,
+      input.formatRp(p.price),
+      `${p.availability === 'preorder' ? 'Pre-Order' : 'Ready Stock'} (Stok: ${p.stock})`,
+    ];
+    if (!useCompactProductLine) {
       if (p.editionLabel) details.push(`Edisi: ${p.editionLabel}`);
       if (p.material) details.push(`Bahan: ${p.material}`);
       if (p.dimensions) details.push(`Ukuran: ${p.dimensions}`);
@@ -82,12 +82,14 @@ export function buildAtelierCatalogSummary(input: CatalogSummaryInput): string {
         if (branchList.length > 0) details.push(`Cabang: ${branchList.join(', ')}`);
       }
       if (p.desc) details.push(`Info: ${p.desc.slice(0, 140)}`);
-      return `- ${details.join(' | ')}`;
-    });
+    } else if (p.variants && p.variants.length > 0) {
+      details.push(`Varian: ${p.variants.slice(0, 4).join('/')}`);
+    }
+    return `- ${details.join(' | ')}`;
+  });
 
   const activePreloved = input.preloved
     .filter((p) => !p.sold)
-    .slice(0, 50)
     .map((p) => `- [PRELOVED ID:${p.id}] ${p.name} (${p.cat}, Kondisi: ${p.cond}) | ${input.formatRp(p.price)} | 1 unit eksklusif`);
 
   const tripLines = input.trips.map(

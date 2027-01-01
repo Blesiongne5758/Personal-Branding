@@ -12,6 +12,7 @@ import {
   detectUserCallBunaText,
   dispatchBalqisUiAction,
   extractBalqisActionsFromReply,
+  extractPostCallRemainder,
   subscribeBalqisUiAction,
 } from '../utils/balqisActions';
 import { getFrameScaleClass } from '../utils/imageTransform';
@@ -606,13 +607,11 @@ export function StylistStandbyController() {
         const calledBalqis = detectUserCallBalqisText(clean);
         const calledBuna = detectUserCallBunaText(clean);
 
+        let handoffRemainder = '';
         if (calledBalqis) {
           handoffFromBunaToBalqis('Dipanggil oleh pengguna');
-          const afterCall = clean
-            .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|buna|bu\s*na|boona)[,\s]+)*(?:panggil(?:kan)?|minta|cari(?:kan)?|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:agent\s+|agen\s+|kak\s+|mbak\s+|si\s+)?(?:balqis|balkis|balqiz|balkiz|balqish|balkeis)[,\s.:!?-]*/i, '')
-            .replace(/^(?:untuk|buat|tolong|dong|ya|yuk|deh|aja|sekarang|gantiin|menggantikan|gantikan(?:\s+buna)?)[,\s.:!?-]*/i, '')
-            .trim();
-          if (afterCall.length < 3 || /^(?:buna|dong|ya|sekarang|dulu|sini|yaa?)$/i.test(afterCall)) {
+          const afterCall = extractPostCallRemainder(clean, 'balqis');
+          if (!afterCall) {
             const balqisGreeting =
               'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI menggantikan Buna sementara. Ada produk yang sedang kamu cari, cek stok, atau ingin dibantu checkout?';
             setMatchedProducts([]);
@@ -622,12 +621,11 @@ export function StylistStandbyController() {
             speakStandbyReply(balqisGreeting);
             return;
           }
+          handoffRemainder = afterCall;
         } else if (calledBuna && getActiveAvatarPersona() === 'balqis') {
           handoffFromBalqisToBuna('Dipanggil kembali oleh pengguna');
-          const afterBuna = clean
-            .replace(/^(?:(?:halo|hai|hi|hey|permisi|tolong|balqis|balkis|balqiz)[,\s]+)*(?:panggil(?:kan)?|kembali(?:\s+ke|\s+sama)?|minta|tampilkan|munculkan|hadirkan|ganti(?:\s+ke|\s+dengan|\s+sama)?|tukar(?:\s+ke|\s+dengan|\s+sama)?|beralih(?:\s+ke)?|sambung(?:kan)?(?:\s+ke|\s+dengan)?|hubung(?:kan)?(?:\s+ke|\s+dengan)?|mau\s+(?:bicara|ngobrol|chat|dibantu|sama)|ingin\s+(?:bicara|ngobrol|chat|dibantu)|bisa\s+bicara(?:\s+sama|\s+dengan)?|mana|halo|hai|hi|hey)?\s*(?:kak\s+|mbak\s+|si\s+)?(?:buna|bu\s*na|boona)[,\s.:!?-]*/i, '')
-            .trim();
-          if (afterBuna.length < 3) {
+          const afterBuna = extractPostCallRemainder(clean, 'buna');
+          if (!afterBuna) {
             const bunaGreeting = `Hai! Aku ${assistantDisplayName}, kembali siap membantu styling dan rekomendasi outfit kamu. Mau cari gaya apa sekarang?`;
             setMatchedProducts([]);
             setLastSources([]);
@@ -636,6 +634,7 @@ export function StylistStandbyController() {
             speakStandbyReply(bunaGreeting);
             return;
           }
+          handoffRemainder = afterBuna;
         }
 
         if (
@@ -658,7 +657,8 @@ export function StylistStandbyController() {
         }
 
         const commandText =
-          wakeInfo.woke && wakeInfo.remainder.length >= 2 ? wakeInfo.remainder : clean;
+          handoffRemainder ||
+          (wakeInfo.woke && wakeInfo.remainder.length >= 2 ? wakeInfo.remainder : clean);
 
         const voiceCmd = parseStylistVoiceCommand(commandText, {
           products,

@@ -1642,6 +1642,10 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     return [{ screen: 'home', params: {} }];
   });
   const pendingQrDeepLinkRef = useRef(initialQueryTarget);
+  const historyRef = useRef<NavEntry[]>(history);
+  historyRef.current = history;
+  const historyIndexRef = useRef<number>(0);
+  const historyInitializedRef = useRef<boolean>(false);
   const [isBottomNavOpen, setIsBottomNavOpen] = useState(true);
   const [checkoutContext, setCheckoutContext] = useState<CheckoutContext | null>(null);
   const [isAdminAuthed, setIsAdminAuthed] = useState(false);
@@ -1694,12 +1698,6 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
   const lastPublicFetchAtRef = useRef<number>(0);
   const lastAdminPollAtRef = useRef<number>(0);
   const storagePersistTimerRef = useRef<number | null>(null);
-
-  const historyRef = useRef(history);
-
-  useEffect(() => {
-    historyRef.current = history;
-  }, [history]);
 
   useEffect(() => {
     activeSessionRef.current = activeAdminSession;
@@ -2217,17 +2215,53 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
             );
             if (matched) {
               pendingQrDeepLinkRef.current = null;
-              setHistory((prev) => {
-                const top = prev[prev.length - 1];
-                if (top?.screen === 'detail' && top.params?.productId === matched.id) {
-                  return prev;
-                }
-                return [
+              const prev = historyRef.current;
+              const top = prev[prev.length - 1];
+              if (!(top?.screen === 'detail' && top.params?.productId === matched.id)) {
+                const resolvedStack: NavEntry[] = [
                   { screen: 'home', params: {} },
                   { screen: 'etalase', params: { cat: 'all' } },
                   { screen: 'detail', params: { productId: matched.id } },
                 ];
-              });
+                historyRef.current = resolvedStack;
+                setHistory(resolvedStack);
+                if (typeof window !== 'undefined') {
+                  try {
+                    const currentHref = window.location.pathname + window.location.search + window.location.hash;
+                    if (historyIndexRef.current === 0 && prev.length <= 1) {
+                      window.history.replaceState(
+                        { bunawanNav: true, index: 0, stack: [resolvedStack[0]], scrollY: 0 },
+                        '',
+                        currentHref
+                      );
+                      window.history.pushState(
+                        { bunawanNav: true, index: 1, stack: resolvedStack.slice(0, 2), scrollY: 0 },
+                        '',
+                        currentHref
+                      );
+                      window.history.pushState(
+                        { bunawanNav: true, index: 2, stack: resolvedStack, scrollY: 0 },
+                        '',
+                        currentHref
+                      );
+                      historyIndexRef.current = 2;
+                    } else {
+                      window.history.replaceState(
+                        {
+                          bunawanNav: true,
+                          index: historyIndexRef.current,
+                          stack: resolvedStack,
+                          scrollY: 0,
+                        },
+                        '',
+                        currentHref
+                      );
+                    }
+                  } catch {
+                    // ignore history errors
+                  }
+                }
+              }
             }
           }
         }
@@ -2880,8 +2914,8 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
     };
   }, [current.screen]);
 
-  const clearQrSearchParamsIfPresent = () => {
-    if (typeof window === 'undefined') return;
+  const getCleanUrlWithoutQrParams = (): string => {
+    if (typeof window === 'undefined') return '';
     try {
       const url = new URL(window.location.href);
       if (
@@ -2892,27 +2926,242 @@ export function AtelierProvider({ children }: { children: React.ReactNode }) {
         url.searchParams.delete('pid');
         url.searchParams.delete('productId');
         url.searchParams.delete('sku');
-        window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+      }
+      return url.pathname + url.search + url.hash;
+    } catch {
+      return window.location.pathname + window.location.search + window.location.hash;
+    }
+  };
+
+  const areNavEntriesEqual = (a: NavEntry | undefined, b: NavEntry): boolean => {
+    if (!a || a.screen !== b.screen) return false;
+    const keysA = Object.keys(a.params || {});
+    const keysB = Object.keys(b.params || {});
+    if (keysA.length !== keysB.length) return false;
+    for (const k of keysA) {
+      const key = k as keyof ScreenParams;
+      if (a.params[key] !== b.params[key]) return false;
+    }
+    return true;
+  };
+
+  const clearQrSearchParamsIfPresent = () => {
+    if (typeof window === 'undefined') return;
+    try {
+      const currentHref = window.location.pathname + window.location.search + window.location.hash;
+      const cleanHref = getCleanUrlWithoutQrParams();
+      if (cleanHref !== currentHref) {
+        window.history.replaceState(window.history.state ?? {}, '', cleanHref);
       }
     } catch {
       // ignore history errors
     }
   };
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const prevScrollRestoration = window.history.scrollRestoration;
+    try {
+      window.history.scrollRestoration = 'manual';
+    } catch {
+      // ignore unsupported browsers
+    }
+
+    if (!historyInitializedRef.current) {
+      historyInitializedRef.current = true;
+      try {
+        const existingState = window.history.state as {
+          bunawanNav?: boolean;
+          index?: number;
+          stack?: NavEntry[];
+        } | null;
+        if (
+          existingState &&
+          existingState.bunawanNav === true &&
+          Array.isArray(existingState.stack) &&
+          existingState.stack.length > 0
+        ) {
+          historyRef.current = existingState.stack;
+          historyIndexRef.current =
+            typeof existingState.index === 'number' && Number.isFinite(existingState.index)
+              ? Math.max(0, existingState.index)
+              : Math.max(0, existingState.stack.length - 1);
+          setHistory(existingState.stack);
+        } else {
+          const initialStack = historyRef.current;
+          const currentHref = window.location.pathname + window.location.search + window.location.hash;
+          window.history.replaceState(
+            { bunawanNav: true, index: 0, stack: [initialStack[0]], scrollY: 0 },
+            '',
+            currentHref
+          );
+          for (let i = 1; i < initialStack.length; i += 1) {
+            window.history.pushState(
+              { bunawanNav: true, index: i, stack: initialStack.slice(0, i + 1), scrollY: 0 },
+              '',
+              currentHref
+            );
+          }
+          historyIndexRef.current = Math.max(0, initialStack.length - 1);
+        }
+      } catch {
+        // ignore history errors
+      }
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      pendingQrDeepLinkRef.current = null;
+      const navState = event.state as {
+        bunawanNav?: boolean;
+        index?: number;
+        stack?: NavEntry[];
+        scrollY?: number;
+      } | null;
+
+      if (
+        navState &&
+        navState.bunawanNav === true &&
+        Array.isArray(navState.stack) &&
+        navState.stack.length > 0
+      ) {
+        historyRef.current = navState.stack;
+        historyIndexRef.current =
+          typeof navState.index === 'number' && Number.isFinite(navState.index)
+            ? Math.max(0, navState.index)
+            : Math.max(0, navState.stack.length - 1);
+        setHistory(navState.stack);
+        const targetScroll =
+          typeof navState.scrollY === 'number' && Number.isFinite(navState.scrollY)
+            ? Math.max(0, navState.scrollY)
+            : 0;
+        if (targetScroll <= 0) {
+          window.scrollTo(0, 0);
+        } else {
+          window.requestAnimationFrame(() => {
+            window.scrollTo(0, targetScroll);
+          });
+        }
+      } else {
+        // Returned to a pre-navigation root entry outside Bunawan history markers
+        const fallbackStack: NavEntry[] = [{ screen: 'home', params: {} }];
+        historyRef.current = fallbackStack;
+        historyIndexRef.current = 0;
+        setHistory(fallbackStack);
+        window.scrollTo(0, 0);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      try {
+        window.history.scrollRestoration = prevScrollRestoration;
+      } catch {
+        // ignore unsupported browsers
+      }
+    };
+  }, []);
+
   const navigate = (screen: ScreenId, params: ScreenParams = {}) => {
     pendingQrDeepLinkRef.current = null;
-    clearQrSearchParamsIfPresent();
-    setHistory((prev) => [...prev.slice(-18), { screen, params }]);
+    const prev = historyRef.current;
+    const targetEntry: NavEntry = { screen, params };
+    if (areNavEntriesEqual(prev[prev.length - 1], targetEntry)) {
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    const nextStack = [...prev.slice(-18), targetEntry];
+    const nextIndex = historyIndexRef.current + 1;
+    if (typeof window !== 'undefined') {
+      const cleanHref = getCleanUrlWithoutQrParams();
+      const currentHref = window.location.pathname + window.location.search + window.location.hash;
+      const currentScrollY = Math.max(0, window.scrollY || 0);
+      try {
+        // Preserve scroll position on the entry we are leaving so Back returns right where the user was
+        window.history.replaceState(
+          {
+            bunawanNav: true,
+            index: historyIndexRef.current,
+            stack: prev,
+            scrollY: currentScrollY,
+          },
+          '',
+          currentHref
+        );
+        window.history.pushState(
+          {
+            bunawanNav: true,
+            index: nextIndex,
+            stack: nextStack,
+            scrollY: 0,
+          },
+          '',
+          cleanHref
+        );
+      } catch {
+        clearQrSearchParamsIfPresent();
+      }
+    }
+    historyRef.current = nextStack;
+    historyIndexRef.current = nextIndex;
+    setHistory(nextStack);
     window.scrollTo(0, 0);
   };
 
   const goBack = (fallback: ScreenId = 'home') => {
     pendingQrDeepLinkRef.current = null;
+    const prev = historyRef.current;
+    if (typeof window !== 'undefined' && prev.length > 1 && historyIndexRef.current > 0) {
+      try {
+        window.history.back();
+        return;
+      } catch {
+        // fall through to local state pop
+      }
+    }
+
     clearQrSearchParamsIfPresent();
-    setHistory((prev) => {
-      if (prev.length > 1) return prev.slice(0, -1);
-      return [{ screen: fallback, params: {} }];
-    });
+    if (prev.length > 1) {
+      const nextStack = prev.slice(0, -1);
+      const nextIndex = Math.max(0, historyIndexRef.current - 1);
+      historyRef.current = nextStack;
+      historyIndexRef.current = nextIndex;
+      setHistory(nextStack);
+      if (typeof window !== 'undefined') {
+        try {
+          const cleanHref = getCleanUrlWithoutQrParams();
+          window.history.replaceState(
+            { bunawanNav: true, index: nextIndex, stack: nextStack, scrollY: 0 },
+            '',
+            cleanHref
+          );
+        } catch {
+          // ignore history errors
+        }
+      }
+      window.scrollTo(0, 0);
+      return;
+    }
+
+    const fallbackStack: NavEntry[] = [{ screen: fallback, params: {} }];
+    if (!areNavEntriesEqual(prev[0], fallbackStack[0])) {
+      historyRef.current = fallbackStack;
+      historyIndexRef.current = 0;
+      setHistory(fallbackStack);
+      if (typeof window !== 'undefined') {
+        try {
+          const cleanHref = getCleanUrlWithoutQrParams();
+          window.history.replaceState(
+            { bunawanNav: true, index: 0, stack: fallbackStack, scrollY: 0 },
+            '',
+            cleanHref
+          );
+        } catch {
+          // ignore history errors
+        }
+      }
+    }
     window.scrollTo(0, 0);
   };
 

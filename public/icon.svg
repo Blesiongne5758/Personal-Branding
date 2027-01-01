@@ -1,19 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600">
   <defs>
-    <linearGradient id="atelierBg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#981652" />
-      <stop offset="55%" stop-color="#6F103D" />
-      <stop offset="100%" stop-color="#4A0928" />
-    </linearGradient>
-    <linearGradient id="goldCrest" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFF0D6" />
-      <stop offset="100%" stop-color="#E8C68D" />
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F8E6B6"/>
+      <stop offset="50%" stop-color="#C6A15B"/>
+      <stop offset="100%" stop-color="#8C6934"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="96" fill="url(#atelierBg)" />
-  <circle cx="256" cy="256" r="186" fill="none" stroke="url(#goldCrest)" stroke-width="10" stroke-opacity="0.88" />
-  <circle cx="256" cy="256" r="168" fill="none" stroke="url(#goldCrest)" stroke-width="2.5" stroke-opacity="0.45" />
-  <polygon points="256,82 272,110 256,124 240,110" fill="url(#goldCrest)" />
-  <text x="256" y="286" text-anchor="middle" font-family="Georgia, 'Playfair Display', serif" font-style="italic" font-weight="700" font-size="164" fill="url(#goldCrest)" letter-spacing="-4">BA</text>
-  <text x="256" y="348" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="600" font-size="24" fill="#F5DFBB" letter-spacing="8">ATELIER</text>
+  <rect width="800" height="600" fill="#11110F"/>
+  <path d="M400 65 L550 145 L550 335
+           L400 415 L250 335 L250 145 Z"
+        fill="none" stroke="url(#gold)" stroke-width="3"/>
+  <path d="M330 160 L330 330 L415 330
+           C475 330 505 300 505 265
+           C505 230 480 207 445 200
+           C473 190 490 170 490 145
+           C490 110 460 90 415 90
+           L330 90"
+        fill="none" stroke="url(#gold)"
+        stroke-width="16" stroke-linejoin="round"/>
+  <path d="M360 120 L412 120
+           C440 120 455 132 455 150
+           C455 170 440 180 412 180
+           L360 180 Z"
+        fill="url(#gold)"/>
+  <path d="M360 220 L418 220
+           C450 220 470 235 470 260
+           C470 285 450 300 418 300
+           L360 300 Z"
+        fill="url(#gold)"/>
+  <path d="M285 375 Q400 440 515 375"
+        fill="none" stroke="#C6A15B" stroke-width="2"/>
+  <text x="400" y="485"
+        text-anchor="middle"
+        font-family="Georgia,serif"
+        font-size="65"
+        letter-spacing="14"
+        fill="#E8D3A4">BUNAWAN</text>
+  <text x="400" y="530"
+        text-anchor="middle"
+        font-family="Arial,sans-serif"
+        font-size="15"
+        letter-spacing="8"
+        fill="#B7A17B">BEYOND THE ORDINARY</text>
 </svg>

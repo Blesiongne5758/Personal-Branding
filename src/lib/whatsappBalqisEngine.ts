@@ -775,13 +775,15 @@ export function buildWhatsAppSystemPrompt(params: {
   baseUrl: string;
   characterPromptBlock?: string;
 }): string {
+  const compactWa = params.products.length > 150;
   const productIndex = params.products
-    .slice(0, 45)
     .map((p) => {
       const link = buildProductDeepLink(p.id, params.baseUrl);
       const stockLabel =
         p.availability === 'preorder' ? 'PO' : p.stock > 0 ? `Stok ${p.stock}` : 'Habis';
-      return `- [ID:${p.id}] ${p.name} (${p.catLabel}/${p.sub}) | ${formatRpId(p.price)} | ${stockLabel} | Varian: ${p.variants.slice(0, 4).join(', ')} | Bahan: ${p.material || '-'} | Link: ${link}`;
+      return compactWa
+        ? `- [ID:${p.id}] ${p.name} (${p.catLabel}) | ${formatRpId(p.price)} | ${stockLabel} | Link: ${link}`
+        : `- [ID:${p.id}] ${p.name} (${p.catLabel}/${p.sub}) | ${formatRpId(p.price)} | ${stockLabel} | Varian: ${p.variants.slice(0, 4).join(', ')} | Bahan: ${p.material || '-'} | Link: ${link}`;
     })
     .join('\n');
 

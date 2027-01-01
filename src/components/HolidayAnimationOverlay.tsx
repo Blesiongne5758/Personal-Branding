@@ -973,7 +973,7 @@ export function HolidayAnimationOverlay({
         data-holiday-anim={themeId}
         className={`${
           contained ? 'absolute inset-0 z-[5]' : 'fixed inset-0 z-30'
-        } pointer-events-none overflow-hidden select-none`}
+        } pointer-events-none overflow-hidden select-none [contain:layout_style_paint]`}
       >
         {renderCornerOrnaments(themeId, contained)}
 
@@ -1026,11 +1026,11 @@ export function HolidayAnimationOverlay({
             <div
               key={`${themeId}-${p.id}`}
               style={laneStyle}
-              className={`absolute inset-y-0 w-0 overflow-visible will-change-transform atelier-hol-lane ${motion.laneClass}`}
+              className={`absolute inset-y-0 w-0 overflow-visible atelier-hol-lane ${motion.laneClass}`}
             >
               <div
                 style={spriteStyle}
-                className={`absolute top-0 left-0 will-change-transform ${motion.spriteClass}`}
+                className={`absolute top-0 left-0 ${motion.spriteClass}`}
               >
                 {renderThemeParticleSvg(themeId, p.variant, contained ? Math.max(12, Math.round(p.size * 0.84)) : p.size)}
               </div>

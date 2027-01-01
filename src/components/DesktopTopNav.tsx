@@ -90,12 +90,18 @@ export function DesktopTopNav() {
             onClick={() => setBrandMenuOpen((prev) => !prev)}
             aria-expanded={brandMenuOpen}
             aria-haspopup="menu"
-            className={`inline-flex items-center gap-1 font-display italic text-[16px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
+            className={`inline-flex items-center gap-2 font-display italic text-[16px] lg:text-xl tracking-tight whitespace-nowrap shrink-0 text-left ${
               isHome
-                ? 'liquid-glass-btn rounded-full px-3 py-1 text-champagne-cream'
+                ? 'liquid-glass-btn rounded-full pl-1.5 pr-3 py-1 text-champagne-cream'
                 : 'text-light-primary'
             }`}
           >
+            <img
+              src="/icon.svg"
+              alt="Logo Bunawan"
+              draggable={false}
+              className="w-7 h-7 lg:w-8 lg:h-8 rounded-full bg-[#11110F] object-contain border border-[#C6A15B]/60 shadow-sm shrink-0 pointer-events-none select-none"
+            />
             <span>Bunawan Atelier</span>
             {tiktokLiveSettings.isLiveNow && (
               <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" aria-hidden="true" />
@@ -115,20 +121,28 @@ export function DesktopTopNav() {
               }`}
             >
               <div
-                className={`px-2.5 py-1.5 border-b mb-0.5 ${
+                className={`px-2.5 py-1.5 border-b mb-0.5 flex items-center gap-2.5 ${
                   isHome ? 'border-on-glass-surface/15' : 'border-light-outline-variant/50'
                 }`}
               >
-                <p
-                  className={`font-headline text-title-md ${
-                    isHome ? 'text-champagne-cream' : 'text-light-primary'
-                  }`}
-                >
-                  Bunawan Atelier
-                </p>
-                <p className="font-body text-[11px] opacity-75 truncate">
-                  {adminProfile.displayName}
-                </p>
+                <img
+                  src="/icon.svg"
+                  alt="Logo Bunawan"
+                  draggable={false}
+                  className="w-9 h-9 rounded-lg bg-[#11110F] object-contain border border-[#C6A15B]/50 shrink-0 pointer-events-none select-none"
+                />
+                <div className="min-w-0">
+                  <p
+                    className={`font-headline text-title-md ${
+                      isHome ? 'text-champagne-cream' : 'text-light-primary'
+                    }`}
+                  >
+                    Bunawan Atelier
+                  </p>
+                  <p className="font-body text-[11px] opacity-75 truncate">
+                    {adminProfile.displayName}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"

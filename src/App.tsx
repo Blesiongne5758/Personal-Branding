@@ -138,34 +138,16 @@ function AtelierStage() {
       }
     };
 
-    const handleMultiTouch = (e: TouchEvent) => {
-      if (!isMobileViewport() || e.touches.length <= 1) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('.leaflet-container')) return;
-      e.preventDefault();
-    };
-
-    const handleCtrlWheel = (e: WheelEvent) => {
-      if (!isMobileViewport() || !e.ctrlKey) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('.leaflet-container')) return;
-      e.preventDefault();
-    };
-
+    // Keep only iOS Safari gesture* events (never fire on 1-finger scroll).
+    // Standard 1-finger scroll & wheel stay 100% compositor-driven via CSS touch-action: pan-x pan-y.
     document.addEventListener('gesturestart', handleGesture, { passive: false });
     document.addEventListener('gesturechange', handleGesture, { passive: false });
     document.addEventListener('gestureend', handleGesture, { passive: false });
-    document.addEventListener('touchstart', handleMultiTouch, { passive: false });
-    document.addEventListener('touchmove', handleMultiTouch, { passive: false });
-    window.addEventListener('wheel', handleCtrlWheel, { passive: false });
 
     return () => {
       document.removeEventListener('gesturestart', handleGesture);
       document.removeEventListener('gesturechange', handleGesture);
       document.removeEventListener('gestureend', handleGesture);
-      document.removeEventListener('touchstart', handleMultiTouch);
-      document.removeEventListener('touchmove', handleMultiTouch);
-      window.removeEventListener('wheel', handleCtrlWheel);
     };
   }, []);
 

@@ -2583,11 +2583,19 @@ export function DasborAdminScreen() {
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex w-64 shrink-0 bg-glass-surface text-on-glass-surface sticky top-0 h-screen flex-col justify-between p-4 border-r border-on-glass-surface/10">
         <div className="flex flex-col gap-4 min-h-0 flex-1">
-          <div className="px-1">
-            <p className="font-display italic text-xl text-champagne-cream leading-tight">
-              Bunawan Atelier
-            </p>
-            <p className="font-body text-label-sm text-on-glass-surface/70">Admin Console</p>
+          <div className="px-1 flex items-center gap-2.5">
+            <img
+              src="/icon.svg"
+              alt="Logo Bunawan"
+              draggable={false}
+              className="w-10 h-10 rounded-lg bg-[#11110F] object-contain border border-[#C6A15B]/55 shrink-0 pointer-events-none select-none"
+            />
+            <div className="min-w-0">
+              <p className="font-display italic text-xl text-champagne-cream leading-tight truncate">
+                Bunawan Atelier
+              </p>
+              <p className="font-body text-label-sm text-on-glass-surface/70">Admin Console</p>
+            </div>
           </div>
 
           {/* Display-only Admin Identity Card */}
@@ -2692,13 +2700,21 @@ export function DasborAdminScreen() {
           <aside className="relative z-10 w-[82vw] max-w-[320px] h-full bg-glass-surface text-on-glass-surface flex flex-col justify-between p-4 shadow-2xl border-r border-champagne-cream/20">
             <div className="flex flex-col gap-3.5 min-h-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="font-display italic text-lg text-champagne-cream leading-tight truncate">
-                    Bunawan Atelier
-                  </p>
-                  <p className="font-body text-[11px] text-on-glass-surface/75 truncate">
-                    {sessionDisplayName} · {sessionRoleLabel}
-                  </p>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src="/icon.svg"
+                    alt="Logo Bunawan"
+                    draggable={false}
+                    className="w-9 h-9 rounded-lg bg-[#11110F] object-contain border border-[#C6A15B]/55 shrink-0 pointer-events-none select-none"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-display italic text-lg text-champagne-cream leading-tight truncate">
+                      Bunawan Atelier
+                    </p>
+                    <p className="font-body text-[11px] text-on-glass-surface/75 truncate">
+                      {sessionDisplayName} · {sessionRoleLabel}
+                    </p>
+                  </div>
                 </div>
                 <button
                   type="button"
