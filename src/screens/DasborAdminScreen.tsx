@@ -3,6 +3,7 @@ const balqisAnimePortraitImg = '/assets/aistudio/file_00000000f71092119b4d0cd5cf
 import { AccountAgendaCalendarPanel } from '../components/AccountAgendaCalendarPanel';
 import { AdminSongsPanel } from '../components/AdminSongsPanel';
 import { AiAgentProfilesPanel } from '../components/AiAgentProfilesPanel';
+import { AnimatedKpiCounter } from '../components/AnimatedKpiCounter';
 import { AtelierImage } from '../components/AtelierImage';
 import { BranchDetailsPanel } from '../components/BranchDetailsPanel';
 import { BranchesAndCashierPanel } from '../components/BranchesAndCashierPanel';
@@ -2881,13 +2882,13 @@ export function DasborAdminScreen() {
                 <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
                   <p className="font-body text-label-sm text-light-on-surface-variant">Booking</p>
                   <p className="font-body text-headline-md text-light-tertiary tabular-nums mt-0.5">
-                    {bookingCount}
+                    <AnimatedKpiCounter value={bookingCount} />
                   </p>
                 </div>
                 <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
                   <p className="font-body text-label-sm text-light-on-surface-variant">Lunas</p>
                   <p className="font-body text-headline-md text-light-primary tabular-nums mt-0.5">
-                    {lunasCount}
+                    <AnimatedKpiCounter value={lunasCount} />
                   </p>
                 </div>
               </>
@@ -2896,13 +2897,13 @@ export function DasborAdminScreen() {
                 <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
                   <p className="font-body text-label-sm text-light-on-surface-variant">My Diary</p>
                   <p className="font-body text-headline-md text-light-tertiary tabular-nums mt-0.5">
-                    {diaryPosts.length}
+                    <AnimatedKpiCounter value={diaryPosts.length} />
                   </p>
                 </div>
                 <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
                   <p className="font-body text-label-sm text-light-on-surface-variant">Channel &amp; TV</p>
                   <p className="font-body text-headline-md text-light-primary tabular-nums mt-0.5">
-                    {movies.length + tvChannels.length}
+                    <AnimatedKpiCounter value={movies.length + tvChannels.length} />
                   </p>
                 </div>
               </>
@@ -2910,7 +2911,7 @@ export function DasborAdminScreen() {
             <div className="rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
               <p className="font-body text-label-sm text-light-on-surface-variant">Produk</p>
               <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-0.5">
-                {products.length}
+                <AnimatedKpiCounter value={products.length} />
               </p>
             </div>
             <div className="hidden md:block rounded-lg bg-light-surface-container-low border border-light-outline-variant/60 p-3">
@@ -3539,7 +3540,7 @@ export function DasborAdminScreen() {
                       </span>
                     </div>
                     <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-1">
-                      {summary.activeVisitorsNow}
+                      <AnimatedKpiCounter value={summary.activeVisitorsNow} />
                     </p>
                     <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
                       {summary.todayUniqueVisitors} pengunjung unik hari ini
@@ -3556,7 +3557,7 @@ export function DasborAdminScreen() {
                       </span>
                     </div>
                     <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-1">
-                      {summary.totalPageviews.toLocaleString('id-ID')}
+                      <AnimatedKpiCounter value={summary.totalPageviews} />
                     </p>
                     <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
                       {summary.todayPageviews} hari ini · {summary.totalUniqueVisitors} unik total
@@ -3573,9 +3574,9 @@ export function DasborAdminScreen() {
                       </span>
                     </div>
                     <p className="font-body text-headline-md text-light-on-surface tabular-nums mt-1">
-                      {summary.totalOrders}{' '}
+                      <AnimatedKpiCounter value={summary.totalOrders} />{' '}
                       <span className="text-label-lg text-light-primary">
-                        ({summary.conversionRatePct}%)
+                        (<AnimatedKpiCounter value={summary.conversionRatePct} suffix="%" />)
                       </span>
                     </p>
                     <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
@@ -3593,7 +3594,7 @@ export function DasborAdminScreen() {
                       </span>
                     </div>
                     <p className="font-body text-title-md lg:text-headline-md text-light-primary tabular-nums mt-1 truncate">
-                      {formatRp(summary.totalRevenue)}
+                      <AnimatedKpiCounter value={summary.totalRevenue} format={formatRp} durationMs={1100} />
                     </p>
                     <p className="font-body text-[11px] text-light-on-surface-variant tabular-nums mt-0.5">
                       {summary.lunasCount} Lunas · {summary.bookingCount} Booking

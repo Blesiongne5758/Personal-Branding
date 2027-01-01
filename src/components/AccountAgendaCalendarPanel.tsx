@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatedKpiCounter } from './AnimatedKpiCounter';
 import { useAtelier } from '../context/AtelierContext';
 import {
   buildCalendarGridDays,
@@ -546,25 +547,25 @@ export function AccountAgendaCalendarPanel({ compact = false }: AccountAgendaCal
           <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 px-3 py-2">
             <p className="font-body text-[11px] text-light-on-surface-variant">Bulan Ini</p>
             <p className="font-mono text-title-lg font-semibold text-light-on-surface tabular-nums">
-              {monthItems.length}
+              <AnimatedKpiCounter value={monthItems.length} />
             </p>
           </div>
           <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 px-3 py-2">
             <p className="font-body text-[11px] text-light-on-surface-variant">Hari Ini</p>
             <p className="font-mono text-title-lg font-semibold text-light-primary tabular-nums">
-              {todayCount}
+              <AnimatedKpiCounter value={todayCount} />
             </p>
           </div>
           <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 px-3 py-2">
             <p className="font-body text-[11px] text-light-on-surface-variant">Prioritas Tinggi</p>
             <p className="font-mono text-title-lg font-semibold text-rose-700 tabular-nums">
-              {highPrioCount}
+              <AnimatedKpiCounter value={highPrioCount} />
             </p>
           </div>
           <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 px-3 py-2">
             <p className="font-body text-[11px] text-light-on-surface-variant">Selesai Bulan Ini</p>
             <p className="font-mono text-title-lg font-semibold text-emerald-700 tabular-nums">
-              {doneCount}
+              <AnimatedKpiCounter value={doneCount} />
             </p>
           </div>
         </div>

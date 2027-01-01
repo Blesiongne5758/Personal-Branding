@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AnimatedKpiCounter } from './AnimatedKpiCounter';
 import { formatRp } from '../data/initialData';
 import { MitraOrderRecord } from '../types/atelier';
 import {
@@ -190,7 +191,7 @@ export function MitraSalesReportView({
         <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm">
           <p className="font-body text-label-sm text-light-on-surface-variant">Total Omzet</p>
           <p className="font-mono text-title-lg md:text-headline-md text-light-primary font-semibold tabular-nums mt-1">
-            {formatRp(summary.totalRevenue)}
+            <AnimatedKpiCounter value={summary.totalRevenue} format={formatRp} durationMs={1100} />
           </p>
           <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
             Rata-rata: {formatRp(summary.avgOrderValue)} / transaksi
@@ -200,7 +201,7 @@ export function MitraSalesReportView({
         <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm">
           <p className="font-body text-label-sm text-light-on-surface-variant">Total Modal (HPP)</p>
           <p className="font-mono text-title-lg md:text-headline-md text-light-on-surface font-semibold tabular-nums mt-1">
-            {formatRp(summary.totalCost)}
+            <AnimatedKpiCounter value={summary.totalCost} format={formatRp} durationMs={1050} />
           </p>
           <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
             {summary.totalItemsSold} unit produk terjual
@@ -220,7 +221,7 @@ export function MitraSalesReportView({
               summary.grossProfit >= 0 ? 'text-emerald-800' : 'text-rose-800'
             }`}
           >
-            {formatRp(summary.grossProfit)}
+            <AnimatedKpiCounter value={summary.grossProfit} format={formatRp} durationMs={1050} />
           </p>
           <p
             className={`font-body text-[11px] mt-0.5 font-medium ${
@@ -234,7 +235,7 @@ export function MitraSalesReportView({
         <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm">
           <p className="font-body text-label-sm text-light-on-surface-variant">Transaksi &amp; Pajak</p>
           <p className="font-mono text-title-lg md:text-headline-md text-light-on-surface font-semibold tabular-nums mt-1">
-            {summary.totalTransactions} nota
+            <AnimatedKpiCounter value={summary.totalTransactions} suffix=" nota" />
           </p>
           <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
             PPN: {formatRp(summary.totalPpn)} · Diskon: {formatRp(summary.totalDiscount)}

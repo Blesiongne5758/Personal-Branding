@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatedKpiCounter } from './AnimatedKpiCounter';
 import { useAtelier } from '../context/AtelierContext';
 import { formatRp } from '../data/initialData';
 import { MitraOrderRecord, OrderRecord } from '../types/atelier';
@@ -528,7 +529,7 @@ export function GlobalSalesReportPanel() {
         <div className="rounded-xl bg-glass-surface text-on-glass-surface p-4 shadow-md col-span-2 lg:col-span-1">
           <p className="font-body text-label-sm text-champagne-cream">Omzet Global (Lunas)</p>
           <p className="font-mono text-headline-md font-semibold tabular-nums mt-1">
-            {formatRp(globalRevenue)}
+            <AnimatedKpiCounter value={globalRevenue} format={formatRp} durationMs={1100} />
           </p>
           <p className="font-body text-[11px] text-on-glass-surface/80 mt-0.5">
             {globalTxCount} transaksi selesai
@@ -538,7 +539,7 @@ export function GlobalSalesReportPanel() {
         <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm">
           <p className="font-body text-label-sm text-light-on-surface-variant">Toko Utama (Lunas)</p>
           <p className="font-mono text-title-lg text-light-primary font-semibold tabular-nums mt-1">
-            {formatRp(storeLunasRevenue)}
+            <AnimatedKpiCounter value={storeLunasRevenue} format={formatRp} durationMs={1050} />
           </p>
           <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
             {storeLunasOrders.length} pesanan lunas
@@ -548,7 +549,7 @@ export function GlobalSalesReportPanel() {
         <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm">
           <p className="font-body text-label-sm text-light-on-surface-variant">Kasir Semua Mitra</p>
           <p className="font-mono text-title-lg text-emerald-700 font-semibold tabular-nums mt-1">
-            {formatRp(mitraRevenue)}
+            <AnimatedKpiCounter value={mitraRevenue} format={formatRp} durationMs={1050} />
           </p>
           <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
             {filteredMitraOrders.length} transaksi · Diskon {formatRp(mitraDiscount)}
@@ -558,7 +559,7 @@ export function GlobalSalesReportPanel() {
         <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 shadow-sm">
           <p className="font-body text-label-sm text-emerald-900">Laba Kotor Mitra</p>
           <p className="font-mono text-title-lg text-emerald-800 font-semibold tabular-nums mt-1">
-            {formatRp(mitraProfit)}
+            <AnimatedKpiCounter value={mitraProfit} format={formatRp} durationMs={1050} />
           </p>
           <p className="font-body text-[11px] text-emerald-700 mt-0.5">
             Margin: {mitraMarginPct}% · HPP {formatRp(mitraCost)}
@@ -568,7 +569,7 @@ export function GlobalSalesReportPanel() {
         <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-4 shadow-sm">
           <p className="font-body text-label-sm text-light-on-surface-variant">PPN, Ongkir &amp; Booking</p>
           <p className="font-mono text-title-lg text-light-on-surface font-semibold tabular-nums mt-1">
-            {formatRp(globalPpn)}
+            <AnimatedKpiCounter value={globalPpn} format={formatRp} durationMs={1000} />
           </p>
           <p className="font-body text-[11px] text-light-on-surface-variant mt-0.5">
             Ongkir: {formatRp(storeShippingFee)} · Booking: {formatRp(storeBookingRevenue)}

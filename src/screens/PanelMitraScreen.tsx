@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AccountAgendaCalendarPanel } from '../components/AccountAgendaCalendarPanel';
+import { AnimatedKpiCounter } from '../components/AnimatedKpiCounter';
 import { AtelierImage } from '../components/AtelierImage';
 import { MitraSalesReportView } from '../components/MitraSalesReportView';
 import { WirelessPrinterSettingsModal } from '../components/WirelessPrinterSettingsModal';
@@ -964,16 +965,20 @@ export function PanelMitraScreen() {
           <div className="grid grid-cols-3 gap-3">
             <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
               <p className="font-body text-label-sm text-light-on-surface-variant">Produk Siap Jual</p>
-              <p className="font-mono text-headline-md tabular-nums mt-0.5">{products.length}</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">
+                <AnimatedKpiCounter value={products.length} />
+              </p>
             </div>
             <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
               <p className="font-body text-label-sm text-light-on-surface-variant">Transaksi Saya</p>
-              <p className="font-mono text-headline-md tabular-nums mt-0.5">{orders.length}</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">
+                <AnimatedKpiCounter value={orders.length} />
+              </p>
             </div>
             <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
               <p className="font-body text-label-sm text-light-on-surface-variant">Penjualan Saya</p>
               <p className="font-mono text-title-lg text-emerald-700 tabular-nums mt-0.5">
-                {formatRp(totalSalesRevenue)}
+                <AnimatedKpiCounter value={totalSalesRevenue} format={formatRp} durationMs={1100} />
               </p>
             </div>
           </div>
@@ -981,22 +986,26 @@ export function PanelMitraScreen() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
               <p className="font-body text-label-sm text-light-on-surface-variant">Produk Saya</p>
-              <p className="font-mono text-headline-md tabular-nums mt-0.5">{products.length}</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">
+                <AnimatedKpiCounter value={products.length} />
+              </p>
             </div>
             <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
               <p className="font-body text-label-sm text-light-on-surface-variant">Nilai Stok (Jual)</p>
               <p className="font-mono text-title-lg text-light-primary tabular-nums mt-0.5">
-                {formatRp(totalStockValue)}
+                <AnimatedKpiCounter value={totalStockValue} format={formatRp} durationMs={1100} />
               </p>
             </div>
             <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
               <p className="font-body text-label-sm text-light-on-surface-variant">Total Transaksi</p>
-              <p className="font-mono text-headline-md tabular-nums mt-0.5">{orders.length}</p>
+              <p className="font-mono text-headline-md tabular-nums mt-0.5">
+                <AnimatedKpiCounter value={orders.length} />
+              </p>
             </div>
             <div className="rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/70 p-3.5 shadow-sm">
               <p className="font-body text-label-sm text-light-on-surface-variant">Omzet Kasir</p>
               <p className="font-mono text-title-lg text-emerald-700 tabular-nums mt-0.5">
-                {formatRp(totalSalesRevenue)}
+                <AnimatedKpiCounter value={totalSalesRevenue} format={formatRp} durationMs={1100} />
               </p>
             </div>
           </div>
