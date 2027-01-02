@@ -2109,7 +2109,10 @@ export function BalqisSpeakingAvatar({
       : buildStandbyGreetingText(assistantName);
     speakWithGeminiOrBrowser({
       text: greetingText,
-      voiceName: isBalqisPersona ? 'Kore' : aiSettings.voiceName || 'Zephyr',
+      persona: isBalqisPersona ? 'balqis' : 'buna',
+      voiceName: isBalqisPersona
+        ? aiSettings.agentProfiles?.balqis?.voiceName || 'Kore'
+        : aiSettings.voiceName || 'Zephyr',
       rate: 0.95,
       onStart: () => setAiStandbySpeaking(true),
       onEnd: () => setAiStandbySpeaking(false),

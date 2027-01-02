@@ -2420,6 +2420,7 @@ export interface SpeakGeminiOptions extends SpeakBrowserOptions {
   singing?: boolean;
   mood?: BalqisSpeechMood;
   fast?: boolean;
+  persona?: 'buna' | 'balqis';
   onPlaybackBlocked?: () => void;
 }
 
@@ -2431,6 +2432,7 @@ async function fetchOrReuseTtsDataUri(params: {
   mood: BalqisSpeechMood;
   style: string;
   fast?: boolean;
+  persona?: 'buna' | 'balqis';
   timeoutMs: number;
   signal?: AbortSignal;
 }): Promise<{ dataUri: string | null; cooldownMs?: number }> {
@@ -2462,6 +2464,7 @@ async function fetchOrReuseTtsDataUri(params: {
           mood: params.mood,
           style: params.style,
           fast: Boolean(params.fast),
+          persona: params.persona,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -2509,6 +2512,7 @@ export function prefetchBalqisTts(options: {
   voiceName?: string;
   singing?: boolean;
   fast?: boolean;
+  persona?: 'buna' | 'balqis';
 }): void {
   if (typeof window === 'undefined' || typeof fetch === 'undefined') return;
   if (Date.now() < geminiTtsCooldownUntil) return;
@@ -2516,9 +2520,10 @@ export function prefetchBalqisTts(options: {
   if (!clean) return;
   const mood = detectBalqisSpeechMood(options.text, { singing: options.singing });
   const isSinging = mood === 'singing' || Boolean(options.singing || isSingingReply(options.text));
-  const voiceName = options.voiceName || 'Zephyr';
+  const persona: 'buna' | 'balqis' = options.persona === 'balqis' ? 'balqis' : 'buna';
+  const voiceName = options.voiceName || (persona === 'balqis' ? 'Kore' : 'Zephyr');
   const ttsSnippet = clean.slice(0, 820);
-  const cacheKey = `${voiceName}:${mood}:v4:${ttsSnippet}`;
+  const cacheKey = `${persona}:${voiceName}:${mood}:v5:${ttsSnippet}`;
   if (TTS_AUDIO_CACHE.has(cacheKey) || INFLIGHT_TTS_FETCHES.has(cacheKey)) return;
 
   void fetchOrReuseTtsDataUri({
@@ -2529,6 +2534,7 @@ export function prefetchBalqisTts(options: {
     mood,
     style: getTtsStyleForMood(mood),
     fast: options.fast,
+    persona,
     timeoutMs: isSinging ? 8500 : options.fast ? 4200 : 6500,
   });
 }
@@ -2601,9 +2607,10 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     });
   };
 
-  const voiceName = options.voiceName || 'Zephyr';
+  const persona: 'buna' | 'balqis' = options.persona === 'balqis' ? 'balqis' : 'buna';
+  const voiceName = options.voiceName || (persona === 'balqis' ? 'Kore' : 'Zephyr');
   const ttsSnippet = clean.slice(0, 820);
-  const cacheKey = `${voiceName}:${mood}:v4:${ttsSnippet}`;
+  const cacheKey = `${persona}:${voiceName}:${mood}:v5:${ttsSnippet}`;
 
   const playViaHtmlAudio = async (dataUri: string): Promise<boolean> => {
     if (cancelled || sessionId !== activeSpeechSession) return false;
@@ -2681,7 +2688,11 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
         activeGeminiAudio = null;
       }
       updateBalqisMediaSession(false);
-      triggerFallback();
+      // If playback already started and failed mid-stream, fall back immediately;
+      // otherwise let executePlay() try WebAudio first before falling back to browser TTS.
+      if (startFired) {
+        triggerFallback();
+      }
     };
 
     try {
@@ -2720,7 +2731,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
       if (ctx.state === 'suspended') {
         await Promise.race([
           ctx.resume().catch(() => {}),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 350)),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 700)),
         ]);
       }
       if (ctx.state !== 'running') {
@@ -2852,6 +2863,7 @@ export function speakWithGeminiOrBrowser(options: SpeakGeminiOptions): SpeakBrow
     mood,
     style: options.style || getTtsStyleForMood(mood),
     fast: options.fast,
+    persona,
     timeoutMs: isSinging ? 8500 : options.fast ? 3800 : 6500,
     signal: abortController.signal,
   }).then(({ dataUri }) => {

@@ -451,11 +451,16 @@ export function StylistStandbyController() {
       setStandbyPhase('speaking');
       stopRecognitionOnly();
 
+      const standbyPersona: 'buna' | 'balqis' =
+        getActiveAvatarPersona() === 'balqis' ? 'balqis' : 'buna';
       const effectiveVoice =
-        getActiveAvatarPersona() === 'balqis' ? 'Kore' : voiceNameRef.current;
+        standbyPersona === 'balqis'
+          ? aiSettings.agentProfiles?.balqis?.voiceName || 'Kore'
+          : voiceNameRef.current;
       const handle = speakWithGeminiOrBrowser({
         text: rawText,
         voiceName: effectiveVoice,
+        persona: standbyPersona,
         rate: 0.99,
         singing: opts?.singing,
         fast: !opts?.singing,
@@ -497,7 +502,7 @@ export function StylistStandbyController() {
       }
       speechHandleRef.current = handle;
     },
-    [setAiStandbySpeaking, stopRecognitionOnly]
+    [aiSettings.agentProfiles?.balqis?.voiceName, setAiStandbySpeaking, stopRecognitionOnly]
   );
 
   const interruptSpeechAndListen = useCallback(() => {
@@ -545,7 +550,16 @@ export function StylistStandbyController() {
     endingByVoiceRef.current = true;
     stopLiveWsResources();
     stopRecognitionOnly();
-    const displayName = assistantNameRef.current?.trim() || 'Buna';
+    const activePersona: 'buna' | 'balqis' =
+      getActiveAvatarPersona() === 'balqis' ? 'balqis' : 'buna';
+    const displayName =
+      activePersona === 'balqis'
+        ? aiSettings.agentProfiles?.balqis?.displayName || 'BALQIS'
+        : assistantNameRef.current?.trim() || 'Buna';
+    const farewellVoice =
+      activePersona === 'balqis'
+        ? aiSettings.agentProfiles?.balqis?.voiceName || 'Kore'
+        : voiceNameRef.current;
     const farewell = `Baik, panggilan suara dengan ${displayName} saya tutup dulu ya. Sampai jumpa kapan saja.`;
     setLastReplyText(farewell);
     setLastSources([]);
@@ -565,7 +579,8 @@ export function StylistStandbyController() {
     const safetyTimer = window.setTimeout(finishClose, 5500);
     const handle = speakWithGeminiOrBrowser({
       text: farewell,
-      voiceName: voiceNameRef.current,
+      voiceName: farewellVoice,
+      persona: activePersona,
       rate: 0.94,
       fast: true,
       onStart: () => setAiStandbySpeaking(true),
@@ -580,7 +595,14 @@ export function StylistStandbyController() {
       return;
     }
     speechHandleRef.current = handle;
-  }, [setAiStandbyActive, setAiStandbySpeaking, stopLiveWsResources, stopRecognitionOnly]);
+  }, [
+    aiSettings.agentProfiles?.balqis?.displayName,
+    aiSettings.agentProfiles?.balqis?.voiceName,
+    setAiStandbyActive,
+    setAiStandbySpeaking,
+    stopLiveWsResources,
+    stopRecognitionOnly,
+  ]);
 
   const endCallByVoiceCommandRef = useRef(endCallByVoiceCommand);
   endCallByVoiceCommandRef.current = endCallByVoiceCommand;
@@ -1140,7 +1162,10 @@ export function StylistStandbyController() {
 
   const playLivePcmChunk = useCallback((base64Pcm: string) => {
     const ctx = livePlaybackCtxRef.current;
-    if (!ctx || endingByVoiceRef.current) return;
+    if (!ctx || ctx.state === 'closed' || endingByVoiceRef.current) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
 
     const bytes = base64ToUint8Array(base64Pcm);
     const int16 = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
@@ -1168,7 +1193,8 @@ export function StylistStandbyController() {
     source.connect(liveAnalyserRef.current);
 
     const now = ctx.currentTime;
-    const startAt = Math.max(now, liveNextPlayTimeRef.current);
+    const queued = Number.isFinite(liveNextPlayTimeRef.current) ? liveNextPlayTimeRef.current : now;
+    const startAt = queued < now || queued - now > 8 ? now : queued;
     source.start(startAt);
     liveNextPlayTimeRef.current = startAt + audioBuffer.duration;
 
@@ -1302,9 +1328,20 @@ export function StylistStandbyController() {
         liveInputBufRef.current = '';
 
         const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const livePersona: 'buna' | 'balqis' =
+          getActiveAvatarPersona() === 'balqis' ? 'balqis' : 'buna';
+        const liveVoice =
+          livePersona === 'balqis'
+            ? aiSettings.agentProfiles?.balqis?.voiceName || 'Kore'
+            : voiceNameRef.current || 'Zephyr';
+        const liveName =
+          livePersona === 'balqis'
+            ? aiSettings.agentProfiles?.balqis?.displayName || 'BALQIS'
+            : assistantNameRef.current?.trim() || 'Buna';
         const qs = new URLSearchParams({
-          name: assistantNameRef.current?.trim() || 'Buna',
-          voice: voiceNameRef.current || 'Zephyr',
+          persona: livePersona,
+          name: liveName,
+          voice: liveVoice,
           tone: personaToneRef.current || 'ramah-butik',
         });
         const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live?${qs.toString()}`);

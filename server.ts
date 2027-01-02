@@ -4493,6 +4493,7 @@ async function startServer() {
       singing?: boolean;
       mood?: BalqisSpeechMood;
       fast?: boolean;
+      persona?: 'buna' | 'balqis';
     };
     const isFastTts = Boolean(body?.fast);
 
@@ -4540,24 +4541,30 @@ async function startServer() {
       typeof (livePubSnap as Record<string, unknown>).aiSettings === 'object'
         ? ((livePubSnap as Record<string, unknown>).aiSettings as Record<string, unknown>)
         : null;
-    const bunaProfile = normalizeAiAgentProfiles(
+    const normalizedProfiles = normalizeAiAgentProfiles(
       savedAiObj?.agentProfiles as Record<string, unknown> | undefined
-    ).buna;
+    );
+    const requestedPersona: 'buna' | 'balqis' = body?.persona === 'balqis' ? 'balqis' : 'buna';
+    const activeVoiceProfile =
+      requestedPersona === 'balqis' ? normalizedProfiles.balqis : normalizedProfiles.buna;
+    const defaultVoiceForPersona = requestedPersona === 'balqis' ? 'Kore' : 'Zephyr';
 
     const voiceName =
       typeof body?.voiceName === 'string' && ALLOWED_VOICES.has(body.voiceName)
         ? body.voiceName
-        : bunaProfile.voiceName && ALLOWED_VOICES.has(bunaProfile.voiceName)
-          ? bunaProfile.voiceName
-          : 'Zephyr';
+        : activeVoiceProfile.voiceName && ALLOWED_VOICES.has(activeVoiceProfile.voiceName)
+          ? activeVoiceProfile.voiceName
+          : defaultVoiceForPersona;
 
     const baseStyle =
       typeof body?.style === 'string' && body.style.trim()
         ? body.style.trim().slice(0, 520)
         : getTtsStyleForMood(mood);
-    const style = isSinging ? baseStyle : buildAgentVoiceStyleHint(bunaProfile, baseStyle).slice(0, 780);
+    const style = isSinging
+      ? baseStyle
+      : buildAgentVoiceStyleHint(activeVoiceProfile, baseStyle).slice(0, 780);
 
-    const ttsCacheKey = `${voiceName}:${bunaProfile.archetype}:${bunaProfile.voicePace || 'halus-pelan'}:${mood}:${cleanText}`;
+    const ttsCacheKey = `${requestedPersona}:${voiceName}:${activeVoiceProfile.archetype}:${activeVoiceProfile.voicePace || 'halus-pelan'}:${mood}:${cleanText}`;
     const cachedTts = SERVER_TTS_CACHE.get(ttsCacheKey);
     if (cachedTts && Date.now() - cachedTts.ts < SERVER_TTS_CACHE_TTL_MS) {
       res.json({
@@ -13480,9 +13487,13 @@ async function startServer() {
       typeof (liveSnapForVoice as Record<string, unknown>).aiSettings === 'object'
         ? ((liveSnapForVoice as Record<string, unknown>).aiSettings as Record<string, unknown>)
         : null;
-    const bunaVoiceProfile = normalizeAiAgentProfiles(
+    const liveProfiles = normalizeAiAgentProfiles(
       savedAiForVoice?.agentProfiles as Record<string, unknown> | undefined
-    ).buna;
+    );
+    const livePersonaParam = (url.searchParams.get('persona') || '').trim().toLowerCase();
+    const isBalqisLive = livePersonaParam === 'balqis';
+    const activeLiveProfile = isBalqisLive ? liveProfiles.balqis : liveProfiles.buna;
+    const liveAgentRole: StylistAgentRole = isBalqisLive ? 'customer-care' : 'stylist';
 
     let liveVoiceCatalogBlock: string | undefined;
     try {
@@ -13504,28 +13515,75 @@ async function startServer() {
       liveVoiceCatalogBlock = undefined;
     }
 
-    const assistantName = url.searchParams.get('name') || bunaVoiceProfile.displayName || 'Buna';
-    const rawVoice = url.searchParams.get('voice') || bunaVoiceProfile.voiceName || 'Zephyr';
-    const voiceName = ALLOWED_VOICES.has(rawVoice) ? rawVoice : 'Zephyr';
+    const assistantName =
+      url.searchParams.get('name') || activeLiveProfile.displayName || (isBalqisLive ? 'BALQIS' : 'Buna');
+    const rawVoice =
+      url.searchParams.get('voice') || activeLiveProfile.voiceName || (isBalqisLive ? 'Kore' : 'Zephyr');
+    const voiceName = ALLOWED_VOICES.has(rawVoice) ? rawVoice : isBalqisLive ? 'Kore' : 'Zephyr';
     const tone = url.searchParams.get('tone') || 'ramah-butik';
 
     let sessionClosed = false;
     let liveSession: Awaited<ReturnType<typeof ai.live.connect>> | null = null;
+    const pendingMessages: Array<{ audio?: string; text?: string }> = [];
+
+    const forwardClientPayload = (parsed: { audio?: string; text?: string }) => {
+      if (!liveSession || sessionClosed) return;
+      if (typeof parsed.audio === 'string' && parsed.audio.length > 0) {
+        liveSession.sendRealtimeInput({
+          audio: { data: parsed.audio, mimeType: 'audio/pcm;rate=16000' },
+        });
+      } else if (typeof parsed.text === 'string' && parsed.text.trim()) {
+        liveSession.sendRealtimeInput({
+          text: parsed.text.trim().slice(0, 1000),
+        });
+      }
+    };
+
+    clientWs.on('message', (raw) => {
+      if (sessionClosed) return;
+      try {
+        const parsed = JSON.parse(raw.toString()) as {
+          audio?: string;
+          text?: string;
+        };
+        if (!liveSession) {
+          if (pendingMessages.length < 32) {
+            pendingMessages.push(parsed);
+          }
+          return;
+        }
+        forwardClientPayload(parsed);
+      } catch {
+        // Ignore malformed client audio chunk
+      }
+    });
+
+    clientWs.on('close', () => {
+      sessionClosed = true;
+      pendingMessages.length = 0;
+      if (liveSession) {
+        try {
+          liveSession.close();
+        } catch {
+          // Ignore close errors
+        }
+      }
+    });
 
     try {
-      const bunaCharacterBlock = buildAgentCharacterPromptBlock(bunaVoiceProfile);
+      const activeCharacterBlock = buildAgentCharacterPromptBlock(activeLiveProfile);
       const systemInstruction = buildSystemInstruction(
         {
           assistantName,
           personaTone: tone,
           systemPrompt:
-            `Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA MANUSIAWI, HALUS, HANGAT & BERSAHABAT: bicaralah seperti seorang perempuan muda Indonesia sungguhan yang lembut, tulus, tenang, tidak terburu-buru, dan ramah layaknya sahabat dekat. Gunakan jeda koma alami seperti bernapas ringan, intonasi tersenyum lembut, dan kalimat sederhana yang mengalir nyaman. DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap bernyanyi dengan anggun dan merdu penuh melodi kapan pun diminta!\n\n${bunaCharacterBlock}`,
+            `Ini adalah obrolan suara real-time dua arah dengan pengunjung Bunawan Atelier (mendukung speaker perangkat & headset Bluetooth). GAYA BICARA MANUSIAWI, HALUS, HANGAT & BERSAHABAT: bicaralah seperti seorang perempuan muda Indonesia sungguhan yang lembut, tulus, tenang, tidak terburu-buru, dan ramah layaknya sahabat dekat. Gunakan jeda koma alami seperti bernapas ringan, intonasi tersenyum lembut, dan kalimat sederhana yang mengalir nyaman. DILARANG KERAS menyebut atau melafalkan nama tanda baca atau simbol apa pun (jangan pernah bilang "titik", "koma", "garis miring", "tanda seru", "kurung buka"), dan jangan bacakan sintaks kurung siku atau narasi akting. Siap bernyanyi dengan anggun dan merdu penuh melodi kapan pun diminta!\n\n${activeCharacterBlock}`,
         },
         liveVoiceCatalogBlock,
-        'stylist'
+        liveAgentRole
       );
 
-      liveSession = await ai.live.connect({
+      const connectedSession = await ai.live.connect({
         model: 'gemini-4-live',
         config: {
           responseModalities: [Modality.AUDIO],
@@ -13540,11 +13598,6 @@ async function startServer() {
           systemInstruction,
         },
         callbacks: {
-          onopen: () => {
-            if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.send(JSON.stringify({ ready: true }));
-            }
-          },
           onmessage: (message: LiveServerMessage) => {
             if (clientWs.readyState !== WebSocket.OPEN) return;
             const content = message.serverContent;
@@ -13580,6 +13633,22 @@ async function startServer() {
           },
         },
       });
+
+      if (sessionClosed || clientWs.readyState !== WebSocket.OPEN) {
+        try {
+          connectedSession.close();
+        } catch {
+          // Ignore close errors
+        }
+        return;
+      }
+
+      liveSession = connectedSession;
+      clientWs.send(JSON.stringify({ ready: true }));
+      while (pendingMessages.length > 0 && !sessionClosed) {
+        const queued = pendingMessages.shift();
+        if (queued) forwardClientPayload(queued);
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal memulai sesi suara live Gemini.';
       const mapped = mapGeminiErrorStatus(msg);
@@ -13589,38 +13658,6 @@ async function startServer() {
       }
       return;
     }
-
-    clientWs.on('message', (raw) => {
-      if (!liveSession || sessionClosed) return;
-      try {
-        const parsed = JSON.parse(raw.toString()) as {
-          audio?: string;
-          text?: string;
-        };
-        if (typeof parsed.audio === 'string' && parsed.audio.length > 0) {
-          liveSession.sendRealtimeInput({
-            audio: { data: parsed.audio, mimeType: 'audio/pcm;rate=16000' },
-          });
-        } else if (typeof parsed.text === 'string' && parsed.text.trim()) {
-          liveSession.sendRealtimeInput({
-            text: parsed.text.trim().slice(0, 1000),
-          });
-        }
-      } catch {
-        // Ignore malformed client audio chunk
-      }
-    });
-
-    clientWs.on('close', () => {
-      sessionClosed = true;
-      if (liveSession) {
-        try {
-          liveSession.close();
-        } catch {
-          // Ignore close errors
-        }
-      }
-    });
   });
 }
 

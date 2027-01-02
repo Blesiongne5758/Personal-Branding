@@ -11,6 +11,9 @@ function playOrderAlertChime() {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const now = ctx.currentTime;
     const freqs = [659.25, 880, 1046.5];
     freqs.forEach((freq, idx) => {
@@ -129,9 +132,11 @@ export function BalqisOrderReminderOverlay() {
           }, 1500);
           return;
         }
+        const balqisVoice = aiSettings.agentProfiles?.balqis?.voiceName || 'Kore';
         speakWithGeminiOrBrowser({
           text: announceText,
-          voiceName: 'Zephyr',
+          voiceName: balqisVoice,
+          persona: 'balqis',
           rate: 1.0,
           onStart: () => setAiStandbySpeaking(true),
           onEnd: () => setAiStandbySpeaking(false),
@@ -148,6 +153,7 @@ export function BalqisOrderReminderOverlay() {
     activeAdminSession,
     adminNotifications,
     aiSettings.enabled,
+    aiSettings.agentProfiles?.balqis?.voiceName,
     setAiStandbySpeaking,
     showToast,
   ]);

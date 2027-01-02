@@ -606,6 +606,15 @@ export function MapNavScreen() {
   const [previewStepsOpen, setPreviewStepsOpen] = useState(false);
   const mapSectionRef = useRef<HTMLElement | null>(null);
   const [fitSignal, setFitSignal] = useState(0);
+  const [mobileSheetSnap, setMobileSheetSnap] = useState<'peek' | 'half' | 'full'>('peek');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const mobileSheetRef = useRef<HTMLDivElement | null>(null);
+  const sheetDragRef = useRef<{
+    startY: number;
+    startHeight: number;
+    pointerId: number;
+    moved: boolean;
+  } | null>(null);
 
   const adminMapLabel = useMemo(() => {
     const presetLabel = MAP_PROVIDER_PRESETS[mapSettings.provider]?.label;
@@ -1710,8 +1719,12 @@ export function MapNavScreen() {
       setSelectedDestId(destId);
       setPreviewStepsOpen(false);
       setFitSignal((s) => s + 1);
-      if (options?.scrollToMap && mapSectionRef.current) {
-        mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (options?.scrollToMap) {
+        if (typeof window !== 'undefined' && window.innerWidth < 768) {
+          setMobileSheetSnap('peek');
+        } else if (mapSectionRef.current) {
+          mapSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
       }
     },
     []
@@ -1928,16 +1941,84 @@ export function MapNavScreen() {
       ? computedRoute.steps[activeStepIdx + 1]
       : null);
 
+  const hasActiveMobileFilter =
+    categoryFilter !== 'all' || distanceFilter !== 'all' || travelMode !== 'driving';
+
+  const handleSheetPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement | null)?.closest('button, a, input')) return;
+    const el = mobileSheetRef.current;
+    if (!el || typeof window === 'undefined' || window.innerWidth >= 768) return;
+    sheetDragRef.current = {
+      startY: e.clientY,
+      startHeight: el.getBoundingClientRect().height,
+      pointerId: e.pointerId,
+      moved: false,
+    };
+    el.style.transition = 'none';
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleSheetPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sheetDragRef.current;
+    const el = mobileSheetRef.current;
+    if (!drag || !el || drag.pointerId !== e.pointerId) return;
+    const dy = drag.startY - e.clientY;
+    if (Math.abs(dy) > 5) drag.moved = true;
+    const vh = window.innerHeight;
+    const nextH = Math.max(150, Math.min(vh * 0.85, drag.startHeight + dy));
+    el.style.height = `${nextH}px`;
+  };
+
+  const handleSheetPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = sheetDragRef.current;
+    const el = mobileSheetRef.current;
+    if (!drag || !el || drag.pointerId !== e.pointerId) return;
+    sheetDragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture already released
+    }
+    el.style.transition = '';
+    const finalHeight = el.getBoundingClientRect().height;
+    el.style.height = '';
+    if (!drag.moved) {
+      setMobileSheetSnap((prev) =>
+        prev === 'peek' ? 'half' : prev === 'half' ? 'full' : 'peek'
+      );
+      return;
+    }
+    const vh = window.innerHeight;
+    const peekPx = 212;
+    const halfPx = vh * 0.54;
+    const fullPx = vh * 0.82;
+    const candidates: Array<{ snap: 'peek' | 'half' | 'full'; dist: number }> = [
+      { snap: 'peek', dist: Math.abs(finalHeight - peekPx) },
+      { snap: 'half', dist: Math.abs(finalHeight - halfPx) },
+      { snap: 'full', dist: Math.abs(finalHeight - fullPx) },
+    ];
+    candidates.sort((a, b) => a.dist - b.dist);
+    setMobileSheetSnap(candidates[0].snap);
+  };
+
+  const mobileSheetHeightClass =
+    mobileSheetSnap === 'full'
+      ? 'h-[82dvh]'
+      : mobileSheetSnap === 'half'
+        ? 'h-[54dvh]'
+        : 'h-[212px]';
+
   return (
-    <div className="w-full min-h-screen bg-light-surface text-light-on-surface flex flex-col">
-      {/* Header */}
-      <header className="sticky md:static top-2.5 md:top-0 z-40 mx-3 md:mx-0 mt-2.5 md:mt-0 rounded-2xl md:rounded-none bg-light-surface/92 md:bg-transparent backdrop-blur-md border border-light-outline-variant/60 md:border-0 md:border-b md:border-light-outline-variant/40 shadow-lg md:shadow-none">
-        <div className="max-w-7xl mx-auto px-3 md:px-6 py-2.5 md:pt-5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+    <div className="w-full h-[100dvh] md:h-auto md:min-h-screen overflow-hidden md:overflow-visible bg-light-surface text-light-on-surface relative md:flex md:flex-col">
+      {/* Desktop Header (hidden on mobile for full-screen map experience) */}
+      <header className="hidden md:block border-b border-light-outline-variant/40 bg-transparent">
+        <div className="max-w-7xl mx-auto px-6 py-4 pt-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => goBack('home')}
               aria-label="Kembali ke Beranda"
+              title="Kembali ke Beranda"
               className="w-9 h-9 rounded-full bg-light-surface-container-high flex items-center justify-center text-light-on-surface hover:bg-light-primary-container hover:text-light-on-primary-container transition-colors shrink-0"
             >
               <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
@@ -1948,7 +2029,7 @@ export function MapNavScreen() {
               <p className="font-body text-label-sm text-light-primary truncate">
                 Bunawan Atelier · {adminMapLabel}
               </p>
-              <h1 className="font-headline text-headline-md md:text-headline-lg text-light-on-surface truncate">
+              <h1 className="font-headline text-headline-lg text-light-on-surface truncate">
                 Map &amp; Navigasi Tujuan
               </h1>
             </div>
@@ -1958,7 +2039,7 @@ export function MapNavScreen() {
             type="button"
             onClick={handleStartFullScreenNav}
             disabled={!selectedDestination}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold shadow-md hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold shadow-md hover:bg-emerald-800 transition-colors whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
               navigation
@@ -1968,16 +2049,28 @@ export function MapNavScreen() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-3.5 md:px-6 pt-3 md:pt-5 pb-28 md:pb-12 flex flex-col gap-3.5">
-        {/* Search & Filter Tujuan Controls */}
-        <section
-          aria-label="Filter Tujuan Peta"
-          className="rounded-2xl bg-light-surface-container-low border border-light-outline-variant/70 p-3 md:p-4 flex flex-col gap-2.5 shadow-sm"
-        >
-          <form onSubmit={handleRemoteSearch} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+      {/* Search & Filter Tujuan Controls — floating translucent overlay on mobile, card on desktop */}
+      <section
+        aria-label="Filter Tujuan Peta"
+        className="fixed md:static top-0 inset-x-0 z-30 md:z-auto px-2.5 pt-[calc(env(safe-area-inset-top,0px)+8px)] md:pt-5 md:px-6 md:max-w-7xl md:mx-auto md:w-full pointer-events-none md:pointer-events-auto"
+      >
+        <div className="pointer-events-auto rounded-2xl bg-light-surface/70 md:bg-light-surface-container-low/95 backdrop-blur-xl border border-white/60 md:border-light-outline-variant/70 p-1.5 md:p-4 flex flex-col gap-1.5 md:gap-2.5 shadow-[0_8px_28px_rgba(0,0,0,0.14)] md:shadow-sm">
+          <form onSubmit={handleRemoteSearch} className="flex items-center gap-1.5 md:gap-2">
+            <button
+              type="button"
+              onClick={() => goBack('home')}
+              aria-label="Kembali ke Beranda"
+              title="Kembali ke Beranda"
+              className="md:hidden w-9 h-9 rounded-xl bg-light-surface/75 border border-white/60 flex items-center justify-center text-light-on-surface hover:text-light-primary transition-colors shrink-0"
+            >
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                arrow_back
+              </span>
+            </button>
+
             <div className="relative flex-1 min-w-0">
               <span
-                className="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2"
+                className="hidden md:block material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2"
                 aria-hidden="true"
               >
                 search
@@ -1986,24 +2079,26 @@ export function MapNavScreen() {
                 type="search"
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Cari alamat, koordinat GPS, atau tempel link Google Maps..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-light-surface border border-light-outline-variant font-body text-label-lg text-light-on-surface focus:outline-none focus:border-light-primary"
+                placeholder="Cari alamat, koordinat, atau link Maps..."
+                className="w-full pl-3 md:pl-9 pr-2.5 md:pr-3 py-2 rounded-xl bg-light-surface/75 md:bg-light-surface border border-white/60 md:border-light-outline-variant font-body text-[13px] md:text-label-lg text-light-on-surface placeholder:text-light-on-surface-variant/80 focus:outline-none focus:border-light-primary"
               />
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <div className="flex items-center gap-1 md:gap-2 shrink-0">
               <button
                 type="submit"
                 disabled={searchingRemote}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors whitespace-nowrap disabled:opacity-60"
+                aria-label={searchingRemote ? 'Mencari lokasi' : 'Cari Lokasi'}
+                title="Cari Lokasi"
+                className="w-9 h-9 md:w-auto md:h-auto md:px-4 md:py-2 inline-flex items-center justify-center gap-1.5 rounded-xl bg-light-primary/90 md:bg-light-primary text-light-on-primary font-body text-label-sm font-semibold hover:bg-light-primary-container transition-colors whitespace-nowrap disabled:opacity-60 shadow-sm"
               >
                 <span
-                  className={`material-symbols-outlined text-[16px] ${searchingRemote ? 'animate-spin' : ''}`}
+                  className={`material-symbols-outlined text-[18px] md:text-[16px] ${searchingRemote ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 >
                   {searchingRemote ? 'progress_activity' : 'travel_explore'}
                 </span>
-                <span>{searchingRemote ? 'Mencari...' : 'Cari Lokasi'}</span>
+                <span className="hidden md:inline">{searchingRemote ? 'Mencari...' : 'Cari Lokasi'}</span>
               </button>
 
               <a
@@ -2015,13 +2110,14 @@ export function MapNavScreen() {
                 )}`}
                 target="_blank"
                 rel="noopener noreferrer"
+                aria-label="Buka di Google Maps"
                 title="Buka pencarian koordinat di Google Maps"
-                className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-light-surface border border-light-outline-variant text-light-on-surface font-body text-label-sm font-semibold hover:border-light-primary transition-colors whitespace-nowrap"
+                className="w-9 h-9 md:w-auto md:h-auto md:px-3 md:py-2 inline-flex items-center justify-center gap-1 rounded-xl bg-light-surface/75 md:bg-light-surface border border-white/60 md:border-light-outline-variant text-light-on-surface font-body text-label-sm font-semibold hover:border-light-primary transition-colors whitespace-nowrap"
               >
-                <span className="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">
+                <span className="material-symbols-outlined text-[17px] md:text-[16px] text-light-primary" aria-hidden="true">
                   open_in_new
                 </span>
-                <span>Google Maps</span>
+                <span className="hidden md:inline">Google Maps</span>
               </a>
 
               <button
@@ -2033,37 +2129,61 @@ export function MapNavScreen() {
                   requestSingleGps(false);
                 }}
                 disabled={gpsLoading}
-                aria-label="Ikuti posisi GPS real-time saya"
-                className={`inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border font-body text-label-sm font-semibold transition-colors whitespace-nowrap ${
+                aria-label={hasRealGps ? 'GPS Live aktif' : 'Ikuti posisi GPS real-time saya'}
+                title={hasRealGps ? 'GPS Live' : 'GPS Saya'}
+                className={`w-9 h-9 md:w-auto md:h-auto md:px-3 md:py-2 inline-flex items-center justify-center gap-1 rounded-xl border font-body text-label-sm font-semibold transition-colors whitespace-nowrap ${
                   overviewFollow
-                    ? 'bg-emerald-700 text-white border-emerald-700'
-                    : 'bg-light-surface border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                    ? 'bg-emerald-600/90 text-white border-emerald-500/80 shadow-sm'
+                    : 'bg-light-surface/75 md:bg-light-surface border-white/60 md:border-light-outline-variant text-light-on-surface hover:border-light-primary'
                 }`}
               >
                 <span
-                  className={`material-symbols-outlined text-[16px] ${
+                  className={`material-symbols-outlined text-[18px] md:text-[16px] ${
                     overviewFollow ? 'text-white' : 'text-emerald-700'
                   } ${gpsLoading ? 'animate-spin' : ''}`}
                   aria-hidden="true"
                 >
                   {gpsLoading ? 'progress_activity' : 'my_location'}
                 </span>
-                <span>{hasRealGps ? 'GPS Live' : 'GPS Saya'}</span>
+                <span className="hidden md:inline">{hasRealGps ? 'GPS Live' : 'GPS Saya'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+                aria-label="Filter jarak dan moda perjalanan"
+                title="Filter jarak & moda"
+                aria-expanded={mobileFiltersOpen}
+                className={`md:hidden relative w-9 h-9 rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
+                  mobileFiltersOpen || hasActiveMobileFilter
+                    ? 'bg-light-primary/90 text-light-on-primary border-light-primary shadow-sm'
+                    : 'bg-light-surface/75 border-white/60 text-light-on-surface'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                  tune
+                </span>
+                {hasActiveMobileFilter && !mobileFiltersOpen && (
+                  <span
+                    className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-champagne-cream"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             </div>
           </form>
 
-          {/* Category Filter Tabs */}
+          {/* Category Filter Tabs (always accessible, compact translucent strip on mobile) */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             {(
               [
-                { id: 'all', label: 'Semua Tujuan', icon: 'apps' },
-                { id: 'butik', label: 'Butik Atelier', icon: 'storefront' },
-                { id: 'mitra', label: 'Mitra Usaha', icon: 'handshake' },
-                { id: 'domestik', label: 'Domestik RI', icon: 'location_city' },
-                { id: 'mancanegara', label: 'Mancanegara', icon: 'flight_takeoff' },
-                { id: 'spot', label: 'Spot Pengunjung', icon: 'photo_camera' },
-              ] as Array<{ id: DestinationCategoryFilter; label: string; icon: string }>
+                { id: 'all', label: 'Semua', fullLabel: 'Semua Tujuan', icon: 'apps' },
+                { id: 'butik', label: 'Butik', fullLabel: 'Butik Atelier', icon: 'storefront' },
+                { id: 'mitra', label: 'Mitra', fullLabel: 'Mitra Usaha', icon: 'handshake' },
+                { id: 'domestik', label: 'Domestik', fullLabel: 'Domestik RI', icon: 'location_city' },
+                { id: 'mancanegara', label: 'Global', fullLabel: 'Mancanegara', icon: 'flight_takeoff' },
+                { id: 'spot', label: 'Spot', fullLabel: 'Spot Pengunjung', icon: 'photo_camera' },
+              ] as Array<{ id: DestinationCategoryFilter; label: string; fullLabel: string; icon: string }>
             ).map((tab) => {
               const active = categoryFilter === tab.id;
               return (
@@ -2071,25 +2191,30 @@ export function MapNavScreen() {
                   key={tab.id}
                   type="button"
                   onClick={() => setCategoryFilter(tab.id)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full font-body text-label-sm font-semibold border transition-colors whitespace-nowrap ${
+                  className={`shrink-0 inline-flex items-center gap-1 px-2.5 md:px-3 py-1 md:py-1.5 rounded-full font-body text-[11px] md:text-label-sm font-semibold border transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-light-primary text-light-on-primary border-light-primary shadow-sm'
-                      : 'bg-light-surface text-light-on-surface-variant border-light-outline-variant/70 hover:border-light-primary'
+                      ? 'bg-light-primary/92 text-light-on-primary border-light-primary shadow-sm'
+                      : 'bg-light-surface/65 md:bg-light-surface text-light-on-surface-variant border-white/55 md:border-light-outline-variant/70 hover:border-light-primary'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[13px] md:text-[14px]" aria-hidden="true">
                     {tab.icon}
                   </span>
-                  <span>{tab.label}</span>
+                  <span className="md:hidden">{tab.label}</span>
+                  <span className="hidden md:inline">{tab.fullLabel}</span>
                 </button>
               );
             })}
           </div>
 
-          {/* Proximity Filter + Travel Mode Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-light-outline-variant/40">
+          {/* Proximity Filter + Travel Mode Selector (collapsible on mobile, always shown on desktop) */}
+          <div
+            className={`${
+              mobileFiltersOpen ? 'flex' : 'hidden md:flex'
+            } flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-light-outline-variant/30`}
+          >
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-body text-[11px] font-semibold text-light-on-surface-variant">
+              <span className="hidden md:inline font-body text-[11px] font-semibold text-light-on-surface-variant">
                 Jarak:
               </span>
               {(
@@ -2105,8 +2230,8 @@ export function MapNavScreen() {
                   onClick={() => setDistanceFilter(dist.id)}
                   className={`px-2.5 py-1 rounded-full font-body text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     distanceFilter === dist.id
-                      ? 'bg-champagne-cream text-on-champagne-cream'
-                      : 'bg-light-surface border border-light-outline-variant/70 text-light-on-surface-variant'
+                      ? 'bg-champagne-cream/95 text-on-champagne-cream shadow-xs'
+                      : 'bg-light-surface/70 border border-white/55 md:border-light-outline-variant/70 text-light-on-surface-variant'
                   }`}
                 >
                   {dist.label}
@@ -2114,7 +2239,7 @@ export function MapNavScreen() {
               ))}
             </div>
 
-            <div className="flex items-center gap-1 p-0.5 rounded-xl bg-light-surface border border-light-outline-variant/70">
+            <div className="flex items-center gap-1 p-0.5 rounded-xl bg-light-surface/70 md:bg-light-surface border border-white/55 md:border-light-outline-variant/70">
               {(
                 [
                   { id: 'driving', label: 'Mobil', icon: 'directions_car' },
@@ -2126,658 +2251,797 @@ export function MapNavScreen() {
                   key={m.id}
                   type="button"
                   onClick={() => setTravelMode(m.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-body text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  aria-label={`Moda ${m.label}`}
+                  title={m.label}
+                  className={`inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg font-body text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     travelMode === m.id
                       ? 'bg-light-primary text-light-on-primary shadow-xs'
                       : 'text-light-on-surface-variant hover:text-light-on-surface'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[16px] md:text-[14px]" aria-hidden="true">
                     {m.icon}
                   </span>
-                  <span>{m.label}</span>
+                  <span className="hidden md:inline">{m.label}</span>
                 </button>
               ))}
             </div>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* Interactive Map View (Leaflet.js) */}
-        <section
-          ref={mapSectionRef}
-          aria-label="Peta Filter Tujuan Interaktif Leaflet.js"
-          className="relative rounded-2xl overflow-hidden border border-light-outline-variant/80 shadow-md bg-light-surface-container-lowest h-[46dvh] min-h-[320px] md:h-[450px]"
+      {/* Interactive Map View (Leaflet.js) — full-screen edge-to-edge on mobile, framed card on desktop */}
+      <section
+        ref={mapSectionRef}
+        aria-label="Peta Filter Tujuan Interaktif Leaflet.js"
+        className="fixed md:relative inset-0 md:inset-auto z-0 md:z-auto w-full h-[100dvh] md:h-[450px] md:max-w-7xl md:mx-auto md:w-[calc(100%-3rem)] md:mt-3.5 rounded-none md:rounded-2xl overflow-hidden border-0 md:border md:border-light-outline-variant/80 shadow-none md:shadow-md bg-light-surface-container-lowest"
+      >
+        <NavigationLeafletMap
+          destinations={filteredDestinations}
+          selectedDestinationId={selectedDestination?.id || null}
+          onSelectDestination={(id) => {
+            handleSelectLocationForPreview(id);
+          }}
+          userCoords={lockedUserCoords}
+          userHeadingDeg={navHeadingDeg}
+          puckHeadingDeg={puckHeadingDeg}
+          headingUp={headingUp}
+          followUser={overviewFollow}
+          vehicleSpeedKmh={liveSpeedKmh}
+          isMoving={isVehicleMoving}
+          onUserPanMap={() => setOverviewFollow(false)}
+          routePoints={remainingRoutePoints}
+          passedRoutePoints={passedRoutePoints}
+          alternativeRoutes={alternativeRoutes.filter((r) => r.id !== computedRoute?.id)}
+          onSelectAlternativeRoute={handleSelectAlternativeRoute}
+          isRouteLocked={isRouteLocked}
+          gpsAccuracyMeters={gpsAccuracyMeters}
+          customPinCoords={
+            customDestination && customDestination.id === selectedDestination?.id
+              ? { lat: customDestination.lat, lng: customDestination.lng }
+              : null
+          }
+          onPickMapPoint={handlePickMapPoint}
+          mapStyle={navMapStyle}
+          zoomControlSignal={zoomSignal}
+          zoomDelta={zoomDelta}
+          fitRouteSignal={fitSignal}
+          routeDistanceLabel={computedRoute ? formatDistanceId(computedRoute.distanceMeters) : undefined}
+          routeDurationLabel={computedRoute ? formatDurationId(computedRoute.durationSeconds) : undefined}
+          routeSource={computedRoute?.source}
+          loadingRoute={loadingRoute}
+          originLabel={hasRealGps ? 'Titik Awal (GPS Live Anda)' : 'Titik Awal (Jakarta Pusat)'}
+        />
+
+        {/* Top Left Info Pill (translucent, positioned below floating search on mobile) */}
+        <div
+          className={`absolute left-2.5 z-20 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md flex items-center gap-1.5 max-w-[54%] md:max-w-[62%] transition-[top] duration-200 md:top-2.5 ${
+            mobileFiltersOpen
+              ? 'top-[calc(env(safe-area-inset-top,0px)+146px)]'
+              : 'top-[calc(env(safe-area-inset-top,0px)+100px)]'
+          }`}
         >
-          <NavigationLeafletMap
-            destinations={filteredDestinations}
-            selectedDestinationId={selectedDestination?.id || null}
-            onSelectDestination={(id) => {
-              handleSelectLocationForPreview(id);
-            }}
-            userCoords={lockedUserCoords}
-            userHeadingDeg={navHeadingDeg}
-            puckHeadingDeg={puckHeadingDeg}
+          <span className="material-symbols-outlined text-[14px] text-light-primary shrink-0" aria-hidden="true">
+            route
+          </span>
+          <span className="font-body text-[11px] font-semibold text-light-on-surface truncate tabular-nums">
+            {selectedDestination && computedRoute
+              ? `${formatDistanceId(computedRoute.distanceMeters)} · ${formatDurationId(computedRoute.durationSeconds)}`
+              : `${filteredDestinations.length} Tujuan`}
+          </span>
+        </div>
+
+        {/* Top Right Map Style Switcher (icon-only on mobile, labeled on desktop, respects allowLayerSwitch) */}
+        {mapSettings.allowLayerSwitch ? (
+          <div
+            className={`absolute right-2.5 z-20 flex items-center gap-0.5 md:gap-1 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 p-0.5 shadow-md transition-[top] duration-200 md:top-2.5 ${
+              mobileFiltersOpen
+                ? 'top-[calc(env(safe-area-inset-top,0px)+146px)]'
+                : 'top-[calc(env(safe-area-inset-top,0px)+100px)]'
+            }`}
+          >
+            {(
+              [
+                { id: 'admin', label: 'Peta Admin', icon: 'map' },
+                { id: 'voyager', label: 'Siang', icon: 'light_mode' },
+                { id: 'night', label: 'Malam', icon: 'dark_mode' },
+                { id: 'satellite', label: 'Satelit', icon: 'satellite_alt' },
+              ] as Array<{ id: NavMapStyleMode; label: string; icon: string }>
+            ).map((styleOpt) => (
+              <button
+                key={styleOpt.id}
+                type="button"
+                onClick={() => setNavMapStyle(styleOpt.id)}
+                aria-label={`Gaya peta ${styleOpt.label}`}
+                title={styleOpt.label}
+                className={`w-7 h-7 md:w-auto md:h-auto md:px-2.5 md:py-0.5 rounded-full inline-flex items-center justify-center font-body text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                  navMapStyle === styleOpt.id
+                    ? 'bg-light-primary text-light-on-primary shadow-xs'
+                    : 'text-light-on-surface-variant hover:text-light-primary'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px] md:hidden" aria-hidden="true">
+                  {styleOpt.icon}
+                </span>
+                <span className="hidden md:inline">{styleOpt.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div
+            className={`absolute right-2.5 z-20 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md transition-[top] duration-200 md:top-2.5 ${
+              mobileFiltersOpen
+                ? 'top-[calc(env(safe-area-inset-top,0px)+146px)]'
+                : 'top-[calc(env(safe-area-inset-top,0px)+100px)]'
+            }`}
+          >
+            <span className="font-body text-[10px] font-semibold text-light-primary whitespace-nowrap">
+              {adminMapLabel}
+            </span>
+          </div>
+        )}
+
+        {/* Bottom Left Live Compass Visualization Widget (translucent, floats above peek sheet on mobile) */}
+        <button
+          type="button"
+          onClick={() => {
+            void requestDeviceCompassAccess();
+            if (!overviewFollow) {
+              setOverviewFollow(true);
+              setHeadingUp(true);
+              showToast('Kompas aktif: Arah gerak ke depan di atas layar');
+            } else if (headingUp) {
+              setHeadingUp(false);
+              showToast('Orientasi peta: Utara di atas (North-Up)');
+            } else {
+              setOverviewFollow(false);
+              setFitSignal((s) => s + 1);
+              showToast('Menampilkan gambaran seluruh rute');
+            }
+          }}
+          aria-label="Visualisasi kompas navigasi dan arah gerak peta"
+          title="Kompas & orientasi peta"
+          className={`absolute left-2.5 bottom-[224px] md:bottom-3 z-20 rounded-2xl backdrop-blur-xl border px-2 py-1.5 md:px-2.5 shadow-lg flex items-center gap-1.5 md:gap-2 transition-all duration-200 ${
+            mobileSheetSnap !== 'peek' ? 'opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'opacity-100'
+          } ${
+            overviewFollow && headingUp
+              ? 'bg-light-surface/72 border-emerald-600/70 ring-1 ring-emerald-500/30'
+              : 'bg-light-surface/68 border-white/60 hover:border-light-primary'
+          }`}
+        >
+          <NavCompassRose
+            headingDeg={navHeadingDeg}
             headingUp={headingUp}
             followUser={overviewFollow}
-            vehicleSpeedKmh={liveSpeedKmh}
-            isMoving={isVehicleMoving}
-            onUserPanMap={() => setOverviewFollow(false)}
-            routePoints={remainingRoutePoints}
-            passedRoutePoints={passedRoutePoints}
-            alternativeRoutes={alternativeRoutes.filter((r) => r.id !== computedRoute?.id)}
-            onSelectAlternativeRoute={handleSelectAlternativeRoute}
-            isRouteLocked={isRouteLocked}
-            gpsAccuracyMeters={gpsAccuracyMeters}
-            customPinCoords={
-              customDestination && customDestination.id === selectedDestination?.id
-                ? { lat: customDestination.lat, lng: customDestination.lng }
-                : null
-            }
-            onPickMapPoint={handlePickMapPoint}
-            mapStyle={navMapStyle}
-            zoomControlSignal={zoomSignal}
-            zoomDelta={zoomDelta}
-            fitRouteSignal={fitSignal}
-            routeDistanceLabel={computedRoute ? formatDistanceId(computedRoute.distanceMeters) : undefined}
-            routeDurationLabel={computedRoute ? formatDurationId(computedRoute.durationSeconds) : undefined}
-            routeSource={computedRoute?.source}
-            loadingRoute={loadingRoute}
-            originLabel={hasRealGps ? 'Titik Awal (GPS Live Anda)' : 'Titik Awal (Jakarta Pusat)'}
+            theme="light"
+            size={36}
           />
-
-          {/* Top Left Info Pill */}
-          <div className="absolute top-2.5 left-2.5 z-20 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 px-3 py-1 shadow-md flex items-center gap-1.5 max-w-[62%]">
-            <span className="material-symbols-outlined text-[14px] text-light-primary shrink-0" aria-hidden="true">
-              route
-            </span>
-            <span className="font-body text-[11px] font-semibold text-light-on-surface truncate">
-              {selectedDestination && computedRoute
-                ? `Leaflet · ${formatDistanceId(computedRoute.distanceMeters)} (${formatDurationId(computedRoute.durationSeconds)})`
-                : `Leaflet · ${filteredDestinations.length} Tujuan`}
-            </span>
-          </div>
-
-          {/* Top Right Map Style Switcher (follows Admin allowLayerSwitch) */}
-          {mapSettings.allowLayerSwitch ? (
-            <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 p-0.5 shadow-md">
-              {(
-                [
-                  { id: 'admin', label: 'Peta Admin' },
-                  { id: 'voyager', label: 'Siang' },
-                  { id: 'night', label: 'Malam' },
-                  { id: 'satellite', label: 'Satelit' },
-                ] as Array<{ id: NavMapStyleMode; label: string }>
-              ).map((styleOpt) => (
-                <button
-                  key={styleOpt.id}
-                  type="button"
-                  onClick={() => setNavMapStyle(styleOpt.id)}
-                  className={`px-2.5 py-0.5 rounded-full font-body text-[10px] font-semibold transition-colors whitespace-nowrap ${
-                    navMapStyle === styleOpt.id
-                      ? 'bg-light-primary text-light-on-primary'
-                      : 'text-light-on-surface-variant hover:text-light-primary'
-                  }`}
-                >
-                  {styleOpt.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="absolute top-2.5 right-2.5 z-20 rounded-full bg-light-surface/92 backdrop-blur-md border border-light-outline-variant/80 px-2.5 py-0.5 shadow-md">
-              <span className="font-body text-[10px] font-semibold text-light-primary whitespace-nowrap">
-                {adminMapLabel}
+          <div className="flex flex-col items-start text-left pr-0.5">
+            <div className="flex items-center gap-1">
+              <span className="font-mono text-[11px] md:text-[12px] font-bold text-light-on-surface tabular-nums leading-none">
+                {Math.round(navHeadingDeg)}°
+              </span>
+              <span className="font-body text-[10px] font-semibold text-light-primary leading-none">
+                {cardinalDirectionId(navHeadingDeg)}
               </span>
             </div>
-          )}
+            <span className="font-body text-[9px] font-semibold text-emerald-800 leading-tight mt-0.5">
+              {overviewFollow && headingUp
+                ? 'Arah Depan'
+                : overviewFollow
+                  ? 'Utara Atas'
+                  : 'Ketuk: Kompas'}
+            </span>
+            <span className="font-mono text-[8.5px] text-light-on-surface-variant tabular-nums leading-none">
+              {liveSpeedKmh > 0 ? `${liveSpeedKmh} km/j · ` : ''}
+              {hasAbsoluteCompass || deviceCompassDeg !== null ? 'Sensor' : hasRealGps ? 'GPS' : 'Rute'}
+            </span>
+          </div>
+        </button>
 
-          {/* Bottom Left Live Compass Visualization Widget (interactive Heading-Up / North-Up toggle) */}
+        {/* Right Bottom Zoom + Fit Route (translucent circular icon-only buttons) */}
+        <div
+          className={`absolute right-2.5 bottom-[224px] md:bottom-3 z-20 flex flex-col gap-1.5 transition-opacity duration-200 ${
+            mobileSheetSnap !== 'peek' ? 'opacity-0 pointer-events-none md:opacity-100 md:pointer-events-auto' : 'opacity-100'
+          }`}
+        >
+          {mapSettings.showZoomControl !== false && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoomDelta(1);
+                  setZoomSignal((s) => s + 1);
+                }}
+                aria-label="Perbesar peta"
+                title="Perbesar peta"
+                className="w-9 h-9 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 text-light-on-surface shadow-md flex items-center justify-center hover:border-light-primary transition-colors"
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  add
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoomDelta(-1);
+                  setZoomSignal((s) => s + 1);
+                }}
+                aria-label="Perkecil peta"
+                title="Perkecil peta"
+                className="w-9 h-9 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 text-light-on-surface shadow-md flex items-center justify-center hover:border-light-primary transition-colors"
+              >
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                  remove
+                </span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
-              void requestDeviceCompassAccess();
-              if (!overviewFollow) {
-                setOverviewFollow(true);
-                setHeadingUp(true);
-                showToast('Kompas aktif: Arah gerak ke depan di atas layar');
-              } else if (headingUp) {
-                setHeadingUp(false);
-                showToast('Orientasi peta: Utara di atas (North-Up)');
-              } else {
-                setOverviewFollow(false);
-                setFitSignal((s) => s + 1);
-                showToast('Menampilkan gambaran seluruh rute');
-              }
+              setOverviewFollow(false);
+              setFitSignal((s) => s + 1);
             }}
-            aria-label="Visualisasi kompas navigasi dan arah gerak peta"
-            className={`absolute left-2.5 bottom-3 z-20 rounded-2xl backdrop-blur-md border px-2.5 py-1.5 shadow-lg flex items-center gap-2 transition-colors ${
-              overviewFollow && headingUp
-                ? 'bg-light-surface/95 border-emerald-600/70 ring-1 ring-emerald-500/30'
-                : 'bg-light-surface/92 border-light-outline-variant/80 hover:border-light-primary'
-            }`}
+            aria-label="Sesuaikan tampilan rute"
+            title="Sesuaikan tampilan rute"
+            className="w-9 h-9 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 text-light-primary shadow-md flex items-center justify-center hover:border-light-primary transition-colors"
           >
-            <NavCompassRose
-              headingDeg={navHeadingDeg}
-              headingUp={headingUp}
-              followUser={overviewFollow}
-              theme="light"
-              size={44}
-            />
-            <div className="flex flex-col items-start text-left pr-0.5">
-              <div className="flex items-center gap-1">
-                <span className="font-mono text-[12px] font-bold text-light-on-surface tabular-nums leading-none">
-                  {Math.round(navHeadingDeg)}°
-                </span>
-                <span className="font-body text-[10.5px] font-semibold text-light-primary leading-none">
-                  {cardinalDirectionId(navHeadingDeg)}
-                </span>
-              </div>
-              <span className="font-body text-[9.5px] font-semibold text-emerald-700 leading-tight mt-0.5">
-                {overviewFollow && headingUp
-                  ? 'Arah Depan Atas'
-                  : overviewFollow
-                    ? 'Ikuti GPS (Utara)'
-                    : 'Ketuk: Arah Depan'}
-              </span>
-              <span className="font-mono text-[9px] text-light-on-surface-variant tabular-nums leading-none">
-                {liveSpeedKmh > 0 ? `${liveSpeedKmh} km/j · ` : ''}
-                {hasAbsoluteCompass || deviceCompassDeg !== null ? 'Kompas' : hasRealGps ? 'GPS Live' : 'Rute'}
-              </span>
-            </div>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+              fit_screen
+            </span>
           </button>
+        </div>
+      </section>
 
-          {/* Right Bottom Zoom + Fit Route */}
-          <div className="absolute right-2.5 bottom-3 z-20 flex flex-col gap-1.5">
-            {mapSettings.showZoomControl !== false && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoomDelta(1);
-                    setZoomSignal((s) => s + 1);
-                  }}
-                  aria-label="Perbesar peta"
-                  className="w-9 h-9 rounded-full bg-light-surface/95 border border-light-outline-variant text-light-on-surface shadow-md flex items-center justify-center hover:border-light-primary"
-                >
-                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                    add
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setZoomDelta(-1);
-                    setZoomSignal((s) => s + 1);
-                  }}
-                  aria-label="Perkecil peta"
-                  className="w-9 h-9 rounded-full bg-light-surface/95 border border-light-outline-variant text-light-on-surface shadow-md flex items-center justify-center hover:border-light-primary"
-                >
-                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                    remove
-                  </span>
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setOverviewFollow(false);
-                setFitSignal((s) => s + 1);
-              }}
-              aria-label="Sesuaikan tampilan rute"
-              className="w-9 h-9 rounded-full bg-light-surface/95 border border-light-outline-variant text-light-primary shadow-md flex items-center justify-center hover:border-light-primary"
-            >
-              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                fit_screen
-              </span>
-            </button>
-          </div>
-        </section>
-
-        {/* Active Selected Destination & Start Navigation Bar */}
-        {selectedDestination && (
-          <section
-            aria-label="Ringkasan Tujuan Navigasi Terpilih"
-            className="rounded-2xl bg-glass-surface text-on-glass-surface p-3.5 md:p-4 border border-champagne-cream/55 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          >
-            <div className="min-w-0 flex flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2.5 py-0.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-[10px] font-semibold">
-                  {selectedDestination.categoryLabel}
-                </span>
-                <span className="font-mono text-[11px] text-champagne-cream/90 tabular-nums">
-                  {formatDistanceId(remainingDistanceMeters)} · {loadingRoute ? 'Menghitung rute...' : formatDurationId(remainingSeconds)}
-                </span>
-                <span className="font-body text-[10px] text-on-glass-surface/75">
-                  · Tiba ~{formatArrivalClock(remainingSeconds)}
-                </span>
-              </div>
-              <h2 className="font-headline text-title-md text-white truncate">
-                {selectedDestination.name}
-              </h2>
-              <p className="font-body text-label-sm text-on-glass-surface/85 line-clamp-1">
-                {selectedDestination.subtitle} · Koordinat {selectedDestination.lat.toFixed(5)}, {selectedDestination.lng.toFixed(5)}
-              </p>
-              {computedRoute && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 font-body text-[10px] font-semibold">
-                    {computedRoute.source === 'osrm' ? 'Rute Jalan Leaflet' : 'Estimasi Jalur Lurus'}
-                  </span>
-                  {computedRoute.steps.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setPreviewStepsOpen((v) => !v)}
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-on-glass-surface/10 border border-on-glass-surface/25 text-champagne-cream font-body text-[10px] font-semibold hover:bg-on-glass-surface/20 transition-colors"
-                    >
-                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
-                        {previewStepsOpen ? 'expand_less' : 'alt_route'}
-                      </span>
-                      <span>
-                        {previewStepsOpen ? 'Tutup Rincian' : `Lihat ${computedRoute.steps.length} Langkah Rute`}
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
-              {alternativeRoutes.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  {alternativeRoutes.map((alt) => {
-                    const isActive = computedRoute?.id === alt.id;
-                    return (
-                      <button
-                        key={alt.id}
-                        type="button"
-                        onClick={() => handleSelectAlternativeRoute(alt.id)}
-                        className={`px-2.5 py-1 rounded-full font-body text-[10.5px] font-semibold transition-colors whitespace-nowrap border ${
-                          isActive
-                            ? 'bg-emerald-500 text-neutral-950 border-emerald-400'
-                            : 'bg-on-glass-surface/10 text-champagne-cream border-on-glass-surface/25 hover:bg-on-glass-surface/20'
-                        }`}
-                      >
-                        {alt.label} · {formatDurationId(alt.durationSeconds)} ({formatDistanceId(alt.distanceMeters)})
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center flex-wrap gap-2 shrink-0">
-              <a
-                href={`https://www.google.com/maps/search/?api=1&query=${selectedDestination.lat},${selectedDestination.lng}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-3 py-2.5 rounded-full bg-on-glass-surface/15 border border-on-glass-surface/25 text-white font-body text-label-sm font-semibold hover:bg-on-glass-surface/25 transition-colors inline-flex items-center gap-1 whitespace-nowrap"
-              >
-                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                  open_in_new
-                </span>
-                <span>Google Maps</span>
-              </a>
-              {selectedDestination.category === 'custom' && !selectedDestination.id.startsWith('custom-pin-') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const saved = addCustomMapDestination({
-                      name: selectedDestination.name,
-                      subtitle: selectedDestination.subtitle,
-                      lat: selectedDestination.lat,
-                      lng: selectedDestination.lng,
-                      categoryLabel: 'Pin Tersimpan',
-                      addedBy: 'user',
-                    });
-                    setSelectedDestId(saved.id);
-                    showToast(`"${saved.name}" ditambahkan ke peta webapp`);
-                  }}
-                  className="px-3 py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                    bookmark_add
-                  </span>
-                  <span>Simpan ke Peta</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setOverviewFollow(false);
-                  setFitSignal((s) => s + 1);
-                }}
-                className="px-3.5 py-2.5 rounded-full bg-on-glass-surface/15 border border-on-glass-surface/25 text-white font-body text-label-sm font-semibold hover:bg-on-glass-surface/25 transition-colors whitespace-nowrap"
-              >
-                Lihat Rute
-              </button>
-              <button
-                type="button"
-                onClick={handleStartFullScreenNav}
-                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full bg-emerald-500 text-neutral-950 font-body text-label-lg font-bold shadow-xl hover:bg-emerald-400 active:scale-[0.98] transition-all whitespace-nowrap"
-              >
-                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
-                  navigation
-                </span>
-                <span>Mulai Navigasi</span>
-              </button>
-            </div>
-          </section>
-        )}
-
-        {/* Collapsible Pre-Navigation Turn-by-Turn Route Preview */}
-        {selectedDestination && previewStepsOpen && computedRoute && computedRoute.steps.length > 0 && (
-          <section
-            aria-label="Rincian Langkah Rute Sebelum Navigasi"
-            className="rounded-2xl bg-light-surface-container-low border border-light-outline-variant/80 p-3.5 md:p-4 shadow-sm flex flex-col gap-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
-                  alt_route
-                </span>
-                <h3 className="font-headline text-title-md text-light-on-surface truncate">
-                  Pratinjau Rute ke {selectedDestination.name}
-                </h3>
-              </div>
-              <span className="font-mono text-[11px] font-semibold text-light-primary whitespace-nowrap">
-                {formatDistanceId(computedRoute.distanceMeters)} · {formatDurationId(computedRoute.durationSeconds)}
-              </span>
-            </div>
-            <ol className="flex flex-col divide-y divide-light-outline-variant/40 max-h-56 overflow-y-auto pr-1">
-              {computedRoute.steps.map((step, sIdx) => (
-                <li key={`${step.roadName}-${sIdx}`} className="py-2 flex items-start justify-between gap-3">
-                  <div className="flex items-start gap-2 min-w-0">
-                    <span className="w-5 h-5 rounded-full bg-light-primary/12 text-light-primary font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
-                      {sIdx + 1}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-body text-label-sm font-semibold text-light-on-surface">
-                        {step.instruction}
-                      </p>
-                      {step.roadName && (
-                        <p className="font-body text-[11px] text-light-on-surface-variant truncate">
-                          {step.roadName}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  {step.distanceMeters > 0 && (
-                    <span className="font-mono text-[10.5px] text-light-on-surface-variant tabular-nums shrink-0">
-                      {formatDistanceId(step.distanceMeters)}
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ol>
-          </section>
-        )}
-
-        {/* Filtered Destinations Cards */}
-        <section aria-label="Daftar Tujuan Tersaring" className="flex flex-col gap-2.5">
+      {/* Scrollable Bottom Sheet (mobile) / Standard Content Flow (desktop) */}
+      <div
+        ref={mobileSheetRef}
+        className={`fixed md:static inset-x-0 bottom-0 md:inset-auto z-30 md:z-auto flex flex-col rounded-t-[26px] md:rounded-none bg-light-surface/76 md:bg-transparent backdrop-blur-2xl md:backdrop-blur-none border-t border-white/60 md:border-0 shadow-[0_-12px_40px_rgba(0,0,0,0.18)] md:shadow-none transition-[height] duration-300 ease-out md:transition-none md:h-auto md:max-w-7xl md:mx-auto md:w-full md:px-6 md:pt-4 md:pb-12 ${mobileSheetHeightClass}`}
+      >
+        {/* Mobile Drag Handle + Glanceable Peek Summary Bar */}
+        <div
+          onPointerDown={handleSheetPointerDown}
+          onPointerMove={handleSheetPointerMove}
+          onPointerUp={handleSheetPointerEnd}
+          onPointerCancel={handleSheetPointerEnd}
+          className="md:hidden shrink-0 touch-none cursor-grab active:cursor-grabbing px-3.5 pt-2 pb-2 border-b border-light-outline-variant/25"
+        >
+          <div className="w-10 h-1 rounded-full bg-light-on-surface-variant/35 mx-auto mb-2" aria-hidden="true" />
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-headline text-headline-md text-light-on-surface">
-              Daftar Tujuan ({filteredDestinations.length})
-            </h2>
-            {searchText && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchText('');
-                  setRemoteResults([]);
-                }}
-                className="font-body text-label-sm text-light-primary hover:underline"
-              >
-                Reset Pencarian
-              </button>
-            )}
-          </div>
-
-          {filteredDestinations.length === 0 ? (
-            <div className="rounded-2xl bg-light-surface-container-low border border-dashed border-light-outline-variant p-6 text-center flex flex-col items-center gap-2">
-              <span className="material-symbols-outlined text-[34px] text-light-primary/70" aria-hidden="true">
-                location_off
-              </span>
-              <p className="font-body text-title-md text-light-on-surface">
-                Tidak ada tujuan yang cocok dengan filter ini
-              </p>
-              <p className="font-body text-label-sm text-light-on-surface-variant max-w-md">
-                Ubah filter kategori/jarak atau tekan tombol &ldquo;Cari Lokasi&rdquo; untuk mencari alamat baru di seluruh dunia.
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[11px] font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                  {selectedDestination
+                    ? loadingRoute
+                      ? 'Hitung...'
+                      : `${formatDurationId(remainingSeconds)} · ${formatDistanceId(remainingDistanceMeters)}`
+                    : `${filteredDestinations.length} Tujuan`}
+                </span>
+                {selectedDestination && (
+                  <span className="font-body text-[10px] text-light-on-surface-variant truncate">
+                    · Tiba ~{formatArrivalClock(remainingSeconds)}
+                  </span>
+                )}
+              </div>
+              <p className="font-headline text-[15px] leading-tight text-light-on-surface truncate mt-0.5">
+                {selectedDestination ? selectedDestination.name : 'Pilih tujuan pada daftar'}
               </p>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filteredDestinations.map((dest) => {
-                const isSel = dest.id === selectedDestination?.id;
-                const isEditablePin = dest.category === 'custom' || dest.id.startsWith('custom-pin-');
-                const isEditingThis = editingPinId === dest.id;
-                const commitPinRename = () => {
-                  const trimmed = editingPinName.trim().slice(0, 120);
-                  if (!trimmed) {
-                    showToast('Nama pin lokasi tidak boleh kosong');
-                    return;
-                  }
-                  if (dest.id.startsWith('custom-pin-')) {
-                    updateCustomMapDestinationName(dest.id, trimmed);
-                  } else if (dest.id === 'param-dest') {
-                    setParamDestNameOverride(trimmed);
-                    showToast(`Nama pin diperbarui menjadi "${trimmed}"`);
-                  } else {
-                    setCustomDestination((prev) =>
-                      prev && prev.id === dest.id ? { ...prev, name: trimmed } : prev
-                    );
-                    setRemoteResults((prev) =>
-                      prev.map((item) => (item.id === dest.id ? { ...item, name: trimmed } : item))
-                    );
-                    showToast(`Nama pin diperbarui menjadi "${trimmed}"`);
-                  }
-                  setEditingPinId(null);
-                  setEditingPinName('');
-                };
-                return (
-                  <article
-                    key={dest.id}
-                    onClick={(e) => {
-                      if (isEditingThis) return;
-                      const target = e.target as HTMLElement | null;
-                      if (target?.closest('button, input, form, a')) return;
-                      handleSelectLocationForPreview(dest.id, { scrollToMap: true });
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {selectedDestination && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverviewFollow(false);
+                      setFitSignal((s) => s + 1);
+                      setMobileSheetSnap('peek');
                     }}
-                    className={`rounded-2xl border p-3.5 flex flex-col justify-between gap-3 transition-all cursor-pointer ${
-                      isSel
-                        ? 'bg-light-surface-container-low border-light-primary shadow-md ring-1 ring-light-primary/25'
-                        : 'bg-light-surface-container-lowest border-light-outline-variant/70 hover:border-light-primary/50 hover:shadow-sm'
-                    }`}
+                    aria-label="Lihat rute di peta"
+                    title="Lihat rute di peta"
+                    className="w-9 h-9 rounded-full bg-light-surface/75 border border-white/60 text-light-on-surface flex items-center justify-center shadow-sm"
                   >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <span className="inline-block px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-body text-[10px] font-semibold">
-                          {dest.categoryLabel}
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                      fit_screen
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartFullScreenNav}
+                    aria-label="Mulai navigasi layar penuh"
+                    title="Mulai Navigasi"
+                    className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md hover:bg-emerald-500 active:scale-95 transition-all"
+                  >
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                      navigation
+                    </span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  setMobileSheetSnap((prev) => (prev === 'peek' ? 'half' : prev === 'half' ? 'full' : 'peek'))
+                }
+                aria-label={mobileSheetSnap === 'full' ? 'Kecilkan panel lokasi' : 'Perluas daftar lokasi'}
+                title={mobileSheetSnap === 'full' ? 'Kecilkan panel' : 'Perluas daftar'}
+                className="w-9 h-9 rounded-full bg-light-surface/75 border border-white/60 text-light-on-surface flex items-center justify-center shadow-sm"
+              >
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+                  {mobileSheetSnap === 'full' ? 'expand_more' : 'expand_less'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Inner Scrollable Content (Location Details + Route Steps + Destination List) */}
+        <main className="flex-1 min-h-0 overflow-y-auto md:overflow-visible overscroll-y-contain px-3 md:px-0 pt-2.5 md:pt-0 pb-[calc(env(safe-area-inset-bottom,0px)+18px)] md:pb-0 flex flex-col gap-2.5 md:gap-3.5">
+          {/* Active Selected Destination & Start Navigation Bar */}
+          {selectedDestination && (
+            <section
+              aria-label="Ringkasan Tujuan Navigasi Terpilih"
+              className="rounded-2xl bg-neutral-950/68 md:bg-glass-surface/90 backdrop-blur-xl text-on-glass-surface p-3 md:p-4 border border-champagne-cream/40 md:border-champagne-cream/55 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 md:gap-3"
+            >
+              <div className="min-w-0 flex flex-col gap-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-full bg-champagne-cream/90 text-on-champagne-cream font-body text-[10px] font-semibold">
+                    {selectedDestination.categoryLabel}
+                  </span>
+                  <span className="font-mono text-[11px] text-champagne-cream/95 tabular-nums">
+                    {formatDistanceId(remainingDistanceMeters)} · {loadingRoute ? 'Menghitung...' : formatDurationId(remainingSeconds)}
+                  </span>
+                  <span className="font-body text-[10px] text-on-glass-surface/75">
+                    · Tiba ~{formatArrivalClock(remainingSeconds)}
+                  </span>
+                </div>
+                <h2 className="font-headline text-[16px] md:text-title-md text-white truncate">
+                  {selectedDestination.name}
+                </h2>
+                <p className="font-body text-[11px] md:text-label-sm text-on-glass-surface/85 line-clamp-1">
+                  {selectedDestination.subtitle} · {selectedDestination.lat.toFixed(5)}, {selectedDestination.lng.toFixed(5)}
+                </p>
+                {computedRoute && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-body text-[10px] font-semibold">
+                      {computedRoute.source === 'osrm' ? 'Rute Jalan' : 'Jalur Lurus'}
+                    </span>
+                    {computedRoute.steps.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewStepsOpen((v) => !v)}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/20 text-champagne-cream font-body text-[10px] font-semibold hover:bg-white/20 transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                          {previewStepsOpen ? 'expand_less' : 'alt_route'}
                         </span>
-                        {isEditingThis ? (
-                          <form
-                            onSubmit={(e) => {
-                              e.preventDefault();
-                              commitPinRename();
-                            }}
-                            className="mt-1.5 flex items-center gap-1.5"
-                          >
-                            <input
-                              type="text"
-                              value={editingPinName}
-                              onChange={(e) => setEditingPinName(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Escape') {
+                        <span>
+                          {previewStepsOpen ? 'Tutup' : `${computedRoute.steps.length} Langkah`}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+                {alternativeRoutes.length > 1 && (
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1">
+                    {alternativeRoutes.map((alt) => {
+                      const isActive = computedRoute?.id === alt.id;
+                      return (
+                        <button
+                          key={alt.id}
+                          type="button"
+                          onClick={() => handleSelectAlternativeRoute(alt.id)}
+                          className={`shrink-0 px-2.5 py-1 rounded-full font-body text-[10px] font-semibold transition-colors whitespace-nowrap border ${
+                            isActive
+                              ? 'bg-emerald-500 text-neutral-950 border-emerald-300'
+                              : 'bg-white/10 text-champagne-cream border-white/20 hover:bg-white/20'
+                          }`}
+                        >
+                          {alt.label} · {formatDurationId(alt.durationSeconds)} ({formatDistanceId(alt.distanceMeters)})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end sm:justify-start flex-wrap gap-1.5 md:gap-2 shrink-0">
+                <a
+                  href={`https://www.google.com/maps/search/?api=1&query=${selectedDestination.lat},${selectedDestination.lng}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Buka di Google Maps"
+                  title="Google Maps"
+                  className="w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2.5 rounded-full bg-white/12 border border-white/20 text-white font-body text-label-sm font-semibold hover:bg-white/22 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[17px] sm:text-[15px]" aria-hidden="true">
+                    open_in_new
+                  </span>
+                  <span className="hidden sm:inline">Google Maps</span>
+                </a>
+                {selectedDestination.category === 'custom' && !selectedDestination.id.startsWith('custom-pin-') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const saved = addCustomMapDestination({
+                        name: selectedDestination.name,
+                        subtitle: selectedDestination.subtitle,
+                        lat: selectedDestination.lat,
+                        lng: selectedDestination.lng,
+                        categoryLabel: 'Pin Tersimpan',
+                        addedBy: 'user',
+                      });
+                      setSelectedDestId(saved.id);
+                      showToast(`"${saved.name}" ditambahkan ke peta webapp`);
+                    }}
+                    aria-label="Simpan ke Peta"
+                    title="Simpan ke Peta"
+                    className="w-9 h-9 sm:w-auto sm:h-auto sm:px-3 sm:py-2.5 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[17px] sm:text-[15px]" aria-hidden="true">
+                      bookmark_add
+                    </span>
+                    <span className="hidden sm:inline">Simpan ke Peta</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOverviewFollow(false);
+                    setFitSignal((s) => s + 1);
+                    setMobileSheetSnap('peek');
+                  }}
+                  aria-label="Lihat Rute"
+                  title="Lihat Rute"
+                  className="w-9 h-9 sm:w-auto sm:h-auto sm:px-3.5 sm:py-2.5 rounded-full bg-white/12 border border-white/20 text-white font-body text-label-sm font-semibold hover:bg-white/22 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[17px] sm:text-[15px]" aria-hidden="true">
+                    fit_screen
+                  </span>
+                  <span className="hidden sm:inline">Lihat Rute</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartFullScreenNav}
+                  aria-label="Mulai Navigasi"
+                  title="Mulai Navigasi"
+                  className="w-10 h-10 sm:w-auto sm:h-auto sm:px-5 sm:py-2.5 rounded-full bg-emerald-500 text-neutral-950 font-body text-label-lg font-bold shadow-xl hover:bg-emerald-400 active:scale-[0.98] transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-[20px] sm:text-[19px]" aria-hidden="true">
+                    navigation
+                  </span>
+                  <span className="hidden sm:inline">Mulai Navigasi</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Collapsible Pre-Navigation Turn-by-Turn Route Preview */}
+          {selectedDestination && previewStepsOpen && computedRoute && computedRoute.steps.length > 0 && (
+            <section
+              aria-label="Rincian Langkah Rute Sebelum Navigasi"
+              className="rounded-2xl bg-light-surface/72 md:bg-light-surface-container-low backdrop-blur-lg border border-white/60 md:border-light-outline-variant/80 p-3 md:p-4 shadow-sm flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                    alt_route
+                  </span>
+                  <h3 className="font-headline text-[14px] md:text-title-md text-light-on-surface truncate">
+                    Pratinjau Rute ke {selectedDestination.name}
+                  </h3>
+                </div>
+                <span className="font-mono text-[11px] font-semibold text-light-primary whitespace-nowrap">
+                  {formatDistanceId(computedRoute.distanceMeters)} · {formatDurationId(computedRoute.durationSeconds)}
+                </span>
+              </div>
+              <ol className="flex flex-col divide-y divide-light-outline-variant/35 max-h-52 overflow-y-auto pr-1">
+                {computedRoute.steps.map((step, sIdx) => (
+                  <li key={`${step.roadName}-${sIdx}`} className="py-2 flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <span className="w-5 h-5 rounded-full bg-light-primary/12 text-light-primary font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
+                        {sIdx + 1}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="font-body text-label-sm font-semibold text-light-on-surface">
+                          {step.instruction}
+                        </p>
+                        {step.roadName && (
+                          <p className="font-body text-[11px] text-light-on-surface-variant truncate">
+                            {step.roadName}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    {step.distanceMeters > 0 && (
+                      <span className="font-mono text-[10.5px] text-light-on-surface-variant tabular-nums shrink-0">
+                        {formatDistanceId(step.distanceMeters)}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+
+          {/* Filtered Destinations Cards */}
+          <section aria-label="Daftar Tujuan Tersaring" className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <h2 className="font-headline text-[15px] md:text-headline-md text-light-on-surface">
+                Daftar Tujuan ({filteredDestinations.length})
+              </h2>
+              {searchText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchText('');
+                    setRemoteResults([]);
+                  }}
+                  className="font-body text-label-sm text-light-primary hover:underline"
+                >
+                  Reset
+                </button>
+              )}
+            </div>
+
+            {filteredDestinations.length === 0 ? (
+              <div className="rounded-2xl bg-light-surface/70 backdrop-blur-md border border-dashed border-light-outline-variant p-5 text-center flex flex-col items-center gap-2">
+                <span className="material-symbols-outlined text-[32px] text-light-primary/70" aria-hidden="true">
+                  location_off
+                </span>
+                <p className="font-body text-title-md text-light-on-surface">
+                  Tidak ada tujuan yang cocok dengan filter ini
+                </p>
+                <p className="font-body text-label-sm text-light-on-surface-variant max-w-md">
+                  Ubah filter kategori/jarak atau tekan tombol cari untuk menemukan alamat baru.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 md:gap-3">
+                {filteredDestinations.map((dest) => {
+                  const isSel = dest.id === selectedDestination?.id;
+                  const isEditablePin = dest.category === 'custom' || dest.id.startsWith('custom-pin-');
+                  const isEditingThis = editingPinId === dest.id;
+                  const commitPinRename = () => {
+                    const trimmed = editingPinName.trim().slice(0, 120);
+                    if (!trimmed) {
+                      showToast('Nama pin lokasi tidak boleh kosong');
+                      return;
+                    }
+                    if (dest.id.startsWith('custom-pin-')) {
+                      updateCustomMapDestinationName(dest.id, trimmed);
+                    } else if (dest.id === 'param-dest') {
+                      setParamDestNameOverride(trimmed);
+                      showToast(`Nama pin diperbarui menjadi "${trimmed}"`);
+                    } else {
+                      setCustomDestination((prev) =>
+                        prev && prev.id === dest.id ? { ...prev, name: trimmed } : prev
+                      );
+                      setRemoteResults((prev) =>
+                        prev.map((item) => (item.id === dest.id ? { ...item, name: trimmed } : item))
+                      );
+                      showToast(`Nama pin diperbarui menjadi "${trimmed}"`);
+                    }
+                    setEditingPinId(null);
+                    setEditingPinName('');
+                  };
+                  return (
+                    <article
+                      key={dest.id}
+                      onClick={(e) => {
+                        if (isEditingThis) return;
+                        const target = e.target as HTMLElement | null;
+                        if (target?.closest('button, input, form, a')) return;
+                        handleSelectLocationForPreview(dest.id, { scrollToMap: true });
+                      }}
+                      className={`rounded-2xl border p-3 md:p-3.5 flex flex-col justify-between gap-2.5 md:gap-3 transition-all cursor-pointer backdrop-blur-md ${
+                        isSel
+                          ? 'bg-light-surface/85 md:bg-light-surface-container-low border-light-primary shadow-md ring-1 ring-light-primary/25'
+                          : 'bg-light-surface/65 md:bg-light-surface-container-lowest border-white/60 md:border-light-outline-variant/70 hover:border-light-primary/50 hover:shadow-sm'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-light-primary/10 text-light-primary font-body text-[10px] font-semibold">
+                            {dest.categoryLabel}
+                          </span>
+                          {isEditingThis ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                commitPinRename();
+                              }}
+                              className="mt-1.5 flex items-center gap-1.5"
+                            >
+                              <input
+                                type="text"
+                                value={editingPinName}
+                                onChange={(e) => setEditingPinName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Escape') {
+                                    setEditingPinId(null);
+                                    setEditingPinName('');
+                                  }
+                                }}
+                                maxLength={120}
+                                autoFocus
+                                aria-label="Edit nama pin lokasi"
+                                placeholder="Nama pin lokasi..."
+                                className="min-w-0 flex-1 px-2.5 py-1 rounded-lg bg-light-surface-container-lowest border border-light-primary text-light-on-surface font-body text-sm focus:outline-none focus:ring-2 focus:ring-light-primary/30"
+                              />
+                              <button
+                                type="submit"
+                                aria-label="Simpan nama pin"
+                                title="Simpan nama"
+                                className="w-7 h-7 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0 hover:bg-light-primary-container transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                  check
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
                                   setEditingPinId(null);
                                   setEditingPinName('');
-                                }
-                              }}
-                              maxLength={120}
-                              autoFocus
-                              aria-label="Edit nama pin lokasi"
-                              placeholder="Nama pin lokasi..."
-                              className="min-w-0 flex-1 px-2.5 py-1 rounded-lg bg-light-surface-container-lowest border border-light-primary text-light-on-surface font-body text-sm focus:outline-none focus:ring-2 focus:ring-light-primary/30"
-                            />
-                            <button
-                              type="submit"
-                              aria-label="Simpan nama pin"
-                              title="Simpan nama"
-                              className="w-7 h-7 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shrink-0 hover:bg-light-primary-container transition-colors"
-                            >
-                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                                check
-                              </span>
-                            </button>
+                                }}
+                                aria-label="Batal edit nama pin"
+                                title="Batal"
+                                className="w-7 h-7 rounded-lg bg-light-surface-container-high text-light-on-surface-variant flex items-center justify-center shrink-0 hover:text-light-on-surface transition-colors"
+                              >
+                                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                  close
+                                </span>
+                              </button>
+                            </form>
+                          ) : (
+                            <h3 className="font-headline text-[14.5px] md:text-title-md text-light-on-surface truncate mt-1">
+                              {dest.name}
+                            </h3>
+                          )}
+                          <p className="font-body text-[11.5px] md:text-label-sm text-light-on-surface-variant line-clamp-2 mt-0.5">
+                            {dest.subtitle}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span
+                            className={`px-2 py-0.5 rounded-lg font-mono text-[10.5px] md:text-[11px] font-semibold tabular-nums ${
+                              isSel && computedRoute
+                                ? 'bg-emerald-500/15 text-emerald-800 border border-emerald-500/35'
+                                : 'bg-light-surface-container-high/80 text-light-on-surface'
+                            }`}
+                            title={isSel && computedRoute ? 'Jarak rute jalan hasil Leaflet.js' : 'Perkiraan jarak garis lurus dari titik awal'}
+                          >
+                            {isSel && loadingRoute
+                              ? 'Hitung...'
+                              : isSel && computedRoute
+                                ? `${formatDistanceId(computedRoute.distanceMeters)}`
+                                : formatDistanceId(dest.distanceMeters)}
+                          </span>
+                          {isEditablePin && !isEditingThis && (
                             <button
                               type="button"
                               onClick={() => {
-                                setEditingPinId(null);
-                                setEditingPinName('');
+                                setEditingPinId(dest.id);
+                                setEditingPinName(dest.name);
                               }}
-                              aria-label="Batal edit nama pin"
-                              title="Batal"
-                              className="w-7 h-7 rounded-lg bg-light-surface-container-high text-light-on-surface-variant flex items-center justify-center shrink-0 hover:text-light-on-surface transition-colors"
+                              aria-label={`Edit nama pin ${dest.name}`}
+                              title="Edit nama pin"
+                              className="w-7 h-7 rounded-lg bg-light-primary/10 hover:bg-light-primary/20 text-light-primary flex items-center justify-center transition-colors"
                             >
                               <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                                close
+                                edit
                               </span>
                             </button>
-                          </form>
-                        ) : (
-                          <h3 className="font-headline text-title-md text-light-on-surface truncate mt-1">
-                            {dest.name}
-                          </h3>
-                        )}
-                        <p className="font-body text-label-sm text-light-on-surface-variant line-clamp-2 mt-0.5">
-                          {dest.subtitle}
-                        </p>
+                          )}
+                          {dest.id.startsWith('custom-pin-') && (
+                            <button
+                              type="button"
+                              onClick={() => removeCustomMapDestination(dest.id)}
+                              aria-label={`Hapus pin ${dest.name}`}
+                              title="Hapus pin tersimpan"
+                              className="w-7 h-7 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 flex items-center justify-center transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                                delete
+                              </span>
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span
-                          className={`px-2 py-0.5 rounded-lg font-mono text-[11px] font-semibold tabular-nums ${
-                            isSel && computedRoute
-                              ? 'bg-emerald-500/15 text-emerald-800 border border-emerald-500/35'
-                              : 'bg-light-surface-container-high text-light-on-surface'
-                          }`}
-                          title={isSel && computedRoute ? 'Jarak rute jalan hasil Leaflet.js' : 'Perkiraan jarak garis lurus dari titik awal'}
-                        >
-                          {isSel && loadingRoute
-                            ? 'Hitung...'
-                            : isSel && computedRoute
-                              ? `${formatDistanceId(computedRoute.distanceMeters)}`
-                              : formatDistanceId(dest.distanceMeters)}
-                        </span>
-                        {isEditablePin && !isEditingThis && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingPinId(dest.id);
-                              setEditingPinName(dest.name);
-                            }}
-                            aria-label={`Edit nama pin ${dest.name}`}
-                            title="Edit nama pin"
-                            className="w-7 h-7 rounded-lg bg-light-primary/10 hover:bg-light-primary/20 text-light-primary flex items-center justify-center transition-colors"
-                          >
-                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                              edit
-                            </span>
-                          </button>
-                        )}
-                        {dest.id.startsWith('custom-pin-') && (
-                          <button
-                            type="button"
-                            onClick={() => removeCustomMapDestination(dest.id)}
-                            aria-label={`Hapus pin ${dest.name}`}
-                            title="Hapus pin tersimpan"
-                            className="w-7 h-7 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 flex items-center justify-center transition-colors"
-                          >
-                            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                              delete
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
 
-                    {isSel && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-body text-emerald-800 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">
-                        <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                          route
-                        </span>
-                        {loadingRoute ? (
-                          <span>Menghitung jarak &amp; rute di peta Leaflet...</span>
-                        ) : computedRoute ? (
-                          <span>
-                            <strong>{formatDistanceId(computedRoute.distanceMeters)}</strong> ·{' '}
-                            <strong>{formatDurationId(computedRoute.durationSeconds)}</strong> (
-                            {computedRoute.source === 'osrm' ? 'Rute Jalan' : 'Jalur Lurus'})
+                      {isSel && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-body text-emerald-800 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            route
                           </span>
-                        ) : (
-                          <span>Menyiapkan pratinjau rute...</span>
-                        )}
-                      </div>
-                    )}
+                          {loadingRoute ? (
+                            <span>Menghitung jarak &amp; rute...</span>
+                          ) : computedRoute ? (
+                            <span>
+                              <strong>{formatDistanceId(computedRoute.distanceMeters)}</strong> ·{' '}
+                              <strong>{formatDurationId(computedRoute.durationSeconds)}</strong> (
+                              {computedRoute.source === 'osrm' ? 'Rute Jalan' : 'Jalur Lurus'})
+                            </span>
+                          ) : (
+                            <span>Menyiapkan pratinjau rute...</span>
+                          )}
+                        </div>
+                      )}
 
-                    <div className="flex items-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          handleSelectLocationForPreview(dest.id, { scrollToMap: true });
-                        }}
-                        className={`flex-1 py-2 px-3 rounded-full border font-body text-label-sm font-semibold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
-                          isSel
-                            ? 'bg-light-primary text-light-on-primary border-light-primary'
-                            : 'bg-light-surface-container-high border-light-outline-variant text-light-on-surface hover:border-light-primary'
-                        }`}
-                      >
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                          route
-                        </span>
-                        <span>{isSel ? 'Rute Aktif' : 'Lihat Rute'}</span>
-                      </button>
-                      {dest.category === 'custom' && !dest.id.startsWith('custom-pin-') && (
+                      <div className="flex items-center justify-end sm:justify-start gap-2 pt-0.5">
                         <button
                           type="button"
                           onClick={() => {
-                            const saved = addCustomMapDestination({
-                              name: dest.name,
-                              subtitle: dest.subtitle,
-                              lat: dest.lat,
-                              lng: dest.lng,
-                              categoryLabel: 'Pin Tersimpan',
-                              addedBy: 'user',
-                            });
-                            setSelectedDestId(saved.id);
-                            showToast(`Lokasi "${saved.name}" disimpan ke peta`);
+                            handleSelectLocationForPreview(dest.id, { scrollToMap: true });
                           }}
-                          title="Simpan permanen ke daftar pin peta"
-                          className="py-2 px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold hover:opacity-90 transition-opacity inline-flex items-center gap-1 whitespace-nowrap"
+                          aria-label={isSel ? 'Rute Aktif' : 'Lihat Rute'}
+                          title={isSel ? 'Rute Aktif' : 'Lihat Rute'}
+                          className={`w-9 h-9 sm:w-auto sm:h-auto sm:flex-1 sm:py-2 sm:px-3 rounded-full border font-body text-label-sm font-semibold transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap ${
+                            isSel
+                              ? 'bg-light-primary text-light-on-primary border-light-primary'
+                              : 'bg-light-surface-container-high/80 border-light-outline-variant text-light-on-surface hover:border-light-primary'
+                          }`}
                         >
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            bookmark_add
+                          <span className="material-symbols-outlined text-[17px] sm:text-[15px]" aria-hidden="true">
+                            route
                           </span>
-                          <span>Simpan Pin</span>
+                          <span className="hidden sm:inline">{isSel ? 'Rute Aktif' : 'Lihat Rute'}</span>
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void requestDeviceCompassAccess();
-                          setSelectedDestId(dest.id);
-                          setFollowUser(true);
-                          setHeadingUp(true);
-                          setIsNavigating(true);
-                        }}
-                        className="flex-1 py-2 px-3 rounded-full bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap"
-                      >
-                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
-                          navigation
-                        </span>
-                        <span>Navigasi</span>
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </main>
+                        {dest.category === 'custom' && !dest.id.startsWith('custom-pin-') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const saved = addCustomMapDestination({
+                                name: dest.name,
+                                subtitle: dest.subtitle,
+                                lat: dest.lat,
+                                lng: dest.lng,
+                                categoryLabel: 'Pin Tersimpan',
+                                addedBy: 'user',
+                              });
+                              setSelectedDestId(saved.id);
+                              showToast(`Lokasi "${saved.name}" disimpan ke peta`);
+                            }}
+                            aria-label="Simpan permanen ke daftar pin peta"
+                            title="Simpan Pin"
+                            className="w-9 h-9 sm:w-auto sm:h-auto sm:py-2 sm:px-3 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-sm font-semibold hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-1 whitespace-nowrap"
+                          >
+                            <span className="material-symbols-outlined text-[16px] sm:text-[14px]" aria-hidden="true">
+                              bookmark_add
+                            </span>
+                            <span className="hidden sm:inline">Simpan Pin</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void requestDeviceCompassAccess();
+                            setSelectedDestId(dest.id);
+                            setFollowUser(true);
+                            setHeadingUp(true);
+                            setIsNavigating(true);
+                          }}
+                          aria-label={`Mulai navigasi ke ${dest.name}`}
+                          title="Navigasi"
+                          className="w-9 h-9 sm:w-auto sm:h-auto sm:flex-1 sm:py-2 sm:px-3 rounded-full bg-emerald-600 md:bg-emerald-700 text-white font-body text-label-sm font-semibold hover:bg-emerald-800 transition-colors inline-flex items-center justify-center gap-1 whitespace-nowrap shadow-sm"
+                        >
+                          <span className="material-symbols-outlined text-[17px] sm:text-[15px]" aria-hidden="true">
+                            navigation
+                          </span>
+                          <span className="hidden sm:inline">Navigasi</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </main>
+      </div>
 
       {/* ==================== FULL-SCREEN TURN-BY-TURN NAVIGATION OVERLAY ==================== */}
       {isNavigating && selectedDestination && (
@@ -2814,12 +3078,12 @@ export function MapNavScreen() {
             />
           </div>
 
-          {/* TOP HUD: Turn-by-Turn Banner + Wake Lock & GPS Lock Indicator + Exit */}
-          <div className="relative z-20 px-3 pt-[calc(env(safe-area-inset-top,0px)+10px)] flex flex-col gap-2 pointer-events-none">
-            {/* Primary Maneuver Banner */}
-            <div className="pointer-events-auto rounded-2xl bg-emerald-950/92 backdrop-blur-md border border-emerald-400/50 shadow-2xl p-3 sm:p-4 flex items-center gap-3">
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl bg-emerald-500 text-neutral-950 flex items-center justify-center shrink-0 shadow-lg">
-                <span className="material-symbols-outlined text-[30px] sm:text-[34px] font-bold" aria-hidden="true">
+          {/* TOP HUD: Translucent Turn-by-Turn Banner + Compact Monitoring Indicators */}
+          <div className="relative z-20 px-2.5 sm:px-3 pt-[calc(env(safe-area-inset-top,0px)+8px)] flex flex-col gap-1.5 pointer-events-none">
+            {/* Primary Maneuver Banner (glassmorphic translucent) */}
+            <div className="pointer-events-auto rounded-2xl bg-emerald-950/66 backdrop-blur-xl border border-emerald-300/35 shadow-2xl p-2.5 sm:p-3.5 flex items-center gap-2.5 sm:gap-3">
+              <div className="w-11 h-11 sm:w-13 sm:h-13 rounded-xl bg-emerald-500/95 text-neutral-950 flex items-center justify-center shrink-0 shadow-lg">
+                <span className="material-symbols-outlined text-[28px] sm:text-[32px] font-bold" aria-hidden="true">
                   {currentStep
                     ? getManeuverIcon(currentStep.maneuverType, currentStep.maneuverModifier)
                     : 'navigation'}
@@ -2827,17 +3091,17 @@ export function MapNavScreen() {
               </div>
 
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-title-md sm:text-headline-md font-bold text-emerald-300 tabular-nums">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono text-[17px] sm:text-headline-md font-bold text-emerald-300 tabular-nums leading-none">
                     {currentStep ? formatDistanceId(currentStep.distanceMeters) : formatDistanceId(remainingDistanceMeters)}
                   </span>
                   {upcomingStep && (
-                    <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/85 font-body text-[10px] truncate">
+                    <span className="px-2 py-0.5 rounded-full bg-white/12 text-white/85 font-body text-[10px] truncate">
                       Lalu: {upcomingStep.roadName}
                     </span>
                   )}
                 </div>
-                <p className="font-body text-label-lg sm:text-title-md font-semibold text-white leading-snug line-clamp-2 mt-0.5">
+                <p className="font-body text-[13px] sm:text-title-md font-semibold text-white leading-snug line-clamp-2 mt-0.5">
                   {currentStep?.instruction || `Menuju ${selectedDestination.name}`}
                 </p>
               </div>
@@ -2846,7 +3110,8 @@ export function MapNavScreen() {
                 type="button"
                 onClick={handleExitFullScreenNav}
                 aria-label="Keluar dari navigasi layar penuh"
-                className="w-10 h-10 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shrink-0 shadow-md transition-colors"
+                title="Keluar navigasi"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-rose-600/85 hover:bg-rose-500 backdrop-blur-md border border-rose-300/35 text-white flex items-center justify-center shrink-0 shadow-md transition-colors"
               >
                 <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
                   close
@@ -2854,11 +3119,13 @@ export function MapNavScreen() {
               </button>
             </div>
 
-            {/* Secondary Supporting Status Strip: Always-On Screen Lock + GPS Route Lock + Voice */}
-            <div className="flex items-center justify-between gap-2 px-1">
-              <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap">
+            {/* Secondary Supporting Monitoring Indicators Strip + Icon-Only Audio/Fullscreen Controls */}
+            <div className="flex items-center justify-between gap-1.5 px-0.5">
+              <div className="pointer-events-auto flex items-center gap-1.5 min-w-0 overflow-x-auto no-scrollbar">
+                {/* Screen Wake Lock Monitoring Indicator */}
                 <div
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-neutral-950/85 backdrop-blur-md border border-emerald-400/45 shadow-lg"
+                  className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-neutral-950/55 backdrop-blur-xl border border-emerald-400/35 shadow-md"
+                  aria-label={isScreenAwake ? 'Layar tetap menyala aktif' : 'Mode siaga layar'}
                   title={
                     wakeLockStatus === 'native'
                       ? 'Screen Wake Lock API aktif menjaga layar tetap menyala'
@@ -2866,24 +3133,37 @@ export function MapNavScreen() {
                   }
                 >
                   <span
-                    className={`w-2 h-2 rounded-full ${
+                    className={`w-1.5 h-1.5 rounded-full ${
                       isScreenAwake ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
                     }`}
                     aria-hidden="true"
                   />
-                  <span className="font-body text-[10.5px] font-semibold text-emerald-200 whitespace-nowrap">
+                  <span className="material-symbols-outlined text-[13px] text-emerald-300" aria-hidden="true">
+                    {isScreenAwake ? 'light_mode' : 'bedtime'}
+                  </span>
+                  <span className="hidden sm:inline font-body text-[10.5px] font-semibold text-emerald-200 whitespace-nowrap">
                     Layar Menyala
                   </span>
                 </div>
 
+                {/* GPS Route Lock / Rerouting Indicator */}
                 <div
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-950/85 backdrop-blur-md border shadow-lg ${
+                  className={`shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-neutral-950/55 backdrop-blur-xl border shadow-md ${
                     isRerouting
-                      ? 'border-amber-400/60 text-amber-200'
+                      ? 'border-amber-400/50 text-amber-200'
                       : isRouteLocked
-                        ? 'border-emerald-400/55 text-emerald-200'
-                        : 'border-amber-300/45 text-amber-100'
+                        ? 'border-emerald-400/40 text-emerald-200'
+                        : 'border-amber-300/35 text-amber-100'
                   }`}
+                  title={
+                    isRerouting || isOffRoute
+                      ? 'Menyiapkan rute alternatif'
+                      : isRouteLocked
+                        ? `Terkunci di rute${gpsAccuracyMeters ? ` (±${gpsAccuracyMeters} m)` : ''}`
+                        : hasRealGps
+                          ? 'Menyesuaikan rute dengan GPS'
+                          : 'Mencari sinyal GPS'
+                  }
                 >
                   <span
                     className={`material-symbols-outlined text-[13px] ${isRerouting ? 'animate-spin' : ''}`}
@@ -2891,40 +3171,35 @@ export function MapNavScreen() {
                   >
                     {isRerouting ? 'sync' : isRouteLocked ? 'lock' : 'gps_fixed'}
                   </span>
-                  <span className="font-body text-[10.5px] font-semibold whitespace-nowrap">
-                    {isRerouting || isOffRoute
-                      ? 'Menyiapkan Rute Alternatif'
-                      : isRouteLocked
-                        ? `Terkunci di Rute${gpsAccuracyMeters ? ` (±${gpsAccuracyMeters} m)` : ''}`
-                        : hasRealGps
-                          ? 'Menyesuaikan Rute'
-                          : 'Mencari GPS'}
+                  <span className="font-mono sm:font-body text-[10px] sm:text-[10.5px] font-semibold whitespace-nowrap tabular-nums">
+                    {isRerouting || isOffRoute ? (
+                      <>
+                        <span className="sm:hidden">Reroute</span>
+                        <span className="hidden sm:inline">Menyiapkan Rute Alternatif</span>
+                      </>
+                    ) : isRouteLocked ? (
+                      <>
+                        <span className="sm:hidden">{gpsAccuracyMeters ? `±${gpsAccuracyMeters}m` : 'Lock'}</span>
+                        <span className="hidden sm:inline">
+                          {`Terkunci di Rute${gpsAccuracyMeters ? ` (±${gpsAccuracyMeters} m)` : ''}`}
+                        </span>
+                      </>
+                    ) : hasRealGps ? (
+                      <>
+                        <span className="sm:hidden">GPS</span>
+                        <span className="hidden sm:inline">Menyesuaikan Rute</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="sm:hidden">Cari GPS</span>
+                        <span className="hidden sm:inline">Mencari GPS</span>
+                      </>
+                    )}
                   </span>
                 </div>
               </div>
 
-              {alternativeRoutes.length > 1 && (
-                <div className="pointer-events-auto flex items-center gap-1 overflow-x-auto no-scrollbar">
-                  {alternativeRoutes.map((alt) => {
-                    const isActive = computedRoute?.id === alt.id;
-                    return (
-                      <button
-                        key={alt.id}
-                        type="button"
-                        onClick={() => handleSelectAlternativeRoute(alt.id)}
-                        className={`px-2.5 py-1 rounded-full backdrop-blur-md border font-body text-[10px] font-semibold whitespace-nowrap transition-colors ${
-                          isActive
-                            ? 'bg-emerald-500 text-neutral-950 border-emerald-300'
-                            : 'bg-neutral-950/80 text-sky-200 border-sky-400/45 hover:bg-neutral-900'
-                        }`}
-                      >
-                        {alt.label} · {formatDurationId(alt.durationSeconds)}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
+              {/* Icon-Only Voice & Fullscreen Controls */}
               <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -2938,23 +3213,24 @@ export function MapNavScreen() {
                     showToast(next ? 'Panduan suara aktif' : 'Panduan suara dibisukan');
                   }}
                   aria-label={voiceEnabled ? 'Bisukan panduan suara' : 'Aktifkan panduan suara'}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full backdrop-blur-md border font-body text-[11px] font-semibold transition-colors ${
+                  title={voiceEnabled ? 'Suara aktif (ketuk untuk bisukan)' : 'Suara bisu (ketuk untuk aktifkan)'}
+                  className={`w-8 h-8 rounded-full backdrop-blur-xl border flex items-center justify-center shadow-md transition-colors ${
                     voiceEnabled
-                      ? 'bg-neutral-950/85 border-white/25 text-white'
-                      : 'bg-rose-950/85 border-rose-400/40 text-rose-200'
+                      ? 'bg-neutral-950/55 border-white/22 text-white hover:bg-neutral-900/70'
+                      : 'bg-rose-950/68 border-rose-400/45 text-rose-200'
                   }`}
                 >
-                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     {voiceEnabled ? 'volume_up' : 'volume_off'}
                   </span>
-                  <span>{voiceEnabled ? 'Suara' : 'Bisukan'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={toggleBrowserFullscreen}
                   aria-label="Perbesar layar penuh perangkat"
-                  className="w-8 h-8 rounded-full bg-neutral-950/85 backdrop-blur-md border border-white/25 text-white flex items-center justify-center"
+                  title="Layar penuh perangkat"
+                  className="w-8 h-8 rounded-full bg-neutral-950/55 hover:bg-neutral-900/70 backdrop-blur-xl border border-white/22 text-white flex items-center justify-center shadow-md transition-colors"
                 >
                   <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                     fullscreen
@@ -2962,11 +3238,34 @@ export function MapNavScreen() {
                 </button>
               </div>
             </div>
+
+            {/* Alternative Routes Strip (cleanly separated so indicators never crowd) */}
+            {alternativeRoutes.length > 1 && (
+              <div className="pointer-events-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar px-0.5">
+                {alternativeRoutes.map((alt) => {
+                  const isActive = computedRoute?.id === alt.id;
+                  return (
+                    <button
+                      key={alt.id}
+                      type="button"
+                      onClick={() => handleSelectAlternativeRoute(alt.id)}
+                      className={`shrink-0 px-2.5 py-1 rounded-full backdrop-blur-xl border font-body text-[10px] font-semibold whitespace-nowrap transition-colors shadow-sm ${
+                        isActive
+                          ? 'bg-emerald-500/90 text-neutral-950 border-emerald-300/80'
+                          : 'bg-neutral-950/55 text-sky-200 border-sky-400/35 hover:bg-neutral-900/75'
+                      }`}
+                    >
+                      {alt.label} · {formatDurationId(alt.durationSeconds)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
-          {/* RIGHT SIDE FLOATING SUPPORTING CONTROLS */}
-          <div className="relative z-20 mt-auto mb-auto self-end mr-3 flex flex-col items-end gap-2 pointer-events-none">
-            {/* Live Compass Rose Visualization + Speedometer + Heading-Up Toggle */}
+          {/* RIGHT SIDE FLOATING MONITORING & ICON-ONLY MAP CONTROLS */}
+          <div className="relative z-20 mt-auto mb-auto self-end mr-2.5 sm:mr-3 flex flex-col items-end gap-2 pointer-events-none">
+            {/* Live Compass Rose Visualization + Speedometer + Heading-Up Toggle (translucent) */}
             <button
               type="button"
               onClick={() => {
@@ -2983,10 +3282,11 @@ export function MapNavScreen() {
                 });
               }}
               aria-label="Visualisasi kompas navigasi dan arah peta"
-              className={`pointer-events-auto rounded-2xl backdrop-blur-md border px-2.5 py-2 flex flex-col items-center gap-1 shadow-xl transition-colors ${
+              title="Ubah orientasi kompas peta"
+              className={`pointer-events-auto rounded-2xl backdrop-blur-xl border px-2 py-1.5 sm:px-2.5 sm:py-2 flex flex-col items-center gap-0.5 sm:gap-1 shadow-xl transition-colors ${
                 headingUp && followUser
-                  ? 'bg-neutral-950/92 border-emerald-400/55'
-                  : 'bg-neutral-950/88 border-white/25'
+                  ? 'bg-neutral-950/58 border-emerald-400/45'
+                  : 'bg-neutral-950/52 border-white/20'
               }`}
             >
               <NavCompassRose
@@ -2994,22 +3294,20 @@ export function MapNavScreen() {
                 headingUp={headingUp}
                 followUser={followUser}
                 theme="dark"
-                size={52}
+                size={44}
               />
-              <span className="font-mono text-sm font-bold tabular-nums leading-none">
+              <span className="font-mono text-[13px] sm:text-sm font-bold tabular-nums leading-none mt-0.5">
                 {liveSpeedKmh}
               </span>
-              <span className="font-body text-[9px] text-white/75 uppercase tracking-wider leading-none">
+              <span className="font-body text-[8.5px] sm:text-[9px] text-white/75 uppercase tracking-wider leading-none">
                 km/j · {cardinalDirectionId(navHeadingDeg)}
               </span>
-              <span className="font-body text-[8px] font-semibold text-emerald-300 leading-none">
-                {headingUp && followUser
-                  ? `${Math.round(navHeadingDeg)}° · ${hasAbsoluteCompass || deviceCompassDeg !== null ? 'Kompas' : 'Arah Depan'}`
-                  : 'Utara Atas'}
+              <span className="font-mono text-[8px] font-semibold text-emerald-300 leading-none">
+                {headingUp && followUser ? `${Math.round(navHeadingDeg)}°` : 'N↑'}
               </span>
             </button>
 
-            {/* Map Theme Switcher (Admin / Day / Night / Satellite when allowLayerSwitch enabled) */}
+            {/* Map Theme Switcher (icon-only, no text label) */}
             {mapSettings.allowLayerSwitch && (
               <button
                 type="button"
@@ -3025,9 +3323,18 @@ export function MapNavScreen() {
                   )
                 }
                 aria-label="Ubah mode peta Admin, Siang, Malam, atau Satelit"
-                className="pointer-events-auto w-11 h-11 rounded-full bg-neutral-950/88 backdrop-blur-md border border-white/25 text-white flex flex-col items-center justify-center shadow-xl"
+                title={`Mode peta: ${
+                  navMapStyle === 'admin'
+                    ? 'Admin'
+                    : navMapStyle === 'night'
+                      ? 'Malam'
+                      : navMapStyle === 'satellite'
+                        ? 'Satelit'
+                        : 'Siang'
+                }`}
+                className="pointer-events-auto w-10 h-10 rounded-full bg-neutral-950/58 hover:bg-neutral-900/75 backdrop-blur-xl border border-white/22 text-white flex items-center justify-center shadow-xl transition-colors"
               >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                   {navMapStyle === 'admin'
                     ? 'map'
                     : navMapStyle === 'night'
@@ -3035,15 +3342,6 @@ export function MapNavScreen() {
                       : navMapStyle === 'satellite'
                         ? 'satellite_alt'
                         : 'light_mode'}
-                </span>
-                <span className="font-body text-[8px] uppercase leading-none mt-0.5">
-                  {navMapStyle === 'admin'
-                    ? 'Admin'
-                    : navMapStyle === 'night'
-                      ? 'Malam'
-                      : navMapStyle === 'satellite'
-                        ? 'Sat'
-                        : 'Siang'}
                 </span>
               </button>
             )}
@@ -3056,13 +3354,14 @@ export function MapNavScreen() {
                 requestSingleGps(true);
               }}
               aria-label="Ikuti posisi GPS saya"
-              className={`pointer-events-auto w-11 h-11 rounded-full backdrop-blur-md border flex items-center justify-center shadow-xl transition-colors ${
+              title="Ikuti posisi GPS"
+              className={`pointer-events-auto w-10 h-10 rounded-full backdrop-blur-xl border flex items-center justify-center shadow-xl transition-colors ${
                 followUser
-                  ? 'bg-emerald-500 text-neutral-950 border-emerald-300'
-                  : 'bg-neutral-950/88 text-white border-white/25'
+                  ? 'bg-emerald-500/90 text-neutral-950 border-emerald-300/80'
+                  : 'bg-neutral-950/58 text-white border-white/22 hover:bg-neutral-900/75'
               }`}
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                 my_location
               </span>
             </button>
@@ -3075,28 +3374,33 @@ export function MapNavScreen() {
                 setFitSignal((s) => s + 1);
               }}
               aria-label="Lihat seluruh rute"
-              className="pointer-events-auto w-11 h-11 rounded-full bg-neutral-950/88 backdrop-blur-md border border-white/25 text-white flex items-center justify-center shadow-xl"
+              title="Lihat seluruh rute"
+              className="pointer-events-auto w-10 h-10 rounded-full bg-neutral-950/58 hover:bg-neutral-900/75 backdrop-blur-xl border border-white/22 text-white flex items-center justify-center shadow-xl transition-colors"
             >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
                 alt_route
               </span>
             </button>
           </div>
 
-          {/* BOTTOM LIVE NAVIGATION DOCK + EXPANDABLE STEPS DRAWER */}
-          <div className="relative z-20 px-3 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] flex flex-col gap-2 pointer-events-none">
+          {/* BOTTOM LIVE NAVIGATION DOCK + EXPANDABLE STEPS DRAWER (translucent glass) */}
+          <div className="relative z-20 px-2.5 sm:px-3 pb-[calc(env(safe-area-inset-bottom,0px)+10px)] flex flex-col gap-1.5 pointer-events-none">
             {stepsDrawerOpen && computedRoute && (
-              <div className="pointer-events-auto rounded-2xl bg-neutral-950/95 backdrop-blur-md border border-white/20 p-3 max-h-[38dvh] overflow-y-auto shadow-2xl flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/15">
+              <div className="pointer-events-auto rounded-2xl bg-neutral-950/72 backdrop-blur-2xl border border-white/18 p-3 max-h-[36dvh] overflow-y-auto shadow-2xl flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/12">
                   <span className="font-body text-label-sm font-semibold text-emerald-300">
-                    Panduan Langkah Rute ({computedRoute.steps.length} tahap)
+                    Langkah Rute ({computedRoute.steps.length})
                   </span>
                   <button
                     type="button"
                     onClick={() => setStepsDrawerOpen(false)}
-                    className="w-7 h-7 rounded-full bg-white/10 flex items-center justify-center"
+                    aria-label="Tutup daftar langkah rute"
+                    title="Tutup"
+                    className="w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
                   >
-                    <span className="material-symbols-outlined text-[16px]">close</span>
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      close
+                    </span>
                   </button>
                 </div>
                 {computedRoute.steps.map((s, idx) => (
@@ -3104,11 +3408,11 @@ export function MapNavScreen() {
                     key={`${s.roadName}-${idx}`}
                     className={`flex items-start gap-2.5 p-2 rounded-xl ${
                       idx === activeStepIdx
-                        ? 'bg-emerald-500/20 border border-emerald-400/50'
-                        : 'bg-white/5'
+                        ? 'bg-emerald-500/20 border border-emerald-400/40'
+                        : 'bg-white/6'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[18px] text-emerald-300 shrink-0 mt-0.5">
+                    <span className="material-symbols-outlined text-[18px] text-emerald-300 shrink-0 mt-0.5" aria-hidden="true">
                       {getManeuverIcon(s.maneuverType, s.maneuverModifier)}
                     </span>
                     <div className="min-w-0 flex-1">
@@ -3122,19 +3426,19 @@ export function MapNavScreen() {
               </div>
             )}
 
-            <div className="pointer-events-auto rounded-2xl bg-neutral-950/92 backdrop-blur-md border border-white/20 p-3.5 shadow-2xl flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-3">
+            <div className="pointer-events-auto rounded-2xl bg-neutral-950/60 backdrop-blur-2xl border border-white/18 p-3 shadow-2xl flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2.5">
                 <div className="min-w-0">
-                  <div className="flex items-baseline gap-2">
-                    <span className="font-headline text-headline-md text-emerald-400 font-bold tabular-nums">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-headline text-[21px] sm:text-headline-md text-emerald-400 font-bold tabular-nums leading-none">
                       {formatDurationId(remainingSeconds)}
                     </span>
-                    <span className="font-mono text-label-sm text-white/85 tabular-nums">
+                    <span className="font-mono text-[12px] sm:text-label-sm text-white/85 tabular-nums">
                       ({formatDistanceId(remainingDistanceMeters)})
                     </span>
                   </div>
-                  <p className="font-body text-[11px] text-white/75 truncate">
-                    Tiba pukul {formatArrivalClock(remainingSeconds)} · Menuju{' '}
+                  <p className="font-body text-[11px] text-white/78 truncate mt-0.5">
+                    ~{formatArrivalClock(remainingSeconds)} ·{' '}
                     <strong className="text-white">{selectedDestination.name}</strong>
                   </p>
                 </div>
@@ -3144,7 +3448,8 @@ export function MapNavScreen() {
                     type="button"
                     onClick={handleShareLiveLocation}
                     aria-label="Bagikan lokasi dan rute"
-                    className="w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors"
+                    title="Bagikan lokasi"
+                    className="w-9 h-9 rounded-full bg-white/12 hover:bg-white/22 border border-white/15 text-white flex items-center justify-center transition-colors"
                   >
                     <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                       share_location
@@ -3154,43 +3459,45 @@ export function MapNavScreen() {
                     type="button"
                     onClick={() => setStepsDrawerOpen((v) => !v)}
                     aria-label="Lihat langkah rute"
-                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-colors ${
+                    title="Daftar langkah rute"
+                    className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors ${
                       stepsDrawerOpen
-                        ? 'bg-emerald-500 text-neutral-950'
-                        : 'bg-white/10 hover:bg-white/20 text-white'
+                        ? 'bg-emerald-500 text-neutral-950 border-emerald-300'
+                        : 'bg-white/12 hover:bg-white/22 border-white/15 text-white'
                     }`}
                   >
-                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                       format_list_numbered
                     </span>
                   </button>
                 </div>
               </div>
 
-              {/* Travel Mode Quick Switch + Stop Navigation */}
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/15">
-                <div className="flex items-center gap-1 p-0.5 rounded-full bg-white/10">
+              {/* Icon-Only Travel Mode Quick Switch + Stop Navigation Button */}
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/12">
+                <div className="flex items-center gap-1 p-0.5 rounded-full bg-white/10 border border-white/10">
                   {(
                     [
                       { id: 'driving', label: 'Mobil', icon: 'directions_car' },
                       { id: 'motorcycle', label: 'Motor', icon: 'two_wheeler' },
-                      { id: 'walking', label: 'Jalan', icon: 'directions_walk' },
+                      { id: 'walking', label: 'Jalan Kaki', icon: 'directions_walk' },
                     ] as Array<{ id: TravelMode; label: string; icon: string }>
                   ).map((m) => (
                     <button
                       key={m.id}
                       type="button"
                       onClick={() => setTravelMode(m.id)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full font-body text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                      aria-label={`Moda perjalanan: ${m.label}`}
+                      title={m.label}
+                      className={`w-9 h-8 rounded-full flex items-center justify-center transition-colors ${
                         travelMode === m.id
-                          ? 'bg-emerald-500 text-neutral-950'
-                          : 'text-white/80 hover:text-white'
+                          ? 'bg-emerald-500/95 text-neutral-950 shadow-sm'
+                          : 'text-white/80 hover:text-white hover:bg-white/10'
                       }`}
                     >
-                      <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
                         {m.icon}
                       </span>
-                      <span>{m.label}</span>
                     </button>
                   ))}
                 </div>
@@ -3198,9 +3505,13 @@ export function MapNavScreen() {
                 <button
                   type="button"
                   onClick={handleExitFullScreenNav}
-                  className="px-4 py-1.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white font-body text-label-sm font-semibold whitespace-nowrap transition-colors"
+                  aria-label="Selesai navigasi"
+                  title="Selesai navigasi"
+                  className="w-10 h-8 rounded-full bg-rose-600/85 hover:bg-rose-500 border border-rose-300/35 text-white flex items-center justify-center transition-colors shadow-md"
                 >
-                  Selesai
+                  <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+                    stop_circle
+                  </span>
                 </button>
               </div>
             </div>

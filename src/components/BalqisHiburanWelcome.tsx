@@ -4,10 +4,10 @@ import { useAtelier } from '../context/AtelierContext';
 import { MovieItem } from '../types/atelier';
 import {
   BrowserSpeechRecognition,
-  cancelAllBrowserSpeech,
   getSpeechRecognitionCtor,
   SpeakBrowserHandle,
   speakWithGeminiOrBrowser,
+  unlockBrowserSpeech,
 } from '../utils/stylistSpeech';
 import {
   extractYouTubePlaylistId,
@@ -163,9 +163,11 @@ export function BalqisHiburanWelcome({
     if (aiStandbyActive) return;
     stopGreetingSpeech();
     stopListeningOnly();
+    const balqisVoice = aiSettings.agentProfiles?.balqis?.voiceName || 'Kore';
     const handle = speakWithGeminiOrBrowser({
       text: WELCOME_SPEECH_TEXT,
-      voiceName: 'Zephyr',
+      voiceName: balqisVoice,
+      persona: 'balqis',
       rate: 1.0,
       onStart: () => setSpeakingGreeting(true),
       onEnd: () => {
@@ -214,7 +216,6 @@ export function BalqisHiburanWelcome({
     return () => {
       stopGreetingSpeech();
       stopListeningOnly();
-      cancelAllBrowserSpeech();
     };
   }, []);
 
@@ -449,7 +450,11 @@ export function BalqisHiburanWelcome({
 
               <button
                 type="button"
-                onClick={() => (speakingGreeting ? stopGreetingSpeech() : playGreetingSpeech(true))}
+                onClick={() => {
+                  unlockBrowserSpeech();
+                  if (speakingGreeting) stopGreetingSpeech();
+                  else playGreetingSpeech(true);
+                }}
                 aria-label={speakingGreeting ? 'Hentikan suara sambutan' : 'Dengarkan sapaan Balqis'}
                 className="w-10 h-10 rounded-xl bg-light-surface-container-high text-light-primary border border-light-outline-variant flex items-center justify-center hover:bg-light-primary-container transition-colors"
               >

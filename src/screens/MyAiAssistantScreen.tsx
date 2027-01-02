@@ -716,7 +716,7 @@ export function MyAiAssistantScreen() {
           },
         ]);
         if (options?.fromVoice || autoSpeakVoice) {
-          void handlePlayTts(greetId, balqisGreeting);
+          void handlePlayTts(greetId, balqisGreeting, { persona: 'balqis' });
         }
         return;
       }
@@ -742,7 +742,7 @@ export function MyAiAssistantScreen() {
           },
         ]);
         if (options?.fromVoice || autoSpeakVoice) {
-          void handlePlayTts(greetId, bunaGreeting);
+          void handlePlayTts(greetId, bunaGreeting, { persona: 'buna' });
         }
         return;
       }
@@ -1028,34 +1028,53 @@ export function MyAiAssistantScreen() {
         preserveSpeechOnUnmountRef.current = true;
       }
 
-      if (options?.fromVoice || autoSpeakVoice || shouldSing) {
-        void handlePlayTts(aiMsg.id, replyText, { singing: shouldSing });
-      }
-
       const hasHandoffToBalqis = aiActions.some((a) => a.type === 'handoff-to-balqis');
       const hasHandoffToBuna = aiActions.some((a) => a.type === 'handoff-to-buna');
       const shouldHandoffToBalqis =
         requestPersona === 'stylist' && (hasHandoffToBalqis || detectBunaToBalqisHandoffText(replyText));
       const shouldHandoffToBuna =
         requestPersona === 'customer-care' && (hasHandoffToBuna || detectBalqisToBunaHandoffText(replyText));
+      const shouldSpeakReply = Boolean(options?.fromVoice || autoSpeakVoice || shouldSing);
+      const replyPersona: 'buna' | 'balqis' =
+        requestPersona === 'customer-care' ? 'balqis' : 'buna';
 
       if (shouldHandoffToBalqis) {
+        const handoffGreetId = `handoff-balqis-${Date.now()}`;
+        const handoffGreetText =
+          'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI. Senang bisa membantu kamu menemukan produk yang tepat. Ada produk tertentu yang sudah kamu pilih atau ingin langsung aku bantu cek stok, varian, dan proses checkout?';
         setActivePersona('customer-care');
         handoffFromBunaToBalqis('Handoff pembelian & checkout ke BALQIS');
         setMessages((prev) => [
           ...prev,
           {
-            id: `handoff-balqis-${Date.now()}`,
+            id: handoffGreetId,
             role: 'assistant',
-            text: 'Halo! Aku BALQIS, AI Sales Assistant Bunawan AI. Senang bisa membantu kamu menemukan produk yang tepat. Ada produk tertentu yang sudah kamu pilih atau ingin langsung aku bantu cek stok, varian, dan proses checkout?',
+            text: handoffGreetText,
             time: formatNowTime(),
             agentRole: 'customer-care',
             agentName: 'BALQIS',
           },
         ]);
-      } else if (shouldHandoffToBuna) {
-        setActivePersona('stylist');
-        handoffFromBalqisToBuna('Kembali ke BUNA · AI Stylist');
+        if (shouldSpeakReply) {
+          void handlePlayTts(aiMsg.id, replyText, {
+            singing: shouldSing,
+            persona: replyPersona,
+            onEnd: () => {
+              void handlePlayTts(handoffGreetId, handoffGreetText, { persona: 'balqis' });
+            },
+          });
+        }
+      } else {
+        if (shouldSpeakReply) {
+          void handlePlayTts(aiMsg.id, replyText, {
+            singing: shouldSing,
+            persona: replyPersona,
+          });
+        }
+        if (shouldHandoffToBuna) {
+          setActivePersona('stylist');
+          handoffFromBalqisToBuna('Kembali ke BUNA · AI Stylist');
+        }
       }
 
       if (aiActions.length > 0) {
@@ -1296,24 +1315,45 @@ export function MyAiAssistantScreen() {
     }
   };
 
-  const handlePlayTts = async (msgId: string, text: string, opts?: { singing?: boolean }) => {
+  const handlePlayTts = async (
+    msgId: string,
+    text: string,
+    opts?: { singing?: boolean; persona?: 'buna' | 'balqis'; onEnd?: () => void }
+  ) => {
     if (ttsPlayingId === msgId) {
       stopActiveTtsPlayback();
       return;
     }
 
     stopActiveTtsPlayback();
+    unlockBrowserSpeech();
 
     const mood = detectBalqisSpeechMood(text, { singing: opts?.singing });
     const shouldSing = mood === 'singing' || Boolean(opts?.singing || isSingingReply(text));
     const clean = cleanSpeechText(text);
-    if (!clean) return;
+    if (!clean) {
+      opts?.onEnd?.();
+      return;
+    }
+
+    const msgPersona =
+      opts?.persona ||
+      (messages.find((m) => m.id === msgId)?.agentRole === 'customer-care'
+        ? 'balqis'
+        : activePersonaRef.current === 'customer-care'
+          ? 'balqis'
+          : 'buna');
+    const effectiveVoiceName =
+      msgPersona === 'balqis'
+        ? aiSettings.agentProfiles?.balqis?.voiceName || 'Kore'
+        : voiceName || 'Zephyr';
 
     const preferGeminiTts = !(aiStatus.checked && !aiStatus.ttsAvailable);
     setTtsPlayingId(msgId);
     const handle = speakWithGeminiOrBrowser({
       text: clean,
-      voiceName: voiceName || 'Zephyr',
+      voiceName: effectiveVoiceName,
+      persona: msgPersona,
       singing: shouldSing,
       mood,
       rate: 0.98,
@@ -1330,12 +1370,14 @@ export function MyAiAssistantScreen() {
         setTtsLoadingId(null);
         browserSpeechHandleRef.current = null;
         setTtsPlayingId((curr) => (curr === msgId ? null : curr));
+        opts?.onEnd?.();
       },
     });
     if (!handle.supported) {
       setTtsLoadingId(null);
       setTtsPlayingId(null);
       showToast('Fitur suara perangkat tidak tersedia di browser ini');
+      opts?.onEnd?.();
       return;
     }
     browserSpeechHandleRef.current = handle;
@@ -1368,7 +1410,10 @@ export function MyAiAssistantScreen() {
 
   const playLivePcmChunk = (base64Pcm: string) => {
     const ctx = playbackCtxRef.current;
-    if (!ctx) return;
+    if (!ctx || ctx.state === 'closed') return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
 
     const bytes = base64ToUint8Array(base64Pcm);
     const int16 = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
@@ -1396,7 +1441,8 @@ export function MyAiAssistantScreen() {
     source.connect(liveAnalyserRef.current);
 
     const now = ctx.currentTime;
-    const startAt = Math.max(now, nextPlayTimeRef.current);
+    const queued = Number.isFinite(nextPlayTimeRef.current) ? nextPlayTimeRef.current : now;
+    const startAt = queued < now || queued - now > 8 ? now : queued;
     source.start(startAt);
     nextPlayTimeRef.current = startAt + audioBuffer.duration;
 
@@ -1421,9 +1467,16 @@ export function MyAiAssistantScreen() {
     setLivePhase('speaking');
     stopLiveSpeechOnly();
 
+    const interactivePersona: 'buna' | 'balqis' =
+      activePersonaRef.current === 'customer-care' ? 'balqis' : 'buna';
+    const interactiveVoice =
+      interactivePersona === 'balqis'
+        ? aiSettings.agentProfiles?.balqis?.voiceName || 'Kore'
+        : voiceName || 'Zephyr';
     const handle = speakWithGeminiOrBrowser({
       text: rawText,
-      voiceName: voiceName || 'Zephyr',
+      voiceName: interactiveVoice,
+      persona: interactivePersona,
       rate: 0.98,
       singing: isSingingReply(rawText),
       onEnd: () => {
@@ -1954,15 +2007,26 @@ export function MyAiAssistantScreen() {
       if (!playbackCtx) {
         throw new Error('AudioContext tidak tersedia');
       }
-      void playbackCtx.resume().catch(() => {});
+      await playbackCtx.resume().catch(() => {});
       playbackCtxRef.current = playbackCtx;
       nextPlayTimeRef.current = playbackCtx.currentTime;
       liveWsOutputBufRef.current = '';
 
       const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const livePersona: 'buna' | 'balqis' =
+        activePersonaRef.current === 'customer-care' ? 'balqis' : 'buna';
+      const liveVoice =
+        livePersona === 'balqis'
+          ? aiSettings.agentProfiles?.balqis?.voiceName || 'Kore'
+          : voiceName || 'Zephyr';
+      const liveName =
+        livePersona === 'balqis'
+          ? aiSettings.agentProfiles?.balqis?.displayName || 'BALQIS'
+          : aiSettings.assistantName || 'Buna';
       const qs = new URLSearchParams({
-        name: aiSettings.assistantName,
-        voice: voiceName,
+        persona: livePersona,
+        name: liveName,
+        voice: liveVoice,
         tone: aiSettings.personaTone,
       });
       const ws = new WebSocket(`${proto}//${window.location.host}/api/ai/live?${qs.toString()}`);
@@ -2005,6 +2069,8 @@ export function MyAiAssistantScreen() {
             inputAudioCtxRef.current = inputCtx;
             const source = inputCtx.createMediaStreamSource(stream);
             const processor = inputCtx.createScriptProcessor(4096, 1, 1);
+            const silentGain = inputCtx.createGain();
+            silentGain.gain.value = 0;
             processorRef.current = processor;
 
             processor.onaudioprocess = (audioEvt) => {
@@ -2017,7 +2083,8 @@ export function MyAiAssistantScreen() {
             };
 
             source.connect(processor);
-            processor.connect(inputCtx.destination);
+            processor.connect(silentGain);
+            silentGain.connect(inputCtx.destination);
           }
 
           if (msg.inputTranscript) {
