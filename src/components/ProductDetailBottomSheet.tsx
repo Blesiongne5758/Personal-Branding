@@ -27,6 +27,7 @@ export function ProductDetailBottomSheet({
     favorites,
     toggleFavorite,
     showToast,
+    bookingSettings,
   } = useAtelier();
 
   const [renderedProduct, setRenderedProduct] = useState<Product | null>(product);
@@ -552,13 +553,15 @@ export function ProductDetailBottomSheet({
 
         {/* Sticky Bottom CTA Bar */}
         <div className="shrink-0 px-4 pt-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+12px)] border-t border-light-outline-variant/60 bg-light-surface/95 backdrop-blur-md flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleBooking}
-            className="flex-1 py-2.5 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg font-semibold text-center shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
-          >
-            Booking Jadwal
-          </button>
+          {bookingSettings.privateFittingEnabled && (
+            <button
+              type="button"
+              onClick={handleBooking}
+              className="flex-1 py-2.5 px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg font-semibold text-center shadow-sm hover:opacity-95 transition-opacity whitespace-nowrap"
+            >
+              Booking Jadwal
+            </button>
+          )}
           <button
             type="button"
             disabled={isOutOfStock || isFlyingToCart}

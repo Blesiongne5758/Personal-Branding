@@ -7034,7 +7034,7 @@ async function startServer() {
                   .slice(0, 24)
               : [];
             nextPublic.bookingSettings = {
-              privateFittingEnabled: rawBk.privateFittingEnabled !== false,
+              privateFittingEnabled: rawBk.privateFittingEnabled === true,
               customCakeEnabled: rawBk.customCakeEnabled !== false,
               jastipPonyEnabled: rawBk.jastipPonyEnabled !== false,
               dpAmount: Math.max(0, Math.round(Number(rawBk.dpAmount) || 0)),

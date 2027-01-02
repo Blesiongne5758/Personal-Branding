@@ -21,6 +21,7 @@ export function DetailProdukScreen() {
     favorites,
     toggleFavorite,
     showToast,
+    bookingSettings,
   } = useAtelier();
 
   const product = useMemo(
@@ -497,13 +498,15 @@ export function DetailProdukScreen() {
 
         {/* Inline Action Buttons (Mobile & Desktop — Non-Floating) */}
         <div className="flex items-center gap-2.5 md:gap-3 pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+4px)]">
-          <button
-            type="button"
-            onClick={() => navigate('booking')}
-            className="flex-1 py-2.5 md:py-3 px-3 md:px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg text-center shadow-sm hover:opacity-95 transition-opacity duration-state-change"
-          >
-            Booking Jadwal
-          </button>
+          {bookingSettings.privateFittingEnabled && (
+            <button
+              type="button"
+              onClick={() => navigate('booking')}
+              className="flex-1 py-2.5 md:py-3 px-3 md:px-4 rounded-full bg-champagne-cream text-on-champagne-cream font-body text-label-lg text-center shadow-sm hover:opacity-95 transition-opacity duration-state-change"
+            >
+              Booking Jadwal
+            </button>
+          )}
           <button
             type="button"
             disabled={isOutOfStock || isFlyingToCart}

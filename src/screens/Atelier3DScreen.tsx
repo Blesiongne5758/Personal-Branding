@@ -161,7 +161,7 @@ function normalizeAngleDiff(angle: number): number {
 }
 
 export function Atelier3DScreen() {
-  const { goBack, navigate } = useAtelier();
+  const { goBack, navigate, bookingSettings } = useAtelier();
   const [categoryFilter, setCategoryFilter] = useState<LookCategory>('all');
   const [autoSpin, setAutoSpin] = useState<boolean>(() => {
     if (typeof window !== 'undefined' && window.matchMedia) {
@@ -701,16 +701,18 @@ export function Atelier3DScreen() {
               <span>Detail Koleksi</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => navigate('booking')}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#981652] text-white font-body text-xs font-semibold hover:bg-[#b8336a] transition-colors whitespace-nowrap shrink-0"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                event_available
-              </span>
-              <span>Private Fitting</span>
-            </button>
+            {bookingSettings.privateFittingEnabled && (
+              <button
+                type="button"
+                onClick={() => navigate('booking')}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#981652] text-white font-body text-xs font-semibold hover:bg-[#b8336a] transition-colors whitespace-nowrap shrink-0"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                  event_available
+                </span>
+                <span>Private Fitting</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -798,19 +800,21 @@ export function Atelier3DScreen() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#F5DFBB]/20">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectLook(null);
-                    navigate('booking');
-                  }}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#F5DFBB] text-[#241A00] font-body text-xs font-semibold hover:bg-[#fae8cb] transition-colors whitespace-nowrap"
-                >
-                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
-                    event_available
-                  </span>
-                  <span>Booking Private Fitting</span>
-                </button>
+                {bookingSettings.privateFittingEnabled && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInspectLook(null);
+                      navigate('booking');
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#F5DFBB] text-[#241A00] font-body text-xs font-semibold hover:bg-[#fae8cb] transition-colors whitespace-nowrap"
+                  >
+                    <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
+                      event_available
+                    </span>
+                    <span>Booking Private Fitting</span>
+                  </button>
+                )}
 
                 <button
                   type="button"

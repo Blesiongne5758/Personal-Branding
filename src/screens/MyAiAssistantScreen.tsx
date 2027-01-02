@@ -176,6 +176,7 @@ export function MyAiAssistantScreen() {
     aiStandbySpeaking,
     setAiStandbyActive,
     toggleAiStandby,
+    bookingSettings,
   } = useAtelier();
 
   const [audioRoute, setAudioRoute] = useState<AudioRouteState>(() => getAudioRouteState());
@@ -2822,7 +2823,9 @@ export function MyAiAssistantScreen() {
                     { label: 'Game 4 Fun', icon: 'sports_esports', screen: 'hiburan', params: { hiburanMode: 'games' } },
                     { label: 'Download APK & iOS', icon: 'install_mobile', screen: 'download-apk' },
                   ] as Array<{ label: string; icon: string; screen: ScreenId; params?: ScreenParams }>
-                ).map((item) => (
+                )
+                  .filter((item) => item.label !== 'Private Fitting' || bookingSettings.privateFittingEnabled)
+                  .map((item) => (
                   <button
                     key={item.label}
                     type="button"

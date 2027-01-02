@@ -35,6 +35,7 @@ export function LiveStreamingScreen() {
     goBack,
     navigate,
     showToast,
+    bookingSettings,
   } = useAtelier();
 
   const [playerFrameMode, setPlayerFrameMode] = useState<'portrait' | 'wide'>('portrait');
@@ -665,7 +666,9 @@ export function LiveStreamingScreen() {
 
           <div className="rounded-xl bg-light-surface-container-low border border-light-outline-variant/60 p-4 flex flex-col gap-2.5">
             <h2 className="font-body text-title-md text-light-on-surface">
-              Pintasan Belanja &amp; Fitting
+              {bookingSettings.privateFittingEnabled
+                ? 'Pintasan Belanja & Fitting'
+                : 'Pintasan Belanja'}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
               <button
@@ -683,21 +686,23 @@ export function LiveStreamingScreen() {
                   chevron_right
                 </span>
               </button>
-              <button
-                type="button"
-                onClick={() => navigate('booking')}
-                className="w-full px-4 py-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-left flex items-center justify-between gap-2 hover:border-light-primary transition-colors"
-              >
-                <span className="inline-flex items-center gap-2 font-body text-label-lg text-light-on-surface">
-                  <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
-                    calendar_month
+              {bookingSettings.privateFittingEnabled && (
+                <button
+                  type="button"
+                  onClick={() => navigate('booking')}
+                  className="w-full px-4 py-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant text-left flex items-center justify-between gap-2 hover:border-light-primary transition-colors"
+                >
+                  <span className="inline-flex items-center gap-2 font-body text-label-lg text-light-on-surface">
+                    <span className="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">
+                      calendar_month
+                    </span>
+                    <span>Booking Private Fitting</span>
                   </span>
-                  <span>Booking Private Fitting</span>
-                </span>
-                <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">
-                  chevron_right
-                </span>
-              </button>
+                  <span className="material-symbols-outlined text-[16px] text-light-on-surface-variant" aria-hidden="true">
+                    chevron_right
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => navigate('cart')}

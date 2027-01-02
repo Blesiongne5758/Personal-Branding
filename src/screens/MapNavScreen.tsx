@@ -2268,6 +2268,56 @@ export function MapNavScreen() {
             </div>
           </div>
         </div>
+
+        {/* Mobile Route Estimate Pill & Map Style Switcher (in normal flex flow below search panel — never overlaps) */}
+        <div className="md:hidden mt-2.5 flex items-center justify-between gap-2 pointer-events-none">
+          <div className="pointer-events-auto rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md flex items-center gap-1.5 max-w-[54%] min-w-0">
+            <span className="material-symbols-outlined text-[14px] text-light-primary shrink-0" aria-hidden="true">
+              route
+            </span>
+            <span className="font-body text-[11px] font-semibold text-light-on-surface truncate tabular-nums">
+              {selectedDestination && computedRoute
+                ? `${formatDistanceId(computedRoute.distanceMeters)} · ${formatDurationId(computedRoute.durationSeconds)}`
+                : `${filteredDestinations.length} Tujuan`}
+            </span>
+          </div>
+
+          {mapSettings.allowLayerSwitch ? (
+            <div className="pointer-events-auto flex items-center gap-0.5 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 p-0.5 shadow-md shrink-0">
+              {(
+                [
+                  { id: 'admin', label: 'Peta Admin', icon: 'map' },
+                  { id: 'voyager', label: 'Siang', icon: 'light_mode' },
+                  { id: 'night', label: 'Malam', icon: 'dark_mode' },
+                  { id: 'satellite', label: 'Satelit', icon: 'satellite_alt' },
+                ] as Array<{ id: NavMapStyleMode; label: string; icon: string }>
+              ).map((styleOpt) => (
+                <button
+                  key={styleOpt.id}
+                  type="button"
+                  onClick={() => setNavMapStyle(styleOpt.id)}
+                  aria-label={`Gaya peta ${styleOpt.label}`}
+                  title={styleOpt.label}
+                  className={`w-7 h-7 rounded-full inline-flex items-center justify-center font-body text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                    navMapStyle === styleOpt.id
+                      ? 'bg-light-primary text-light-on-primary shadow-xs'
+                      : 'text-light-on-surface-variant hover:text-light-primary'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+                    {styleOpt.icon}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="pointer-events-auto rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md shrink-0">
+              <span className="font-body text-[10px] font-semibold text-light-primary whitespace-nowrap">
+                {adminMapLabel}
+              </span>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* Interactive Map View (Leaflet.js) — full-screen edge-to-edge on mobile, framed card on desktop */}
@@ -2313,14 +2363,8 @@ export function MapNavScreen() {
           originLabel={hasRealGps ? 'Titik Awal (GPS Live Anda)' : 'Titik Awal (Jakarta Pusat)'}
         />
 
-        {/* Top Left Info Pill (translucent, positioned below floating search on mobile) */}
-        <div
-          className={`absolute left-2.5 z-20 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md flex items-center gap-1.5 max-w-[54%] md:max-w-[62%] transition-[top] duration-200 md:top-2.5 ${
-            mobileFiltersOpen
-              ? 'top-[calc(env(safe-area-inset-top,0px)+146px)]'
-              : 'top-[calc(env(safe-area-inset-top,0px)+100px)]'
-          }`}
-        >
+        {/* Desktop Top Left Info Pill */}
+        <div className="hidden md:flex absolute top-2.5 left-2.5 z-20 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md items-center gap-1.5 max-w-[62%]">
           <span className="material-symbols-outlined text-[14px] text-light-primary shrink-0" aria-hidden="true">
             route
           </span>
@@ -2331,15 +2375,9 @@ export function MapNavScreen() {
           </span>
         </div>
 
-        {/* Top Right Map Style Switcher (icon-only on mobile, labeled on desktop, respects allowLayerSwitch) */}
+        {/* Desktop Top Right Map Style Switcher (respects allowLayerSwitch) */}
         {mapSettings.allowLayerSwitch ? (
-          <div
-            className={`absolute right-2.5 z-20 flex items-center gap-0.5 md:gap-1 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 p-0.5 shadow-md transition-[top] duration-200 md:top-2.5 ${
-              mobileFiltersOpen
-                ? 'top-[calc(env(safe-area-inset-top,0px)+146px)]'
-                : 'top-[calc(env(safe-area-inset-top,0px)+100px)]'
-            }`}
-          >
+          <div className="hidden md:flex absolute top-2.5 right-2.5 z-20 items-center gap-1 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 p-0.5 shadow-md">
             {(
               [
                 { id: 'admin', label: 'Peta Admin', icon: 'map' },
@@ -2354,27 +2392,18 @@ export function MapNavScreen() {
                 onClick={() => setNavMapStyle(styleOpt.id)}
                 aria-label={`Gaya peta ${styleOpt.label}`}
                 title={styleOpt.label}
-                className={`w-7 h-7 md:w-auto md:h-auto md:px-2.5 md:py-0.5 rounded-full inline-flex items-center justify-center font-body text-[10px] font-semibold transition-colors whitespace-nowrap ${
+                className={`px-2.5 py-0.5 rounded-full inline-flex items-center justify-center font-body text-[10px] font-semibold transition-colors whitespace-nowrap ${
                   navMapStyle === styleOpt.id
                     ? 'bg-light-primary text-light-on-primary shadow-xs'
                     : 'text-light-on-surface-variant hover:text-light-primary'
                 }`}
               >
-                <span className="material-symbols-outlined text-[15px] md:hidden" aria-hidden="true">
-                  {styleOpt.icon}
-                </span>
-                <span className="hidden md:inline">{styleOpt.label}</span>
+                <span>{styleOpt.label}</span>
               </button>
             ))}
           </div>
         ) : (
-          <div
-            className={`absolute right-2.5 z-20 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md transition-[top] duration-200 md:top-2.5 ${
-              mobileFiltersOpen
-                ? 'top-[calc(env(safe-area-inset-top,0px)+146px)]'
-                : 'top-[calc(env(safe-area-inset-top,0px)+100px)]'
-            }`}
-          >
+          <div className="hidden md:block absolute top-2.5 right-2.5 z-20 rounded-full bg-light-surface/68 backdrop-blur-xl border border-white/60 px-2.5 py-1 shadow-md">
             <span className="font-body text-[10px] font-semibold text-light-primary whitespace-nowrap">
               {adminMapLabel}
             </span>

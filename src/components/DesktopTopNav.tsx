@@ -43,6 +43,7 @@ export function DesktopTopNav() {
     isEligibleForAgenda,
     adminProfile,
     tiktokLiveSettings,
+    bookingSettings,
   } = useAtelier();
   const [notifOpen, setNotifOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
@@ -189,22 +190,24 @@ export function DesktopTopNav() {
                   </span>
                 )}
               </button>
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setBrandMenuOpen(false);
-                  navigate('booking');
-                }}
-                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
-                  isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
-                  calendar_month
-                </span>
-                <span>Booking Private Fitting</span>
-              </button>
+              {bookingSettings.privateFittingEnabled && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setBrandMenuOpen(false);
+                    navigate('booking');
+                  }}
+                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left font-body text-label-lg transition-colors ${
+                    isHome ? 'hover:bg-on-glass-surface/15' : 'hover:bg-light-surface-container-high'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[17px]" aria-hidden="true">
+                    calendar_month
+                  </span>
+                  <span>Booking Private Fitting</span>
+                </button>
+              )}
               {isEligibleForAgenda && (
                 <button
                   type="button"

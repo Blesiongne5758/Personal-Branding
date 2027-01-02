@@ -2011,7 +2011,7 @@ export const INITIAL_CALENDAR_EVENTS: CalendarEventItem[] = [
 ];
 
 export const INITIAL_BOOKING_SETTINGS: BookingSettings = {
-  privateFittingEnabled: true,
+  privateFittingEnabled: false,
   customCakeEnabled: true,
   jastipPonyEnabled: true,
   dpAmount: 150000,

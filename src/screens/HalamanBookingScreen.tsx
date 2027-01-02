@@ -48,7 +48,17 @@ export function HalamanBookingScreen() {
   const availableTimes = bookingSettings.availableTimes;
   const dpAmount = Math.max(0, Number(bookingSettings.dpAmount) || 0);
 
-  const [service, setService] = useState<ServiceType>('Private Fitting');
+  const visibleServices = useMemo(
+    () =>
+      (Object.keys(SVC_INFO) as ServiceType[]).filter(
+        (svc) => svc !== 'Private Fitting' || bookingSettings.privateFittingEnabled
+      ),
+    [bookingSettings.privateFittingEnabled]
+  );
+
+  const [service, setService] = useState<ServiceType>(
+    () => visibleServices.find((svc) => serviceEnabledMap[svc]) || visibleServices[0] || 'Custom Cake'
+  );
   const [selectedDate, setSelectedDate] = useState(
     () => enabledDates[0]?.date || ''
   );
@@ -56,6 +66,13 @@ export function HalamanBookingScreen() {
     () => availableTimes[0] || ''
   );
   const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    if (!visibleServices.includes(service)) {
+      const nextSvc = visibleServices.find((svc) => serviceEnabledMap[svc]) || visibleServices[0];
+      if (nextSvc) setService(nextSvc);
+    }
+  }, [visibleServices, service, serviceEnabledMap]);
 
   useEffect(() => {
     if (enabledDates.length === 0) {
@@ -139,8 +156,16 @@ export function HalamanBookingScreen() {
           {/* Booking Service Type */}
           <section className="flex flex-col gap-2">
             <h2 className="font-body text-title-md text-light-on-surface">Pilih Layanan Booking</h2>
-            <div className="grid grid-cols-3 gap-2">
-              {(Object.keys(SVC_INFO) as ServiceType[]).map((svc) => {
+            <div
+              className={`grid gap-2 ${
+                visibleServices.length === 1
+                  ? 'grid-cols-1'
+                  : visibleServices.length === 2
+                    ? 'grid-cols-2'
+                    : 'grid-cols-3'
+              }`}
+            >
+              {visibleServices.map((svc) => {
                 const isAct = svc === service;
                 const enabled = serviceEnabledMap[svc];
                 return (

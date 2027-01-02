@@ -133,6 +133,7 @@ export function HomeShowcaseScreen() {
     activeHolidayCelebration,
     holidayAnimationSettings,
     tiktokLiveSettings,
+    bookingSettings,
   } = useAtelier();
   const [activeObject, setActiveObject] = useState<ObjectKey>('wanita');
   const [activeRadial, setActiveRadial] = useState<PartKey | null>(null);
@@ -476,19 +477,21 @@ export function HomeShowcaseScreen() {
               </span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setProfileOpen(false);
-              navigate('booking');
-            }}
-            className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
-          >
-            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
-              calendar_month
-            </span>
-            <span>Booking Private Fitting</span>
-          </button>
+          {bookingSettings.privateFittingEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setProfileOpen(false);
+                navigate('booking');
+              }}
+              className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left hover:bg-light-primary-container/70 font-body text-label-lg"
+            >
+              <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+                calendar_month
+              </span>
+              <span>Booking Private Fitting</span>
+            </button>
+          )}
           <div className="my-0.5 border-t border-on-glass-surface/15" />
           <button
             type="button"
@@ -689,19 +692,23 @@ export function HomeShowcaseScreen() {
               </span>
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setQuickMenuOpen(false);
-              navigate('booking');
-            }}
-            className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
-          >
-            <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
-              calendar_month
-            </span>
-            <span>Halaman Booking</span>
-          </button>
+          {(bookingSettings.privateFittingEnabled ||
+            bookingSettings.customCakeEnabled ||
+            bookingSettings.jastipPonyEnabled) && (
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                navigate('booking');
+              }}
+              className="flex items-center gap-2 px-2.5 py-2 rounded-lg text-on-glass-surface hover:bg-light-primary-container/70 font-body text-label-lg transition-colors duration-state-change text-left"
+            >
+              <span className="material-symbols-outlined text-[17px] text-champagne-cream" aria-hidden="true">
+                calendar_month
+              </span>
+              <span>Halaman Booking</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1221,16 +1228,18 @@ export function HomeShowcaseScreen() {
 
           {/* Liquid Glass Quick Access Buttons */}
           <div className="flex flex-wrap items-center gap-1.5 lg:gap-2 pt-2.5 lg:pt-3 border-t border-white/20 font-body text-[11px] lg:text-label-sm">
-            <button
-              type="button"
-              onClick={() => navigate('booking')}
-              className="liquid-glass-btn px-2.5 py-1 rounded-full text-on-glass-surface/95 inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[14px] text-champagne-cream" aria-hidden="true">
-                calendar_month
-              </span>
-              <span>Booking Fitting</span>
-            </button>
+            {bookingSettings.privateFittingEnabled && (
+              <button
+                type="button"
+                onClick={() => navigate('booking')}
+                className="liquid-glass-btn px-2.5 py-1 rounded-full text-on-glass-surface/95 inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[14px] text-champagne-cream" aria-hidden="true">
+                  calendar_month
+                </span>
+                <span>Booking Fitting</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => navigate('pemesan')}
